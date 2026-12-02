@@ -11,8 +11,9 @@ import { tableNodes } from "prosemirror-tables";
 import { addSuggestionMarks } from "@handlewithcare/prosemirror-suggest-changes";
 
 const SUGGESTIONS = "insertion modification deletion";
-// (and Leave Out on a whole block: a figure, table or equation left out, leaveout.js)
-const BLOCK_MARKS = `${SUGGESTIONS} leftout`;
+// (and Leave Out on a whole block: a figure, table or equation left out, leaveout.js; or in some
+// versions only, versions.js)
+const BLOCK_MARKS = `${SUGGESTIONS} leftout version`;
 
 // A paragraph's alignment from pasted HTML: prose's own (data-align), else centred or right-aligned
 // text from Word or Google Docs (their left and justified are the document's own)
@@ -63,7 +64,7 @@ const nodes = {
   // it is (bash, R, python…), for the reader
   code_block: {
     group: "block", content: "text*", code: true, defining: true,
-    marks: `${SUGGESTIONS} comment lineref leftout`,
+    marks: `${SUGGESTIONS} comment lineref leftout version`,
     attrs: { lang: { default: "" } },
     parseDOM: [{ tag: "pre", preserveWhitespace: "full", getAttrs: (dom) => ({ lang: dom.dataset.lang || "" }) }],
     toDOM: (node) => ["pre", { class: "code-box", "data-lang": node.attrs.lang || "", spellcheck: "false" }, ["code", 0]],
@@ -355,6 +356,10 @@ const nodes = {
 };
 
 // 2. Marks (their order is how they nest: earlier wraps later)
+// (a version mark's names, from pasted HTML: prose's own)
+function versionNames(dom) {
+  try { const v = JSON.parse(dom.dataset.versions); return Array.isArray(v) && v.length && v.every((x) => typeof x === "string") ? { names: v } : false; } catch { return false; }
+}
 const baseMarks = {
   // Leave Out (Format ▸ Leave Out, ⌘/: leaveout.js): text kept in the document, shown grey, that no
   // export, page or count has. On a whole block (a figure, table or equation: the mark on the block
@@ -362,6 +367,14 @@ const baseMarks = {
   leftout: {
     parseDOM: [{ tag: "span.leftout" }, { tag: "div.leftout-block" }],
     toDOM: (mark, inline) => (inline ? ["span", { class: "leftout" }, 0] : ["div", { class: "leftout-block" }, 0]),
+  },
+  // Versions (View ▸ Version, Format ▸ Version: versions.js, versionmarks.js): text, or a whole figure,
+  // table or equation, in only some of the document's versions ("Paper", "Thesis"), by name; text
+  // without it is in every version
+  version: {
+    attrs: { names: { default: [] } },
+    parseDOM: [{ tag: "span[data-versions]", getAttrs: versionNames }, { tag: "div[data-versions]", getAttrs: versionNames }],
+    toDOM: (mark, inline) => [inline ? "span" : "div", { class: inline ? "in-version" : "in-version-block", "data-versions": JSON.stringify(mark.attrs.names) }, 0],
   },
   link: {
     attrs: { href: {}, title: { default: null } }, inclusive: false,
@@ -478,8 +491,8 @@ for (const name of ["insertion", "deletion"]) {
 const ordered = {};
 for (const name of ["leftout", "link", "insertion", "deletion", "modification"]) ordered[name] = withSuggestions[name];
 for (const [name, spec] of Object.entries(withSuggestions)) if (!(name in ordered)) ordered[name] = spec;
-// (inline code takes no other mark, but can be left out)
-ordered.code = { ...ordered.code, excludes: Object.keys(ordered).filter((n) => n !== "leftout").join(" ") };
+// (inline code takes no other mark, but can be left out, or be in some versions only)
+ordered.code = { ...ordered.code, excludes: Object.keys(ordered).filter((n) => n !== "leftout" && n !== "version").join(" ") };
 
 export const schema = new Schema({ nodes, marks: ordered });
 

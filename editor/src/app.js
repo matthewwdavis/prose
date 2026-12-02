@@ -99,6 +99,10 @@ import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
+// (versions of the document, each in its own journal: versions.js; the pages from the version shown)
+import * as versions from "./versions.js";
+import { printedDoc } from "./leaveout.js";
+import { shownVersion } from "./versionmarks.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
@@ -579,6 +583,8 @@ export class App {
         titleCountPlugin(() => this.countLimits()),
         // (text left out, Format ▸ Leave Out: a % in the margin beside it: leaveout.js)
         leaveOutPlugin(),
+        // (text in some versions only: the versions' names in the margin, greyed outside the one shown: versions.js)
+        versions.versionsPlugin(),
       ],
     });
   }
@@ -1003,6 +1009,7 @@ export class App {
       citationSources: () => this.citationSources(), preferences: () => this.citationSources(),
     };
     if (name.startsWith("open:")) return this.openPath(name.slice(5));
+    if (name.startsWith("version:")) return versions.runVersion(this, name.slice(8));   // (View ▸ Version, Format ▸ Version: versions.js)
     const fn = actions[name];
     if (fn) return fn();
     console.warn("unknown command", name);
@@ -1445,7 +1452,10 @@ export class App {
       // (a General document's theme: its look, and the fonts it chose, in styles)
       docTheme: settings.docTheme || null, look: settings.look || null,
       // (Word copies with the author details for co-authors to fill in: Export as Word's choice)
-      coauthorDetails: settings.coauthorDetails === true };
+      coauthorDetails: settings.coauthorDetails === true,
+      // (its versions, each with its journal, and the one shown: versions.js)
+      versions: settings.versions || null };
+    versions.loadVersions(this);
     if (this.settings.journalWanted) {   // (fetched from the library now, else a bar says it will be)
       const want = this.settings.journalWanted, forDoc = this.docId;
       setTimeout(() => { if (this.docId === forDoc && this.settings.journalWanted === want) documentJournal(this, want, this.settings.journalVersion); }, 0);
@@ -2276,7 +2286,9 @@ export class App {
     this.rendering = true;
     this.setStatus("render", "Updating pages…");
     const state = this.view.state;
-    const { pandoc, blocks } = docToPandoc(state.doc, this.meta, this.pandocOpts(state.doc, { markers: true }));
+    // (the version shown: what's in the others only left off, its positions the document's: versionmarks.js)
+    const printed = printedDoc(state.doc);
+    const { pandoc, blocks } = docToPandoc(printed, this.meta, this.pandocOpts(printed, { markers: true }));
     const positions = new Map(blocks.map((b) => [b.id, b.positions]));
     const maps = [];
     this.inflightMaps = maps;
@@ -2942,7 +2954,8 @@ export class App {
     }));
   }
 
-  setJournal(key) {
+  // (view: a version shown in its journal, versions.js: not a change to the document, nor the journal new ones start in)
+  setJournal(key, { view = false } = {}) {
     if (!this.info.journals[key] || key === this.settings.journal) return;
     this.settings.journal = key;
     this.settings.journalName = this.info.journals[key].user || this.info.journals[key].library ? this.info.journals[key].name : undefined;   // (said where it's missing)
@@ -2953,12 +2966,13 @@ export class App {
     this.applyGeometry();
     labels.refresh(computeNumbers(this.view.state.doc));
     this.refreshNumbers();
-    this.markDirty();
+    if (!view) this.markDirty();
     this.scheduleRender(0);
     this.refreshUI();
     authorBlocks.refresh();
     this.refreshBibliography(true);
     this.refreshCitationTexts(true);
+    if (view) return;
     call("prefs_set", { last_journal: key }).then((p) => { this.prefs = p; }).catch(() => {});
     this.flash(`Journal: ${this.journal().name}`);
   }
@@ -7039,6 +7053,8 @@ export class App {
   }
 
   async exportAs(kind, path = null, opts = {}) {
+    // (a document with versions: which one, made in its journal: versions.js)
+    if (opts.version === undefined && versions.hasVersions(this)) return versions.exportInVersion(this, kind, path, opts);
     // (what's left out isn't exported, nor numbered, cited or counted there: leaveout.js)
     const doc = withoutLeftOut(this.view.state.doc).doc;
     // (a Word copy: the author details for co-authors, if asked for)
@@ -7127,7 +7143,7 @@ export class App {
   }
 
   // (File ▸ Submission Package…: its dialog, the versions of the document and the plan, packagedialog.js)
-  submissionPackage() { return submissionPackage(this); }
+  submissionPackage() { return versions.packageInVersion(this, () => submissionPackage(this)); }   // (which version first: versions.js)
 
   exportPanel(kind, job) {
     const what = { pdf: "PDF", docx: "Word document", latex: "LaTeX package", package: "submission package", languagetool: "LanguageTool", wordnet: "thesaurus" }[kind];
@@ -7411,7 +7427,7 @@ export class App {
   }
 
   // (what the status bar's count was made for: counted again when it changes)
-  countKey() { return `${this.prefs.wordCountCitations}|${this.settings.journal}|${this.settings.countMethods ?? ""}`; }
+  countKey() { return `${this.prefs.wordCountCitations}|${this.settings.journal}|${this.settings.countMethods ?? ""}|${shownVersion() ?? ""}`; }
 
   wordCount(doc) {
     let words = 0;
@@ -7493,6 +7509,7 @@ export class App {
     }
     const on = isSuggestChangesEnabled(st);
     parts.push(`<button class="status-track ${on ? "on" : ""}" title="Track Changes (${keyLabel("⇧⌘E")})" data-tip-name="Track Changes" data-tip-desc="Turn it ${on ? "off" : "on"}">Track Changes: ${on ? "On" : "Off"}</button>`);
+    parts.push(versions.statusButton(this));   // (the version shown, for a document with versions: versions.js)
     parts.push(`<button class="status-journal" title="Change the journal (Format ▸ Journal…)" data-tip-name="Journal">${esc(this.journal().name)}</button>`);
     // (whose font the text is in: the journal's or his own; a click opens Font for Whole Document)
     const fu = fontInUse(this.journal(), this.settings);
@@ -7514,6 +7531,7 @@ export class App {
       this.el.status.querySelector(".status-journal").onclick = () => this.run("journal");
       this.el.status.querySelector(".status-font").onclick = () => this.run("wholeFont");
       this.el.status.querySelector(".status-words").onclick = () => this.run("wordCount");
+      versions.bindStatus(this, this.el.status);
     }
     // (the pane's page: in Pages Beside the cursor's, or the text's top after scrolling, beside.js; a
     // followed reference's page kept while its place is marked there and the cursor stays: panes.js holding)
@@ -7838,6 +7856,7 @@ export class App {
         { title: "Print Layout", action: "viewPrint", check: this.layoutNow() === "print" }, "-",
         { title: "Typeset Pages", action: "togglePages", check: this.typesetPagesShown() }, { title: "Navigation Pane", action: "toggleNav", check: !!v.navigation },
         { title: "Comments", action: "toggleComments", check: !!v.comments }, { title: "References Pane", action: "refsPane", check: !!this.refPane && this.refPane.visible },
+        versions.viewMenu(this),   // (Version: all, or one: versions.js)
         { title: "Citations While Writing", items: [{ title: "As the Journal Prints Them", action: "citeViewJournal", check: this.prefs.citeView !== "author-year" },
           { title: "Author–Year", action: "citeViewAuthorYear", check: this.prefs.citeView === "author-year" }] },
         { title: "Appearance", items: [{ title: "Light", action: "themeLight", check: this.prefs.theme === "light" }, { title: "Dark", action: "themeDark", check: this.prefs.theme === "dark" },
@@ -7875,7 +7894,8 @@ export class App {
         { title: "Font Color", items: [{ title: "Automatic", action: "autoColor" }, "-", ...FONT_COLORS.map(([hex, label]) => ({ title: label, action: `color_${hex}` }))] },
         { title: "Clear Formatting", action: "clearFormatting" }, { title: "Font for Whole Document…", action: "wholeFont" }, "-",
         // (text kept but not printed or counted: leaveout.js)
-        { title: "Leave Out", action: "leaveOut", keys: "⌘/" }, { title: "Put Back In", action: "putBackIn" }, "-",
+        { title: "Leave Out", action: "leaveOut", keys: "⌘/" }, { title: "Put Back In", action: "putBackIn" },
+        versions.formatMenu(this), "-",   // (in which versions: versions.js)
         { title: "Normal", action: "styleNormal", keys: "⇧⌘N" }, { title: "Title", action: "styleTitle" },
         { title: "Heading 1", action: "styleH1", keys: "⌥⌘1" }, { title: "Heading 2", action: "styleH2", keys: "⌥⌘2" }, { title: "Heading 3", action: "styleH3", keys: "⌥⌘3" },
         { title: "Quote", action: "styleQuote" }, "-",
@@ -7977,6 +7997,7 @@ export class App {
       ...Object.fromEntries(Object.keys(MARK_COLOURS).map((k) => [`commentColour_${k}`, markKey(this.prefs.commentColour, COMMENT_DEFAULT) === k])),
       ...Object.fromEntries(Object.keys(MARK_COLOURS).map((k) => [`findColour_${k}`, markKey(this.prefs.findColour, FIND_DEFAULT) === k])),
       citeViewJournal: this.prefs.citeView !== "author-year", citeViewAuthorYear: this.prefs.citeView === "author-year",
+      ...versions.menuChecks(this),   // (View ▸ Version: versions.js)
       toggleGrammarLive: !!this.grammar && this.grammar.prefs().live, grammarPane: !!this.grammarPane && this.grammarPane.visible, toggleSpelling: this.prefs.spelling !== false, toggleCompletion: this.prefs.completion !== false,
       insertToc: cmd.hasToc(this.view.state, "contents"), insertListFigures: cmd.hasToc(this.view.state, "figures"), insertListTables: cmd.hasToc(this.view.state, "tables"),
     };

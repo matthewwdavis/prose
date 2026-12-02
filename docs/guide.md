@@ -1239,6 +1239,31 @@ Track Changes on doesn't flip tabs.
   - With Track Changes on, words you leave out are tracked as other formatting is: shown deleted
     and inserted again, for a co-author to accept or reject. A whole figure, table or equation is
     left out directly (Undo puts it back).
+- **Versions** (Format ▸ Version, View ▸ Version, the status bar's Version button): one document
+  that prints as several, such as a paper and a thesis chapter, each in its own journal or
+  template.
+  - **Format ▸ Version ▸ Versions…** names them and gives each its journal (Paper in New
+    Phytologist, Thesis in a dissertation template); the first time it offers Paper and Thesis.
+    Text you don't put in a version is in every version.
+  - **Format ▸ Version ▸ Only in Thesis** (or right-click ▸ Version) puts the paragraph the cursor
+    is in, or exactly what's selected, or a whole figure, table or equation, in that version only.
+    **In Every Version** takes it back out of the version; **In No Version** is Leave Out. With
+    three versions or more, **In Some Versions…** ticks several.
+  - Text in some versions only has a faint tint, with the versions' names in the margin beside it.
+  - **Show a version** with the status bar's Version button or **View ▸ Version**: the text that
+    isn't in it turns light grey (as left-out text does), takes no number and isn't counted, and
+    the pages beside switch to that version's journal. This is only a view: nothing in your text
+    changes and the document isn't marked as changed. **All Versions** shows everything again.
+  - With a version shown, **Format ▸ Journal…** changes that version's journal, with the usual list
+    of changes to apply (house style, legends, panel labels). Just showing a version never makes
+    those changes.
+  - **Export as PDF, Word or LaTeX** and the **Submission Package** ask which version to make,
+    starting with the one shown, and make it from that version's text in its journal. Print
+    Preview, Check for Submission, the Submission Form and Send to Google Docs follow the version
+    shown.
+  - Renaming a version in Versions… renames it on its text too; deleting one leaves out the text
+    that was only in it (kept, in grey, so nothing is lost). Copy and paste within prose keeps
+    which versions text is in.
 - **Alignment** (Home ▸ Paragraph, ⌘L ⌘E ⌘R ⌘J): a paragraph left, centred, right or justified
   (in a figure legend ⌘L puts in the next panel label instead: see Panel labels in legends).
   Text is justified throughout unless Layout ▸ Justify Text is off (then left-aligned). The pages,

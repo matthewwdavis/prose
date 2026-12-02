@@ -32,6 +32,8 @@ import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
 import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
+import * as versionsUI from "./versions.js";
+import { shownVersion } from "./versionmarks.js";
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -801,6 +803,32 @@ export async function scene(app, which) {
       span.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 6 }));
       await new Promise((r) => setTimeout(r, 300));
     }
+  } else if (which.startsWith("versions")) {
+    // Versions (versions.js): Paper in New Phytologist, Thesis in UC Davis's dissertation; words, a
+    // paragraph and a figure only in the thesis, a sentence only in the paper. versions: all shown;
+    // -paper: the paper shown; -thesis-beside: the thesis, its pages beside; -status: the status bar's menu
+    await app.setTheme({ theme: which === "versions-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    await app.setView({ layout: which.endsWith("beside") ? "beside" : "print", pagesHidden: false, comments: false, navigation: false });
+    app.setJournal("new_phytologist");
+    const t = (x, marks) => schema.text(x, marks), only = (n) => [schema.marks.version.create({ names: [n] })];
+    const info = await call("selftest_figure", app.docId);
+    const fig = N.figure.create({ id: "fig-v", asset: info.asset, width: info.width, height: info.height, cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true },
+      N.figcaption.create(null, t("Shoots on each tree, counted in spring and in autumn.")));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses in sunflower")),
+      N.heading.create({ level: 1 }, t("Results")),
+      N.paragraph.create(null, [t("Etiolated trees grow many more shoots than their neighbours"), t(", as the first chapter showed,", only("Thesis")), t(" and the shoots branch at almost every node of the older wood.")]),
+      N.paragraph.create(null, t("The longer story: the shoots were counted twice, in spring and in autumn, and the two counts agreed within a few per cent on every tree.", only("Thesis"))),
+      N.paragraph.create(null, t("In short, the trees branch more in shade.", only("Paper"))),
+      fig.mark(only("Thesis")),
+      N.paragraph.create(null, t("Roots spread wide in sandy soil, as in healthy trees."))]));
+    app.settings.versions = { list: [{ name: "Paper", journal: "new_phytologist" }, { name: "Thesis", journal: "ucdavis_dissertation" }], shown: null, all: "new_phytologist" };
+    versionsUI.loadVersions(app);
+    if (which === "versions-paper" || which === "versions-status") versionsUI.showVersion(app, "Paper", { quiet: true });
+    if (which === "versions-thesis-beside") versionsUI.showVersion(app, "Thesis", { quiet: true });
+    app.ribbon.select("home");
+    await new Promise((r) => setTimeout(r, 900));
+    app.scroller.scrollTop = 0;
+    if (which === "versions-status") { document.querySelector(".status-version")?.click(); await new Promise((r) => setTimeout(r, 300)); }
   } else if (which === "comment-box" || which === "comment-box-wrap") {
     // A comment's reply box being typed in: two typos (does the Mac underline them there?) and the
     // grey rest of a word (boxcomplete.js); -wrap: the grey runs past the box's edge onto the next line
@@ -5425,6 +5453,100 @@ export async function runSelfTest(app) {
     } finally {
       await call("selftest_clipboard", "restore");
     }
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("Versions: Versions… makes Paper (New Phytologist) and Thesis (UC Davis dissertation); a paragraph put only in Thesis has its name in the margin; showing Paper from the status bar greys it, drops the word count by its words and puts the pages in New Phytologist's journal without changing the text or asking the journal-switch list; Export as PDF asks which version (Paper first) and prints only that version's text, back to Paper after; In No Version leaves out", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    app.setJournal("nature");
+    const p = (text) => N.paragraph.create(null, schema.text(text));
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.heading.create({ level: 1 }, schema.text("Introduction")),
+      p("Roots spread wide in sandy soil."), p("Quokkas nibble the seedlings at dusk."), p("Leaves fall early in the orchard.")]));
+    const r = {};
+    const dialogWith = async (sel) => { for (let i = 0; i < 100; i++) { const d = document.querySelector(`dialog[open] ${sel}`); if (d) return d.closest("dialog"); await wait(50); } return null; };
+    // Versions…: two to start with, each given its journal
+    const managing = app.run("version:manage");
+    const dlg = await dialogWith(".versions-dialog");
+    const rows = dlg ? [...dlg.querySelectorAll(".version-edit")] : [];
+    r.starters = rows.map((x) => x.querySelector("input").value).join(",") === "Paper,Thesis" || rows.map((x) => x.querySelector("input").value).join(",");
+    if (rows.length === 2) { rows[0].querySelector("select").value = "new_phytologist"; rows[1].querySelector("select").value = "ucdavis_dissertation"; }
+    dlg?.querySelector(".dialog-buttons button.primary").click();
+    await managing;
+    r.made = JSON.stringify(app.settings.versions) === JSON.stringify({ list: [{ name: "Paper", journal: "new_phytologist" }, { name: "Thesis", journal: "ucdavis_dissertation" }], shown: null, all: "nature" })
+      || JSON.stringify(app.settings.versions);
+    // Format ▸ Version ▸ Only in Thesis, the cursor in the paragraph
+    let at = null;
+    v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.startsWith("Quokkas")) at = pos + 3; return at === null; });
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+    app.run("version:only:Thesis");
+    await wait(200);
+    const para = () => [...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Quokkas"));
+    const tag = para()?.querySelector(".version-tag");
+    const span = para()?.querySelector(".in-version");
+    r.tag = !!tag && tag.textContent === "Thesis" && !!span && tag.getBoundingClientRect().right <= span.getBoundingClientRect().left + 1;
+    app.updateStatus();
+    await wait(1100);
+    const section = () => Number((/^Introduction: ([\d,]+) words/.exec(document.querySelector(".status-words").textContent) || [, "-1"])[1].replace(/,/g, ""));
+    const words = section();
+    // The status bar's Version button ▸ Paper: a view (the same text, not marked as changed, no list of journal changes)
+    const before = v.state.doc;
+    app.dirty = false;
+    const button = document.querySelector(".status-version");
+    r.button = !!button && button.textContent === "All Versions";
+    button?.click();
+    await wait(200);
+    const item = [...document.querySelectorAll(".context-menu .cm-item")].find((b) => b.textContent.includes("Paper (New Phytologist)"));
+    r.menu = !!item;
+    item?.click();
+    await wait(600);
+    r.shown = shownVersion() === "Paper" && app.settings.journal === "new_phytologist" && document.querySelector(".status-version")?.textContent === "Version: Paper"
+      && document.querySelector(".status-journal")?.textContent === app.info.journals.new_phytologist.name;
+    r.view = v.state.doc === before && !app.dirty && !document.querySelector("dialog[open]");
+    const out = para()?.querySelector(".version-out");
+    const plain = [...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Roots"));
+    r.grey = !!out && getComputedStyle(out).color !== getComputedStyle(plain).color;
+    app.updateStatus();
+    await wait(1100);
+    r.count = section() === words - 6 || `${words} → ${section()}`;
+    // Export as PDF: which version? (Paper first); then Thesis, in its journal, and back to Paper
+    const dir = await call("selftest_dir");
+    const exportIn = async (name, file) => {
+      const exporting = app.exportAs("pdf", `${dir}/${file}`);
+      const ask = await dialogWith(".version-choice");
+      const preset = ask?.querySelector("input:checked")?.value;
+      const radio = ask ? [...ask.querySelectorAll("input[name=version]")].find((x) => x.value === name) : null;
+      if (radio) radio.checked = true;
+      ask?.querySelector(".dialog-buttons button.primary").click();
+      let during = null;
+      for (let i = 0; i < 900; i++) {
+        const pnl = document.querySelector("dialog.export-panel");
+        if (pnl && during === null) during = `${shownVersion()}|${app.settings.journal}`;
+        if (pnl && (pnl.classList.contains("done") || pnl.classList.contains("failed"))) { pnl.querySelector(".export-ok")?.click(); break; }
+        await wait(50);
+      }
+      await exporting;
+      return { preset, during, text: (await call("selftest_pdf_text", `${dir}/${file}`)).replace(/\s+/g, " ") };
+    };
+    const paper = await exportIn("Paper", "versions-paper.pdf");
+    r.asked = paper.preset === "Paper" || paper.preset;
+    r.paperPdf = (/Roots spread wide/.test(paper.text) && !/Quokka/.test(paper.text)) || paper.text.slice(0, 200);
+    const thesis = await exportIn("Thesis", "versions-thesis.pdf");
+    r.thesisPdf = (/Quokkas nibble/.test(thesis.text) && /Roots spread wide/.test(thesis.text)) || thesis.text.slice(0, 200);
+    r.inItsJournal = thesis.during === "Thesis|ucdavis_dissertation" || thesis.during;
+    r.back = shownVersion() === "Paper" && app.settings.journal === "new_phytologist" && v.state.doc === before;
+    // In No Version: Leave Out's mark
+    v.state.doc.descendants((n, pos) => { if (n.isText && n.text.startsWith("Leaves")) at = pos + 2; return true; });
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+    app.run("version:none");
+    await wait(100);
+    r.none = !![...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Leaves"))?.querySelector(".leftout");
+    // View ▸ Version ▸ All Versions: back in the document's journal
+    app.run("version:show:");
+    await wait(300);
+    r.all = shownVersion() === null && app.settings.journal === "nature" && !v.dom.querySelector(".version-out");
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });

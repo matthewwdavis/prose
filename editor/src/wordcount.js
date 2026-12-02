@@ -27,6 +27,7 @@ import { isBackMatter } from "./headings.js";
 import { sectionMarks } from "./structure.js";
 import { computeNumbers, numberingStyle, xrefLabel } from "./numbering.js";
 import { allLeftOut, leftOut } from "./leaveout.js";
+import { viewOf } from "./versionmarks.js";
 
 // What isn't counted: text a tracked change deleted, and what's left out (Format ▸ Leave Out:
 // leaveout.js), a paragraph all left out included
@@ -149,7 +150,8 @@ function textOf(node, cite = null, nums = null) {
 // stretch before the first heading, then one per heading at its top level: sectionCounts), and
 // items, each figure's legend and each table's caption words by id (the Supplementary
 // Information's too), for the status bar's count of the part the cursor is in
-export function countParts(doc, meta = {}, rules = {}, how = {}) {
+export function countParts(source, meta = {}, rules = {}, how = {}) {
+  const doc = viewOf(source);   // (the version shown: what's in other versions only isn't counted, versionmarks.js)
   const cite = how.citations ? (how.citeText || (() => "1")) : null;
   const nums = how.nums || computeNumbers(doc);
   const wc = (text) => words(cite ? text : withoutTypedCitations(text));
@@ -347,7 +349,8 @@ export function countRange(doc, ranges, how = {}) {
 
 // The same, with the selection's characters (as its parts' are counted: each paragraph's part on
 // its own): {words, chars: {spaces, nospaces}}
-export function countRangeFull(doc, ranges, how = {}) {
+export function countRangeFull(source, ranges, how = {}) {
+  const doc = viewOf(source);   // (the version shown, as countParts)
   const cite = how.citations ? (how.citeText || (() => "1")) : null;
   const nums = how.nums || computeNumbers(doc);
   let total = 0;

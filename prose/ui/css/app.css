@@ -176,6 +176,7 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 #menubar .menubar-top { border: 0; background: none; padding: 3px 9px; border-radius: 4px; font: 12.5px var(--ui); color: var(--ink); cursor: default; }
 #menubar .menubar-top:hover, #menubar .menubar-top:focus { background: var(--overlay-hover); outline: none; }
 .context-menu .cm-tick { display: inline-block; width: 1.1em; color: var(--accent); }
+.context-menu .cm-tick + span { flex: 1; margin-left: -18px; text-align: left; }   /* (a ticked item's name just right of its tick, not pushed apart from it) */
 
 /* 1. Ribbon */
 #ribbon { background: var(--chrome); border-bottom: 1px solid var(--line-color); user-select: none; }
@@ -541,6 +542,25 @@ body.layout-beside .leftout-pct { left: calc(32px - 1.6em); }
 .ProseMirror .leftout-block::before { content: "%"; position: absolute; left: -1.6em; top: 0; font-style: normal; font-weight: normal; color: var(--ink-3); user-select: none; -webkit-user-select: none; pointer-events: none; }
 .ProseMirror ol > li.leftout-item { list-style-type: none; }
 .ProseMirror li.leftout-item::marker { color: var(--ink-faint); }
+
+/* Versions (View ▸ Version, Format ▸ Version: versions.js): text in some versions only has a faint
+   tint, and the versions' names sit in the page's margin beside its paragraph (left of Leave Out's
+   %); outside the version shown it's greyed as left-out text is, a figure, table or equation faded */
+.ProseMirror .in-version { background-color: var(--accent-faint); border-radius: 2px; }
+.ProseMirror .version-out, .ProseMirror .version-out * { color: var(--ink-faint) !important; }
+.ProseMirror .version-out :is(.math-inline, img, mark.hl) { opacity: .55; }
+.ProseMirror .version-out .footnote::after { counter-increment: none; content: "*"; }
+.ProseMirror .version-out-block { opacity: .45; }
+.version-tag { position: absolute; left: calc(var(--ml, 25mm) - 30px); transform: translateX(-100%); max-width: calc(var(--ml, 25mm) - 36px); box-sizing: border-box;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .3em; padding: 0 4px; border: 1px solid var(--accent-line); border-radius: 3px;
+  background: var(--accent-faint); color: var(--accent-ink); font: 500 9px/14px var(--ui); font-style: normal; text-indent: 0; letter-spacing: .02em;
+  user-select: none; -webkit-user-select: none; pointer-events: none; }
+/* (beside the pages: its right end 11px into the column's narrow margin, left of the %, the name
+   reaching into the room left of the column, --beside-ml: beside.js placeColumn) */
+body.layout-beside .version-tag { left: 11px; max-width: min(96px, calc(var(--beside-ml, 0px) + 33px)); padding: 0 3px; }
+.ProseMirror :is(h2, h3, h4):has(> .version-tag) { position: relative; }
+.ProseMirror :is(pre.code-box, .table-figure.linked, h2, h3, h4) .version-tag { left: -30px; }
+.ProseMirror :is(td, th) .version-tag { left: -4px; }
 .comment-card { position: absolute; left: 0; width: 100%; background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px; padding: 8px 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); font-size: 12.5px; transition: top .12s; }
 /* (the active card, level with its words: a thick yellow edge, over any card it overlaps) */
 .comment-card.active { border-color: var(--comment-line); box-shadow: inset 4px 0 0 var(--comment-line), 0 2px 10px rgba(0, 0, 0, .12); z-index: 2; }
