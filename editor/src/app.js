@@ -98,6 +98,7 @@ import { authorBlockPlugin, authorBlocks, authorsInText, findBlock, blockStyle, 
 import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
+import { commandSearch, installSearchKey, MENU_ITEM as SEARCH_MENU_ITEM } from "./commandsearch.js";   // (⇧⌘P: labapp's web/cmdsearch.js, shared with mosaic)
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
@@ -429,6 +430,7 @@ export class App {
     // (a button's name, shortcut and what it does when the pointer rests on it: labapp's web/tips.js,
     // its look in tips.css; Settings ▸ Buttons)
     this.tips = installTips(document, { enabled: () => !this.prefs || this.prefs.buttonTips !== false, keys: keyLabel });
+    installSearchKey(this);   // (command search, ⇧⌘P: commandsearch.js)
     this.ribbon = new Ribbon(this.el.ribbon, this.ribbonTabs(), {
       compact: () => this.prefs.ribbonCompact !== false,   // (View ▸ Compact Ribbon, the default)
       menu: (items, x, y) => this.contextMenu.show(items, x, y),
@@ -997,6 +999,7 @@ export class App {
       statements: () => resubmit.statementsDialog(this), writeStatements: () => resubmit.writeStatementsNow(this),
       submissionForm: () => resubmit.submissionForm(this), compareJournals: () => resubmit.compareJournalsDialog(this),
       coauthorEmails: () => coauthorEmails(this),
+      commandSearch: () => commandSearch(this, (p) => call("prefs_set", p)),
       moveItems: () => resubmit.moveItems(this), figureFit: () => resubmit.figureFit(this),
       docInfo: () => this.documentInfo(), toggleSubmission: () => this.toggleSubmission(), journal: () => this.switchJournal(),
       findJournal: () => findJournal(this).then((k) => k && this.changeJournal(k)),
@@ -7919,7 +7922,7 @@ export class App {
         { title: "Submission Package…", action: "submissionPackage" }, { title: "Submission Form…", action: "submissionForm" }, "-",
         { title: "Compare Journals…", action: "compareJournals" }, { title: "Main Text or Supplement…", action: "moveItems" }, { title: "Figure Sizes…", action: "figureFit" }] },
       { title: "Window", window: true, items: [] },
-      { title: "Help", help: true, items: [{ title: "Sample Document", action: "sampleDocument" }, { title: "Citation Sources…", action: "citationSources" }, "-", { title: "Cite prose…", action: "citeProse" }, { title: "Report a Problem…", action: "reportProblem" },
+      { title: "Help", help: true, items: [SEARCH_MENU_ITEM, "-", { title: "Sample Document", action: "sampleDocument" }, { title: "Citation Sources…", action: "citationSources" }, "-", { title: "Cite prose…", action: "citeProse" }, { title: "Report a Problem…", action: "reportProblem" },
         // (on a Mac it's in the prose menu, after About: prose/app/macmenu.py)
         ...(IS_MAC ? [] : ["-", { title: "Check for Updates…", action: "checkForUpdates" }])] },
     ];

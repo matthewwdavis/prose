@@ -715,6 +715,20 @@ export async function scene(app, which) {
       { given: "Ann", family: "Smith", email: "asmith@example.ac.uk" }] };
     app.run("coauthorEmails");   // (left open for the picture)
     await new Promise((r) => setTimeout(r, 300));
+  } else if (which === "command-search" || which === "command-search-dark" || which === "command-search-recent") {
+    // Help ▸ Search Commands… (⇧⌘P: commandsearch.js, labapp's cmdsearch.js): "chan" typed, or
+    // (-recent) nothing typed, with three commands used lately on top; -dark in the dark theme
+    document.querySelector("dialog.labapp-cmdsearch")?._cmdsearch?.close();   // (the last scene's)
+    await app.setTheme({ theme: which.endsWith("-dark") ? "dark" : "light", pageWhite: false, accent: "blue" });
+    await app.sampleDocument();
+    app.prefs.recentCommands = ["trackToggle", "exportPdf", "wordCount"];
+    app.run("commandSearch");
+    await new Promise((r) => setTimeout(r, 100));
+    const input = document.querySelector("dialog.labapp-cmdsearch input");
+    if (input && which !== "command-search-recent") {
+      input.value = "chan";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "n" }));
+    }
   } else if (which === "menubar") {
     // The menus as Windows and Linux have them: a bar in the window, File open
     await app.sampleDocument();
@@ -4416,6 +4430,86 @@ export async function runSelfTest(app) {
     await opening;
     const r = { where, said };
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, dlg: dlg && dlg.textContent });
+  });
+
+  await check("Help ▸ Search Commands… (⇧⌘P; labapp's command search, shared with mosaic; Matthew, 2 Dec 2026): every command in the menus, each with its shortcut and menu, in prose's colours; a few letters find one, letters starting its words or in order too (tc: Track Changes; expdf: Export as PDF…), a menu's name too; ↓ ↑ choose, Return runs it with the keys back in the page; the ones used lately on top next time; Escape closes it; not over another dialog; ⌘/ stays Leave Out", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const r = {};
+    const box = () => document.querySelector("dialog.labapp-cmdsearch[open]");
+    const input = () => box()?.querySelector(".labapp-cmdsearch-input");
+    const type = (q) => { input().value = q; input().dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: q.slice(-1) })); };
+    const press = (key) => input()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    const rows = () => [...(box()?.querySelectorAll(".labapp-cmdsearch-item") || [])];
+    const part = (li, what) => li?.querySelector(`.labapp-cmdsearch-${what}`)?.textContent || "";
+    const lit = () => part(box()?.querySelector('.labapp-cmdsearch-item[aria-selected="true"]'), "name");
+    // ⇧⌘P: a real key press on a Mac (through WebKit as AppKit hands it), else as the page gets it
+    v.focus();
+    const real = IS_MAC && (await realKeys([["cmd", true], ["shift", true], ["key", "P"], ["shift", false], ["cmd", false]]));
+    if (!real) v.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "P", shiftKey: true, metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 40 && !box(); i++) await wait(25);
+    r.opens = !!box() && document.activeElement === input() && !!box().closest("[data-no-symbols]");
+    // Every command in the menus, once (not Search Commands… itself)
+    const actions = new Set();
+    const walk = (items) => { for (const it of items || []) if (it && typeof it === "object" && !it.recent && !it.window) { if (it.items) walk(it.items); else if (it.action && it.enabled !== false) actions.add(it.action); } };
+    for (const m of app.menuSpec()) if (!m.window) walk(m.items);
+    actions.delete("commandSearch");
+    r.all = rows().length === actions.size && actions.size > 150;
+    // (in prose's colours and font)
+    const like = document.createElement("div");
+    like.style.cssText = "position:fixed;left:-99px;background:var(--surface);color:var(--ink);font-family:var(--ui)";
+    document.body.append(like);
+    const cs = getComputedStyle(box()), ls = getComputedStyle(like);
+    r.colours = cs.backgroundColor === ls.backgroundColor && cs.color === ls.color && cs.fontFamily === ls.fontFamily;
+    like.remove();
+    type("export pdf");
+    r.shortcut = part(rows()[0], "name") === "Export as PDF…" && part(rows()[0], "keys") === keyLabel("⌘P") && part(rows()[0], "path") === "File"
+      && !!rows()[0].querySelector("mark");
+    type("tc");
+    const tc = rows().slice(0, 3).map((li) => part(li, "name"));
+    type("expdf");
+    r.fuzzy = tc.includes("Track Changes") && part(rows()[0], "name") === "Export as PDF…";
+    type("appearance dark");
+    r.menuWords = part(rows()[0], "name") === "Dark" && part(rows()[0], "path") === "View ▸ Appearance";
+    type("leave out");
+    r.leaveOut = part(rows()[0], "name") === "Leave Out" && part(rows()[0], "keys") === keyLabel("⌘/");
+    type("zzqqxx");
+    r.none = rows().length === 0 && box().querySelector(".labapp-cmdsearch-empty")?.textContent === "No command matches";
+    // ↓ ↑ choose, Return runs (Zoom In), the keys back in the page
+    const zoomWas = app.zoomNow();
+    app.zoomTo(1);
+    type("zoom");
+    const first = lit();
+    press("ArrowDown");
+    const second = lit();
+    press("ArrowDown");
+    const third = lit();
+    press("ArrowUp");
+    r.choose = first === "Zoom…" && second === "Zoom In" && third === "Zoom Out" && lit() === "Zoom In";
+    press("Enter");
+    await wait(150);
+    r.ran = !box() && app.zoomNow() > 1 && v.hasFocus();
+    r.kept = (app.prefs.recentCommands || [])[0] === "zoomIn";
+    app.zoomTo(zoomWas);   // (as it was, for the checks after)
+    // Next time: the ones used lately on top; Escape closes it, the keys back in the page
+    app.run("commandSearch");
+    const heads = [...(box()?.querySelectorAll(".labapp-cmdsearch-head") || [])].map((h) => h.textContent);
+    r.recent = heads[0] === "Recently used" && part(rows()[0], "name") === "Zoom In";
+    press("Escape");
+    await wait(50);
+    r.escape = !box() && !document.querySelector("dialog.labapp-cmdsearch") && v.hasFocus();
+    // In the Help menu with its shortcut; not over another dialog
+    const help = app.menuSpec().find((m) => m.title === "Help").items[0];
+    r.menu = help?.title === "Search Commands…" && help.keys === "⇧⌘P";
+    const other = document.createElement("dialog");
+    document.body.append(other);
+    other.showModal();
+    app.run("commandSearch");
+    r.notOver = !box();
+    other.close();
+    other.remove();
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, real, rows: rows().length, actions: actions.size, tc, first, second, third, heads, fg: [cs.color, ls.color], bg: [cs.backgroundColor, ls.backgroundColor] });
   });
 
   await check("Statements entered once go under the journal's headings; the Submission Form lists what to copy; journals are compared; items move to the supplement; figure sizes are listed", async () => {

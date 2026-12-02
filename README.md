@@ -57,6 +57,10 @@
 - **Everything a writer expects.** A ribbon that follows what you select, Track Changes and comments, Find and
   Replace, styles, tables, equations, a thesaurus, and grammar and spelling checks. Paste from Word
   and Google Docs, and copy back into Word.
+- **Every command a few letters away.** ⇧⌘P (Ctrl+Shift+P on Windows and Linux, or Help ▸ Search
+  Commands…) opens command search: type a few letters, such as "track" or just "tc" for Track
+  Changes, and Return runs the command. Each one shows its keyboard shortcut and the menu it's in,
+  and the ones you used last are at the top. mosaic has the same, on the same keys.
 - **Leave Out without deleting.** ⌘/ (Format ▸ Leave Out) leaves out the paragraph you're in, or
   exactly what you've selected, a whole figure or table included. It stays in your document, light
   grey with a % in the margin, but it isn't printed, exported, counted or numbered, and a reference

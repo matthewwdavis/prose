@@ -182,6 +182,17 @@ second and a callout shows its name, its keyboard shortcut and what it does;
 move straight on to the next button and its callout shows at once. A click, a key or scrolling
 takes it away. Settings ▸ Buttons turns the callouts off (the buttons' plain tooltips come back).
 
+**Command search (⇧⌘P; Ctrl+Shift+P on Windows and Linux; or Help ▸ Search Commands…)** finds any
+command in the menus by a few letters of its name. Type "word count", "dark" or "export pdf" and
+press Return to run the first one, or choose another with ↑ and ↓ (a click runs one too). The
+letters don't have to be whole words: "tc" finds Track Changes and "expdf" Export as PDF…, and the
+menu's name counts, so "appearance dark" finds View ▸ Appearance ▸ Dark. British and American
+spellings find each other (colour and color). Each command shows its keyboard shortcut and the menu
+it's in, a tick when it's on now, so it's also a way to learn the shortcuts. With nothing typed,
+the commands you used last are at the top, under **Recently used**, then every command, menu by
+menu. Escape closes it and puts you back where you were typing. Every command added to a menu is in
+it too. mosaic has the same command search on the same keys.
+
 | Tab | What's on it |
 |---|---|
 | Home | Bold, italic, underline, superscript, subscript; bullets and numbering; alignment and Leave Out; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
@@ -1822,6 +1833,7 @@ Updates says where things stand and when it last looked.
 
 | Keys | Does |
 |---|---|
+| ⇧⌘P | Command search: find any command by a few letters, Return runs it |
 | ⌘B ⌘I ⌘U | Bold, italic, underline |
 | ⇧⌘X | Strikethrough |
 | ⇧⌘+ / ⌘= | Superscript / subscript |
