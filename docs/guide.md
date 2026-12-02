@@ -1368,6 +1368,26 @@ Track Changes on doesn't flip tabs.
   with page numbers. Each export writes its own version: in the PDF, in LaTeX, and as
   Word's TOC fields. Each button stays lit while the document has one; click it again to take it
   out (⌘Z puts it back).
+- **An index** (Insert ▸ Index Entry, Insert ▸ Index; on the References tab, Mark Entry, with Index
+  behind its arrow):
+  - **Index Entry** (or right-click ▸ Index Entry… on selected words) puts the word you're in, or the
+    words you've selected, in the index. Type the **main entry** it's listed under (it starts as the
+    words themselves) and, if you like, a **sub-entry** listed under it ("hormones", then "abscisic
+    acid"). Choose **This use** or **Every use** of the words in the document (whole words, capitals
+    or not). The words get a faint dotted underline. Opened on words already in the index, the
+    dialog lists their entries, each with **Remove** (just here) and **Remove Every Use**. Marking
+    isn't a tracked change; ⌘Z takes it back.
+  - **Insert ▸ Index** puts the index where the cursor is (at the end, usually; a dissertation's
+    goes in its contents): each main entry in alphabetical order under its letter, with the pages
+    its words are on (three or more pages in a row as a range, 4–6), and its sub-entries under it.
+    Click an entry to go to its words. Click the button again to take the index out (⌘Z puts it back).
+  - On the pages and in the PDF it's in two columns, with the page numbers as printed. The LaTeX
+    export marks each entry with \index and puts \printindex where the index goes (the package's
+    PDF has it already sorted). The Word file marks each entry with Word's XE field and puts an INDEX
+    field where the index goes, filled in with the entries: Word adds the page numbers when it
+    updates the fields (it asks when the file opens; say Yes).
+  - Words you've left out (⌘/) make no entries, and a heading's entry is listed for the page the
+    heading is on.
 - **The references you cite** show as the journal lists them, in its style and numbering:
   - under the References heading (read-only there; the exports make their own list);
   - in the References pane (References ▸ Reference List, View ▸ References), where each entry shows

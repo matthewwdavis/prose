@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FILTER = os.path.join(HERE, "filters", "prose.lua")
 AFTER_CITEPROC = os.path.join(HERE, "filters", "after_citeproc.lua")   # (a supplement exported alone)
 LONGWORDS = os.path.join(HERE, "filters", "longwords.lua")   # (long words given places to break: last, after the references)
+INDEX = os.path.join(HERE, "filters", "index.lua")   # (Insert ▸ Index Entry and Index: just before prose.lua)
 TEMPLATES = os.path.join(HERE, "templates")
 
 
@@ -721,7 +722,7 @@ def json_to_typst(doc: dict, journal: str, variables: dict, refs_path: str | Non
     """Typst source for the pages on screen and for PDF (one template for every journal).
     numbering: headings numbered ("on") or not ("off"), as for the filter's prose-numbering."""
     doc = authors_once(with_columns(doc, journal), journal, title_block=True)
-    args =["-f", "json", "-t", "typst", f"--lua-filter={FILTER}", f"--template={typst_template(journal)}",
+    args =["-f", "json", "-t", "typst", f"--lua-filter={INDEX}", f"--lua-filter={FILTER}", f"--template={typst_template(journal)}",
             *journal_meta(journal), *thesis_args(journal), "-M", f"prose-numbering={numbering}"]
     if numbering == "on":
         args += ["-V", "numbered-headings=true"]
@@ -743,7 +744,7 @@ def json_to_docx(doc: dict, out: str, journal: str, refs_path: str | None = None
     numbered headings ("on") carry their numbers as text, as Word shows them."""
     from .journals import journal as get
     doc = authors_once(with_columns(doc, journal), journal)
-    args = ["-f", "json", "-t", "docx", f"--lua-filter={FILTER}", "-o", out, *journal_meta(journal), *thesis_args(journal),
+    args = ["-f", "json", "-t", "docx", f"--lua-filter={INDEX}", f"--lua-filter={FILTER}", "-o", out, *journal_meta(journal), *thesis_args(journal),
             "-M", f"prose-numbering={numbering}"]
     if numbering == "on":
         args.append("--number-sections")
@@ -774,7 +775,7 @@ def json_to_latex(doc: dict, journal: str, variables: dict, cwd: str | None = No
     doc = authors_once(with_columns(doc, journal), journal, title_block=True)
     thesis = thesis_args(journal)
     cite = citation_args(refs_path, csl, per_chapter=bool(thesis)) if refs_path else ["--natbib"]
-    args = ["-f", "json", "-t", "latex", f"--lua-filter={FILTER}", f"--template={template(journal, 'journal.latex')}", *cite,
+    args = ["-f", "json", "-t", "latex", f"--lua-filter={INDEX}", f"--lua-filter={FILTER}", f"--template={template(journal, 'journal.latex')}", *cite,
             *journal_meta(journal), *thesis, "-M", f"prose-numbering={numbering}"]
     if thesis:   # (chapters: \\chapter)
         args.append("--top-level-division=chapter")
@@ -794,7 +795,8 @@ def json_to_latex(doc: dict, journal: str, variables: dict, cwd: str | None = No
     if pg.get("width_mm") and isinstance(pg.get("margin_mm"), dict):
         args += ["-M", "prose-text-width-mm={:g}".format(float(pg["width_mm"]) - float(pg["margin_mm"]["left"]) - float(pg["margin_mm"]["right"]))]
     args.append(f"--lua-filter={LONGWORDS}")
-    return run(args, json.dumps(doc), cwd=cwd).decode("utf-8")
+    from .indexing import with_index_package   # (an index: imakeidx in the preamble, indexing.py)
+    return with_index_package(run(args, json.dumps(doc), cwd=cwd).decode("utf-8"), bool(thesis))
 
 
 def csljson_to_bibtex(items: list[dict]) -> str:

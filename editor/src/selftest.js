@@ -851,6 +851,33 @@ export async function scene(app, which) {
     box.focus();
     for (const ch of "We saw teh chromothripsis in Pistacia.") { document.execCommand("insertText", false, ch); await wait0(5); }
     await wait0(1500);
+  } else if (which === "index-entry" || which === "index") {
+    // The index: Insert ▸ Index Entry on a word already in it (index-entry), and the index itself at the
+    // end, by letter, each term with its pages and sub-entries (index)
+    app.setJournal("general");
+    const t = (x) => schema.text(x), p = (x) => N.paragraph.create(null, t(x));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade avoidance in sunflower")), N.heading.create({ level: 1 }, t("Introduction")),
+      p("Auxin moves down the stem toward the roots, where it slows their growth."), p("Shoots in shade grow taller: auxin and gibberellin both rise, and the leaves turn up."),
+      N.page_break.create(), N.heading.create({ level: 1 }, t("Results")), p("Roots bend toward the auxin. Wax covers the leaves of the shaded trees."), p("Gibberellin levels doubled within a day.")]));
+    // (the entries, as Index Entry marks them: every use of a word, or one)
+    const uses = (w) => { const out = []; const re = new RegExp(`\\b${w}\\b`, "gi"); v.state.doc.descendants((n, pos) => { if (n.isText) for (const m of n.text.matchAll(re)) out.push(pos + m.index); return true; }); return out.map((f) => [f, f + w.length]); };
+    const tr = v.state.tr;
+    for (const [w, term, sub, every] of [["auxin", "auxin", "", true], ["gibberellin", "gibberellin", "", true], ["roots", "roots", "", true], ["Wax", "plant surfaces", "wax", false],
+      ["leaves", "plant surfaces", "leaves", true], ["shade", "shade avoidance", "", false]]) {
+      for (const [from, to] of every ? uses(w) : uses(w).slice(0, 1)) tr.addMark(from, to, schema.marks.indexentry.create({ term, sub }));
+    }
+    app.rawDispatch(tr);
+    if (which === "index") {
+      v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+      app.run("insertIndex");
+      await new Promise((r) => setTimeout(r, 1500));
+      document.querySelector(".prose-toc")?.scrollIntoView({ block: "center" });
+    } else {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, uses("auxin")[1][0] + 2)).scrollIntoView());
+      app.run("insertIndexEntry");   // (not waited for: the picture is of the dialog)
+      for (let i = 0; i < 80 && !document.querySelector("dialog[open] .index-entry-dialog"); i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => setTimeout(r, 400));
   } else if (which === "comment-edit" || which === "comment-edit-box") {
     // Your own comments edited: the active card with Edit under your messages (Delete on your reply),
     // none beside Nora's, one marked "edited"; a closed card with an edit not saved yet;
@@ -5219,6 +5246,84 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { listed, updated, numbered, went, tables, saved };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, numberedAs, contents: entries("Contents"), lot: entries("List of Tables") });
+  });
+
+  await check("Insert ▸ Index Entry marks a word, this use or every use, with a sub-entry if wanted; Insert ▸ Index lists each term letter by letter with its pages, an entry clicked goes there; ⌘Z takes an entry back; a left-out use isn’t listed, and the PDF has the index", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const p = (text) => N.paragraph.create(null, schema.text(text));
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Auxin moves down the stem."), p("Roots bend toward the auxin."),
+      N.page_break.create(), p("Shoots need auxin and light."), p("Wax covers the leaves.")]));
+    const textAt = (word) => { let at = null; v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.includes(word)) at = pos + n.text.indexOf(word); return at === null; }); return at; };
+    const spans = (term) => v.dom.querySelectorAll(`span.index-entry[data-term="${term}"]`).length;
+    const until = async (fn, ms = 2000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(30); } return fn(); };
+    const r = {};
+    // 1. The cursor in "auxin": Index Entry offers it, and every use of it (three: "Auxin" too)
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("auxin.") + 2)));
+    app.run("insertIndexEntry");
+    let dlg = await settleDialog();
+    r.offered = !!dlg && dlg.querySelector(".ix-term").value === "auxin" && /Every use of “auxin” \(3 places/.test(dlg.querySelector(".ix-scope").textContent);
+    if (dlg) { dlg.querySelector("input[name=ix-scope][value=every]").checked = true; dlg.querySelector(".dialog-buttons button.primary").click(); }
+    r.every = await until(() => spans("auxin") === 3, 500);
+    // 2. "Wax", this use, under a main entry with a sub-entry
+    await wait(600);   // (its own step for ⌘Z)
+    const wax = textAt("Wax");
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, wax, wax + 3)));
+    app.run("insertIndexEntry");
+    dlg = await settleDialog();
+    if (dlg) {
+      // (the main entry is needed)
+      dlg.querySelector(".ix-term").value = " ";
+      dlg.querySelector(".dialog-buttons button.primary").click();
+      await wait(50);
+      r.needsTerm = !!dialogOpen() && /Type the main entry/.test(dlg.textContent);
+      dlg.querySelector(".ix-term").value = "plant surfaces";
+      dlg.querySelector(".ix-sub").value = "wax";
+      dlg.querySelector(".dialog-buttons button.primary").click();
+    }
+    r.sub = await until(() => v.dom.querySelectorAll('span.index-entry[data-term="plant surfaces"][data-sub="wax"]').length === 1, 500);
+    // 3. ⌘Z takes it back (the auxin ones stay); Redo puts it back
+    app.run("undo");
+    await wait(50);
+    r.undo = spans("plant surfaces") === 0 && spans("auxin") === 3;
+    app.run("redo");
+    await wait(50);
+    r.redo = spans("plant surfaces") === 1;
+    // 4. The words already in the index, listed in the dialog with Remove
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("Auxin") + 1)));
+    app.run("insertIndexEntry");
+    dlg = await settleDialog();
+    r.already = !!dlg && [...dlg.querySelectorAll(".ix-here-row span")].map((e) => e.textContent).join() === "auxin" && !!dlg.querySelector(".ix-here-row .ix-remove");
+    if (dlg) dlg.querySelector(".dialog-buttons button").click();
+    await wait(50);
+    // 5. Insert ▸ Index at the end: by letter, each term with its pages (auxin on both), a sub-entry under its term
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    app.run("insertIndex");
+    const index = () => [...document.querySelectorAll(".prose-toc")].find((el) => el.querySelector(".toc-title")?.textContent === "Index");
+    const rows = () => [...(index()?.querySelectorAll(".toc-ix-letter, .toc-entry") || [])].map((e) => (e.classList.contains("toc-ix-letter") ? `[${e.textContent}]`
+      : `${e.classList.contains("toc-ix-sub") ? "  " : ""}${e.querySelector(".toc-text").textContent}|${e.querySelector(".toc-ix-pages")?.textContent || ""}`));
+    r.listed = await until(() => { const x = rows(); return x.length === 5 && x[0] === "[A]" && /^auxin\|\S+, \S+$/.test(x[1]) && x[2] === "[P]" && x[3] === "plant surfaces|" && /^ {2}wax\|\S+$/.test(x[4]); });
+    const listedAs = rows();
+    // (an entry clicked: the cursor goes to its words)
+    index()?.querySelector(".toc-ix-sub")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    await wait(30);
+    r.went = v.state.selection.$from.parent.textContent === "Wax covers the leaves.";
+    // 6. The page-2 use left out: auxin on one page only
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("Shoots") + 2)));
+    app.run("leaveOut");
+    r.leftOut = await until(() => /^auxin\|\S+$/.test(rows()[1] || "")) && spans("auxin") === 3;
+    // 7. A PDF: the index at the end, with its pages, without the left-out use
+    const dir = await call("selftest_dir");
+    const pdf = `${dir}/index.pdf`;
+    const exporting = app.exportAs("pdf", pdf);
+    for (let i = 0; i < 900; i++) { const pnl = document.querySelector("dialog.export-panel"); if (pnl && (pnl.classList.contains("done") || pnl.classList.contains("failed"))) { pnl.querySelector(".export-ok")?.click(); break; } await wait(50); }
+    await exporting;
+    const text = (await call("selftest_pdf_text", pdf)).replace(/\s+/g, " ");
+    const tail = text.slice(text.lastIndexOf("Index"));
+    r.pdf = /auxin, \d+/.test(tail) && !/auxin, \d+, \d+/.test(tail) && /plant surfaces/.test(tail) && /wax, \d+/.test(tail) && !/Shoots/.test(text);
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, listedAs, now: rows(), tail: tail.slice(0, 300) });
   });
 
   await check("Word Count: each part against the journal's limits (≈ where unconfirmed), limits set for the document, the status bar says what's over; citations counted or not (typed ones too), the status bar giving the main text's count", async () => {

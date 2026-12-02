@@ -924,6 +924,7 @@ end
 
 local function contents_list(div)
   local kind = div.attributes.kind or "contents"
+  if kind == "index" then return {} end   -- (the index: index.lua, run first)
   if is_typst then
     if thesis and (kind == "figures" or kind == "tables") then
       -- (a dissertation's lists are in its contents: a heading of their own, which an outline's

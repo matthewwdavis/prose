@@ -1084,6 +1084,21 @@ body.show-check #check { display: flex; flex-direction: column; }
 #check .ck-actions button { font: 12px var(--ui); padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); cursor: pointer; }
 #check .ck-actions button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
 #check .ck-clear { color: var(--ink-2); line-height: 1.4; }
+/* Words marked for the index (Insert ▸ Index Entry: indexentries.js): a faint dotted line under them */
+.ProseMirror span.index-entry { text-decoration: underline dotted var(--ink-3); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+body.markup-original .ProseMirror span.index-entry { text-decoration: none; }
+/* The index in the editor (Insert ▸ Index): a letter over each group, sub-entries indented */
+.prose-toc .toc-ix { column-count: 2; column-gap: 2em; }
+.prose-toc .toc-ix-letter { font-weight: bold; margin: .6em 0 .15em; break-after: avoid; }
+.prose-toc .toc-ix-group:first-child .toc-ix-letter { margin-top: 0; }
+.prose-toc .toc-ix-group { break-inside: avoid; }
+.prose-toc .toc-ix .toc-entry { display: block; break-inside: avoid; padding-left: 1.2em; text-indent: -1.2em; }
+.prose-toc .toc-ix .toc-text { white-space: normal; }
+.prose-toc .toc-ix .toc-ix-pages::before { content: ", "; }
+.prose-toc .toc-ix .toc-ix-sub { padding-left: 2.2em; }
+.index-entry-dialog .ix-scope { margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.index-entry-dialog .ix-here-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.index-entry-dialog .ix-here-row span { flex: 1; }
 
 /* 29. The Submission Package dialog */
 .package h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 12px 0 4px; }

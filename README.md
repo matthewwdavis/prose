@@ -71,6 +71,10 @@
   document (.mff) itself and its figures follow it: when mosaic saves a changed R plot, the manuscript
   shows it too, and the journal's panel labels go on a copy beside your file. Replace Figure File puts
   every figure onto a new PDF or mosaic document at once, and one ⌘Z puts them back.
+- **An index.** **Insert ▸ Index Entry** puts the word you're in, or the words you've selected, in
+  the index: this use or every use, under a main entry, with a sub-entry if you like. **Insert ▸
+  Index** puts the index where you want it, letter by letter with page numbers, on the pages and in
+  the PDF, the LaTeX export and the Word file. Text you've left out makes no entries.
 - **Ready to submit.** **Check for Submission** lists what the journal would send back (word
   limits, missing statements, figures never cited); then export the journal's own LaTeX template,
   a Word file laid out like its pages, a PDF, or a whole submission package: the files the journal

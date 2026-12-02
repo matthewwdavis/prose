@@ -58,6 +58,8 @@ import { SideBySide } from "./sidebyside.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
 import { CheckPane } from "./checkpane.js";
+// (the index and its entries: indexentries.js)
+import { indexEntryDialog } from "./indexdialog.js";
 import { checkDocument } from "./check.js";
 import { onRunningHead, runningTitle, shortLength, shortParts } from "./shorttitle.js";
 import { partsHTML, titleCountKey, titleCountPlugin } from "./titlecount.js";
@@ -947,6 +949,7 @@ export class App {
       acceptAll: () => d(track.acceptAll), rejectAll: () => d(track.rejectAll),
       prevChange: () => d(track.goToSuggestion(-1)), nextChange: () => d(track.goToSuggestion(1)),
       newComment: () => this.comments.add(),
+      insertIndexEntry: () => indexEntryDialog(this), insertIndex: () => d(cmd.toggleToc("index")),
       // (each a toggle: lit while the document has one, clicked again to take it out)
       insertToc: () => d(cmd.toggleToc("contents")), insertListFigures: () => d(cmd.toggleToc("figures")),
       insertListTables: () => d(cmd.toggleToc("tables")), insertListAbbreviations: () => d(cmd.toggleToc("abbreviations")),
@@ -7651,7 +7654,11 @@ export class App {
       { id: "references", name: "References", groups: [
         { name: "Contents", items: [R("Table of Contents", "toc", "insertToc", { title: "The headings, with their pages, kept up to date (Typst, LaTeX and Word write their own). Click again to take it out", active: (s) => cmd.hasToc(s, "contents") }),
           R("List of Figures", "toc", "insertListFigures", { title: "The figures and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "figures") }),
-          R("List of Tables", "toc", "insertListTables", { title: "The tables and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "tables") })] },
+          R("List of Tables", "toc", "insertListTables", { title: "The tables and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "tables") }),
+          // (the index: Mark Entry in the compact ribbon's free place, Index behind its arrow; both in the full one)
+          R("Mark Entry", "indexEntry", "insertIndexEntry", { title: "The words selected in the index, this use or every use, with a sub-entry if you like (as \\index in LaTeX)",
+            more: [{ label: "Index", run: () => this.run("insertIndex") }] }),
+          R("Index", "toc", "insertIndex", { compactHidden: true, title: "The index, where the cursor is: the words marked, in order, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "index") })] },
         { name: "Abbreviations", items: [R("Abbreviations", "abbr", "abbreviations", { title: "The Abbreviations pane: each abbreviation, its uses and where it's spelled out, with Previous and Next", active: () => !!this.abbrevPane && this.abbrevPane.visible }),
           R("List of Abbreviations", "toc", "insertListAbbreviations", { title: "The abbreviations used, spelled out (a dissertation's front matter). Click again to take it out", active: (s) => cmd.hasToc(s, "abbreviations") })] },
         { name: "Citations", items: [R("Insert Citation", "citation", "insertCitation"), R("Reference List", "reflist", "refsPane", { title: "The references cited, as the journal lists them, with Go To", active: () => this.refPane.visible }),
@@ -7863,7 +7870,8 @@ export class App {
         { title: "Abstract", action: "insertAbstract" }, { title: "Symbol…", action: "insertSymbol" }, { title: "Code Box", action: "insertCodeBox" }, "-",
         { title: "Table of Contents", action: "insertToc", check: cmd.hasToc(this.view.state, "contents") }, { title: "List of Figures", action: "insertListFigures", check: cmd.hasToc(this.view.state, "figures") },
         { title: "List of Tables", action: "insertListTables", check: cmd.hasToc(this.view.state, "tables") },
-        { title: "List of Abbreviations", action: "insertListAbbreviations", check: cmd.hasToc(this.view.state, "abbreviations") }, { title: "Abbreviations", action: "abbreviations", check: !!this.abbrevPane && this.abbrevPane.visible }, { title: "Edit Abbreviations…", action: "abbreviationsList" }, "-",
+        { title: "List of Abbreviations", action: "insertListAbbreviations", check: cmd.hasToc(this.view.state, "abbreviations") }, { title: "Abbreviations", action: "abbreviations", check: !!this.abbrevPane && this.abbrevPane.visible }, { title: "Edit Abbreviations…", action: "abbreviationsList" },
+        { title: "Index Entry…", action: "insertIndexEntry" }, { title: "Index", action: "insertIndex", check: cmd.hasToc(this.view.state, "index") }, "-",
         { title: "Page Break", action: "insertPageBreak" }, { title: "Landscape Pages", action: "insertLandscape" }, "-",
         { title: "Supplementary Information", action: "insertSupplement", check: !!supplementOf(this.view.state.doc) }, { title: "Data File…", action: "insertDataFile" }] },
       { title: "Format", items: [
@@ -7979,6 +7987,7 @@ export class App {
       citeViewJournal: this.prefs.citeView !== "author-year", citeViewAuthorYear: this.prefs.citeView === "author-year",
       toggleGrammarLive: !!this.grammar && this.grammar.prefs().live, grammarPane: !!this.grammarPane && this.grammarPane.visible, toggleSpelling: this.prefs.spelling !== false, toggleCompletion: this.prefs.completion !== false,
       insertToc: cmd.hasToc(this.view.state, "contents"), insertListFigures: cmd.hasToc(this.view.state, "figures"), insertListTables: cmd.hasToc(this.view.state, "tables"),
+      insertIndex: cmd.hasToc(this.view.state, "index"),
     };
     const key = JSON.stringify(checks);
     if (key !== this.lastChecks) { this.lastChecks = key; call("set_menu_checks", checks).catch(() => {}); }

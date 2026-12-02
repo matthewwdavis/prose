@@ -21,6 +21,7 @@ import { copyText } from "./resubmit.js";
 import { replaceFigureFile, linkToMosaic, linkable } from "./mosaicfigs.js";
 import { prevWord } from "./grammarcore.js";
 import { leaveOutLabel } from "./leaveout.js";
+import { entriesAt } from "./indexentries.js";
 
 export { wordAt };
 
@@ -269,6 +270,10 @@ export class ContextMenu {
       sep();
     }
     items.push({ label: "New Comment", keys: "⌥⌘A", run: () => app.run("newComment") });
+    // (the index: words already in it, or words selected, indexentries.js)
+    if (figPos === null && (inSelection || entriesAt(view.state, view.state.selection.from, view.state.selection.to).length)) {
+      items.push({ label: "Index Entry…", run: () => app.run("insertIndexEntry") });
+    }
     if (link) {
       items.push({ label: "Open Link", run: () => call("open_url", link.href) });
       items.push({ label: "Edit Link…", keys: "⌘K", run: () => app.insertLink(link) });
