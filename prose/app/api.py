@@ -634,6 +634,11 @@ class Api:
         """Of files dropped on a window, the LaTeX manuscripts: a .tex, a folder with one, an Overleaf zip."""
         return [p for p in paths if isinstance(p, str) and latexin.is_source(p)]
 
+    def paste_latex(self, text: str, doc_ids: list | None = None, known: list | None = None) -> dict:
+        """LaTeX source pasted as text: {"pandoc", "references" (from the libraries, for keys the
+        document doesn't have), "report"}."""
+        return latexin.from_text(text, doc_ids or [], known or [], self.citations.library)
+
     def copy_latex(self, pandoc: dict) -> str:
         """Edit ▸ Copy as LaTeX: the selection (pandoc JSON) as LaTeX source."""
         return latexout.latex_of(pandoc)
@@ -695,6 +700,25 @@ class Api:
                     full = os.path.join(root, f)
                     z.write(full, os.path.relpath(full, folder))
         return {"folder": folder, "zip": zpath, "tex": os.path.join(folder, "main.tex"), "hash": print_of(folder)}
+
+    def selftest_latex_clipboard(self, text: str | None) -> bool:
+        """The Mac's clipboard with plain text on it (what was there kept), or put back (None), for
+        the self-test's paste of LaTeX as the web view gets it. False off the Mac."""
+        if sys.platform != "darwin":
+            return False
+        if text is None:
+            return self.selftest_clipboard("restore")
+        self.selftest_clipboard("save")
+        import AppKit
+
+        from .._labapp.mac import on_main
+
+        def go():
+            pb = AppKit.NSPasteboard.generalPasteboard()
+            pb.clearContents()
+            pb.setString_forType_(text, AppKit.NSPasteboardTypeString)
+            return True
+        return on_main(go)
 
     def save_document(self, doc_id: str, payload: dict, path: str | None = None, save_as: bool = False,
                       expected: str | None = None, force: bool = False, history_choice: str | None = None) -> dict | None:

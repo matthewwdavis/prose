@@ -5,14 +5,21 @@
 // 2. Edit ▸ Copy as LaTeX (and right-click): the selection's LaTeX source on the clipboard, citations
 //    as natbib's \citep and \citet, tables as booktabs, figures as \includegraphics of their files
 //    (prose/latexout.py).
+// 3. Pasting text that is clearly LaTeX source converts it: headings, citations (matched to your
+//    libraries by key), tables, equations, cross-references. ⌘Z straight after gives back the text as
+//    pasted; ⇧ with the paste, or the switch in Settings, pastes it as text. A stray backslash or %
+//    is never taken for LaTeX.
 
+import { Slice, Fragment } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
+import { closeHistory } from "prosemirror-history";
 import { schema } from "./schema.js";
 import { call } from "./rpc.js";
 import { openDialog, message, esc } from "./dialogs.js";
-import { docToPandoc } from "./pandoc.js";
+import { pandocToDoc, docToPandoc } from "./pandoc.js";
 import { copyCitation } from "./citeprose.js";
 import { withoutLeftOut } from "./leaveout.js";
+import { keyLabel } from "./keys.js";
 
 const N = schema.nodes;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -148,3 +155,141 @@ export async function copyAsLatex(app) {
     onOpen: (dlg) => { const t = dlg.querySelector("textarea"); t.focus(); t.select(); } });
   return tex;
 }
+
+// ---------------------------------------------------------------------------------------------
+// 3. Pasting LaTeX
+
+// Is pasted text clearly LaTeX source? A sectioning command, a citation, \documentclass or
+// \usepackage, \includegraphics, an environment begun and ended, or at least three commands with
+// arguments ({…} or […]; \item counts). What's inside $…$, \(…\) and \[…\] doesn't count (pasted
+// equations are prose's own way: paste.js textWithMath). A stray backslash, a Windows path or a %
+// is never enough.
+const MATH = /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$(?:[^$\\\n]|\\.)+\$/g;
+const STRONG = /\\(?:documentclass|usepackage|(?:sub){0,2}section\*?\s*[{[]|chapter\*?\s*[{[]|paragraph\*?\s*\{|(?:cite[pt]?|citeauthor|citeyear(?:par)?|parencite|textcite|autocite|nocite)\*?\s*[{[]|bibliography\s*\{|maketitle\b|includegraphics\s*[{[])/;
+const ENV = /\\begin\s*\{([A-Za-z]+\*?)\}/g;
+const COMMAND = /\\[A-Za-z]+\*?\s*[{[]|\\item\b/g;
+export function looksLikeLatex(text) {
+  const t = String(text || "");
+  if (t.length < 5 || !t.includes("\\")) return false;
+  const words = t.replace(MATH, " ");
+  if (STRONG.test(words)) return true;
+  for (const m of t.matchAll(ENV)) if (t.includes(`\\end{${m[1]}}`)) return true;
+  return (words.match(COMMAND) || []).length >= 3;
+}
+
+// The text as pasted: a paragraph a line, as the editor pastes plain text
+export function rawSlice(text) {
+  const lines = String(text).replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
+  const paras = lines.map((l) => N.paragraph.create(null, l ? schema.text(l) : null));
+  return new Slice(Fragment.from(paras), 1, 1);
+}
+
+// The ids in what's pasted kept apart from the document's (each kind's own prefix), references in it
+// following them
+export function uniqueIds(fragment, used) {
+  const renamed = new Map();
+  const taken = new Set(used);
+  const fix = (frag) => {
+    const out = [];
+    frag.forEach((n) => {
+      let node = n.content.size ? n.copy(fix(n.content)) : n;
+      const id = n.attrs && n.attrs.id;
+      if (id && ["figure", "table_figure", "math_display", "heading"].includes(n.type.name)) {
+        let want = id, k = 2;
+        while (taken.has(want)) want = `${id}-${k++}`;
+        taken.add(want);
+        if (want !== id) { renamed.set(id, want); node = n.type.create({ ...n.attrs, id: want }, node.content, n.marks); }
+      }
+      out.push(node);
+    });
+    return Fragment.from(out);
+  };
+  const first = fix(fragment);
+  if (!renamed.size) return first;
+  const point = (frag) => {
+    const out = [];
+    frag.forEach((n) => {
+      if (n.type === N.xref && renamed.has(n.attrs.target)) out.push(n.type.create({ ...n.attrs, target: renamed.get(n.attrs.target) }, null, n.marks));
+      else out.push(n.content.size ? n.copy(point(n.content)) : n);
+    });
+    return Fragment.from(out);
+  };
+  return point(first);
+}
+
+// What pandoc made of it, as a slice to put in its place: open at both ends where it starts or ends
+// with a paragraph, so words pasted inside a sentence stay in it
+export function convertedSlice(pd, used = []) {
+  const { doc } = pandocToDoc(pd);
+  let nodes = [];
+  doc.forEach((n) => { if (n.type !== N.title && n.type !== N.abstract) nodes.push(n); });
+  if (!nodes.length) nodes = [N.paragraph.create()];
+  const frag = uniqueIds(Fragment.from(nodes), used);
+  const isPara = (n) => n && n.type === N.paragraph;
+  return new Slice(frag, isPara(frag.firstChild) ? 1 : 0, isPara(frag.lastChild) ? 1 : 0);
+}
+
+// What the paste note says ("" when all of it came in)
+export function pasteNote(r) {
+  const notes = [];
+  const t = r.took || {};
+  if (r.matched) notes.push(`${plural(r.matched, "reference")} added from your libraries`);
+  if ((r.noReference || []).length) notes.push(`${plural(r.noReference.length, "citation key")} not in your libraries (${r.noReference.slice(0, 3).join(", ")})`);
+  const np = (r.pictures || []).length;
+  if (np) notes.push(`${np === 1 ? "a figure's picture isn't" : `${np} figures' pictures aren't`} on the clipboard: ${np === 1 ? "its legend is" : "their legends are"} pasted, Insert ▸ Picture places ${np === 1 ? "it" : "them"}`);
+  if ((r.leftOut || []).length) notes.push(`left out: ${r.leftOut.map((x) => (/^[A-Za-z@]+\*?$/.test(x.name) ? `\\${x.name}` : x.name)).join(", ")}`);
+  if ((r.unknownRefs || []).length) notes.push(`${plural(r.unknownRefs.length, "cross-reference")} to labels not in the document (shown as ??)`);
+  const what = [t.headings && plural(t.headings, "heading"), t.citations && plural(t.citations, "citation"), t.tables && plural(t.tables, "table"),
+    t.equations && plural(t.equations, "equation")].filter(Boolean).join(", ");
+  return { what, notes };
+}
+
+// Settings ▸ the switch for it (on unless turned off)
+export const latexPasteSetting = (prefs) => `<label class="check"><input type="checkbox" class="latex-paste" ${prefs.latexPaste === false ? "" : "checked"}> Paste LaTeX source as prose's own: headings, citations (matched to your libraries by key), tables, equations and cross-references. Only text that is clearly LaTeX (\\section, \\cite, \\begin{…}, several commands). ⌘Z straight after gives back the text as pasted.</label>`;
+export const latexPasteFromSettings = (body) => ({ latexPaste: !!body.querySelector(".latex-paste")?.checked });
+
+// The paste itself (app.js handlePaste): true when it's taken as LaTeX. The text goes in as pasted
+// (one change), then what pandoc made of it in its place (another), so ⌘Z gives back the text
+export function pastedLatex(app, dt) {
+  if (!dt || app.prefs.latexPaste === false) return false;
+  const html = dt.getData("text/html");
+  if (html && html.includes("data-pm-slice")) return false;   // (prose's own copy)
+  const text = dt.getData("text/plain");
+  if (!looksLikeLatex(text)) return false;
+  const st = app.view.state;
+  if (st.selection.$from.parent.type.spec.code || st.selection.$to.parent.type.spec.code) return false;
+  pasteLatex(app, text);
+  return true;
+}
+
+// (ask: the conversion, Python's; a test's own)
+export async function pasteLatex(app, text, ask = (...a) => call("paste_latex", ...a)) {
+  const v = app.view;
+  const before = v.state.doc;
+  const used = [];
+  before.descendants((n) => { if (n.attrs && n.attrs.id) used.push(n.attrs.id); return !n.isTextblock; });
+  const known = (app.references || []).map((r) => r.id);
+  let got = null;
+  try { got = await ask(text, used, known); } catch (e) { got = { error: e.message }; }
+  // 1. The text as pasted
+  const tr1 = v.state.tr;
+  const from = tr1.selection.from;
+  tr1.replaceSelection(rawSlice(text)).scrollIntoView().setMeta("uiEvent", "paste");
+  const start = tr1.mapping.map(from, -1), end = tr1.selection.from;
+  v.dispatch(tr1);
+  if (!got || got.error || !got.pandoc) {
+    if (got && got.error) app.flash(`Pasted as text: prose couldn't read it as LaTeX (${got.error})`, 8000);
+    return null;
+  }
+  // 2. In its place, prose's own (a change of its own: ⌘Z straight after gives back the text)
+  const slice = convertedSlice(got.pandoc, used);
+  const tr2 = v.state.tr;
+  tr2.replaceRange(start, Math.min(end, tr2.doc.content.size), slice).scrollIntoView();
+  v.dispatch(closeHistory(tr2));
+  if ((got.references || []).length) app.mergeReferences(got.references);
+  const { what, notes } = pasteNote(got.report || {});
+  app.flash(`Pasted LaTeX${what ? ` (${what})` : ""}. ${keyLabel("⌘Z")} gives back the text as pasted${notes.length ? `. ${notes.join("; ")}` : ""}`, notes.length ? 9000 : 6000);
+  app.lastLatexPaste = got;   // (for the self-test)
+  return got;
+}
+

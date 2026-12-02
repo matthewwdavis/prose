@@ -3219,6 +3219,56 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, tex: tex.slice(0, 900) });
   });
 
+  await check("pasting text that is clearly LaTeX makes it prose's own (a heading, citations matched to your library by key, a table, a numbered equation), and ⌘Z straight after gives back the text as pasted; a Windows path with backslashes and a % paste as text", async () => {
+    const files = await call("selftest_latex_project");
+    app.prefs = await call("prefs_set", { bib_files: [files.folder + "/refs.bib"] });
+    app.dirty = false;
+    await app.newDocument(true);
+    v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create(null, schema.text("Start."))));
+    const tex = "\\section{Results}\\label{sec:res}\nLeaves grew \\citep{smith2020} as \\citet{doe2019} saw (Table~\\ref{tab:x}).\n"
+      + "\\begin{equation}\\label{eq:g}\ng = \\frac{\\Delta L}{\\Delta t}\n\\end{equation}\n"
+      + "\\begin{table}\\caption{Growth.}\\label{tab:x}\\begin{tabular}{lr}\\toprule Tree & cm\\\\ \\midrule A & 3\\\\ \\bottomrule\\end{tabular}\\end{table}\n";
+    const paste = async (text) => {
+      v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+      v.focus();
+      app.lastLatexPaste = null;
+      // (on a Mac, the clipboard itself and WebKit's own paste; elsewhere, the paste event as the web view sends it)
+      if (IS_MAC && await call("selftest_latex_clipboard", text)) {
+        try { await call("selftest_edit", "paste"); await wait(150); } finally { await call("selftest_latex_clipboard", null); }
+      } else {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        v.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      }
+      for (let i = 0; i < 100 && !app.lastLatexPaste; i++) await wait(50);
+      await wait(100);
+    };
+    const got = {};
+    try {
+      await paste(tex);
+      const parts = latexParts();
+      got.converted = !!app.lastLatexPaste;
+      got.heading = parts.heads.join("|") === "Results";
+      got.cites = parts.cites.join("|") === "smith2020|doe2019";
+      got.refs = ["smith2020", "doe2019"].every((id) => app.references.some((r) => r.id === id));
+      got.table = parts.tables.join("|") === "tbl-x:Growth.";
+      got.equation = parts.eqs.length === 1 && parts.eqs[0].startsWith("eq-g:g = \\frac");
+      got.xref = parts.xrefs.join("|") === "tbl-x:label";
+      // ⌘Z straight after: the text as pasted
+      app.run("undo");
+      got.undone = v.state.doc.textContent.includes("\\section{Results}\\label{sec:res}") && latexParts().tables.length === 0;
+      app.run("undo");
+      got.gone = !v.state.doc.textContent.includes("\\section");
+      // Not LaTeX: as text
+      const before = app.references.length;
+      await paste("C:\\Users\\matt\\Documents and 50% of the trees");
+      got.plain = !app.lastLatexPaste && v.state.doc.textContent.includes("C:\\Users\\matt\\Documents and 50% of the trees") && app.references.length === before;
+    } finally {
+      app.prefs = await call("prefs_set", { bib_files: [] });
+    }
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts: latexParts(), text: v.state.doc.textContent.slice(0, 300) });
+  });
+
   await check("an in-house template: File ▸ New starts with its sections (editable), in its look, and typesets", async () => {
     app.dirty = false;
     app.prefs.last_journal = "biorxiv_monroe";

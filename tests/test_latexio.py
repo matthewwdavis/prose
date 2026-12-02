@@ -261,6 +261,30 @@ def test_equations_as_prose_keeps_them():
     assert latexin._math_parts("\\begin{equation}z\\end{equation}")[1] is True
 
 
+def test_pasted_text():
+    from prose import latexin
+    text = (r"\subsection{Results}\label{sec:res}" "\n"
+            r"As \citet{doe2019} and \citep{inlibrary2021} found (Fig.~\ref{fig:growth}; Figs.~\ref{fig:a} and~\ref{fig:b}), "
+            r"\gene{ABC1} rose (Table~\ref{tab:x}) \todo{check}:" "\n"
+            r"\[ y = 2 \]" "\n"
+            r"\begin{figure}\includegraphics{f}\caption{A legend.}\label{fig:a}\end{figure}" "\n")
+    got = latexin.from_text(text, doc_ids=["fig-growth"], known=["doe2019"], library=lambda: LIBRARY)
+    pd, r = got["pandoc"], got["report"]
+    assert pd["meta"] == {}
+    assert [x["id"] for x in got["references"]] == ["inlibrary2021"] and r["matched"] == 1 and r["noReference"] == []
+    xrefs = [c["c"][0][0]["citationId"] for c in of(pd, "Cite") if c["c"][0][0]["citationId"].startswith(("fig-", "tbl-"))]
+    assert xrefs == ["fig-growth", "fig-a"]   # (fig:growth: the document's own figure; fig:b and tab:x: nowhere)
+    plural = [s for s in of(pd, "Span") if "xref-plural" in s["c"][0][1]]
+    assert len(plural) == 1
+    assert sorted(r["unknownRefs"]) == ["fig:b", "tab:x"] and json.dumps(pd).count('"??"') == 2
+    assert r["pictures"] == ["f"] and "legend" in json.dumps(pd)   # (the figure: its legend, its picture not on the clipboard)
+    assert [x["name"] for x in r["leftOut"]] == ["todo"] and r["kept"] == ["gene"]
+    assert r["leftOut"][0]["where"] == "line 2"
+    # The displayed equation: a paragraph of its own, unnumbered
+    eqs = [b for b in pd["blocks"] if b["t"] == "Para" and b["c"] and b["c"][0].get("t") == "Math"]
+    assert eqs and eqs[0]["c"][0]["c"][1] == "y = 2"
+
+
 SAMPLE = {"pandoc-api-version": [1, 23, 1, 2], "meta": {"title": {"t": "MetaInlines", "c": [{"t": "Str", "c": "Leaves"}]}}, "blocks": [
     {"t": "Header", "c": [1, ["sec-intro", [], []], [{"t": "Str", "c": "Introduction"}]]},
     {"t": "Para", "c": [{"t": "Str", "c": "Trees"}, {"t": "Space"},
@@ -311,3 +335,17 @@ def test_citation_forms_as_natbib():
     pd = pandoc_io.md_to_json("A @smith2020 says. B [-@smith2020]. C [see @smith2020, p. 3]. D [@a; @b].")
     tex = latexout.latex_of(pd)
     assert "\\citet{smith2020}" in tex and "\\citeyearpar{smith2020}" in tex and "\\citep[see][p.~3]{smith2020}" in tex and "\\citep{a, b}" in tex
+
+
+def test_copy_then_paste_back():
+    """What Copy as LaTeX writes, pasted back: the same heading, citations, figure legend, table and equation."""
+    from prose import latexin, latexout
+    tex = latexout.latex_of(SAMPLE)
+    got = latexin.from_text(tex)
+    pd = got["pandoc"]
+    assert len(of(pd, "Header")) == 1   # (its id only where something refers to it)
+    keys = [c["c"][0][0]["citationId"] for c in of(pd, "Cite")]
+    assert keys[:3] == ["smith2020", "smith2020", "fig-a"]
+    assert [t["c"][0][0] for t in of(pd, "Table")] == ["tbl-b"]
+    assert any(s["c"][0][0] == "eq-c" for s in of(pd, "Span"))
+    assert got["report"]["pictures"] == ["main_figures.pdf"]

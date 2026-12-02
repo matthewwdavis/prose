@@ -98,7 +98,7 @@ import { authorBlockPlugin, authorBlocks, authorsInText, findBlock, blockStyle, 
 import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
-import { isLatexPath, latexFolders, openLatex, copyAsLatex } from "./latexio.js";
+import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPasteSetting, latexPasteFromSettings } from "./latexio.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
@@ -6477,6 +6477,7 @@ export class App {
   handlePaste(event) {
     const dt = event.clipboardData;
     if (!dt || this.view.input?.shiftKey) return false;   // (prose's own pasteHTML, or ⇧ for plain text)
+    if (pastedLatex(this, dt)) return true;   // (text that is clearly LaTeX source: latexio.js)
     const html = dt.getData("text/html");
     if (html && html.includes("data-pm-slice")) return false;
     const files = [...dt.types].includes("Files");
@@ -6936,6 +6937,7 @@ export class App {
       <label class="check"><input type="checkbox" class="figrefs" ${this.prefs.figrefs === false ? "" : "checked"}> Figure references follow the template as you type and paste: “Figure 2” becomes the journal's form (“Fig. 2”), linked to Figure 2 when it's placed so it renumbers. ⌘Z or Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="house" ${this.prefs.houseStyle === false ? "" : "checked"}> House style follows the journal as you type and paste: P values, spaces before units, ranges, thousands, % and °C, Latin phrases, unit spellings and legends’ panel letters in its way. Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="fill-legends" ${this.prefs.fillLegends === false ? "" : "checked"}> Fill a new figure’s legend from its panel labels: its title and a line for each panel, as grey prompts that typing replaces (they never print). ⌘Z or Backspace straight after takes it out.</label>
+      ${latexPasteSetting(this.prefs)}
       <label class="check"><input type="checkbox" class="tidy-legends" ${this.prefs.tidyLegends === false ? "" : "checked"}> Tidy legends pasted into a legend: “Figure 1.” taken out, the title in the journal’s style, panel labels made live (${keyLabel("⌘L")} puts in the next one). Backspace straight after keeps what you pasted.</label>
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
@@ -6979,7 +6981,7 @@ export class App {
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
       autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
-      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body) });
+      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body), ...latexPasteFromSettings(body) });
     macHelp.applyToPage(this.prefs);
     this.updates.settingsSaved(before, this.prefs);
     this.view.setProps({});

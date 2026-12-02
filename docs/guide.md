@@ -1190,6 +1190,14 @@ Track Changes on doesn't flip tabs.
   \ref, tables as booktabs tabulars in a table float, figures as \includegraphics of their files'
   names (with the page and crop), and equations, numbered ones with their \label. Put the figure
   files in the LaTeX project's folder too.
+- **Pasting LaTeX:** text that is clearly LaTeX (a \section, a \cite, a \begin{…} with its
+  \end, or several commands) becomes prose's own as it's pasted: headings, emphasis, lists,
+  footnotes, tables, equations and cross-references, and citations matched by key to the document's
+  references and your libraries (a key found nowhere stays a citation, and Check for Submission
+  lists it). ⌘Z straight after gives back the text exactly as you pasted it. Text with a stray
+  backslash or % (a Windows path, "5% of trees") pastes as it is. A figure comes as its legend,
+  since its picture isn't on the clipboard: Insert ▸ Picture places it. Settings has a switch to
+  paste LaTeX as plain text.
 - **Symbols and AutoCorrect:** Insert ▸ Symbol has the symbols science writing uses, with names to
   search. Click one and it goes in at the cursor and the box closes
   (the ones you used lately are at the top next time). AutoCorrect turns `-->` into →, `+-` into ±, `<= ` into ≤ and `\alpha` into α. Backspace
