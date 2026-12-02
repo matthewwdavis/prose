@@ -187,3 +187,67 @@ def merge_labels(base, ours, theirs) -> dict | None:
 
 def merge_annotations(base, ours, theirs) -> dict | None:
     return _merge_doc(base, ours, theirs, "annotations", fmt.empty_annotations)
+
+
+# Whole library files (the sync's merge of two devices' checkpoints) ----------------------------------------
+
+def _load(data: bytes | None):
+    import json
+    return json.loads(data.decode("utf-8")) if data else None
+
+
+def merge_file(rel: str, base: bytes | None, ours: bytes | None, theirs: bytes | None) -> tuple[bytes | None, list]:
+    """One library file (its path, and its bytes as the last agreed version, this device and the
+    other have it; None: not there) merged three ways: (the merged bytes or None for removed, the
+    conflicts found: a reference's "changed on two devices"). Nothing is ever left half merged: a
+    file that can't be read as JSON goes with the side that changed it (this device's when both did)."""
+    if ours == theirs:
+        return ours, []
+    if ours == base:
+        return theirs, []
+    if theirs == base:
+        return ours, []
+    if rel.endswith(".json"):
+        try:
+            b, o, t = _load(base), _load(ours), _load(theirs)
+        except ValueError:
+            b = o = t = _MISSING
+        if o is not _MISSING:
+            conflicts: list = []
+            if rel.startswith("refs/"):
+                merged, conflicts = merge_ref(b, o, t)
+            elif rel == "folders.json":
+                merged = merge_folders(b, o, t)
+            elif rel == "labels.json":
+                merged = merge_labels(b, o, t)
+            elif rel.startswith("annotations/"):
+                merged = merge_annotations(b, o, t)
+            elif o is None or t is None:   # (an inbox paper turned into a reference on one side: gone)
+                merged = None if (o is None and t == b) or (t is None and o == b) or rel.startswith("inbox/") else (o if o is not None else t)
+            elif isinstance(o, dict) and isinstance(t, dict):
+                merged = merge_dict(b if isinstance(b, dict) else {}, o, t, "", True, [], None)
+            else:
+                merged = o
+            return (None if merged is None else fmt.dumps(merged).encode("utf-8")), conflicts
+    return (ours if ours is not None else theirs), []
+
+
+def set_field(ref: dict, field: str, value) -> dict:
+    """A conflict's field ("csl.title", "flags.read", "notes.<id>.text", "key") set to a value in a
+    reference (None takes it out): the "use the other device's" choice."""
+    parts = field.split(".")
+    target = ref
+    for i, part in enumerate(parts[:-1]):
+        if isinstance(target, list):
+            target = next((x for x in target if isinstance(x, dict) and x.get("id") == part), None)
+        else:
+            target = target.setdefault(part, [] if part in ID_LISTS and i == 0 else {})
+        if target is None:
+            return ref
+    last = parts[-1]
+    if isinstance(target, dict):
+        if value is None and last not in ("deleted",):
+            target.pop(last, None)
+        else:
+            target[last] = copy.deepcopy(value)
+    return ref

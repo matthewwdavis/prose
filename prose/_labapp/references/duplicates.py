@@ -44,3 +44,70 @@ def find(refs: list[dict]) -> list[dict]:
         groups.setdefault(root(r["id"]), []).append(r["id"])
     return [{"ids": ids, "how": how.get(k, "title"), "why": WHY.get(how.get(k, "title"), "the same paper")}
             for k, ids in groups.items() if len(ids) > 1]
+
+
+def combine(refs: list[dict], keep_id: str, choices: dict | None = None) -> dict:
+    """Several references to one paper made one (the merge the person reviewed): the reference kept
+    (keep_id) with, for each CSL field, the value from the reference `choices` names ({field: ref
+    id}), else its own, else the first other's that has one; the others' keys and aliases become its
+    aliases (citations with them still resolve), their folders, labels, notes and files added to its
+    own, a star or "read" on any of them kept. The others go to the Trash (the caller's part).
+    Returns the kept reference's new fields (csl, aliases, folders, labels, notes, attachments,
+    flags, related, health)."""
+    by_id = {r["id"]: r for r in refs}
+    keep = by_id[keep_id]
+    others = [r for r in refs if r["id"] != keep_id]
+    choices = choices or {}
+    csl = dict(keep.get("csl") or {})
+    fields = list(dict.fromkeys(k for r in refs for k in (r.get("csl") or {})))
+    for k in fields:
+        pick = choices.get(k)
+        if pick in by_id:
+            v = (by_id[pick].get("csl") or {}).get(k)
+            if v in (None, "", [], {}):
+                csl.pop(k, None)
+            else:
+                csl[k] = v
+        elif csl.get(k) in (None, "", [], {}):
+            v = next(((r.get("csl") or {}).get(k) for r in others if (r.get("csl") or {}).get(k) not in (None, "", [], {})), None)
+            if v is not None:
+                csl[k] = v
+    aliases = list(keep.get("aliases") or [])
+    for r in others:
+        for a in [r.get("key")] + list(r.get("aliases") or []):
+            if a and a != keep.get("key") and a not in aliases:
+                aliases.append(a)
+    union = lambda name: list(dict.fromkeys(x for r in [keep] + others for x in (r.get(name) or [])))   # noqa: E731
+    notes, seen_notes = [], set()
+    for r in [keep] + others:
+        for n in r.get("notes") or []:
+            if n.get("id") not in seen_notes:
+                seen_notes.add(n.get("id"))
+                notes.append(n)
+    atts, seen_sha = [], set()
+    has_main = False
+    for r in [keep] + others:
+        for a in r.get("attachments") or []:
+            if a.get("sha256") in seen_sha:
+                continue
+            seen_sha.add(a.get("sha256"))
+            a = dict(a)
+            if a.get("role") == "main":
+                if has_main:
+                    a["role"] = "supplement"
+                has_main = True
+            atts.append(a)
+    flags = dict(keep.get("flags") or {})
+    for f in ("starred", "read"):
+        flags[f] = any((r.get("flags") or {}).get(f) for r in [keep] + others)
+    related = dict(keep.get("related") or {})
+    gone = {r["id"] for r in others}
+    for k in ("preprint_of", "published_as"):
+        if not related.get(k) or related.get(k) in gone:
+            related[k] = next(((r.get("related") or {}).get(k) for r in others
+                               if (r.get("related") or {}).get(k) and (r.get("related") or {}).get(k) not in gone | {keep_id}), None)
+    health = dict(keep.get("health") or {})
+    if not health.get("retracted"):
+        health["retracted"] = next(((r.get("health") or {}).get("retracted") for r in others if (r.get("health") or {}).get("retracted")), None)
+    return {"csl": csl, "aliases": aliases, "folders": union("folders"), "labels": union("labels"), "notes": notes,
+            "attachments": atts, "flags": flags, "related": related, "health": health}

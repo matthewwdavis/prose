@@ -13,8 +13,26 @@ start of a word is enough: "polyp" finds polyploidy; accents don't matter); "quo
 author:name; year:2019 or year:2019-2022; label:name; in:pdf (the PDFs' text only); key:name.
 Each result says where its words were found ("found": ["title", "notes", "pdf"…]).
 
-Full text: the table `fulltext` (id, attachment, page, text) is made here and filled by the PDF
-reader (set_fulltext); search looks in it for every word, and only there with in:pdf.
+Full text (schema 4): a PDF's text is kept by the file's SHA-256, so a PDF attached to several
+references (or to several libraries' copies) is read once. archive's text reader (archive/fulltext.py)
+fills it; prose only searches it.
+
+    fulltext        (sha, page, text)          FTS5, one row a page (page 1 = the first)
+    fulltext_keys   (row, sha)                 each fulltext row's file (the FTS table has no index of its own)
+    fulltext_files  (sha, state, pages, chars, annots, error, read)
+                                               what reading each file gave: state "text", "scan" (no
+                                               text in it: a scanned paper; not read again), "failed"
+                                               (couldn't be read; not read again until forget_text)
+    ref_files       (ref, sha, attachment, name, role)   the references' PDFs (made from their files)
+
+    ix.texts_wanted()                     the PDFs (sha) attached to references and not read yet
+    ix.set_text(sha, pages, state="text") a PDF's text, page by page
+    ix.text_state(sha) / ix.text_counts() / ix.forget_text(sha)
+    ix.pdf_hits(query, ref_ids)           {ref id: [{"sha", "page", "snippet"}]} where a search's words are
+                                          in the PDFs (the snippet's matched words between \x01 and \x02)
+
+Search looks in the PDFs' text for every word, and only there with in:pdf; rows found there carry
+"pdf_hit": {"sha", "page", "snippet"} (the first page, for the first 200 such rows).
 """
 from __future__ import annotations
 
@@ -27,11 +45,14 @@ import unicodedata
 
 from . import format as fmt
 
-SCHEMA = 3
+SCHEMA = 4
 COLUMNS = ("title", "authors", "year", "journal", "abstract", "notes", "labels", "keys", "other")
 SORTS = {"added": "added", "year": "year", "title": "title COLLATE NOCASE", "authors": "authors COLLATE NOCASE",
          "journal": "journal COLLATE NOCASE", "modified": "modified", "key": "key COLLATE NOCASE"}
 RECENT_DAYS = 30
+TEXT_STATES = ("text", "scan", "failed")
+HIT_ROWS = 200       # rows of a search whose first PDF hit (page and snippet) is found
+SNIP_A, SNIP_B = "\x01", "\x02"   # around a snippet's matched words
 
 
 def fold(s) -> str:
@@ -113,7 +134,7 @@ class Index:
             self.db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
             row = self.db.execute("SELECT v FROM meta WHERE k = 'schema'").fetchone()
             if row is None or int(row["v"]) != SCHEMA:
-                for t in ("refs", "ref_folders", "ref_labels", "aliases", "search", "fulltext", "fulltext_keys"):
+                for t in ("refs", "ref_folders", "ref_labels", "aliases", "search", "fulltext", "fulltext_keys", "fulltext_files", "ref_files"):
                     self.db.execute(f"DROP TABLE IF EXISTS {t}")
                 self.db.execute("DELETE FROM meta")
             self.db.executescript("""
@@ -131,13 +152,18 @@ class Index:
                 CREATE TABLE IF NOT EXISTS aliases (alias TEXT, ref TEXT);
                 CREATE INDEX IF NOT EXISTS aliases_a ON aliases(alias);
                 CREATE INDEX IF NOT EXISTS aliases_r ON aliases(ref);
-                CREATE TABLE IF NOT EXISTS fulltext_keys (row INTEGER PRIMARY KEY, id TEXT, attachment TEXT);
-                CREATE INDEX IF NOT EXISTS fulltext_keys_ia ON fulltext_keys(id, attachment);
+                CREATE TABLE IF NOT EXISTS fulltext_keys (row INTEGER PRIMARY KEY, sha TEXT);
+                CREATE INDEX IF NOT EXISTS fulltext_keys_sha ON fulltext_keys(sha);
+                CREATE TABLE IF NOT EXISTS fulltext_files (sha TEXT PRIMARY KEY, state TEXT, pages INTEGER, chars INTEGER,
+                    annots INTEGER, error TEXT, read TEXT);
+                CREATE TABLE IF NOT EXISTS ref_files (ref TEXT, sha TEXT, attachment TEXT, name TEXT, role TEXT);
+                CREATE INDEX IF NOT EXISTS ref_files_r ON ref_files(ref);
+                CREATE INDEX IF NOT EXISTS ref_files_s ON ref_files(sha);
             """)
             self.db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, title, authors, year, journal, "
                             "abstract, notes, labels, keys, other, tokenize = 'unicode61 remove_diacritics 2')")
-            self.db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fulltext USING fts5(id UNINDEXED, attachment UNINDEXED, "
-                            "page UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2')")
+            self.db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fulltext USING fts5(sha UNINDEXED, page UNINDEXED, text, "
+                            "tokenize = 'unicode61 remove_diacritics 2')")
             self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('schema', ?)", (str(SCHEMA),))
 
     # Bringing it up to date ------------------------------------------------------------------------
@@ -215,7 +241,7 @@ class Index:
 
     def rebuild(self) -> dict:
         with self._lock, self.db:
-            for t in ("refs", "ref_folders", "ref_labels", "aliases", "search"):
+            for t in ("refs", "ref_folders", "ref_labels", "aliases", "search", "ref_files"):
                 self.db.execute(f"DELETE FROM {t}")
             self.db.execute("DELETE FROM meta WHERE k = 'labels'")
         return self.refresh()
@@ -227,7 +253,7 @@ class Index:
         if row is None:
             return
         self.db.execute("DELETE FROM search WHERE rowid = ?", (row[0],))
-        for t, col in (("refs", "id"), ("ref_folders", "ref"), ("ref_labels", "ref"), ("aliases", "ref")):
+        for t, col in (("refs", "id"), ("ref_folders", "ref"), ("ref_labels", "ref"), ("aliases", "ref"), ("ref_files", "ref")):
             self.db.execute(f"DELETE FROM {t} WHERE {col} = ?", (i,))
 
     def _put(self, ref: dict, labels: dict, stamp: str) -> None:
@@ -253,6 +279,9 @@ class Index:
         self.db.executemany("INSERT INTO ref_labels (ref, label) VALUES (?, ?)", [(i, lb) for lb in ref.get("labels") or []])
         self.db.executemany("INSERT INTO aliases (alias, ref) VALUES (?, ?)",
                             [(k, i) for k in [ref.get("key"), *(ref.get("aliases") or [])] if k])
+        self.db.executemany("INSERT INTO ref_files (ref, sha, attachment, name, role) VALUES (?, ?, ?, ?, ?)",
+                            [(i, a["sha256"], a.get("id"), a.get("name") or "", a.get("role") or "")
+                             for a in ref.get("attachments") or [] if a.get("mime") == "application/pdf" and fmt.SHA_RE.match(str(a.get("sha256") or ""))])
         other = " ".join(str(csl.get(k) or "") for k in ("DOI", "PMID", "PMCID", "ISBN", "volume", "page", "publisher",
                                                           "container-title-short", "keyword"))
         self.db.execute("INSERT INTO search (rowid, id, title, authors, year, journal, abstract, notes, labels, keys, other) "
@@ -262,28 +291,138 @@ class Index:
                          " ".join(labels.get(x, "") for x in ref.get("labels") or []),
                          " ".join([ref.get("key") or "", *(ref.get("aliases") or [])]), other))
 
-    # Full text (the PDF reader fills it) ------------------------------------------------------------
+    # Full text (archive's text reader fills it) -----------------------------------------------------
+
+    def _drop_text(self, sha: str) -> None:
+        old = [r[0] for r in self.db.execute("SELECT row FROM fulltext_keys WHERE sha = ?", (sha,))]
+        for k in range(0, len(old), 500):
+            chunk = old[k:k + 500]
+            marks = ",".join("?" * len(chunk))
+            self.db.execute(f"DELETE FROM fulltext WHERE rowid IN ({marks})", chunk)
+            self.db.execute(f"DELETE FROM fulltext_keys WHERE row IN ({marks})", chunk)
+        self.db.execute("DELETE FROM fulltext_files WHERE sha = ?", (sha,))
+
+    def set_text(self, sha: str, pages: list[str], state: str = "text", error: str = "", annots: int = 0) -> None:
+        """A PDF's text, page by page (pages[0] is page 1), and what reading it gave (state: "text",
+        "scan": no text to speak of, "failed": it couldn't be read). Either way it isn't read again."""
+        if state not in TEXT_STATES:
+            raise ValueError(f"not a state: {state}")
+        import datetime as dt
+        when = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        pages = [str(t or "") for t in pages or []]
+        with self._lock, self.db:
+            self._drop_text(sha)
+            for n, t in enumerate(pages):
+                if t.strip():
+                    cur = self.db.execute("INSERT INTO fulltext (sha, page, text) VALUES (?, ?, ?)", (sha, n + 1, t))
+                    self.db.execute("INSERT INTO fulltext_keys (row, sha) VALUES (?, ?)", (cur.lastrowid, sha))
+            self.db.execute("INSERT INTO fulltext_files (sha, state, pages, chars, annots, error, read) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (sha, state, len(pages), sum(len(t.strip()) for t in pages), int(annots or 0), error or "", when))
+
+    def forget_text(self, sha: str) -> None:
+        """A PDF's text taken out, so it is read again (Try Again on one that failed)."""
+        with self._lock, self.db:
+            self._drop_text(sha)
+
+    def text_state(self, sha: str) -> dict | None:
+        """What reading a PDF gave: {"state", "pages", "chars", "annots", "error", "read"}, or None (not read yet)."""
+        with self._lock:
+            r = self.db.execute("SELECT * FROM fulltext_files WHERE sha = ?", (sha,)).fetchone()
+            return {k: r[k] for k in ("state", "pages", "chars", "annots", "error", "read")} if r else None
+
+    def texts_wanted(self, limit: int | None = None) -> list[str]:
+        """The PDFs attached to references (not in the Trash first) whose text hasn't been read."""
+        with self._lock:
+            sql = ("SELECT f.sha, MIN(r.deleted IS NOT NULL) AS trashed, MAX(r.added) AS added FROM ref_files f JOIN refs r ON r.id = f.ref "
+                   "WHERE f.sha NOT IN (SELECT sha FROM fulltext_files) GROUP BY f.sha ORDER BY trashed, added DESC"
+                   + (f" LIMIT {int(limit)}" if limit else ""))
+            return [r[0] for r in self.db.execute(sql)]
+
+    def text_counts(self) -> dict:
+        """How many PDFs there are and how many have been read: {"pdfs", "text", "scan", "failed", "waiting"}."""
+        with self._lock:
+            pdfs = self.db.execute("SELECT COUNT(DISTINCT sha) FROM ref_files").fetchone()[0]
+            got = dict(self.db.execute("SELECT state, COUNT(*) FROM fulltext_files WHERE sha IN (SELECT sha FROM ref_files) GROUP BY state").fetchall())
+        out = {"pdfs": pdfs, **{s: int(got.get(s, 0)) for s in TEXT_STATES}}
+        out["waiting"] = max(0, pdfs - sum(out[s] for s in TEXT_STATES))
+        return out
+
+    def files_of(self, ref_id: str) -> list[dict]:
+        """A reference's PDFs as the index knows them, with what reading each gave."""
+        with self._lock:
+            rows = self.db.execute("SELECT f.sha, f.attachment, f.name, f.role, t.state, t.pages, t.chars, t.annots, t.error "
+                                   "FROM ref_files f LEFT JOIN fulltext_files t ON t.sha = f.sha WHERE f.ref = ?", (ref_id,)).fetchall()
+            return [dict(r) for r in rows]
+
+    def _text_expr(self, query: str) -> str | None:
+        parsed = parse_query(query)
+        terms = [_fts_term(w) for w in parsed["words"]] + [f'"{" ".join(_tokens(p))}"' for p in parsed["phrases"] if _tokens(p)]
+        terms = [t for t in terms if t and t != '""']
+        return " AND ".join(terms) if terms else None
+
+    def _hits(self, expr: str, shas: list[str], per_sha: int = 3) -> dict:
+        """{sha: [{"page", "snippet"}]} (pages in order) for these files."""
+        out: dict = {}
+        for k in range(0, len(shas), 400):
+            chunk = shas[k:k + 400]
+            sql = (f"SELECT sha, page, snippet(fulltext, 2, ?, ?, '…', 12) AS snip FROM fulltext WHERE fulltext MATCH ? "
+                   f"AND sha IN ({','.join('?' * len(chunk))})")
+            try:
+                rows = self.db.execute(sql, (SNIP_A, SNIP_B, expr, *chunk)).fetchall()
+            except sqlite3.OperationalError:
+                return out
+            for r in rows:
+                out.setdefault(r["sha"], []).append({"page": int(r["page"]), "snippet": r["snip"]})
+        for sha in out:
+            out[sha] = sorted(out[sha], key=lambda h: h["page"])[:per_sha]
+        return out
+
+    def pdf_hits(self, query: str, ref_ids: list[str], per_file: int = 3) -> dict:
+        """Where a search's words are in these references' PDFs: {ref id: [{"sha", "attachment",
+        "name", "page", "snippet"}]} (each file's first pages with them, the main file first)."""
+        expr = self._text_expr(query)
+        if not expr or not ref_ids:
+            return {}
+        with self._lock:
+            return self._pdf_hits_expr(expr, list(ref_ids), per_file)
+
+    def _pdf_hits_expr(self, expr: str, ref_ids: list[str], per_file: int = 3) -> dict:
+        files = []
+        for k in range(0, len(ref_ids), 400):
+            chunk = ref_ids[k:k + 400]
+            files += [dict(r) for r in self.db.execute(
+                f"SELECT ref, sha, attachment, name, role FROM ref_files WHERE ref IN ({','.join('?' * len(chunk))})", chunk)]
+        hits = self._hits(expr, sorted({f["sha"] for f in files}), per_file)
+        out: dict = {}
+        for f in sorted(files, key=lambda f: (f["role"] != "main", f["name"])):
+            for hit in hits.get(f["sha"], []):
+                out.setdefault(f["ref"], []).append({"sha": f["sha"], "attachment": f["attachment"], "name": f["name"], **hit})
+        return out
+
+    # (what the reader called these before schema 4: a reference's attachment by id or by sha)
+    def _sha_for(self, ref_id: str, attachment: str) -> str:
+        if fmt.SHA_RE.match(str(attachment or "")):
+            return attachment
+        row = self.db.execute("SELECT sha FROM ref_files WHERE ref = ? AND attachment = ?", (ref_id, attachment)).fetchone()
+        if row is None:
+            raise KeyError(f"no PDF {attachment} on {ref_id}")
+        return row[0]
 
     def set_fulltext(self, ref_id: str, attachment: str, pages: list[str]) -> None:
-        """A PDF's text, page by page (the PDF reader's extraction), for search. (Each page's row
-        is noted in fulltext_keys by reference and attachment: the FTS table has no index of its own
-        on them.)"""
+        """A PDF's text (attachment: its id or its sha), as set_text."""
         with self._lock, self.db:
-            old = [r[0] for r in self.db.execute("SELECT row FROM fulltext_keys WHERE id = ? AND attachment = ?", (ref_id, attachment))]
-            for k in range(0, len(old), 500):
-                chunk = old[k:k + 500]
-                marks = ",".join("?" * len(chunk))
-                self.db.execute(f"DELETE FROM fulltext WHERE rowid IN ({marks})", chunk)
-                self.db.execute(f"DELETE FROM fulltext_keys WHERE row IN ({marks})", chunk)
-            for n, t in enumerate(pages):
-                if t:
-                    cur = self.db.execute("INSERT INTO fulltext (id, attachment, page, text) VALUES (?, ?, ?, ?)", (ref_id, attachment, n + 1, t))
-                    self.db.execute("INSERT INTO fulltext_keys (row, id, attachment) VALUES (?, ?, ?)", (cur.lastrowid, ref_id, attachment))
+            sha = self._sha_for(ref_id, attachment)
+            if self.db.execute("SELECT 1 FROM ref_files WHERE ref = ? AND sha = ?", (ref_id, sha)).fetchone() is None:
+                self.db.execute("INSERT INTO ref_files (ref, sha, attachment, name, role) VALUES (?, ?, ?, '', '')", (ref_id, sha, attachment))
+        self.set_text(sha, pages)
 
     def has_fulltext(self, ref_id: str, attachment: str) -> bool:
         with self._lock:
-            return self.db.execute("SELECT 1 FROM fulltext_keys WHERE id = ? AND attachment = ? LIMIT 1",
-                                   (ref_id, attachment)).fetchone() is not None
+            try:
+                sha = self._sha_for(ref_id, attachment)
+            except KeyError:
+                return False
+            return self.db.execute("SELECT 1 FROM fulltext_files WHERE sha = ?", (sha,)).fetchone() is not None
 
     # Asking it ------------------------------------------------------------------------------------
 
@@ -298,6 +437,13 @@ class Index:
     def count(self, deleted: bool = False) -> int:
         with self._lock:
             return self.db.execute(f"SELECT COUNT(*) FROM refs WHERE deleted IS {'NOT ' if deleted else ''}NULL").fetchone()[0]
+
+    def brief(self) -> list[dict]:
+        """Every reference not in the Trash as {"id", "title", "authors", "year", "journal", "type", "doi",
+        "modified"}: quick at 20,000 (no folders, labels or search), for checks over the whole library."""
+        with self._lock:
+            return [dict(r) for r in self.db.execute(
+                "SELECT id, title, authors, year, journal, type, doi, modified FROM refs WHERE deleted IS NULL")]
 
     def counts(self) -> dict:
         """How many references each view and folder and label has (what the left pane shows)."""
@@ -332,7 +478,8 @@ class Index:
             if not parsed["pdf_only"]:
                 ids = {r[0] for r in self.db.execute("SELECT id FROM search WHERE search MATCH ?", (expr,))}
             try:
-                in_pdf = {r[0] for r in self.db.execute("SELECT DISTINCT id FROM fulltext WHERE fulltext MATCH ?", (expr,))}
+                in_pdf = {r[0] for r in self.db.execute("SELECT DISTINCT ref FROM ref_files WHERE sha IN "
+                                                        "(SELECT sha FROM fulltext WHERE fulltext MATCH ?)", (expr,))}
             except sqlite3.OperationalError:
                 in_pdf = set()
             ids = in_pdf if parsed["pdf_only"] else (ids | in_pdf)
@@ -418,3 +565,11 @@ class Index:
                 if s["id"] in in_pdf:
                     found.append("pdf")
                 by_id[s["id"]]["found"] = found
+        # The first page each of the first rows found in a PDF has the words on, and the words around them
+        pdf_rows = [r["id"] for r in rows if r["id"] in in_pdf][:HIT_ROWS]
+        expr = self._text_expr(" ".join([*parsed["words"], *(f'"{p}"' for p in parsed["phrases"])]))
+        if pdf_rows and expr:
+            row_of = {r["id"]: r for r in rows if r["id"] in in_pdf}
+            for ref_id, hits in self._pdf_hits_expr(expr, pdf_rows, 1).items():
+                if ref_id in row_of and hits:
+                    row_of[ref_id]["pdf_hit"] = {k: hits[0][k] for k in ("sha", "page", "snippet")}

@@ -14,4 +14,8 @@ with archive closed or open).
     duplicates the same paper twice
     documents  references inside documents (prose's references.json): what they carry, merged by paper
     locate     where this person's libraries are (archive's libraries.json)
+    ids        what a typed or pasted identifier is (DOI, PMID, PMCID, arXiv, ISBN, address, title)
+    lookup     a paper's details from Crossref, DataCite, PubMed / Europe PMC, arXiv, bioRxiv, Open Library
+    openaccess a paper's open-access PDF, by lawful routes only (the build plan's section 8)
+    health     retracted, a preprint since published, details missing, a DOI to be found
 """

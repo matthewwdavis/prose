@@ -92,6 +92,27 @@ class Library:
         lib.checkpoint("Started the library", by=by)
         return lib
 
+    @classmethod
+    def empty(cls, path: str, objects_dir: str | None = None) -> "Library":
+        """An empty git repository for a library coming from another computer (the sync fetches its
+        checkpoints and integrate() writes its files, archive.json among them)."""
+        path = os.path.abspath(os.path.expanduser(path))
+        if os.path.exists(os.path.join(path, "archive.json")):
+            raise LibraryError(f"There's a library at {path} already")
+        os.makedirs(path, exist_ok=True)
+        from dulwich.repo import Repo
+        if not os.path.isdir(os.path.join(path, ".git")):
+            Repo.init(path, default_branch=b"main").close()
+        lib = cls.__new__(cls)
+        placeholder = os.path.join(path, "archive.json")
+        with open(placeholder, "w", encoding="utf-8") as fh:
+            fh.write("{}\n")
+        try:
+            lib.__init__(path, objects_dir)
+        finally:
+            os.remove(placeholder)
+        return lib
+
     # The lock -------------------------------------------------------------------------------------
 
     def _lock_path(self) -> str:
@@ -215,13 +236,16 @@ class Library:
         program has changed the references since."""
         stamp = self._refs_stamp()
         if self._keymap is None or rebuild or stamp != self._keymap_stamp:
-            own, aliases = {}, {}
+            own, aliases, trashed, trashed_aliases = {}, {}, {}, {}
             for ref in self.refs(deleted=None):
+                gone = bool(ref.get("deleted"))
                 if ref.get("key"):
-                    own[ref["key"]] = ref["id"]
+                    (trashed if gone else own)[ref["key"]] = ref["id"]
                 for a in ref.get("aliases") or []:
-                    aliases.setdefault(a, ref["id"])
-            self._keymap = {**aliases, **own}
+                    (trashed_aliases if gone else aliases).setdefault(a, ref["id"])
+            # (a reference in the Trash gives its key and aliases up to one outside it that has them:
+            # two references merged)
+            self._keymap = {**trashed_aliases, **trashed, **aliases, **own}
             self._keymap_at = time.monotonic()
             self._keymap_stamp = stamp
         return self._keymap
@@ -253,9 +277,16 @@ class Library:
         self._write(fmt.ref_path(ref["id"]), ref)
         if self._keymap is not None:
             fresh = self._keymap_stamp == self._stamp_before   # (nobody else wrote in between: still whole)
-            self._keymap[ref["key"]] = ref["id"]
+            if ref.get("deleted"):
+                self._keymap.setdefault(ref["key"], ref["id"])
+            else:
+                self._keymap[ref["key"]] = ref["id"]
             for a in ref.get("aliases") or []:
-                self._keymap.setdefault(a, ref["id"])
+                holder = self._keymap.setdefault(a, ref["id"])
+                if holder != ref["id"] and not ref.get("deleted"):
+                    other = self.get(holder)   # (a key held by a reference in the Trash goes to this one: two merged)
+                    if other is None or other.get("deleted"):
+                        self._keymap[a] = ref["id"]
             self._keymap_stamp = self._refs_stamp() if fresh else ()
         return ref
 
@@ -537,9 +568,20 @@ class Library:
                 size += len(chunk)
         return h.hexdigest(), size
 
-    def keep_file(self, file_path: str, ext: str | None = None) -> tuple[str, int, str]:
+    def shares_file(self, share: str = "auto") -> bool:
+        """Whether a file attached here goes to the library's online copy, so its pointer is kept in
+        the library: always in a personal library; in a shared one unless the library shares details
+        only (archive.json "share_files": false) or the file says "no" ("yes" overrides the library's
+        switch). GitHub refuses a library holding a pointer to a file it wasn't sent (its GH008), so a
+        file kept back has no pointer: its attachment entry is there, its bytes stay on this device."""
+        meta = self.meta
+        if meta.get("kind", "personal") != "shared" or share == "yes":
+            return True
+        return share != "no" and meta.get("share_files", True) is not False
+
+    def keep_file(self, file_path: str, ext: str | None = None, pointer: bool = True) -> tuple[str, int, str]:
         """A file's bytes kept on this device under their SHA-256 (once, however often attached),
-        and its pointer in the library: (sha256, size, the library path)."""
+        and (pointer) its pointer in the library: (sha256, size, the library path)."""
         sha, size = self.sha256_of(file_path)
         dest = os.path.join(self.objects_dir, sha)
         if not os.path.exists(dest):
@@ -549,7 +591,7 @@ class Library:
             os.replace(tmp, dest)
         ext = (ext or os.path.splitext(file_path)[1] or ".bin").lstrip(".").lower()
         rel = fmt.file_path(sha, ext)
-        if self.meta.get("files", "lfs") != "branch" and not os.path.exists(self._abs(rel)):
+        if pointer and self.meta.get("files", "lfs") != "branch" and not os.path.exists(self._abs(rel)):
             os.makedirs(os.path.dirname(self._abs(rel)), exist_ok=True)
             with open(self._abs(rel), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(fmt.lfs_pointer(sha, size))
@@ -563,13 +605,42 @@ class Library:
             ref = self._must(ref_id)
             name = fields.pop("name", None) or os.path.basename(file_path)
             mime = fields.pop("mime", None) or mimetypes.guess_type(name)[0] or "application/octet-stream"
-            sha, size, _ = self.keep_file(file_path, os.path.splitext(name)[1])
+            sha, size, _ = self.keep_file(file_path, os.path.splitext(name)[1], pointer=self.shares_file(fields.get("share", "auto")))
             have = next((a for a in ref.get("attachments") or [] if a.get("sha256") == sha), None)
             if have is not None:
                 return have
             role = fields.pop("role", None) or ("main" if mime == "application/pdf" and not any(
                 a.get("role") == "main" for a in ref.get("attachments") or []) else "supplement" if mime == "application/pdf" else "other")
             att = fmt.new_attachment(name, sha, size, mime=mime, role=role, **fields)
+            ref["attachments"] = list(ref.get("attachments") or []) + [att]
+            self._save_ref(ref)
+            return att
+
+    def attach_known(self, ref_id: str, sha256: str, size: int, name: str, **fields) -> dict:
+        """A file attached by its SHA-256 and size alone, its bytes not on this device: one a browser
+        extension sent straight to the library's online copy (inbox/, the build plan's 4.4). Its LFS
+        pointer is written (the bytes come when it is first opened, as for any file synced from
+        another device); the same file isn't attached to a reference twice."""
+        if not fmt.SHA_RE.match(str(sha256 or "")):
+            raise LibraryError("That isn't a file's SHA-256")
+        with self.lock():
+            ref = self._must(ref_id)
+            have = next((a for a in ref.get("attachments") or [] if a.get("sha256") == sha256), None)
+            if have is not None:
+                return have
+            mime = fields.pop("mime", None) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+            rel = fmt.file_path(sha256, os.path.splitext(name)[1] or ".bin")
+            # (no pointer for a file this library keeps back, as attach(): a shared library set to
+            # share details only, or a file marked share "no")
+            if (self.meta.get("files", "lfs") != "branch" and self.shares_file(fields.get("share", "auto"))
+                    and not os.path.exists(self._abs(rel))):
+                os.makedirs(os.path.dirname(self._abs(rel)), exist_ok=True)
+                with open(self._abs(rel), "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(fmt.lfs_pointer(sha256, int(size)))
+                self._pending.add(rel)
+            role = fields.pop("role", None) or ("main" if mime == "application/pdf" and not any(
+                a.get("role") == "main" for a in ref.get("attachments") or []) else "supplement" if mime == "application/pdf" else "other")
+            att = fmt.new_attachment(name, sha256, int(size), mime=mime, role=role, **fields)
             ref["attachments"] = list(ref.get("attachments") or []) + [att]
             self._save_ref(ref)
             return att
@@ -611,6 +682,16 @@ class Library:
                 if isinstance(item, dict):
                     out.append(item)
         return out
+
+    def put_inbox(self, item: dict) -> dict:
+        """A paper waiting to be looked up (inbox/<id>.json), as a browser extension writes one
+        (archive keeps one there too when it can't look a paper up yet)."""
+        errs = fmt.validate_inbox(item)
+        if errs:
+            raise LibraryError(f"That isn't an inbox item ({', '.join(errs)})")
+        with self.lock():
+            self._write(fmt.inbox_path(item["id"]), item)
+            return item
 
     def remove_inbox(self, ref_id: str) -> None:
         with self.lock():
@@ -767,6 +848,99 @@ class Library:
             sha = self.checkpoint(message or f"Went back to {when}", by=by, paths=paths)
             return {"checkpoint": sha, "paths": paths, "refs": sorted({r for r in (fmt.ref_id_of(p) for p in paths) if r})}
 
+    # Another device's checkpoints (the sync) ------------------------------------------------------------------
+
+    def _outside_changes(self, repo, head, paths) -> list[str]:
+        """Of these paths, those whose file in the folder differs from the last checkpoint (changed by
+        another program and not yet kept)."""
+        out = []
+        for rel in paths:
+            if _read_bytes(self._abs(rel)) != self._version(repo, head, rel):
+                out.append(rel)
+        return out
+
+    def integrate(self, theirs: str, message: str = "Brought in changes from another device", by: str = "") -> dict:
+        """Another device's checkpoints (a commit the sync has fetched into this repository) brought
+        into the library: taken as they are when nothing changed here since (how "forward"), else
+        merged file by file against the checkpoint both started from (merge.merge_file) and kept as a
+        checkpoint with both as parents (how "merged"); "same" / "ahead" when there's nothing to bring
+        in. Changes another program made to a file it touches are kept first as their own checkpoint.
+        Never asks anything and never leaves a file half merged. {"how", "checkpoint", "paths",
+        "refs", "conflicts": [{"ref", "field", ...}]}."""
+        from dulwich.graph import find_merge_base
+
+        from . import merge
+        theirs_b = theirs.encode() if isinstance(theirs, str) else theirs
+        with self.lock():
+            if self._pending:
+                self.checkpoint("Changes not yet kept", by=by)
+            for _ in range(3):
+                repo = self._repo()
+                try:
+                    head = repo.refs[MAIN] if MAIN in repo.refs else None
+                    out = {"how": "same", "checkpoint": None, "paths": [], "refs": [], "conflicts": []}
+                    if head == theirs_b:
+                        return out
+                    bases = find_merge_base(repo, [head, theirs_b]) if head is not None else []
+                    base = bases[0] if bases else None
+                    if base == theirs_b:
+                        out["how"] = "ahead"
+                        return out
+                    touched = _changed_paths(repo, repo[base].tree if base else None, repo[theirs_b].tree)
+                    outside = self._outside_changes(repo, head, touched) if head is not None else []
+                finally:
+                    repo.close()
+                if outside:   # (kept first, then looked at again: head has moved)
+                    self.checkpoint("Changes made outside archive", by=by, paths=outside)
+                    continue
+                break
+            repo = self._repo()
+            try:
+                if head is None or base == head:   # nothing changed here since: taken as it is
+                    paths = _changed_paths(repo, repo[head].tree if head else None, repo[theirs_b].tree)
+                    blobs = {}
+                    for rel in paths:
+                        data = self._version(repo, theirs_b, rel)
+                        if data is None:
+                            if os.path.exists(self._abs(rel)):
+                                os.remove(self._abs(rel))
+                            blobs[rel] = None
+                        else:
+                            _write_bytes(self._abs(rel), data)
+                            blobs[rel] = (_blob_id(data), 0o100644)
+                    if head is None:
+                        repo.refs.set_symbolic_ref(b"HEAD", MAIN)
+                        ok = repo.refs.add_if_new(MAIN, theirs_b)
+                    else:
+                        ok = repo.refs.set_if_equals(MAIN, head, theirs_b)
+                    if not ok:
+                        raise LibraryError("The library's checkpoints changed under it; try again")
+                    _update_index(repo, self.path, blobs)
+                    out.update(how="forward", checkpoint=theirs_b.decode(), paths=paths)
+                else:
+                    written = []
+                    for rel in touched:
+                        b, o, t = (self._version(repo, base, rel), self._version(repo, head, rel),
+                                   self._version(repo, theirs_b, rel))
+                        merged, conflicts = merge.merge_file(rel, b, o, t)
+                        rid = fmt.ref_id_of(rel)
+                        out["conflicts"] += [{**c, "ref": rid} for c in conflicts]
+                        if merged != o:
+                            if merged is None:
+                                if os.path.exists(self._abs(rel)):
+                                    os.remove(self._abs(rel))
+                            else:
+                                _write_bytes(self._abs(rel), merged)
+                            written.append(rel)
+                    sha = _commit(repo, head, self.path, sorted(written), message, by, extra_parents=(theirs_b,))
+                    out.update(how="merged", checkpoint=sha.decode() if sha else None, paths=sorted(written))
+            finally:
+                repo.close()
+            self._forget_keys()
+            self.changes += 1
+            out["refs"] = sorted({r for r in (fmt.ref_id_of(p) for p in out["paths"]) if r})
+            return out
+
 
 # Checkpoints, made with dulwich's objects -----------------------------------------------------------------
 
@@ -806,6 +980,29 @@ def _merge_bytes(rel: str, base: bytes | None, ours: bytes | None, theirs: bytes
     return None if merged is None else fmt.dumps(merged).encode("utf-8")
 
 
+def _blob_id(data: bytes) -> bytes:
+    from dulwich.objects import Blob
+    return Blob.from_string(data).id
+
+
+def _update_index(repo, root: str, blobs: dict) -> None:
+    """git's index brought up to date for these paths ({path: (blob id, mode) or None: removed})."""
+    from dulwich.index import index_entry_from_stat
+    try:
+        index = repo.open_index()
+        for rel, val in blobs.items():
+            key = rel.encode("utf-8")
+            if val is None:
+                if key in index:
+                    del index[key]
+            else:
+                index[key] = index_entry_from_stat(os.lstat(os.path.join(root, *rel.split("/"))), val[0], val[1])
+        index.write()
+    except Exception as exc:   # noqa: BLE001 (git's index is only a convenience here)
+        import sys
+        print(f"The library's git index wasn't brought up to date: {exc}", file=sys.stderr, flush=True)
+
+
 def _walk(store, tree_id, prefix: str = ""):
     """(path, blob id, mode) of every file in a tree."""
     for item in store[tree_id].items():
@@ -827,9 +1024,11 @@ def _changed_paths(repo, old_tree, new_tree) -> list[str]:
     return sorted(out)
 
 
-def _commit(repo, head, root: str, paths: list[str], message: str, by: str, known: dict | None = None) -> bytes | None:
+def _commit(repo, head, root: str, paths: list[str], message: str, by: str, known: dict | None = None,
+            extra_parents: tuple = ()) -> bytes | None:
     """A commit of these paths as they are in the working folder (missing: removed), on top of head;
-    the index brought up to date for them. None when the tree is the same."""
+    the index brought up to date for them. None when the tree is the same (unless extra_parents:
+    a merge of another device's checkpoint, made even when the tree didn't change)."""
     from dulwich.index import index_entry_from_stat
     from dulwich.objects import Blob, Commit, Tree
 
@@ -889,12 +1088,12 @@ def _commit(repo, head, root: str, paths: list[str], message: str, by: str, know
         empty = Tree()
         new_objects.append(empty)
         new_root = empty.id
-    if new_root == old_root:
+    if new_root == old_root and not extra_parents:
         return None
     who = f"{by or 'archive'} <archive@localhost>".encode("utf-8")
     c = Commit()
     c.tree = new_root
-    c.parents = [head] if head is not None else []
+    c.parents = ([head] if head is not None else []) + list(extra_parents)
     c.author = c.committer = who
     c.commit_time = c.author_time = int(time.time())
     c.commit_timezone = c.author_timezone = 0
