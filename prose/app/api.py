@@ -2289,9 +2289,10 @@ class Api:
 
     def selftest_keys(self, steps: list) -> bool:
         """The self-test's real keys (on a Mac), handed to WebKit as AppKit hands them: each step
-        ["cmd", true/false] presses or lets go of ⌘; ["key", name] presses and lets go of a key
-        ("left", "right", "up", "down", "backspace" or one character) with ⌘ if it's held, a ⌘ key
-        going first to the web view as a key equivalent (⌘C: the page's keydown, then the copy)."""
+        ["cmd", true/false] presses or lets go of ⌘ (["shift", …] of ⇧); ["key", name] presses and
+        lets go of a key ("left", "right", "up", "down", "backspace" or one character) with ⌘ (⇧) if
+        it's held, a ⌘ key going first to the web view as a key equivalent (⌘C: the page's keydown,
+        then the copy)."""
         if sys.platform != "darwin":
             raise RuntimeError("real keys are made on a Mac only")
         import AppKit
@@ -2304,10 +2305,11 @@ class Api:
         arrows = AppKit.NSEventModifierFlagFunction | AppKit.NSEventModifierFlagNumericPad
 
         def go():
-            wv, held = inst.webview, 0
+            wv, held, cmd = inst.webview, 0, AppKit.NSEventModifierFlagCommand
             for step in steps:
-                if step[0] == "cmd":
-                    held = AppKit.NSEventModifierFlagCommand if step[1] else 0
+                if step[0] in ("cmd", "shift"):
+                    bit = cmd if step[0] == "cmd" else AppKit.NSEventModifierFlagShift
+                    held = held | bit if step[1] else held & ~bit
                     self._selftest_flags(wv, inst, held)
                     continue
                 chars, code = named.get(step[1], (step[1], 0))
@@ -2316,11 +2318,11 @@ class Api:
                     ev = AppKit.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(
                         kind, AppKit.NSMakePoint(0, 0), flags, AppKit.NSProcessInfo.processInfo().systemUptime(), inst.window.windowNumber(),
                         None, chars, chars, False, code)
-                    if kind == AppKit.NSEventTypeKeyDown and held:
+                    if kind == AppKit.NSEventTypeKeyDown and held & cmd:
                         wv.performKeyEquivalent_(ev)
                     elif kind == AppKit.NSEventTypeKeyDown:
                         wv.keyDown_(ev)
-                    elif not held:   # (AppKit sends no key-up for a key typed with ⌘ held)
+                    elif not held & cmd:   # (AppKit sends no key-up for a key typed with ⌘ held)
                         wv.keyUp_(ev)
             return True
         return on_main(go)
