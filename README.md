@@ -57,6 +57,9 @@
 - **Everything a writer expects.** A ribbon that follows what you select, Track Changes and comments, Find and
   Replace, styles, tables, equations, a thesaurus, and grammar and spelling checks. Paste from Word
   and Google Docs, and copy back into Word.
+- **Habits from LaTeX.** Type `--` for an en dash, `---` for an em dash, ``` `` ``` and `''` for
+  curly quotes, `\-` for a hyphenation point and `~` between two characters for a non-breaking space
+  ("Fig.~2"). Backspace straight after puts back what you typed.
 - **Leave Out without deleting.** ⌘/ (Format ▸ Leave Out) leaves out the paragraph you're in, or
   exactly what you've selected, a whole figure or table included. It stays in your document, light
   grey with a % in the margin, but it isn't printed, exported, counted or numbered, and a reference

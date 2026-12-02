@@ -12,6 +12,7 @@ import { gapCursor } from "prosemirror-gapcursor";
 import { inputRules, smartQuotes, emDash, ellipsis, undoInputRule, textblockTypeInputRule } from "prosemirror-inputrules";
 import { SYMBOLS, SHORTCUTS, autocorrectRules } from "./symbols.js";
 import { markdownTypingPlugins } from "./mdtyping.js";
+import { latexTypingPlugin, tellOnce as latexTold } from "./latextyping.js";   // (-- –, ~ a tie …)
 import { installHoldMenu, holdMap, codeMap, symbolShortcutsDialog } from "./symbolkeys.js";
 import { openInlineEquationBox } from "./inlinemath.js";
 import { symbolPicks } from "./symbolbox.js";
@@ -514,6 +515,8 @@ export class App {
         authorBlockPlugin(() => authorApp.offerInfo(this)),
         // (`code` and $x^2$ as you type, before the other typing rules: mdtyping.js)
         ...markdownTypingPlugins({ on: () => this.prefs.mdTyping !== false, told: (kind) => this.mdTypingTold(kind) }),
+        // (LaTeX's typing habits, before the other rules too: latextyping.js)
+        latexTypingPlugin({ on: () => this.prefs.latexTyping !== false, told: (kind) => latexTold(this, kind) }),
         inputRules({ rules: [
           // (``` and a space, or ```bash: a code box, as in Markdown)
           textblockTypeInputRule(/^```([A-Za-z0-9+#.-]*)\s$/, N.code_block, (m) => ({ lang: m[1] || "" })),
@@ -6924,6 +6927,7 @@ export class App {
       <label class="check"><input type="checkbox" class="hold-menu" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
       <p class="sk-open-row"><button type="button" class="sk-open">Symbol Shortcuts…</button> <span class="muted">The keys to hold and the codes to type, yours to change</span></p>
       <label class="check"><input type="checkbox" class="md-typing" ${this.prefs.mdTyping === false ? "" : "checked"}> Markdown-style typing: \`text\` in backticks becomes inline code, $x^2$ an inline equation (a price like $5 stays as typed). Backspace straight after puts back what you typed.</label>
+      <label class="check"><input type="checkbox" class="latex-typing" ${this.prefs.latexTyping === false ? "" : "checked"}> LaTeX-style typing: -- becomes an en dash (–), --- an em dash (—), \\- a hyphenation point, \`\` and '' curly quotes (“ ”), and ~ between two characters a non-breaking space (Fig.~2; “~5 cm” keeps its ~). Backspace straight after puts back what you typed.</label>
       <label class="check"><input type="checkbox" class="capitals" ${this.prefs.capitals === false ? "" : "checked"}> Capitalize the first letter of sentences: only where a sentence really starts (not after “Fig.”, “e.g.”, “et al.” or a closing bracket). Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="figrefs" ${this.prefs.figrefs === false ? "" : "checked"}> Figure references follow the template as you type and paste: “Figure 2” becomes the journal's form (“Fig. 2”), linked to Figure 2 when it's placed so it renumbers. ⌘Z or Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="house" ${this.prefs.houseStyle === false ? "" : "checked"}> House style follows the journal as you type and paste: P values, spaces before units, ranges, thousands, % and °C, Latin phrases, unit spellings and legends’ panel letters in its way. Backspace straight after keeps what you typed.</label>
@@ -6969,7 +6973,7 @@ export class App {
     if (!ok) { this.updates.view = null; return; }
     const before = this.prefs;
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
-      autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
+      autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
       exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body) });
     macHelp.applyToPage(this.prefs);

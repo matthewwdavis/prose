@@ -1185,6 +1185,13 @@ Track Changes on doesn't flip tabs.
   stays, a highlight comes in as Word's own highlight, a citation as the text it shows ("1",
   "(Smith et al., 2020)") and a cross-reference as its label ("Fig. 2"). Pasting back into prose
   gives the same text, citations and all.
+- **LaTeX-style typing** (Settings, beside the symbol codes): `--` becomes an en dash (–) and `---` an
+  em dash (—); ``` `` ``` and `''` become curly quotes (“ ”); `\-` marks a hyphenation point (the word
+  may break there at the end of a line, with nothing shown otherwise); and `~` typed between two
+  characters with no space either side becomes a non-breaking space ("Fig.~2", "et~al."), so the two
+  stay on one line. With a space or an opening bracket before it (" ~5 cm", "(~5 cm)") the `~` stays,
+  meaning "about". Backspace straight after any of them puts back what you typed, and AutoCorrect's
+  own (`-->` →, `<--` ←, `~=` ≈, `\mu` µ) keep working.
 - **Symbols and AutoCorrect:** Insert ▸ Symbol has the symbols science writing uses, with names to
   search. Click one and it goes in at the cursor and the box closes
   (the ones you used lately are at the top next time). AutoCorrect turns `-->` into →, `+-` into ±, `<= ` into ≤ and `\alpha` into α. Backspace
