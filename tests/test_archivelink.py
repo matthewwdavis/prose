@@ -221,7 +221,7 @@ def test_the_document_goes_to_a_coauthor_and_comes_back(scratch, monkeypatch):
         text = " ".join(b["html"] for b in bib)
         for paper in (ROOTS, LEAVES, GENOME):
             assert paper["author"][0]["family"] in text
-        assert "pistachio" in text.lower() and "Leaf Mass" in text or "Leaf mass" in text
+        assert "pistachio" in text.lower() and "leaf mass" in text.lower()
         # Undo on the notice takes the added paper out again
         assert ana.archive.undo(opened["undo"])["ok"]
         assert lib_a.by_key(leaves["id"]) is None and len(lib_a.refs()) == before
