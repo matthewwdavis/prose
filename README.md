@@ -64,6 +64,10 @@
 - **Your co-authors one step away.** **File ▸ Copy Co-author Emails** lists every author in
   Document Info with their email: copy the addresses into your mail app, or start a new email to
   them there with the manuscript's title as the subject.
+- **To-dos on your comments.** Tick **To-do** on a comment's card (or Review ▸ New To-do) for
+  something still to do. **Review ▸ To-do List** shows the open ones beside the page, in the order
+  they come in the document: click one to go there, tick **Done** when it's done. Check for Submission
+  lists any still open, and the Submission Package says how many are left (it can still be made).
 - **Citations from your library.** Search Zotero, Paperpile or a BibTeX file as you write; check
   references against Crossref and PubMed, and find preprints that have since been published.
 - **Figures placed exactly as they are.** PDFs from R or [mosaic](https://github.com/matthewwdavis/mosaic)

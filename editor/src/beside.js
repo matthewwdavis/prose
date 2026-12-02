@@ -365,10 +365,10 @@ export class PagesBeside {
   }
 
   // What else is in the row: the Navigation pane, a tool pane open (Thesaurus, Check, References,
-  // Grammar), the divider
+  // Grammar, the To-do List), the divider
   fixedWidth() {
     let w = DIVIDER_PX;   // (the divider as it is with the pages shown, whether they are or not)
-    for (const id of ["nav", "thesaurus", "check", "refpane", "grammar"]) {
+    for (const id of ["nav", "thesaurus", "check", "refpane", "grammar", "todopane"]) {
       const el = document.getElementById(id);
       if (el) w += el.offsetWidth;
     }

@@ -851,10 +851,43 @@ export async function scene(app, which) {
     box.focus();
     for (const ch of "We saw teh chromothripsis in Pistacia.") { document.execCommand("insertText", false, ch); await wait0(5); }
     await wait0(1500);
+  } else if (which === "todos" || which === "todos-package") {
+    // To-dos: comments ticked as To-do on their cards, the To-do List beside the page (one done, shown);
+    // todos-package: the Submission Package saying how many are still open, with Show them
+    app.setJournal("nature");
+    const t = (x) => schema.text(x);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade and growth in sunflower")), N.heading.create({ level: 1 }, t("Results")),
+      N.paragraph.create(null, t("Seedlings wilt by noon in the glasshouse, so the trays were watered twice a day.")),
+      N.paragraph.create(null, t("Roots spread out in the summer heat. Shoots branch at every node, and the older wood flowers first."))]));
+    await app.setView({ comments: true });
+    const still = document.createElement("style");
+    still.textContent = ".comment-card { transition: none !important; }";
+    document.head.append(still);
+    const at = (w) => { let p = null; v.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(w)) p = pos + n.text.indexOf(w); return p === null; }); return p; };
+    for (const [w, say, kind] of [["Seedlings", "Check the watering times in the glasshouse log.", "todo"], ["Roots", "Is this from the 2024 data?", ""],
+      ["Shoots", "Count the branches on the second tree.", "todo"], ["older wood", "Add the flowering dates to Table 1.", "done"]]) {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(w), at(w) + w.length)));
+      app.comments.add();
+      const id = app.comments.active;
+      app.comments.post(id, say);
+      if (kind) app.comments.setTodo(id, true);
+      if (kind === "done") app.comments.resolve(id, true);
+    }
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at("Seedlings") + 2)));
+    app.todoPane.showDone = true;
+    app.todoPane.open();
+    app.equalize();   // (as the next frame would: a hidden window doesn't draw one)
+    app.comments.render();
+    if (which === "todos-package") {
+      app.submissionPackage();   // (not waited for: the picture is of the dialog)
+      for (let i = 0; i < 80 && !document.querySelector("dialog[open] .pk-todos"); i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => setTimeout(r, 600));
   } else if (which === "index-entry" || which === "index") {
     // The index: Insert ▸ Index Entry on a word already in it (index-entry), and the index itself at the
     // end, by letter, each term with its pages and sub-entries (index)
     app.setJournal("general");
+    if (app.todoPane.visible) app.todoPane.close();
     const t = (x) => schema.text(x), p = (x) => N.paragraph.create(null, t(x));
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade avoidance in sunflower")), N.heading.create({ level: 1 }, t("Introduction")),
       p("Auxin moves down the stem toward the roots, where it slows their growth."), p("Shoots in shade grow taller: auxin and gibberellin both rise, and the leaves turn up."),
@@ -6887,6 +6920,71 @@ export async function runSelfTest(app) {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("A comment ticked as To-do: tagged on its card and in the To-do List; Check for Submission lists it as an error, with Done; the Submission Package says it’s still open, with Show them, and can still be made; Done in the list closes it", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const shown = !!app.prefs.view?.comments;
+    await app.setView({ comments: true });
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.heading.create({ level: 1 }, schema.text("Introduction")),
+      N.paragraph.create(null, schema.text("Seedlings wilt by noon in the glasshouse."))]));
+    let at = null;
+    v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.startsWith("Seedlings")) at = pos; return at === null; });
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at, at + 9)));
+    const r = {};
+    // 1. Review ▸ New To-do: a comment on the words, ticked as a to-do
+    app.run("newTodo");
+    const id = app.comments.active;
+    app.comments.post(id, "Check the watering times.");
+    await wait(100);
+    const card = () => document.querySelector(`.comment-card[data-id="${id}"]`);
+    const box = () => card()?.querySelector(".comment-todo-box input");
+    r.card = !!card() && card().classList.contains("todo") && card().querySelector(".comment-todo-tag")?.textContent === "To-do" && !!box()?.checked
+      && card().querySelector(".comment-actions .resolve")?.textContent === "Done";
+    // (unticked on its card, it's a comment again; ticked, a to-do)
+    box()?.click();
+    await wait(50);
+    r.untick = !app.comments.threads[id]?.todo && !card().classList.contains("todo") && app.openTodos().length === 0;
+    box()?.click();
+    await wait(50);
+    r.tick = app.comments.threads[id]?.todo === true && app.openTodos().length === 1;
+    r.saved = app.comments.data().comments[id]?.todo === true;   // (kept with the document's comments)
+    // 2. Check for Submission: an error, with Go To and Done
+    app.checkPane.open();
+    await wait(80);
+    const item = [...document.querySelectorAll("#check .ck-item")].find((x) => x.querySelector("p").textContent.startsWith("To-do still open: “Check the watering times.” (on “Seedlings”)"));
+    r.check = !!item && item.classList.contains("ck-error") && ["Go To", "Done"].every((b) => [...item.querySelectorAll("button")].some((x) => x.textContent === b));
+    app.checkPane.close();
+    // 3. The Submission Package: how many are open, with Show them; Make the Package still there
+    const making = app.submissionPackage();
+    const dlg = await settleDialog();
+    const line = dlg && dlg.querySelector(".pk-todos");
+    r.package = !!line && line.textContent.startsWith("1 to-do still open. Show them") && !!dlg.querySelector(".dialog-buttons button.primary") && !dlg.querySelector(".dialog-buttons button.primary").disabled;
+    if (line) line.querySelector(".pk-todos-show").click();
+    else if (dlg) dlg.querySelector(".dialog-buttons button").click();
+    await making;
+    // 4. Show them: the To-do List, with it in
+    const pane = document.getElementById("todopane");
+    r.list = !dialogOpen() && app.todoPane.visible && pane.getBoundingClientRect().width > 100
+      && pane.querySelector(".td-summary").textContent === "1 to-do still open" && pane.querySelector(".td-item .td-text")?.textContent === "Check the watering times.";
+    // 5. Done ticked in the list: resolved, off Check for Submission, and the package says nothing
+    pane.querySelector(".td-item .td-done input")?.click();
+    await wait(80);
+    r.done = !!app.comments.threads[id]?.resolved && app.openTodos().length === 0 && !app.checkIssues().some((i) => i.text.startsWith("To-do still open"))
+      && pane.querySelector(".td-summary").textContent === "Nothing left to do";
+    const again = app.submissionPackage();
+    const dlg2 = await settleDialog();
+    r.packageClear = !!dlg2 && !dlg2.querySelector(".pk-todos");
+    if (dlg2) dlg2.querySelector(".dialog-buttons button").click();
+    await again;
+    app.todoPane.close();
+    app.comments.remove(id);
+    if (!shown) await app.setView({ comments: false });
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, item: item?.textContent, pk: line?.textContent, summary: pane.querySelector(".td-summary").textContent });
   });
 
   await check("Check for Submission and the Submission Package: what Nature would send back, with Go To and Fix; a first submission’s files in a folder", async () => {

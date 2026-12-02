@@ -5,6 +5,7 @@
 // marked "(changed)" and kept with the document (package.js). Check for Submission first, with what's
 // left to fix; the versions of the document made here and sent to prose/exporting.py.
 
+import { openLine } from "./todos.js";
 import { EditorState } from "prosemirror-state";
 import { schema } from "./schema.js";
 import { docToPandoc, pandocToDoc } from "./pandoc.js";
@@ -231,6 +232,7 @@ export async function submissionPackage(app) {
   const relabel = issues.find((i) => i.fix && i.fix.key === "relabelFigures");
   const errors = issues.filter((i) => i.severity === "error").length, warnings = issues.filter((i) => i.severity === "warning").length;
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const todos = app.openTodos ? app.openTodos().length : 0;   // (warned of, never blocking: todos.js)
   let g = await gather(app, j);
   const ctx = contextOf(app, j, g);
   // (the choices kept with the document for this journal, the stage it was last made for)
@@ -245,6 +247,7 @@ export async function submissionPackage(app) {
   body.innerHTML = `<p class="pk-check ${errors ? "bad" : warnings ? "meh" : "good"}">${errors || warnings
     ? `Check for Submission: ${[errors ? plural(errors, "error") : "", warnings ? plural(warnings, "warning") : ""].filter(Boolean).join(", ")}. <a href="#" class="pk-show">Show them</a>`
     : "Check for Submission: nothing to fix."}</p>
+    ${todos ? `<p class="pk-todos">${esc(openLine(todos))}. <a href="#" class="pk-todos-show">Show them</a> (the package can still be made)</p>` : ""}
     <div class="pk-stage"><label class="radio"><input type="radio" name="pk-stage" value="first"> First submission</label>
     <label class="radio"><input type="radio" name="pk-stage" value="revision"> Revision</label></div>
     <div class="pk-summary">
@@ -350,12 +353,14 @@ export async function submissionPackage(app) {
   }, 0);
 
   const show = body.querySelector(".pk-show");
-  let showIssues = false;
+  let showIssues = false, showTodos = false;
   const ok = await openDialog({ title: `Submission Package for ${j.name}`, body, width: 600,
     buttons: [{ label: "Cancel", value: false }, { label: "Make the Package", value: true, primary: true }],
     onOpen: (dlg) => {
       dlg.classList.add("package-dialog");
       if (show) show.onclick = (e) => { e.preventDefault(); showIssues = true; dlg.querySelector(".dialog-buttons button").click(); };
+      const showT = body.querySelector(".pk-todos-show");
+      if (showT) showT.onclick = (e) => { e.preventDefault(); showTodos = true; dlg.querySelector(".dialog-buttons button").click(); };
       // (Customise… swaps the summary for every choice; Back returns to it)
       toggle = document.createElement("button");
       toggle.type = "button";
@@ -389,6 +394,7 @@ export async function submissionPackage(app) {
     if (JSON.stringify(all) !== JSON.stringify(was)) { app.settings.package = all; app.markDirty(); }
   };
   if (showIssues) { keep(); app.checkPane.open(); return null; }
+  if (showTodos) { keep(); app.todoPane.open(); return null; }
   if (!ok) return null;
   keep();
   const opts = optsAt(stage), defaults = defaultsAt(stage);

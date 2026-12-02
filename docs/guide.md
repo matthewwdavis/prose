@@ -980,6 +980,16 @@ Track Changes on doesn't flip tabs.
     …)" at the start of its first comment, and one whose words were deleted is a comment on the
     spot where they were. Combine knows a comment of yours that comes back in a co-author's copy,
     even moved, so it isn't added twice; their replies to it join its thread.
+  - **To-dos:** tick **To-do** on a comment's card (it's under the reply box on the open card) for
+    something still to do, or select words and click Review ▸ New To-do (or right-click ▸ New To-do).
+    The card says "To-do" at the top, and its Resolve button reads **Done**. **Review ▸ To-do List**
+    (Review ▸ Comments ▸ To-dos) opens a pane beside the page with the open ones, in the order they
+    come in the document, each with the words it's on: click one to go to it, tick **Done** when it's
+    done. Done is the same as Resolve, so a done to-do's card is hidden with the resolved comments;
+    **Show done** in the pane lists them, and unticking one opens it again. **Check for Submission**
+    lists each open to-do as an error, with Go To and Done. The **Submission Package** says "N to-dos
+    still open" with **Show them** (which opens the To-do List), but still makes the package if you
+    go ahead. To-dos are kept with the document's comments; in a Word file they're ordinary comments.
   - **Review ▸ Markup:** All Markup; Simple Markup (the text as if accepted, a red bar by each
     changed paragraph); No Markup; or Original (as if rejected, read only).
   - **Review ▸ Reviewers:** hide one person's changes, or accept or reject all of them at once.
