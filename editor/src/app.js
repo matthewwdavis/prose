@@ -68,6 +68,7 @@ import { keepTypedAt, phrasesDialog } from "./housekeep.js";
 import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
+import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
 import { chaptersPlugin, chapterKey, chapterNode, paperChapters, chapterAt, unlinkChapter, defaultNote, DEFAULT_PARTS } from "./chapters.js";
@@ -336,6 +337,7 @@ export class App {
     this.checkPane = new CheckPane(this, document.getElementById("check"));
     this.abbrevPane = new AbbrevPane(this, document.getElementById("abbrevpane"));
     this.refPane = new RefPane(this, document.getElementById("refpane"));
+    this.archive = new ArchiveLink(this);   // (archive's libraries: citing, a document's references beside them: archivelink.js)
     // (a citation's references in full on pointing at it, their DOIs to click: citepeek.js)
     this.citePeek = new CitePeek(this, this.scroller);
     this.printPreview = new PrintPreview(this);
@@ -906,6 +908,7 @@ export class App {
       removeSupplement: () => this.removeSupplementPart(), supplementOwnFile: () => this.supplementToOwnFile(), supplementBringIn: () => this.supplementBringIn(),
       insertLink: () => this.insertLink(), insertCitation: () => this.insertCitation(), insertXref: () => this.insertXref(),
       linkPaperpile: () => this.linkPaperpile(), syncLibraries: () => this.syncLibraries(), insertSymbol: () => this.insertSymbol(),
+      archiveFolder: () => this.archive.tieDialog(), sharedLibrary: () => this.archive.sharedLibrary(),
       cycleCase: () => d(cycleCase), formatPainter: () => this.formatPainter(false), copyFormat: () => this.copyFormat(),
       pasteFormat: () => this.pasteFormat(),
       ...Object.fromEntries(CASES.map(([k]) => [`case_${k}`, () => d(changeCase(k))])),
@@ -1494,6 +1497,7 @@ export class App {
     this.scroller.scrollTop = 0;
     this.refreshBibliography(true);
     this.refreshCitationTexts(true);
+    if (path) this.archive.opened();   // (its references beside your archive libraries: archivelink.js)
     this.grammar?.setDoc();
     this.openClock.shown();
   }
@@ -3937,7 +3941,7 @@ export class App {
     const report = [];
     for (const path of paths) {
       let got;
-      try { got = await call("combine_read", this.docId, path); } catch (e) { report.push({ name: baseName(path), error: e.message }); continue; }
+      try { got = await call("combine_read", this.docId, path, this.references); } catch (e) { report.push({ name: baseName(path), error: e.message }); continue; }
       const theirs = pandocToDoc(got.pandoc).doc;
       // (the version they were sent: the Word file's stamp, else the one you choose)
       let base = null, baseName = "";
@@ -3956,6 +3960,10 @@ export class App {
       const who = this.combineAuthor(theirs, author || got.author);
       const res = combineOne(base, this.view.state.doc, theirs, { author: who, firstId: this.nextSuggestionId(), threads: (got.review && got.review.comments) || {}, ours: this.comments.threads, me: this.author() });
       this.applyCombined(res, who);
+      // (their references merged with these by paper, not by key: archivelink.py, 4.7 rule 7)
+      for (const r of got.references || []) if (!this.references.some((x) => x.id === r.id)) this.references.push(r);
+      if ((got.references || []).length) { this.markDirty(); this.refreshBibliography(true); }
+      this.archive.saidRenamed(got.renamed, `${who}’s copy`);
       // (the ORCID iDs and e-mails they filled in: their Word copy's table, or their copy's Document Info)
       const theirMeta = pandocToDoc(got.pandoc).meta;
       const details = authorApp.takeRows(this, theirMeta["prose-coauthor-details"] || rowsOfMeta(theirMeta), `${who}’s copy`);
@@ -6102,20 +6110,30 @@ export class App {
 
   // Entries chosen in the picker join the document's references; returns their keys
   addReferences(items) {
-    const keys = [];
+    const keys = [], fresh = [];
     for (const it of items) {
       const csl = { ...it.csl };
-      const same = this.references.find((r) => (csl.DOI && r.DOI && r.DOI.toLowerCase() === csl.DOI.toLowerCase())
+      const same = this.references.find((r) => sameArchive(r, csl) || (csl.DOI && r.DOI && r.DOI.toLowerCase() === csl.DOI.toLowerCase())
         || (r.title && csl.title && r.title.toLowerCase() === csl.title.toLowerCase()));
       if (same) { keys.push(same.id); continue; }
       let key = it.key || csl.id || "ref", n = 0;
       const base = key;
-      while (this.references.some((r) => r.id === key)) key = `${base}${String.fromCharCode(97 + n++)}`;
+      if (csl._archive) {   // (an archive key already citing another paper here: key-2, and said: archivelink.js)
+        key = freeKey(base, this.references.map((r) => r.id));
+        if (key !== base) this.flash(`“${base}” already cites another paper in this document: this one is cited as “${key}”`, 8000);
+      } else while (this.references.some((r) => r.id === key)) key = `${base}${String.fromCharCode(97 + n++)}`;
       csl.id = key;
       this.references.push(csl);
       keys.push(key);
+      fresh.push(csl);
     }
+    if (fresh.length) this.archive?.afterCite(fresh);   // (a document tied to an archive folder: put there)
     return keys;
+  }
+
+  // archive's Cite in prose (api_archive.py): its references cited at the cursor
+  archiveCite(items) {
+    return this.archive.cite(items);
   }
 
   async insertCitation() {
@@ -6916,6 +6934,7 @@ export class App {
     const body = document.createElement("div");
     body.className = "sources";
     body.innerHTML = `<label class="field">Your name (on comments and tracked changes)<input class="name" value="${esc(this.prefs.user_name || "")}"></label>
+      ${this.archive.settingsHTML(this.prefs, status.archive)}
       <h3>Zotero</h3><p>${status.zotero === "connected" ? "Connected: prose searches your Zotero library while Zotero is open." : `Not connected (${esc(status.zotero)}). Use Zotero 7 or later, and turn on Zotero ▸ Settings ▸ Advanced ▸ “Allow other applications on this computer to communicate with Zotero”.`}</p>
       <h3>Paperpile</h3><p>In Paperpile, open Workflows and Integrations, set up a BibTeX export as a private web link, and paste the link here. A BibTeX file on GitHub works too: paste the file's page or its Raw link (the repository has to be public). prose checks for new references every minute.</p>
       <input class="paperpile" placeholder="https://paperpile.com/eb/…" value="${esc(this.prefs.paperpile_url || "")}">
@@ -6971,7 +6990,8 @@ export class App {
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
       autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
-      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body) });
+      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body),
+      ...this.archive.fromSettings(body) });
     macHelp.applyToPage(this.prefs);
     this.updates.settingsSaved(before, this.prefs);
     this.view.setProps({});
@@ -7657,7 +7677,8 @@ export class App {
         { name: "Citations", items: [R("Insert Citation", "citation", "insertCitation"), R("Reference List", "reflist", "refsPane", { title: "The references cited, as the journal lists them, with Go To", active: () => this.refPane.visible }),
           R("Export References", "refExport", "exportReferenceFile", { title: "The references cited, as a file anyone can import into their reference manager (BibTeX, RIS or CSL JSON), whether or not the papers are in their library" }),
           R("Author–Year", "citeAY", "toggleCiteView", { title: "Citations While Writing: author and year in the text (APA’s for a journal that numbers them). The pages and exports keep the journal’s style", active: () => this.prefs.citeView === "author-year" }),
-          R("Sources", "sources", "citationSources", { title: "Zotero, Paperpile and .bib files" }),
+          R("Sources", "sources", "citationSources", { title: "archive, Zotero, Paperpile and .bib files" }),
+          R("Archive Folder", "sources", "archiveFolder", { title: "The archive folder this document's references go in: what you cite here is put there too" }),
           R("Link Paperpile", "citation", "linkPaperpile", { title: "Turn Paperpile's citations from Google Docs into prose citations" }),
           R("Sync Libraries", "sources", "syncLibraries", { title: "Copy papers between Zotero and Paperpile so each has them all (nothing is removed)" })] },
         { name: "Papers", items: [R("Add by DOI", "doi", "addByDoi", { title: "A paper by its DOI, PMID or PMCID: cited at the cursor, and added to Zotero too" }),
@@ -7858,7 +7879,7 @@ export class App {
         { title: "Table from File…", action: "insertLinkedTable" }, { title: "Value from File…", action: "insertLinkedValue" },
         { title: "Chapter from Paper…", action: "insertPaperChapter" }, "-",
         { title: "Equation", action: "insertEquation" }, { title: "Numbered Equation", action: "insertEquationBlock" }, "-",
-        { title: "Citation…", action: "insertCitation" }, { title: "Citation by DOI or PMID…", action: "addByDoi" }, { title: "Check References…", action: "checkReferences" }, { title: "Link Paperpile Citations…", action: "linkPaperpile" }, { title: "Sync Zotero and Paperpile…", action: "syncLibraries" }, { title: "Cross-reference…", action: "insertXref" }, { title: "Footnote", action: "insertFootnote", keys: "⌥⌘F" },
+        { title: "Citation…", action: "insertCitation" }, { title: "Citation by DOI or PMID…", action: "addByDoi" }, { title: "Check References…", action: "checkReferences" }, { title: "Link Paperpile Citations…", action: "linkPaperpile" }, { title: "Sync Zotero and Paperpile…", action: "syncLibraries" }, { title: "Archive Folder for This Document…", action: "archiveFolder" }, { title: "Shared Library for This Paper…", action: "sharedLibrary" }, { title: "Cross-reference…", action: "insertXref" }, { title: "Footnote", action: "insertFootnote", keys: "⌥⌘F" },
         { title: "Link…", action: "insertLink", keys: "⌘K" }, { title: `Next Panel Label (${keyLabel("⌘L")} in a Legend)`, action: "panelLabel" }, { title: "Next Sub-panel Label", action: "subPanelLabel", keys: "⌥⌘L" },
         { title: "Abstract", action: "insertAbstract" }, { title: "Symbol…", action: "insertSymbol" }, { title: "Code Box", action: "insertCodeBox" }, "-",
         { title: "Table of Contents", action: "insertToc", check: cmd.hasToc(this.view.state, "contents") }, { title: "List of Figures", action: "insertListFigures", check: cmd.hasToc(this.view.state, "figures") },

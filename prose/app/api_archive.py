@@ -110,3 +110,44 @@ class ArchiveApi:
                 pass
         threading.Thread(target=lambda: w.evaluate_js(f"window.PR && window.PR.app.{call}"), daemon=True).start()
         return True
+
+    # The self-test's (selftest_*: only while it runs; editor/src/selftest.js, "archive: …")
+    def selftest_archive_setup(self) -> dict:
+        """A scratch archive library (in the self-test's own ARCHIVE_HOME, under prose's cache: never the
+        person's) with two papers, and a co-author's document citing a paper it lacks and one it has under
+        another key. {"library", "doc", "rootsKey", "rootsId", "genomeKey"}"""
+        import os
+        import uuid as _uuid
+
+        from .. import docfile, pandoc_io
+        from .._labapp.references import locate
+        from .._labapp.references.store import Library
+        from ..constants import CACHE_DIR
+        home = os.environ.get("ARCHIVE_HOME") or ""
+        if not home or not os.path.abspath(home).startswith(os.path.abspath(CACHE_DIR)):
+            raise RuntimeError("The self-test's archive libraries go in prose's cache (ARCHIVE_HOME there)")
+        roots = {"type": "article-journal", "title": "Root hydraulics of pistachio under drought", "author": [{"family": "Lee", "given": "Ana"}],
+                 "issued": {"date-parts": [[2020]]}, "container-title": "Tree Physiology", "DOI": "10.1000/selftest-roots"}
+        genome = {"type": "article-journal", "title": "A chromosome-level genome of pistachio", "author": [{"family": "Kim", "given": "Su"}],
+                  "issued": {"date-parts": [[2019]]}, "container-title": "Genome Research", "DOI": "10.1000/selftest-genome"}
+        leaves = {"type": "article-journal", "title": "Leaf mass and canopy shape in bushy top trees", "author": [{"family": "Okafor", "given": "Chidi"}],
+                  "issued": {"date-parts": [[2022]]}, "container-title": "Plant Cell", "DOI": "10.1000/selftest-leaves"}
+        lib_id = str(_uuid.uuid4())
+        path = os.path.join(home, "libraries", lib_id, "repo")
+        lib = Library.create(path, "Selftest library", library_id=lib_id)
+        r = lib.add(dict(roots))
+        lib.add(dict(genome))
+        lib.checkpoint("Added two papers")
+        locate.save([{"id": lib_id, "name": "Selftest library", "path": path, "remote": None, "sync": False, "kind": "personal"}])
+        self.archive._index.clear()
+        refs = [{**leaves, "id": "Okafor2022-co", "_cited_by": "Giulia"}, {**genome, "id": "Kim2019-genome", "_cited_by": "Giulia"}]
+        md = "Leaves [@Okafor2022-co] and the genome [@Kim2019-genome].\n"
+        doc = os.path.join(self.selftest_dir(), f"from giulia {lib_id[:6]}.pwf")
+        pd = pandoc_io.md_to_json(md)
+        docfile.save(doc, md, {"comments": {}}, refs, {"id": _uuid.uuid4().hex, "journal": "nature"}, os.path.dirname(doc), [], pd)
+        return {"library": lib_id, "doc": doc, "rootsKey": r["key"], "rootsId": r["id"], "genomeKey": "Kim2019-genome"}
+
+    def selftest_archive_refs(self, library: str) -> list:
+        lib = self.archive.library(library)
+        return [{"id": r["id"], "key": r["key"], "aliases": r.get("aliases") or [], "title": (r.get("csl") or {}).get("title", ""),
+                 "folders": r.get("folders") or []} for r in (lib.refs() if lib else [])]
