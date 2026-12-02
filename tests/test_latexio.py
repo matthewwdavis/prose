@@ -340,6 +340,15 @@ def test_citation_forms_as_natbib():
     assert "\\citeauthor{doe2019}" in latexout.latex_of(pd)
 
 
+def test_index_entries_copy_as_index():
+    """Insert ▸ Index Entry's words copy with their \\index{term!sub} after them (index.lua)."""
+    from prose import latexout
+    para = [{"t": "Str", "c": "The"}, {"t": "Space"},
+            {"t": "Span", "c": [["", ["indexentry"], [["term", "almond"], ["sub", "UCB-1"]]], [{"t": "Str", "c": "almond"}]]}]
+    tex = latexout.latex_of({"pandoc-api-version": [1, 23, 1], "meta": {}, "blocks": [{"t": "Para", "c": para}]})
+    assert tex.strip() == "The almond\\index{almond!UCB-1}"
+
+
 def test_pasted_citation_forms():
     """natbib's commands pasted: \\citet in the sentence, \\citeyearpar year only, \\citeauthor author only
     (pandoc reads it as \\citet: the Cite goes in Span.cite-author), \\citep with text before and after."""
