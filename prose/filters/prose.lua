@@ -1460,7 +1460,9 @@ local function chapter_citations(doc)
       local meta = {}
       for k, v in pairs(doc.meta) do meta[k] = v end
       meta["reference-section-title"] = pandoc.MetaInlines({ pandoc.Str("References") })
-      local done = pandoc.utils.citeproc(pandoc.Pandoc(blocks, meta))
+      -- (each citation's form: citeforms.lua, either side of citeproc)
+      local cf = dofile(pandoc.path.join({ pandoc.path.directory(PANDOC_SCRIPT_FILE), "citeforms.lua" }))
+      local done = cf.after(pandoc.utils.citeproc(cf.before(pandoc.Pandoc(blocks, meta))))
       local sfx = "-c" .. gi
       done = done:walk({
         Header = function(h)

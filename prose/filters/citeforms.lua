@@ -1,0 +1,321 @@
+--[[
+citeforms.lua: how a citation reads in the sentence (natbib's set), on the pages and in every export.
+
+  the usual bracket      (Smith et al., 2020)   [3]               \citep          NormalCitation
+  author in the sentence  Smith et al. (2020)    Smith et al. [3]  \citet          AuthorInText
+  year only              (2020)                 (2020)            \citeyearpar    SuppressAuthor
+  author only             Smith et al.           Smith et al.      \citeauthor     Span.cite-author round it
+
+with text before and after inside it, "(see Smith et al., 2020, Fig. 3)": the prefix on the first
+reference, the suffix on the last (the editor's citeforms.js writes them so).
+
+Run as a filter just before pandoc's citeproc (pandoc_io.citation_args), and before LaTeX's own
+natbib citations (json_to_latex). It returns the filter and, for after_citeproc.lua and prose.lua (a
+dissertation's chapters, formatted one by one), its two halves: before (this filter) and after
+(once citeproc has written the citations).
+
+  - The text after is printed as typed: citeproc would read "Fig. 3" as a locator, which a numbered
+    style leaves out and some author-year styles shorten ("2020: 3"). It goes to citeproc as a
+    stand-in word and comes back after.
+  - Several references in the sentence are each their own: "Smith et al. (2020) and Jones (2019)".
+  - A numbered style: the names written before each number (citeproc gives none), year only in
+    brackets of its own (natbib's); the reference still cited, unseen, so it keeps its number.
+  - Author only: citeproc's author-in-text text, the bracket it ends with taken off (the reference's
+    names, "Smith et al.", where that can't be done).
+]]
+
+local M = {}
+
+local XREF = { fig = true, tbl = true, eq = true, sfig = true, stbl = true, seq = true, sdata = true, snote = true, sec = true }
+local DONE = "@prose-cf"           -- a Cite this filter has made or seen (its text: citeproc writes it)
+local SFX = "PROSECITESFX"         -- the stand-in for a text after: PROSECITESFX<n in letters>X
+
+-- (in letters: citeproc takes a word with a digit in it for a page number)
+local function letters(n)
+  local s = ""
+  repeat
+    s = string.char(97 + (n - 1) % 26) .. s
+    n = (n - 1) // 26
+  until n == 0
+  return s
+end
+
+local function number(s)
+  local n = 0
+  for c in s:gmatch(".") do n = n * 26 + (c:byte() - 96) end
+  return n
+end
+
+local function is_xref(id) local p = id:match("^(%a+)%-"); return p ~= nil and XREF[p] == true end
+
+local function done(c) return #c.content == 1 and c.content[1].t == "Str" and c.content[1].text == DONE end
+
+-- A Cite's form from its references' modes: "intext", "year" or "normal"; nil for cross-references
+local function form_of(c)
+  local modes = {}
+  for _, cit in ipairs(c.citations) do
+    if is_xref(cit.id) then return nil end
+    modes[cit.mode] = true
+  end
+  if modes.AuthorInText and not modes.NormalCitation and not modes.SuppressAuthor then return "intext" end
+  if modes.SuppressAuthor and not modes.NormalCitation and not modes.AuthorInText then return "year" end
+  return "normal"
+end
+
+local function meta_path(v)
+  if v == nil then return nil end
+  if pandoc.utils.type(v) == "List" then v = v[1] end
+  if v == nil then return nil end
+  local s = pandoc.utils.stringify(v)
+  return s ~= "" and s or nil
+end
+
+local function read_file(path, n)
+  local fh = path and io.open(path, "r")
+  if not fh then return nil end
+  local text = fh:read(n or "a")
+  fh:close()
+  return text
+end
+
+-- The references (CSL JSON, as prose writes them for citeproc), by id
+local function read_refs(meta)
+  local refs = {}
+  local text = read_file(meta_path(meta.bibliography))
+  if not text then return refs end
+  local ok, data = pcall(pandoc.json.decode, text, false)
+  if ok and type(data) == "table" then
+    for _, r in ipairs(data) do if type(r) == "table" and r.id then refs[tostring(r.id)] = r end end
+  end
+  return refs
+end
+
+-- Whether the style numbers its citations (as journals.citation_format: anything not author-date)
+local function numbered_style(meta)
+  local path = meta_path(meta.csl)
+  if not path then return false end
+  local head = read_file(path, 4000)
+  if not head then return false end
+  return head:match('citation%-format="author%-date"') == nil
+end
+
+-- "Smith", "Smith and Lee", "Smith et al." (natbib's short list); a reference with no authors, its title's first words
+local function family(p)
+  local f = p.family or p.literal or ""
+  local particle = p["non-dropping-particle"]
+  return particle and (particle .. " " .. f) or f
+end
+
+function M.names(ref, key)
+  if not ref then return key end
+  local a = ref.author or ref.editor or {}
+  if #a == 0 then
+    local t = tostring(ref.title or key)
+    return t:match("^(%S+%s+%S+)") or t
+  end
+  if #a == 1 then return family(a[1]) end
+  if #a == 2 then return family(a[1]) .. " and " .. family(a[2]) end
+  return family(a[1]) .. " et al."
+end
+
+local function year(ref)
+  local issued = ref and ref.issued
+  local parts = type(issued) == "table" and issued["date-parts"]
+  local y = type(parts) == "table" and type(parts[1]) == "table" and parts[1][1]
+  if type(y) == "number" then return string.format("%d", y) end
+  return y and tostring(y) or "n.d."
+end
+
+-- "A", "A and B", "A, B and C"; commas only (commas: author only, whose names may have "and" in them)
+local function joined(parts, commas)
+  local out = pandoc.Inlines({})
+  for i, p in ipairs(parts) do
+    if i > 1 and i == #parts and not commas then out:extend({ pandoc.Space(), pandoc.Str("and"), pandoc.Space() })
+    elseif i > 1 then out:extend({ pandoc.Str(","), pandoc.Space() }) end
+    out:extend(p)
+  end
+  return out
+end
+
+local function cite(cit, mode, prefix, suffix)
+  return pandoc.Cite({ pandoc.Str(DONE) }, { pandoc.Citation(cit.id, mode, prefix or {}, suffix or {}) })
+end
+
+-- The before half. ctx: {natbib, numbered, refs, held}
+local function convert(el, form, ctx)
+  local cits = el.citations
+  local first, last = cits[1], cits[#cits]
+  local prefix, suffix = first.prefix, last.suffix
+  -- (the text after, held back from citeproc: a stand-in word it can't read as a locator)
+  local function hold(sfx)
+    if ctx.natbib or #sfx == 0 then return sfx end
+    ctx.held:insert(pandoc.MetaInlines(sfx))
+    return pandoc.Inlines({ pandoc.Str(","), pandoc.Space(), pandoc.Str(SFX .. letters(#ctx.held) .. "X") })
+  end
+  local function before_text(out)
+    if #prefix > 0 then out:extend(prefix); out:insert(pandoc.Space()) end
+    return out
+  end
+  if form == "author" then
+    local parts = {}
+    for _, cit in ipairs(cits) do
+      local ref = ctx.refs[cit.id]
+      if ctx.natbib then
+        parts[#parts + 1] = pandoc.Inlines({ pandoc.RawInline("latex", "\\citeauthor{" .. cit.id .. "}") })
+      elseif ctx.numbered then
+        -- (cited, unseen: it keeps its number and its place in the reference list)
+        local p = pandoc.Inlines({ pandoc.Span({ cite(cit, "NormalCitation") }, pandoc.Attr("", { "prose-cf-hide" })) })
+        p:extend(pandoc.Inlines(M.names(ref, cit.id)))
+        parts[#parts + 1] = p
+      else
+        parts[#parts + 1] = pandoc.Inlines({ pandoc.Span({ cite(cit, "AuthorInText"),
+          pandoc.Span({ cite(cit, "SuppressAuthor") }, pandoc.Attr("", { "prose-cf-strip" })) },
+          pandoc.Attr("", { "prose-cf-author" }, { names = M.names(ref, cit.id) })) })
+      end
+    end
+    return joined(parts, true)
+  end
+  if form == "intext" then
+    local parts = {}
+    for i, cit in ipairs(cits) do
+      local sfx = i == #cits and hold(suffix) or {}
+      if ctx.numbered and not ctx.natbib then
+        local p = pandoc.Inlines(M.names(ctx.refs[cit.id], cit.id))
+        p:insert(pandoc.Space())
+        p:insert(cite(cit, "NormalCitation", {}, sfx))
+        parts[#parts + 1] = p
+      else
+        parts[#parts + 1] = pandoc.Inlines({ cite(cit, "AuthorInText", {}, sfx) })
+      end
+    end
+    local out = before_text(pandoc.Inlines({}))
+    out:extend(joined(parts))
+    return out
+  end
+  if form == "year" and ctx.numbered and not ctx.natbib then
+    -- (natbib's year in brackets: no number; the references cited unseen, for their numbers)
+    local out = pandoc.Inlines({})
+    for _, cit in ipairs(cits) do out:insert(pandoc.Span({ cite(cit, "NormalCitation") }, pandoc.Attr("", { "prose-cf-hide" }))) end
+    out:insert(pandoc.Str("("))
+    before_text(out)
+    for i, cit in ipairs(cits) do
+      if i > 1 then out:extend({ pandoc.Str(";"), pandoc.Space() }) end
+      out:insert(pandoc.Str(year(ctx.refs[cit.id])))
+    end
+    out:extend(suffix)
+    out:insert(pandoc.Str(")"))
+    return out
+  end
+  -- The usual bracket, and year only in an author-year style: citeproc's, the text after held back
+  el.content = { pandoc.Str(DONE) }
+  if #suffix > 0 then last.suffix = hold(suffix) end
+  el.citations = cits
+  return pandoc.Inlines({ el })
+end
+
+function M.before(doc)
+  local ctx = {
+    natbib = FORMAT:match("latex") ~= nil and doc.meta["prose-citeproc"] == nil,
+    numbered = numbered_style(doc.meta),
+    refs = read_refs(doc.meta),
+    held = pandoc.List({}),
+  }
+  local function inlines(list)
+    local out, changed = pandoc.Inlines({}), false
+    for _, el in ipairs(list) do
+      local form, target = nil, el
+      if el.t == "Span" and el.classes:includes("cite-author") then
+        local c = nil
+        for _, x in ipairs(el.content) do if x.t == "Cite" then c = x end end
+        if c and form_of(c) and not done(c) then form, target = "author", c end
+      elseif el.t == "Cite" and not done(el) then
+        form = form_of(el)
+      end
+      if form then
+        out:extend(convert(target, form, ctx))
+        changed = true
+      else
+        out:insert(el)
+      end
+    end
+    if changed then return out end
+  end
+  doc = doc:walk({ traverse = "topdown", Inlines = inlines })
+  if #ctx.held > 0 then doc.meta["prose-cite-suffixes"] = pandoc.MetaList(ctx.held) end
+  return doc
+end
+
+-- The after half: the names of an author-only citation, the unseen citations gone, each text after
+-- put back in place of its stand-in
+
+local function strip_author(span)
+  local fallback = pandoc.Inlines(span.attributes.names or "")
+  local a, s = span.content[1], span.content[2]
+  if not (a and s and a.t == "Cite") then return fallback end
+  local atext, stext = pandoc.utils.stringify(a.content), pandoc.utils.stringify(s)
+  if stext == "" or #atext <= #stext or atext:sub(-#stext) ~= stext then return fallback end
+  local want, have = #atext - #stext, 0
+  local out = pandoc.Inlines({})
+  for _, el in ipairs(a.content) do
+    local n = #pandoc.utils.stringify(el)
+    if have + n > want then break end
+    out:insert(el)
+    have = have + n
+  end
+  if have ~= want then return fallback end
+  while #out > 0 and (out[#out].t == "Space" or out[#out].t == "SoftBreak") do out:remove(#out) end
+  return #out > 0 and out or fallback
+end
+
+local function starts_with_comma(sfx)
+  return #sfx > 0 and sfx[1].t == "Str" and sfx[1].text:sub(1, 1) == ","
+end
+
+local function put_back(list, held)
+  local out, changed = pandoc.Inlines({}), false
+  for _, el in ipairs(list) do
+    local s, e, n = nil, nil, nil
+    if el.t == "Str" then s, e, n = el.text:find(SFX .. "(%l+)X") end
+    local sfx = n and held[number(n)]
+    if sfx then
+      changed = true
+      sfx = pandoc.Inlines(sfx)
+      if starts_with_comma(sfx) then
+        -- ("Fig. 3" after the comma citeproc put before the stand-in)
+        sfx = sfx:clone()
+        if #sfx[1].text > 1 then sfx[1] = pandoc.Str(sfx[1].text:sub(2)) else sfx:remove(1) end
+        while #sfx > 0 and sfx[1].t == "Space" do sfx:remove(1) end
+      else
+        -- ("; also": the comma and space citeproc put before it taken away)
+        if #out > 0 and out[#out].t == "Space" then out:remove(#out) end
+        local prev = out[#out]
+        if prev and prev.t == "Str" and prev.text:sub(-1) == "," then
+          if #prev.text > 1 then out[#out] = pandoc.Str(prev.text:sub(1, -2)) else out:remove(#out) end
+        end
+      end
+      if s > 1 then out:insert(pandoc.Str(el.text:sub(1, s - 1))) end
+      out:extend(sfx)
+      if e < #el.text then out:insert(pandoc.Str(el.text:sub(e + 1))) end
+    else
+      out:insert(el)
+    end
+  end
+  if changed then return out end
+end
+
+function M.after(doc)
+  local held = doc.meta["prose-cite-suffixes"]
+  doc.meta["prose-cite-suffixes"] = nil
+  doc = doc:walk({
+    Span = function(s)
+      if s.classes:includes("prose-cf-hide") then return {} end
+      if s.classes:includes("prose-cf-author") then return strip_author(s) end
+    end,
+  })
+  if held and #held > 0 then doc = doc:walk({ Inlines = function(list) return put_back(list, held) end }) end
+  -- (citation_texts, for the editor: each citation as the words it shows)
+  if doc.meta["prose-cite-texts"] ~= nil then doc = doc:walk({ Cite = function(c) return c.content end }) end
+  return doc
+end
+
+return { { Pandoc = M.before }, before = M.before, after = M.after, names = M.names }
