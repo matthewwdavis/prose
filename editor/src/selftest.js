@@ -3182,6 +3182,43 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts });
   });
 
+  await check("Edit ▸ Copy as LaTeX (and on the right-click menu): the selection's LaTeX on the clipboard, citations as \\citep (\\citet where one names its authors in the text), the table as booktabs, the figure as \\includegraphics of its file", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.dropFiles([files.folder]);
+    (await latexDialog())?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    v.dispatch(v.state.tr.setSelection(new AllSelection(v.state.doc)));
+    v.focus();
+    // (right-click: the item, on while something is selected)
+    const at = v.coordsAtPos(v.state.doc.child(1).nodeSize + 3);
+    v.dom.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left + 2, clientY: at.top + 4 }));
+    await wait(40);
+    const item = [...document.querySelectorAll(".context-menu .cm-item")].find((b) => b.textContent === "Copy as LaTeX");
+    const menu = !!item && !item.disabled;
+    app.contextMenu.close();
+    const edit = app.menuSpec().find((m) => m.title === "Edit").items.some((i) => i && i.action === "copyLatex" && i.title === "Copy as LaTeX");
+    const flashed = [], flash = app.flash;
+    app.flash = (msg, ...rest) => { flashed.push(msg); return flash.call(app, msg, ...rest); };
+    try { await app.run("copyLatex"); } finally { app.flash = flash; }
+    const tex = ((await call("copied_text")) || {}).text || "";
+    // (the citation of smith2020 on its own names its authors in the text, \citet, where the document
+    // keeps a citation's form)
+    let alone = null;
+    JSON.stringify(docToPandoc(v.state.doc, {}), (k, x) => {
+      if (x && x.t === "Cite" && x.c[0].length === 1 && x.c[0][0].citationId === "smith2020") alone ||= x.c[0][0].citationMode?.t;
+      return x;
+    });
+    const got = { menu, edit, said: /^Copied as LaTeX \(\d+ lines\): paste it into your \.tex$/.test(flashed[0] || ""),
+      title: tex.startsWith("\\title{Leaf shape in \\emph{Pistacia}}"),
+      cites: tex.includes("\\citep{smith2020, doe2019}") && tex.includes(alone === "AuthorInText" ? "\\citet{smith2020}" : "\\citep{smith2020}"),
+      refs: tex.includes("Fig.~\\ref{fig-leaf}") && tex.includes("\\label{fig-leaf}"),
+      table: tex.includes("\\begin{tabular}{@{}lr@{}}\n\\toprule\nTree & Leaves \\\\\n\\midrule\nA & 12 \\\\\n\\bottomrule"),
+      figure: /\\includegraphics\[page=2[^\]]*\]\{leaf\.pdf\}/.test(tex),
+      equation: tex.includes("\\begin{equation}\nA = \\pi r^2\n\\label{eq-area}\n\\end{equation}") };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, tex: tex.slice(0, 900) });
+  });
+
   await check("an in-house template: File ▸ New starts with its sections (editable), in its look, and typesets", async () => {
     app.dirty = false;
     app.prefs.last_journal = "biorxiv_monroe";

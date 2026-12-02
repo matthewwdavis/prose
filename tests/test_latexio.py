@@ -259,3 +259,55 @@ def test_equations_as_prose_keeps_them():
     assert latexin._math_parts("\\begin{equation*}\n x = 1\n\\end{equation*}") == ("x = 1", False, [])
     assert latexin._math_parts("y = 2") == ("y = 2", False, [])
     assert latexin._math_parts("\\begin{equation}z\\end{equation}")[1] is True
+
+
+SAMPLE = {"pandoc-api-version": [1, 23, 1, 2], "meta": {"title": {"t": "MetaInlines", "c": [{"t": "Str", "c": "Leaves"}]}}, "blocks": [
+    {"t": "Header", "c": [1, ["sec-intro", [], []], [{"t": "Str", "c": "Introduction"}]]},
+    {"t": "Para", "c": [{"t": "Str", "c": "Trees"}, {"t": "Space"},
+                        {"t": "Cite", "c": [[{"citationId": "smith2020", "citationPrefix": [], "citationSuffix": [], "citationMode": {"t": "NormalCitation"}, "citationNoteNum": 0, "citationHash": 0},
+                                             {"citationId": "doe2019", "citationPrefix": [], "citationSuffix": [], "citationMode": {"t": "NormalCitation"}, "citationNoteNum": 0, "citationHash": 0}], [{"t": "Str", "c": "x"}]]},
+                        {"t": "Space"},
+                        {"t": "Cite", "c": [[{"citationId": "smith2020", "citationPrefix": [], "citationSuffix": [], "citationMode": {"t": "AuthorInText"}, "citationNoteNum": 0, "citationHash": 0}], [{"t": "Str", "c": "x"}]]},
+                        {"t": "Space"}, {"t": "Str", "c": "in"}, {"t": "Space"},
+                        {"t": "Cite", "c": [[{"citationId": "fig-a", "citationPrefix": [], "citationSuffix": [], "citationMode": {"t": "AuthorInText"}, "citationNoteNum": 0, "citationHash": 0}], [{"t": "Str", "c": "@fig-a"}]]},
+                        {"t": "Space"}, {"t": "Str", "c": "cost"}, {"t": "Space"}, {"t": "Str", "c": "5%"}, {"t": "Space"}, {"t": "Math", "c": [{"t": "InlineMath"}, "x^2"]}]},
+    {"t": "Figure", "c": [["fig-a", [], []], [None, [{"t": "Plain", "c": [{"t": "Str", "c": "Growth."}]}]],
+                          [{"t": "Plain", "c": [{"t": "Image", "c": [["", [], [["page", "2"], ["width", "80mm"], ["crop-bottom", "2mm"], ["autocrop", "true"], ["original", "/x/main_figures.mff"]]], [], ["assets/abc123.pdf", ""]]}]}]]},
+    {"t": "Div", "c": [["tbl-b", [], []], [{"t": "Table", "c": [["", [], []], [None, [{"t": "Plain", "c": [{"t": "Str", "c": "Counts."}]}]],
+                                                                  [[{"t": "AlignDefault"}, {"t": "ColWidthDefault"}], [{"t": "AlignDefault"}, {"t": "ColWidthDefault"}]],
+                                                                  [["", [], []], [[["", [], []], [[["", [], []], {"t": "AlignDefault"}, 1, 1, [{"t": "Plain", "c": [{"t": "Str", "c": "Tree"}]}]],
+                                                                                                  [["", [], []], {"t": "AlignDefault"}, 1, 1, [{"t": "Plain", "c": [{"t": "Str", "c": "Count"}]}]]]]]],
+                                                                  [[["", [], []], 0, [], [[["", [], []], [[["", [], []], {"t": "AlignDefault"}, 1, 1, [{"t": "Plain", "c": [{"t": "Str", "c": "A"}]}]],
+                                                                                                         [["", [], []], {"t": "AlignRight"}, 1, 1, [{"t": "Plain", "c": [{"t": "Str", "c": "1"}]}]]]]]]],
+                                                                  [["", [], []], []]]}]]},
+    {"t": "Para", "c": [{"t": "Span", "c": [["eq-c", [], []], [{"t": "Math", "c": [{"t": "DisplayMath"}, "E = mc^2"]}]]}]},
+]}
+
+
+def test_copy_as_latex():
+    from prose import latexout
+    tex = latexout.latex_of(SAMPLE)
+    assert tex.startswith("\\title{Leaves}\n\n\\section{Introduction}\\label{sec-intro}")
+    assert "Trees \\citep{smith2020, doe2019} \\citet{smith2020} in Fig.~\\ref{fig-a} cost 5\\% $x^2$" in tex
+    # (the figure: its own file's name, a mosaic document's drawing as its .pdf; no export scaffolding)
+    assert "\\includegraphics[page=2,trim=0 2mm 0 0mm,clip]{main_figures.pdf}" in tex and "\\makebox" not in tex
+    assert "\\caption{Growth.}\n\\label{fig-a}" in tex
+    assert "FloatBarrier" not in tex and "secnumdepth" not in tex
+    # (the table: booktabs in a table float, the column's alignment from its cells)
+    assert "\\begin{table}[tbp]\n\\centering\n\\caption{Counts.}" in tex and "\\label{tbl-b}" in tex
+    assert "\\begin{tabular}{@{}lr@{}}\n\\toprule\nTree & Count \\\\\n\\midrule\nA & 1 \\\\\n\\bottomrule\n\\end{tabular}" in tex
+    assert "longtable" not in tex
+    assert "\\begin{equation}\nE = mc^2\n\\label{eq-c}\n\\end{equation}" in tex
+    assert original_unchanged(SAMPLE)
+
+
+def original_unchanged(doc):
+    return json.dumps(doc).count("assets/abc123.pdf") == 1
+
+
+def test_citation_forms_as_natbib():
+    """B1's citation forms (pandoc's citationMode, prefix and suffix) come out as natbib's commands."""
+    from prose import latexout, pandoc_io
+    pd = pandoc_io.md_to_json("A @smith2020 says. B [-@smith2020]. C [see @smith2020, p. 3]. D [@a; @b].")
+    tex = latexout.latex_of(pd)
+    assert "\\citet{smith2020}" in tex and "\\citeyearpar{smith2020}" in tex and "\\citep[see][p.~3]{smith2020}" in tex and "\\citep{a, b}" in tex

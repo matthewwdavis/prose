@@ -15,7 +15,7 @@ import time
 import uuid
 
 from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
-from .. import latexin
+from .. import latexin, latexout
 from .. import history as doc_history
 from .. import pictures as picture_files
 from ..citations import Citations
@@ -612,7 +612,7 @@ class Api:
         pd, refs, report = self._link_paperpile(pandoc, choices or {}, force=True)
         return {"pandoc": pd, "references": refs, "paperpile": report}
 
-    # LaTeX in (latexin.py; the editor's side: editor/src/latexio.js)
+    # LaTeX in and out (latexin.py, latexout.py; the editor's side: editor/src/latexio.js)
     def import_latex(self, path: str | None = None) -> dict | None:
         """A LaTeX manuscript (a .tex, its project folder, or an Overleaf "Download Source" zip) as a
         new document, as import_word gives a Word file, with "latex": what came in and what couldn't.
@@ -633,6 +633,10 @@ class Api:
     def latex_sources(self, paths: list) -> list:
         """Of files dropped on a window, the LaTeX manuscripts: a .tex, a folder with one, an Overleaf zip."""
         return [p for p in paths if isinstance(p, str) and latexin.is_source(p)]
+
+    def copy_latex(self, pandoc: dict) -> str:
+        """Edit ▸ Copy as LaTeX: the selection (pandoc JSON) as LaTeX source."""
+        return latexout.latex_of(pandoc)
 
     def selftest_latex_project(self, check: str | None = None) -> dict:
         """The self-test's LaTeX manuscript: a project folder (main.tex with an \\input, refs.bib, a

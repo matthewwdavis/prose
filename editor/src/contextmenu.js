@@ -188,6 +188,7 @@ export class ContextMenu {
     }
     items.push({ label: "Cut", keys: "⌘X", disabled: sel.empty, run: () => this.edit("cut") });
     items.push({ label: "Copy", keys: "⌘C", disabled: sel.empty, run: () => this.edit("copy") });
+    items.push({ label: "Copy as LaTeX", disabled: sel.empty, run: () => app.run("copyLatex") });   // (latexio.js)
     items.push({ label: "Paste", keys: "⌘V", run: () => this.edit("paste") });
     sep();
     if (figPos !== null) {

@@ -12,7 +12,7 @@ import { docToPandoc } from "../src/pandoc.js";
 
 // (rpc.js reads the page's address as it loads)
 globalThis.location ||= { pathname: "/ui/index.html", search: "" };
-const { isLatexPath, tookLine, leftOutLines } = await import("../src/latexio.js");
+const { isLatexPath, tookLine, leftOutLines, selectionDoc, selectionPandoc } = await import("../src/latexio.js");
 
 const N = schema.nodes;
 const t = (s, marks = []) => schema.text(s, marks);
@@ -23,6 +23,42 @@ test("A .tex or an Overleaf zip is opened as LaTeX by File ▸ Open; other files
   assert.equal(isLatexPath("/x/Project.zip"), true);
   assert.equal(isLatexPath("/x/paper.docx"), false);
   assert.equal(isLatexPath("/x/folder"), false);
+});
+
+test("Copy as LaTeX: the selection as a document of its own (words from a paragraph, a figure, the title)", () => {
+  const fig = N.figure.create({ id: "fig-a", asset: "abc.pdf", width: 80, height: 40, original: "/x/main_figures.pdf" }, N.figcaption.create(null, t("Growth.")));
+  const doc = N.doc.create(null, [N.title.create(null, t("Leaf shape")), p("Trees grow ", N.citation.create({ keys: ["smith2020"] }), " fast."), fig]);
+  let state = EditorState.create({ schema, doc });
+  assert.equal(selectionDoc(state), null);
+  // (part of a paragraph)
+  const at = 1 + "Leaf shape".length + 1 + 1;
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at, at + 12)));
+  const d1 = selectionDoc(state);
+  assert.equal(d1.childCount, 1);
+  assert.equal(d1.firstChild.type, N.paragraph);
+  assert.equal(d1.firstChild.childCount, 2);   // ("Trees grow " and the citation)
+  // (the figure)
+  let figAt = null;
+  state.doc.forEach((n, off) => { if (n.type === N.figure) figAt = off; });
+  state = state.apply(state.tr.setSelection(NodeSelection.create(state.doc, figAt)));
+  const d2 = selectionDoc(state);
+  assert.equal(d2.firstChild.type, N.figure);
+  // (the title too: in the metadata, as an export has it)
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, state.doc.content.size - 1)));
+  const app = { view: { state }, pandocOpts: () => ({ numbers: { "fig-a": 1 }, supp: null }) };
+  const pd = selectionPandoc(app);
+  assert.equal(pd.meta.title.c[0].c, "Leaf");
+  assert.equal(pd.meta["prose-numbers"].c["fig-a"].c[0].c, "1");   // (each item's number, for references to what isn't copied)
+  assert.ok(pd.blocks.some((b) => b.t === "Figure"));
+});
+
+test("Copy as LaTeX leaves out what's left out", () => {
+  const doc = N.doc.create(null, [p("Kept. ", t("Gone.", [schema.marks.leftout.create()]))]);
+  let state = EditorState.create({ schema, doc });
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, state.doc.content.size - 1)));
+  const pd = selectionPandoc({ view: { state }, pandocOpts: () => ({ numbers: {}, supp: null }) });
+  assert.equal(JSON.stringify(pd).includes("Gone"), false);
+  assert.ok(JSON.stringify(docToPandoc(doc)).includes("Gone"));
 });
 
 test("After opening: what came in in one sentence, what couldn't in plain words", () => {

@@ -2,10 +2,19 @@
 // 1. File ▸ Open (and a drop on the window) takes a .tex, its project folder or an Overleaf
 //    "Download Source" zip: a new document, the LaTeX files only read (prose/latexin.py), then a list
 //    of what came in and what couldn't.
+// 2. Edit ▸ Copy as LaTeX (and right-click): the selection's LaTeX source on the clipboard, citations
+//    as natbib's \citep and \citet, tables as booktabs, figures as \includegraphics of their files
+//    (prose/latexout.py).
 
+import { Transform } from "prosemirror-transform";
+import { schema } from "./schema.js";
 import { call } from "./rpc.js";
 import { openDialog, message, esc } from "./dialogs.js";
+import { docToPandoc } from "./pandoc.js";
+import { copyCitation } from "./citeprose.js";
+import { withoutLeftOut } from "./leaveout.js";
 
+const N = schema.nodes;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const base = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
 
@@ -95,4 +104,47 @@ export async function openLatex(app, path) {
   app.lastLatex = res.latex;   // (for the self-test)
   await latexReport(app, res.latex);
   return res;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 2. Copy as LaTeX
+
+// What's selected as a document of its own (a figure, a table, words from inside a paragraph, a
+// title), for pandoc; null with nothing selected
+export function selectionDoc(state) {
+  const sel = state.selection;
+  if (sel.empty) return null;
+  const slice = sel.content();
+  const start = N.doc.createAndFill();
+  try {
+    const tr = new Transform(start).replace(0, start.content.size, slice);
+    if (tr.docChanged) return tr.doc;
+  } catch { /* (the words alone, below) */ }
+  const text = state.doc.textBetween(sel.from, sel.to, "\n\n", " ");
+  return N.doc.create(null, text.split(/\n\n/).map((p) => N.paragraph.create(null, p ? schema.text(p) : null)));
+}
+
+// The selection as pandoc JSON, as an export has it (what's left out out; each item's number in the
+// whole document, for references to what isn't selected)
+export function selectionPandoc(app, state = app.view.state) {
+  const doc = selectionDoc(state);
+  if (!doc) return null;
+  const opts = app.pandocOpts(withoutLeftOut(state.doc).doc);
+  return docToPandoc(withoutLeftOut(doc).doc, {}, { leaveOut: true, numbers: opts.numbers, supp: opts.supp, legendTitles: true });
+}
+
+export async function copyAsLatex(app) {
+  const pd = selectionPandoc(app);
+  if (!pd) { app.flash("Select what to copy as LaTeX first"); return null; }
+  let tex;
+  try { tex = await call("copy_latex", pd); } catch (e) { return message("Couldn't copy as LaTeX", e.message); }
+  if (await copyCitation(tex)) {
+    const n = tex.trim().split("\n").length;
+    app.flash(`Copied as LaTeX (${plural(n, "line")}): paste it into your .tex`, 5000);
+    return tex;
+  }
+  await openDialog({ title: "Copy as LaTeX", width: 620, buttons: [{ label: "OK", value: true, primary: true }],
+    body: `<p>Select the LaTeX and copy it (⌘C or Ctrl+C):</p><textarea class="ce-text" rows="12" readonly>${esc(tex)}</textarea>`,
+    onOpen: (dlg) => { const t = dlg.querySelector("textarea"); t.focus(); t.select(); } });
+  return tex;
 }

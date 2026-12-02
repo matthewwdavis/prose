@@ -98,7 +98,7 @@ import { authorBlockPlugin, authorBlocks, authorsInText, findBlock, blockStyle, 
 import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
-import { isLatexPath, latexFolders, openLatex } from "./latexio.js";
+import { isLatexPath, latexFolders, openLatex, copyAsLatex } from "./latexio.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
@@ -1000,7 +1000,7 @@ export class App {
       find: () => this.openFind(), replace: () => this.openFind(true), findNext: () => this.findAgain(false), findPrevious: () => this.findAgain(true),
       statements: () => resubmit.statementsDialog(this), writeStatements: () => resubmit.writeStatementsNow(this),
       submissionForm: () => resubmit.submissionForm(this), compareJournals: () => resubmit.compareJournalsDialog(this),
-      coauthorEmails: () => coauthorEmails(this),
+      coauthorEmails: () => coauthorEmails(this), copyLatex: () => copyAsLatex(this),
       moveItems: () => resubmit.moveItems(this), figureFit: () => resubmit.figureFit(this),
       docInfo: () => this.documentInfo(), toggleSubmission: () => this.toggleSubmission(), journal: () => this.switchJournal(),
       findJournal: () => findJournal(this).then((k) => k && this.changeJournal(k)),
@@ -7838,6 +7838,7 @@ export class App {
       { title: "Edit", items: [
         { title: "Undo", action: "undo", keys: "⌘Z" }, { title: "Redo", action: "redo", keys: "⇧⌘Z" }, "-",
         { title: "Cut", action: "cut", keys: "⌘X" }, { title: "Copy", action: "copy", keys: "⌘C" }, { title: "Paste", action: "paste", keys: "⌘V" },
+        { title: "Copy as LaTeX", action: "copyLatex" },
         { title: "Select All", action: "selectAll", keys: "⌘A" }, "-",
         { title: "Find…", action: "find", keys: "⌘F" }, { title: "Find & Replace…", action: "replace", keys: "⌃H" }, { title: "Find Next", action: "findNext", keys: "⌘G" },
         { title: "Find Previous", action: "findPrevious", keys: "⇧⌘G" }] },

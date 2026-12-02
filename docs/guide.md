@@ -1185,6 +1185,11 @@ Track Changes on doesn't flip tabs.
   stays, a highlight comes in as Word's own highlight, a citation as the text it shows ("1",
   "(Smith et al., 2020)") and a cross-reference as its label ("Fig. 2"). Pasting back into prose
   gives the same text, citations and all.
+- **Edit ▸ Copy as LaTeX** (also on the right-click menu) copies the selection as LaTeX to paste
+  into a .tex file: citations as natbib's \citep and \citet with their keys, cross-references as
+  \ref, tables as booktabs tabulars in a table float, figures as \includegraphics of their files'
+  names (with the page and crop), and equations, numbered ones with their \label. Put the figure
+  files in the LaTeX project's folder too.
 - **Symbols and AutoCorrect:** Insert ▸ Symbol has the symbols science writing uses, with names to
   search. Click one and it goes in at the cursor and the box closes
   (the ones you used lately are at the top next time). AutoCorrect turns `-->` into →, `+-` into ±, `<= ` into ≤ and `\alpha` into α. Backspace
