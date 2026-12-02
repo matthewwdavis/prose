@@ -1235,9 +1235,10 @@ Track Changes on doesn't flip tabs.
   meaning "about". `\name` then a space puts in a defined term. Backspace straight after any of them
   puts back what you typed, and AutoCorrect's own (`-->` →, `<--` ←, `~=` ≈, `\mu` µ) keep working.
 - **Edit ▸ Copy as LaTeX** (also on the right-click menu) copies the selection as LaTeX to paste
-  into a .tex file: citations as natbib's \citep and \citet with their keys, cross-references as
-  \ref, tables as booktabs tabulars in a table float, figures as \includegraphics of their files'
-  names (with the page and crop), and equations, numbered ones with their \label. Put the figure
+  into a .tex file: citations as natbib's \citep, \citet, \citeyearpar or \citeauthor (as each
+  reads) with their keys, cross-references as \ref, tables as booktabs tabulars in a table float,
+  figures as \includegraphics of their files' names (with the page and crop), and equations,
+  numbered ones with their \label. Put the figure
   files in the LaTeX project's folder too.
 - **Pasting LaTeX:** text that is clearly LaTeX (a \section, a \cite, a \begin{…} with its
   \end, or several commands) becomes prose's own as it's pasted: headings, emphasis, lists,

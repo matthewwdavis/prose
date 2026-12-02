@@ -381,6 +381,18 @@ def convert(pd: dict, doc_ids=(), place=None) -> dict:
               "unknownRefs": [], "noFile": [], "notPlaced": [], "subfigures": 0, "keys": []}
     blocks = pd.setdefault("blocks", [])
     _lists(blocks, lambda lst: _split_display(lst) if lst and isinstance(lst[0], dict) and "t" in lst[0] else None)
+    # natbib's \citeauthor (pandoc reads it as \citet): author only, Span.cite-author round the Cite,
+    # as the editor's citeforms.js writes it
+    wrapped = set()
+
+    def author_only(lst):
+        for i, el in enumerate(lst):
+            if (isinstance(el, dict) and el.get("t") == "Cite" and id(el) not in wrapped
+                    and any(isinstance(x, dict) and x.get("t") == "RawInline" and re.match(r"\\[Cc]iteauthor\b", x["c"][1])
+                            for x in el["c"][1])):
+                wrapped.add(id(el))
+                lst[i] = {"t": "Span", "c": [["", ["cite-author"], []], [el]]}
+    _lists(blocks, author_only)
     # 1. The labels: each element's kind
     found: dict[str, tuple[str, dict]] = {}
 

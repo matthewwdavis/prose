@@ -335,6 +335,20 @@ def test_citation_forms_as_natbib():
     pd = pandoc_io.md_to_json("A @smith2020 says. B [-@smith2020]. C [see @smith2020, p. 3]. D [@a; @b].")
     tex = latexout.latex_of(pd)
     assert "\\citet{smith2020}" in tex and "\\citeyearpar{smith2020}" in tex and "\\citep[see][p.~3]{smith2020}" in tex and "\\citep{a, b}" in tex
+    # (author only: Span.cite-author round the Cite, citeforms.js; the citeforms filter writes \\citeauthor)
+    pd["blocks"][0]["c"] += [{"t": "Space"}, {"t": "Span", "c": [["", ["cite-author"], []], [pandoc_io.md_to_json("@doe2019")["blocks"][0]["c"][0]]]}]
+    assert "\\citeauthor{doe2019}" in latexout.latex_of(pd)
+
+
+def test_pasted_citation_forms():
+    """natbib's commands pasted: \\citet in the sentence, \\citeyearpar year only, \\citeauthor author only
+    (pandoc reads it as \\citet: the Cite goes in Span.cite-author), \\citep with text before and after."""
+    from prose import latexin
+    got = latexin.from_text(r"\citet{a} \citep[see][Fig. 3]{a} \citeyearpar{a} \citeauthor{a}", [], ["a"], None)
+    inl = [x for x in got["pandoc"]["blocks"][0]["c"] if x["t"] != "Space"]
+    assert [x["c"][0][0]["citationMode"]["t"] for x in inl[:3]] == ["AuthorInText", "NormalCitation", "SuppressAuthor"]
+    assert inl[3]["t"] == "Span" and inl[3]["c"][0][1] == ["cite-author"] and inl[3]["c"][1][0]["t"] == "Cite"
+    assert got["report"]["took"]["citations"] == 4
 
 
 def test_copy_then_paste_back():

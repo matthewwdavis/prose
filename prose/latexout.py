@@ -49,7 +49,7 @@ def latex_of(pandoc_doc: dict) -> str:
     """The LaTeX source of a selection (pandoc JSON)."""
     doc = copy.deepcopy(pandoc_doc)
     _figure_names(doc)
-    tex = pandoc_io.run(["-f", "json", "-t", "latex", "--natbib", "--wrap=none", f"--lua-filter={pandoc_io.FILTER}",
+    tex = pandoc_io.run(["-f", "json", "-t", "latex", f"--lua-filter={pandoc_io.CITEFORMS}", "--natbib", "--wrap=none", f"--lua-filter={pandoc_io.FILTER}",
                          f"--lua-filter={COPY_FILTER}", "-M", "prose-numbering=on"], json.dumps(doc)).decode("utf-8")
     tex = re.sub(r"[ \t]+\n", "\n", tex)
     return re.sub(r"\n{3,}", "\n\n", tex).strip() + "\n"
