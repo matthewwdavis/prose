@@ -66,6 +66,12 @@
   your favourites in My Terms for other documents). Type `--` for an en dash, `---` for an em dash,
   ``` `` ``` and `''` for curly quotes, `\-` for a hyphenation point and `~` between two characters
   for a non-breaking space ("Fig.~2"). Backspace straight after puts back what you typed.
+- **LaTeX in and out.** **File ▸ Open** a .tex file or the zip Overleaf downloads (or drag the
+  project's folder onto the window): it opens as a new document with its headings, citations,
+  figures, tables, equations and the .bib's references, and prose lists what it couldn't take in.
+  Your LaTeX files are never changed. **Edit ▸ Copy as LaTeX** copies a selection for your .tex
+  (\citep and \citet citations, booktabs tables, \includegraphics figures), and LaTeX you paste
+  becomes prose's own text (⌘Z straight after gives it back as you pasted it).
 - **Leave Out without deleting.** ⌘/ (Format ▸ Leave Out) leaves out the paragraph you're in, or
   exactly what you've selected, a whole figure or table included. It stays in your document, light
   grey with a % in the margin, but it isn't printed, exported, counted or numbered, and a reference

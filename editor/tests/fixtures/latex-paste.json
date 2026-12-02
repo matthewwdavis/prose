@@ -1,0 +1,491 @@
+{
+"text": "\\section{Results}\\label{sec:results}\nTrees grew \\citep{smith2020} and \\citet{doe2019} agreed (Fig.~\\ref{fig:growth}, Table~\\ref{tab:n}). As in Section~\\ref{sec:results}, \\gene{ABC1} rose:\n\\begin{equation}\\label{eq:rate}\nr = \\frac{\\Delta h}{\\Delta t}\n\\end{equation}\nwhich \\eqref{eq:rate} shows.\n\\begin{table}\n\\caption{Trees.}\\label{tab:n}\n\\begin{tabular}{lr}\n\\toprule\nTree & Height \\\\\n\\midrule\nA & 3 \\\\\n\\bottomrule\n\\end{tabular}\n\\end{table}\n",
+"pandoc": {
+"pandoc-api-version": [
+1,
+23,
+1,
+2
+],
+"meta": {},
+"blocks": [
+{
+"t": "Header",
+"c": [
+1,
+[
+"sec-results",
+[],
+[]
+],
+[
+{
+"t": "Str",
+"c": "Results"
+}
+]
+]
+},
+{
+"t": "Para",
+"c": [
+{
+"t": "Str",
+"c": "Trees"
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "grew"
+},
+{
+"t": "Space"
+},
+{
+"t": "Cite",
+"c": [
+[
+{
+"citationId": "smith2020",
+"citationPrefix": [],
+"citationSuffix": [],
+"citationMode": {
+"t": "NormalCitation"
+},
+"citationNoteNum": 0,
+"citationHash": 0
+}
+],
+[
+{
+"t": "RawInline",
+"c": [
+"latex",
+"\\citep{smith2020}"
+]
+}
+]
+]
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "and"
+},
+{
+"t": "Space"
+},
+{
+"t": "Cite",
+"c": [
+[
+{
+"citationId": "doe2019",
+"citationPrefix": [],
+"citationSuffix": [],
+"citationMode": {
+"t": "AuthorInText"
+},
+"citationNoteNum": 0,
+"citationHash": 0
+}
+],
+[
+{
+"t": "RawInline",
+"c": [
+"latex",
+"\\citet{doe2019}"
+]
+}
+]
+]
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "agreed"
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "("
+},
+{
+"t": "Cite",
+"c": [
+[
+{
+"citationId": "fig-growth",
+"citationPrefix": [],
+"citationSuffix": [],
+"citationMode": {
+"t": "AuthorInText"
+},
+"citationNoteNum": 0,
+"citationHash": 0
+}
+],
+[
+{
+"t": "Str",
+"c": "@fig-growth"
+}
+]
+]
+},
+{
+"t": "Str",
+"c": ","
+},
+{
+"t": "Space"
+},
+{
+"t": "Cite",
+"c": [
+[
+{
+"citationId": "tbl-n",
+"citationPrefix": [],
+"citationSuffix": [],
+"citationMode": {
+"t": "AuthorInText"
+},
+"citationNoteNum": 0,
+"citationHash": 0
+}
+],
+[
+{
+"t": "Str",
+"c": "@tbl-n"
+}
+]
+]
+},
+{
+"t": "Str",
+"c": ")."
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "As"
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "in"
+},
+{
+"t": "Space"
+},
+{
+"t": "Cite",
+"c": [
+[
+{
+"citationId": "sec-results",
+"citationPrefix": [],
+"citationSuffix": [],
+"citationMode": {
+"t": "AuthorInText"
+},
+"citationNoteNum": 0,
+"citationHash": 0
+}
+],
+[
+{
+"t": "Str",
+"c": "@sec-results"
+}
+]
+]
+},
+{
+"t": "Str",
+"c": ","
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "ABC1"
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "rose:"
+}
+]
+},
+{
+"t": "Para",
+"c": [
+{
+"t": "Span",
+"c": [
+[
+"eq-rate",
+[],
+[]
+],
+[
+{
+"t": "Math",
+"c": [
+{
+"t": "DisplayMath"
+},
+"r = \\frac{\\Delta h}{\\Delta t}"
+]
+}
+]
+]
+}
+]
+},
+{
+"t": "Para",
+"c": [
+{
+"t": "Str",
+"c": "which"
+},
+{
+"t": "Space"
+},
+{
+"t": "Cite",
+"c": [
+[
+{
+"citationId": "eq-rate",
+"citationPrefix": [],
+"citationSuffix": [],
+"citationMode": {
+"t": "SuppressAuthor"
+},
+"citationNoteNum": 0,
+"citationHash": 0
+}
+],
+[
+{
+"t": "Str",
+"c": "-@eq-rate"
+}
+]
+]
+},
+{
+"t": "Space"
+},
+{
+"t": "Str",
+"c": "shows."
+}
+]
+},
+{
+"t": "Table",
+"c": [
+[
+"tbl-n",
+[],
+[]
+],
+[
+null,
+[
+{
+"t": "Plain",
+"c": [
+{
+"t": "Str",
+"c": "Trees."
+}
+]
+}
+]
+],
+[
+[
+{
+"t": "AlignLeft"
+},
+{
+"t": "ColWidthDefault"
+}
+],
+[
+{
+"t": "AlignRight"
+},
+{
+"t": "ColWidthDefault"
+}
+]
+],
+[
+[
+"",
+[],
+[]
+],
+[
+[
+[
+"",
+[],
+[]
+],
+[
+[
+[
+"",
+[],
+[]
+],
+{
+"t": "AlignDefault"
+},
+1,
+1,
+[
+{
+"t": "Plain",
+"c": [
+{
+"t": "Str",
+"c": "Tree"
+}
+]
+}
+]
+],
+[
+[
+"",
+[],
+[]
+],
+{
+"t": "AlignDefault"
+},
+1,
+1,
+[
+{
+"t": "Plain",
+"c": [
+{
+"t": "Str",
+"c": "Height"
+}
+]
+}
+]
+]
+]
+]
+]
+],
+[
+[
+[
+"",
+[],
+[]
+],
+0,
+[],
+[
+[
+[
+"",
+[],
+[]
+],
+[
+[
+[
+"",
+[],
+[]
+],
+{
+"t": "AlignDefault"
+},
+1,
+1,
+[
+{
+"t": "Plain",
+"c": [
+{
+"t": "Str",
+"c": "A"
+}
+]
+}
+]
+],
+[
+[
+"",
+[],
+[]
+],
+{
+"t": "AlignDefault"
+},
+1,
+1,
+[
+{
+"t": "Plain",
+"c": [
+{
+"t": "Str",
+"c": "3"
+}
+]
+}
+]
+]
+]
+]
+]
+]
+],
+[
+[
+"",
+[],
+[]
+],
+[]
+]
+]
+}
+]
+}
+}

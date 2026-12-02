@@ -202,12 +202,14 @@ def run_app(document: str | None = None) -> int:
 
     def make_window(path: str | None = None, kind: str = "open", first: bool = False):
         """A window with its editor: this document (kind "open"), this Word file imported
-        ("import"), a new document with its journal to choose ("new"), else a blank document.
+        ("import"), this LaTeX manuscript ("latex"), a new document with its journal to choose ("new"), else a blank document.
         Its number goes with the editor's every request."""
         win = api._reserve_window()
         query = {"win": win}
         if path and kind == "import":
             query["import"] = path
+        elif path and kind == "latex":   # (a LaTeX manuscript opened as a new document: latexio.js)
+            query["latex"] = path
         elif path:
             query["open"] = path
         elif kind == "new":

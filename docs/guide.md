@@ -1234,6 +1234,19 @@ Track Changes on doesn't flip tabs.
   stay on one line. With a space or an opening bracket before it (" ~5 cm", "(~5 cm)") the `~` stays,
   meaning "about". `\name` then a space puts in a defined term. Backspace straight after any of them
   puts back what you typed, and AutoCorrect's own (`-->` →, `<--` ←, `~=` ≈, `\mu` µ) keep working.
+- **Edit ▸ Copy as LaTeX** (also on the right-click menu) copies the selection as LaTeX to paste
+  into a .tex file: citations as natbib's \citep and \citet with their keys, cross-references as
+  \ref, tables as booktabs tabulars in a table float, figures as \includegraphics of their files'
+  names (with the page and crop), and equations, numbered ones with their \label. Put the figure
+  files in the LaTeX project's folder too.
+- **Pasting LaTeX:** text that is clearly LaTeX (a \section, a \cite, a \begin{…} with its
+  \end, or several commands) becomes prose's own as it's pasted: headings, emphasis, lists,
+  footnotes, tables, equations and cross-references, and citations matched by key to the document's
+  references and your libraries (a key found nowhere stays a citation, and Check for Submission
+  lists it). ⌘Z straight after gives back the text exactly as you pasted it. Text with a stray
+  backslash or % (a Windows path, "5% of trees") pastes as it is. A figure comes as its legend,
+  since its picture isn't on the clipboard: Insert ▸ Picture places it. Settings has a switch to
+  paste LaTeX as plain text.
 - **Symbols and AutoCorrect:** Insert ▸ Symbol has the symbols science writing uses, with names to
   search. Click one and it goes in at the cursor and the box closes
   (the ones you used lately are at the top next time). AutoCorrect turns `-->` into →, `+-` into ±, `<= ` into ≤ and `\alpha` into α. Backspace
@@ -1599,6 +1612,8 @@ Track Changes on doesn't flip tabs.
 - **Dragging files onto the window:**
   - a Word file (.docx) or prose document opens: in that window if it's blank, otherwise in a
     window of its own;
+  - a LaTeX project's folder, its main .tex or an Overleaf zip opens as a new document (From
+    LaTeX, below);
   - a picture (PDF, SVG, PNG, JPEG, TIFF, GIF, WebP, BMP, HEIC) is placed as a figure where it's
     dropped (for a PDF of several pages, choose which).
   A blank prose says so, with Open a Document…, until you type.
@@ -1623,6 +1638,27 @@ Track Changes on doesn't flip tabs.
   2015) is shown in its sentence for you to choose; one not in your library stays as text.
   References ▸ Link Paperpile runs it again after you add papers to Paperpile. Paperpile's old
   reference list goes, since prose makes the list.
+- **From LaTeX:** File ▸ Open takes a .tex file or the zip Overleaf downloads (Menu ▸ Download ▸
+  Source). Choose the project's main .tex and prose reads the whole folder; dragging the folder onto
+  the window works too. It opens as a new prose document, and your LaTeX files are never changed (a
+  zip is only read). It brings in:
+  - the title, authors and abstract, headings, lists, footnotes and emphasis, with the files that
+    \input and \include bring in;
+  - citations (\cite, \citep, \citet and the rest, with their "see" and page notes) and every
+    reference in the project's .bib files, so the ones not cited yet are there to cite. A key the
+    .bib doesn't have is looked up in your libraries (References ▸ Sources);
+  - figures from the project's files at their true size, cropped to their drawing as Insert ▸ Picture
+    does (\includegraphics' page= is kept), with their legends; tables with their captions; and
+    equations, numbered ones with their numbers;
+  - \ref, \eqref, \autoref and \cref to figures, tables, equations and sections, as cross-references
+    ("Fig. 1").
+  A box then says what came in and lists what prose couldn't take in, each with an example and the
+  file and line it's on: drawings (TikZ), commands of your own it doesn't know (their words are
+  kept), a figure or .bib file that isn't in the project, a reference to a label that isn't there
+  (shown as ??), a reference list typed out with thebibliography. Layout commands (\vspace,
+  \newpage, \clearpage …) are dropped without a mention, since the journal sets the layout. A
+  figure from a folder remembers its file, as one placed with Insert ▸ Picture does; one from a zip
+  doesn't, since the zip isn't kept. The first Save asks where to keep the prose document.
 - **Renaming:** double-click the document's name at the top of the window (or File ▸ Rename…)
   to rename its file. Right-click the name for Rename…, Show in Finder, Copy File Path and the
   folders the file is in, as in mosaic.

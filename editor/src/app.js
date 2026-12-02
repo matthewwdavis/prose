@@ -103,6 +103,7 @@ import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
 import { commandSearch, installSearchKey, MENU_ITEM as SEARCH_MENU_ITEM } from "./commandsearch.js";   // (⇧⌘P: labapp's web/cmdsearch.js, shared with mosaic)
+import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPasteSetting, latexPasteFromSettings } from "./latexio.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
 import * as versions from "./versions.js";
@@ -468,7 +469,7 @@ export class App {
     // Documents double-clicked in the Finder that started prose: asked for first, so the first opens
     // straight away, with no blank document made and typeset before it (a window opened for
     // something of its own asks after, as before)
-    const own = ["open", "import", "job", "compare", "sample", "new"].some((k) => params.get(k));
+    const own = ["open", "import", "latex", "job", "compare", "sample", "new"].some((k) => params.get(k));
     let launched = [];
     if (this.info.windows && !own) { try { launched = await call("launch_documents"); } catch { launched = []; } }
     if (params.get("open")) {
@@ -476,6 +477,9 @@ export class App {
     } else if (params.get("import")) {
       await this.newDocument(true);
       await this.importWord(params.get("import"));
+    } else if (params.get("latex")) {   // (a LaTeX manuscript opened in a window of its own: latexio.js)
+      await this.newDocument(true);
+      await openLatex(this, params.get("latex"));
     } else if (params.get("job")) {   // (a document made for this window: the Response to Reviewers)
       await this.newDocument(true);
       let job = null;
@@ -1016,7 +1020,7 @@ export class App {
       find: () => this.openFind(), replace: () => this.openFind(true), findNext: () => this.findAgain(false), findPrevious: () => this.findAgain(true),
       statements: () => resubmit.statementsDialog(this), writeStatements: () => resubmit.writeStatementsNow(this),
       submissionForm: () => resubmit.submissionForm(this), compareJournals: () => resubmit.compareJournalsDialog(this),
-      coauthorEmails: () => coauthorEmails(this),
+      coauthorEmails: () => coauthorEmails(this), copyLatex: () => copyAsLatex(this),
       commandSearch: () => commandSearch(this, (p) => call("prefs_set", p)),
       moveItems: () => resubmit.moveItems(this), figureFit: () => resubmit.figureFit(this),
       docInfo: () => this.documentInfo(), toggleSubmission: () => this.toggleSubmission(), journal: () => this.switchJournal(),
@@ -1084,6 +1088,7 @@ export class App {
     if (!starting && this.startingUp) await Promise.race([this.startingUp, new Promise((r) => setTimeout(r, 30000))]);
     for (const p of paths) {
       if (/\.docx$/i.test(p)) await this.importWord(p);
+      else if (isLatexPath(p)) await openLatex(this, p);
       else await this.openPath(p);
     }
   }
@@ -1124,6 +1129,7 @@ export class App {
       if (!path) return;
     }
     if (/\.docx$/i.test(path)) return this.importWord(path);
+    if (isLatexPath(path)) return openLatex(this, path);   // (a .tex or an Overleaf zip: latexio.js)
     if (await this.elsewhere(path, "open")) return;
     if (!(await this.confirmDiscard())) return;
     const launch = this.launchClock;
@@ -5044,16 +5050,18 @@ export class App {
   // if this one is blank, else in windows of their own), figures placed where they were dropped
   async dropFiles(paths) {
     document.body.classList.remove("dropping");
-    const docs = paths.filter((p) => /\.docx$/i.test(p) || !!splitExt(p, this.info.docExts)[1]);   // (.pwf, an older .prose, Word)
+    const docs = paths.filter((p) => /\.docx$/i.test(p) || isLatexPath(p) || !!splitExt(p, this.info.docExts)[1]);   // (.pwf, an older .prose, Word, LaTeX)
     const figs = paths.filter((p) => /\.(pdf|svg|png|jpe?g|tiff?|gif|webp|bmp|heic|heif|mff|mosaic|figasm)$/i.test(p));   // (a mosaic document too: mosaicfigs.js)
-    const other = paths.filter((p) => !docs.includes(p) && !figs.includes(p));
+    const latex = await latexFolders(paths.filter((p) => !docs.includes(p) && !figs.includes(p)));   // (a LaTeX project's folder: latexio.js)
+    const other = paths.filter((p) => !docs.includes(p) && !figs.includes(p) && !latex.includes(p));
     if (figs.length) {
       const at = this.dragAt && this.view.posAtCoords({ left: this.dragAt.x, top: this.dragAt.y });
       if (at) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(at.pos))));
       for (const p of figs) await this.insertPicture(p);
     }
     if (docs.length) await this.openFromSystem(docs);
-    if (other.length) this.flash(`prose opens Word and prose documents, and places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP and HEIC pictures and mosaic documents: ${other.map((p) => baseName(p)).join(", ")} left alone`
+    for (const p of latex) await openLatex(this, p);
+    if (other.length) this.flash(`prose opens Word, LaTeX and prose documents, and places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP and HEIC pictures and mosaic documents: ${other.map((p) => baseName(p)).join(", ")} left alone`
       + (other.some((p) => /\.e?ps$/i.test(p)) ? " (save an EPS as a PDF or SVG first)" : ""), 9000);
   }
 
@@ -6504,6 +6512,7 @@ export class App {
   handlePaste(event) {
     const dt = event.clipboardData;
     if (!dt || this.view.input?.shiftKey) return false;   // (prose's own pasteHTML, or ⇧ for plain text)
+    if (pastedLatex(this, dt)) return true;   // (text that is clearly LaTeX source: latexio.js)
     const html = dt.getData("text/html");
     if (html && html.includes("data-pm-slice")) return false;
     const files = [...dt.types].includes("Files");
@@ -6964,6 +6973,7 @@ export class App {
       <label class="check"><input type="checkbox" class="figrefs" ${this.prefs.figrefs === false ? "" : "checked"}> Figure references follow the template as you type and paste: “Figure 2” becomes the journal's form (“Fig. 2”), linked to Figure 2 when it's placed so it renumbers. ⌘Z or Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="house" ${this.prefs.houseStyle === false ? "" : "checked"}> House style follows the journal as you type and paste: P values, spaces before units, ranges, thousands, % and °C, Latin phrases, unit spellings and legends’ panel letters in its way. Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="fill-legends" ${this.prefs.fillLegends === false ? "" : "checked"}> Fill a new figure’s legend from its panel labels: its title and a line for each panel, as grey prompts that typing replaces (they never print). ⌘Z or Backspace straight after takes it out.</label>
+      ${latexPasteSetting(this.prefs)}
       <label class="check"><input type="checkbox" class="tidy-legends" ${this.prefs.tidyLegends === false ? "" : "checked"}> Tidy legends pasted into a legend: “Figure 1.” taken out, the title in the journal’s style, panel labels made live (${keyLabel("⌘L")} puts in the next one). Backspace straight after keeps what you pasted.</label>
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
@@ -7007,7 +7017,7 @@ export class App {
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
       autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
-      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body) });
+      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body), ...latexPasteFromSettings(body) });
     macHelp.applyToPage(this.prefs);
     this.updates.settingsSaved(before, this.prefs);
     this.view.setProps({});
@@ -7871,6 +7881,7 @@ export class App {
       { title: "Edit", items: [
         { title: "Undo", action: "undo", keys: "⌘Z" }, { title: "Redo", action: "redo", keys: "⇧⌘Z" }, "-",
         { title: "Cut", action: "cut", keys: "⌘X" }, { title: "Copy", action: "copy", keys: "⌘C" }, { title: "Paste", action: "paste", keys: "⌘V" },
+        { title: "Copy as LaTeX", action: "copyLatex" },
         { title: "Select All", action: "selectAll", keys: "⌘A" }, "-",
         { title: "Find…", action: "find", keys: "⌘F" }, { title: "Find & Replace…", action: "replace", keys: "⌃H" }, { title: "Find Next", action: "findNext", keys: "⌘G" },
         { title: "Find Previous", action: "findPrevious", keys: "⇧⌘G" }] },

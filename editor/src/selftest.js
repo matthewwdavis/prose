@@ -998,6 +998,13 @@ export async function scene(app, which) {
     bar.querySelector(".find-q").value = "gene";
     if (which === "find-replace") bar.querySelector(".find-r").value = "locus";
     app.runSearch();
+  } else if (which === "latex-open" || which === "latex-open-dark") {
+    // A LaTeX project folder opened (latexio.js): the document, and what prose couldn't take in
+    await app.setTheme({ theme: which === "latex-open-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    app.dropFiles([files.folder]);
+    for (let i = 0; i < 300 && !document.querySelector("dialog[open] .latex-left"); i++) await new Promise((r) => setTimeout(r, 50));
   }
 }
 
@@ -3195,6 +3202,152 @@ export async function runSelfTest(app) {
     app.prefs = await call("prefs_set", { bib_files: [] });
     const got = { offered, linked, refs, threaded, noEmptyHeading: !emptyHeading, undone, redone };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, keys: keysNow(), choices: selects.map((x) => x.value) });
+  });
+
+  // LaTeX in and out (Matthew, 2 Dec 2026: latexio.js, latexin.py, latexout.py)
+  const latexDialog = async () => {
+    let dlg = null;
+    for (let i = 0; i < 300 && !(dlg = [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector("h2")?.textContent === "Opened from LaTeX")); i++) await wait(50);
+    return dlg;
+  };
+  const latexParts = () => {
+    const got = { heads: [], cites: [], xrefs: [], figs: [], tables: [], eqs: [] };
+    v.state.doc.descendants((n) => {
+      if (n.type === N.heading) got.heads.push(n.textContent);
+      if (n.type === N.citation) got.cites.push(n.attrs.keys.join("+"));
+      if (n.type === N.xref) got.xrefs.push(`${n.attrs.target}:${n.attrs.form}`);
+      if (n.type === N.figure) got.figs.push(`${n.attrs.id}:p${n.attrs.page}:${n.attrs.asset ? "asset" : "none"}:${n.firstChild.textContent}`);
+      if (n.type === N.table_figure) got.tables.push(`${n.attrs.id}:${n.firstChild.textContent}`);
+      if (n.type === N.math_display) got.eqs.push(`${n.attrs.id}:${n.attrs.tex}`);
+      return true;
+    });
+    return got;
+  };
+  await check("a LaTeX project folder dropped on the window opens as a new document: headings, citations with refs.bib's references, the figure's page placed from its file, the table, the numbered equation and cross-references; the LaTeX files are left as they were, and what couldn't come in is listed", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.dropFiles([files.folder]);
+    const dlg = await latexDialog();
+    const said = dlg ? dlg.textContent : "";
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    const parts = latexParts();
+    const got = {
+      title: v.state.doc.firstChild.type === N.title && v.state.doc.firstChild.textContent === "Leaf shape in Pistacia",
+      authors: (app.meta.authors || []).map((a) => a.family).join(",") === "Doe,Roe",
+      heads: parts.heads.join("|") === "Introduction|Methods",
+      cites: parts.cites.join("|") === "smith2020+doe2019|smith2020",
+      refs: ["smith2020", "doe2019"].every((id) => app.references.some((r) => r.id === id)),
+      figure: parts.figs.join("|") === "fig-leaf:p2:asset:Leaf outlines.",
+      table: parts.tables.join("|") === "tbl-n:Trees measured.",
+      equation: parts.eqs.join("|") === "eq-area:A = \\pi r^2",
+      xrefs: parts.xrefs.join("|") === "fig-leaf:label|tbl-n:label|eq-area:number",
+      footnote: !!findNode(N.footnote),
+      named: app.name === "Leaf paper" && !app.path && app.dirty,
+      listed: /What prose couldn.t take in/.test(said) && said.includes("tikzpicture") && said.includes("\\todo") && said.includes("Brought in: 2 headings, 1 figure, 1 table, 1 equation"),
+      untouched: (await call("selftest_latex_project", files.folder)).hash === files.hash,
+    };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts, said: said.slice(0, 400) });
+  });
+
+  await check("File ▸ Open with an Overleaf zip: the same document, the zip only read", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.openPath(files.zip);
+    const dlg = await latexDialog();
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    const parts = latexParts();
+    const got = { dialog: !!dlg, name: app.name === "Leaf paper", figure: parts.figs.join("|") === "fig-leaf:p2:asset:Leaf outlines.",
+      cites: parts.cites.length === 2, table: parts.tables.length === 1, untouched: (await call("selftest_latex_project", files.folder)).hash === files.hash };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts });
+  });
+
+  await check("Edit ▸ Copy as LaTeX (and on the right-click menu): the selection's LaTeX on the clipboard, citations as \\citep (\\citet where one names its authors in the text), the table as booktabs, the figure as \\includegraphics of its file", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.dropFiles([files.folder]);
+    (await latexDialog())?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    v.dispatch(v.state.tr.setSelection(new AllSelection(v.state.doc)));
+    v.focus();
+    // (right-click: the item, on while something is selected)
+    const at = v.coordsAtPos(v.state.doc.child(1).nodeSize + 3);
+    v.dom.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left + 2, clientY: at.top + 4 }));
+    await wait(40);
+    const item = [...document.querySelectorAll(".context-menu .cm-item")].find((b) => b.textContent === "Copy as LaTeX");
+    const menu = !!item && !item.disabled;
+    app.contextMenu.close();
+    const edit = app.menuSpec().find((m) => m.title === "Edit").items.some((i) => i && i.action === "copyLatex" && i.title === "Copy as LaTeX");
+    const flashed = [], flash = app.flash;
+    app.flash = (msg, ...rest) => { flashed.push(msg); return flash.call(app, msg, ...rest); };
+    try { await app.run("copyLatex"); } finally { app.flash = flash; }
+    const tex = ((await call("copied_text")) || {}).text || "";
+    // (the citation of smith2020 on its own names its authors in the text, \citet, where the document
+    // keeps a citation's form)
+    let alone = null;
+    JSON.stringify(docToPandoc(v.state.doc, {}), (k, x) => {
+      if (x && x.t === "Cite" && x.c[0].length === 1 && x.c[0][0].citationId === "smith2020") alone ||= x.c[0][0].citationMode?.t;
+      return x;
+    });
+    const got = { menu, edit, said: /^Copied as LaTeX \(\d+ lines\): paste it into your \.tex$/.test(flashed[0] || ""),
+      title: tex.startsWith("\\title{Leaf shape in \\emph{Pistacia}}"),
+      cites: tex.includes("\\citep{smith2020, doe2019}") && tex.includes(alone === "AuthorInText" ? "\\citet{smith2020}" : "\\citep{smith2020}"),
+      refs: tex.includes("Fig.~\\ref{fig-leaf}") && tex.includes("\\label{fig-leaf}"),
+      table: tex.includes("\\begin{tabular}{@{}lr@{}}\n\\toprule\nTree & Leaves \\\\\n\\midrule\nA & 12 \\\\\n\\bottomrule"),
+      figure: /\\includegraphics\[page=2[^\]]*\]\{leaf\.pdf\}/.test(tex),
+      equation: tex.includes("\\begin{equation}\nA = \\pi r^2\n\\label{eq-area}\n\\end{equation}") };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, tex: tex.slice(0, 900) });
+  });
+
+  await check("pasting text that is clearly LaTeX makes it prose's own (a heading, citations matched to your library by key, a table, a numbered equation), and ⌘Z straight after gives back the text as pasted; a Windows path with backslashes and a % paste as text", async () => {
+    const files = await call("selftest_latex_project");
+    app.prefs = await call("prefs_set", { bib_files: [files.folder + "/refs.bib"] });
+    app.dirty = false;
+    await app.newDocument(true);
+    v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create(null, schema.text("Start."))));
+    const tex = "\\section{Results}\\label{sec:res}\nLeaves grew \\citep{smith2020} as \\citet{doe2019} saw (Table~\\ref{tab:x}).\n"
+      + "\\begin{equation}\\label{eq:g}\ng = \\frac{\\Delta L}{\\Delta t}\n\\end{equation}\n"
+      + "\\begin{table}\\caption{Growth.}\\label{tab:x}\\begin{tabular}{lr}\\toprule Tree & cm\\\\ \\midrule A & 3\\\\ \\bottomrule\\end{tabular}\\end{table}\n";
+    const paste = async (text) => {
+      v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+      v.focus();
+      app.lastLatexPaste = null;
+      // (on a Mac, the clipboard itself and WebKit's own paste; elsewhere, the paste event as the web view sends it)
+      if (IS_MAC && await call("selftest_latex_clipboard", text)) {
+        try { await call("selftest_edit", "paste"); await wait(150); } finally { await call("selftest_latex_clipboard", null); }
+      } else {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        v.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      }
+      for (let i = 0; i < 100 && !app.lastLatexPaste; i++) await wait(50);
+      await wait(100);
+    };
+    const got = {};
+    try {
+      await paste(tex);
+      const parts = latexParts();
+      got.converted = !!app.lastLatexPaste;
+      got.heading = parts.heads.join("|") === "Results";
+      got.cites = parts.cites.join("|") === "smith2020|doe2019";
+      got.refs = ["smith2020", "doe2019"].every((id) => app.references.some((r) => r.id === id));
+      got.table = parts.tables.join("|") === "tbl-x:Growth.";
+      got.equation = parts.eqs.length === 1 && parts.eqs[0].startsWith("eq-g:g = \\frac");
+      got.xref = parts.xrefs.join("|") === "tbl-x:label";
+      // ⌘Z straight after: the text as pasted
+      app.run("undo");
+      got.undone = v.state.doc.textContent.includes("\\section{Results}\\label{sec:res}") && latexParts().tables.length === 0;
+      app.run("undo");
+      got.gone = !v.state.doc.textContent.includes("\\section");
+      // Not LaTeX: as text
+      const before = app.references.length;
+      await paste("C:\\Users\\matt\\Documents and 50% of the trees");
+      got.plain = !app.lastLatexPaste && v.state.doc.textContent.includes("C:\\Users\\matt\\Documents and 50% of the trees") && app.references.length === before;
+    } finally {
+      app.prefs = await call("prefs_set", { bib_files: [] });
+    }
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts: latexParts(), text: v.state.doc.textContent.slice(0, 300) });
   });
 
   await check("an in-house template: File ▸ New starts with its sections (editable), in its look, and typesets", async () => {
