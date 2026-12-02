@@ -1,0 +1,160 @@
+// Citation forms (citeforms.js; the pages and exports: prose/filters/citeforms.lua, tests/test_citeforms.py;
+// the right-click menu and the Edit Citation box in the window: selftest.js "Citation forms…"): author in the
+// sentence, the usual bracket, year only, author only, with text before and after.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { EditorState, NodeSelection } from "prosemirror-state";
+import { DOMSerializer } from "prosemirror-model";
+import { schema } from "../src/schema.js";
+import { docToPandoc, pandocToDoc, textToInlines, stringify } from "../src/pandoc.js";
+import { computeNumbers, citeLabel } from "../src/numbering.js";
+import {
+  FORMS, formOf, isPlain, textKey, describe, citeToPandoc, citeFromPandoc, shortNames, numberedView, authorYearText,
+  examples, shownWords, setCitationForm, afterText,
+} from "../src/citeforms.js";
+
+const N = schema.nodes;
+const PANDOC = process.env.PANDOC || (existsSync("/opt/anaconda3/envs/prose/bin/pandoc") ? "/opt/anaconda3/envs/prose/bin/pandoc" : "pandoc");
+const pandoc = (args, input) => execFileSync(PANDOC, args, { input, maxBuffer: 64 << 20 }).toString();
+const toJson = (md) => JSON.parse(pandoc(["-f", "markdown", "-t", "json"], md));
+const toMd = (json) => pandoc(["-f", "json", "-t", "markdown", "--wrap=none"], JSON.stringify(json)).trim();
+const t = (s) => schema.text(s);
+const doc = (...inl) => N.doc.create(null, [N.title.create(null, t("Shoots")), N.paragraph.create(null, inl)]);
+const REFS = {
+  smith2020: { id: "smith2020", author: [{ family: "Smith" }, { family: "Lee" }, { family: "Wong" }], issued: { "date-parts": [[2020]] } },
+  lee2018: { id: "lee2018", author: [{ family: "Lee" }, { family: "Park" }], issued: { "date-parts": [[2018]] } },
+  jones2019: { id: "jones2019", author: [{ family: "Jones" }], issued: { "date-parts": [[2019]] } },
+  berg2001: { id: "berg2001", author: [{ family: "Berg", "non-dropping-particle": "van den" }], issued: { "date-parts": [[2001]] } },
+};
+const refOf = (k) => REFS[k];
+
+test("a citation's form: the usual bracket by default, text before and after trimmed; a plain one keeps its old key and is sent as its keys", () => {
+  assert.deepEqual(formOf({ keys: ["a"] }), { form: "normal", prefix: "", suffix: "" });
+  assert.deepEqual(formOf({ keys: ["a"], form: "odd", prefix: " see ", suffix: " Fig. 3 " }), { form: "normal", prefix: "see", suffix: "Fig. 3" });
+  assert.deepEqual(FORMS, ["intext", "normal", "year", "author"]);
+  assert.ok(isPlain({ keys: ["a"], form: "normal", prefix: " ", suffix: "" }));
+  assert.equal(textKey({ keys: ["a", "b"] }), "a|b");
+  assert.deepEqual(describe({ keys: ["a", "b"] }), ["a", "b"]);
+  assert.notEqual(textKey({ keys: ["a"], form: "intext" }), textKey({ keys: ["a"], form: "year" }));
+  assert.deepEqual(describe({ keys: ["a"], form: "year", suffix: "p. 3" }), { keys: ["a"], form: "year", prefix: "", suffix: "p. 3" });
+  assert.equal(afterText("Fig. 3"), ", Fig. 3");
+  assert.equal(afterText("; also"), "; also");
+});
+
+test("each form goes to pandoc as natbib's: \\citet's author in text, \\citeyearpar's suppressed author, \\citeauthor's span; text before on the first reference, text after on the last", () => {
+  const modes = (c) => c.c[0].map((x) => x.citationMode.t);
+  assert.deepEqual(modes(citeToPandoc({ keys: ["a", "b"] }, textToInlines)), ["NormalCitation", "NormalCitation"]);
+  assert.deepEqual(modes(citeToPandoc({ keys: ["a"], form: "intext" }, textToInlines)), ["AuthorInText"]);
+  assert.deepEqual(modes(citeToPandoc({ keys: ["a"], form: "year" }, textToInlines)), ["SuppressAuthor"]);
+  const author = citeToPandoc({ keys: ["a"], form: "author" }, textToInlines);
+  assert.equal(author.t, "Span");
+  assert.deepEqual(author.c[0][1], ["cite-author"]);
+  const both = citeToPandoc({ keys: ["a", "b"], prefix: "see", suffix: "Fig. 3" }, textToInlines);
+  assert.equal(stringify(both.c[0][0].citationPrefix), "see");
+  assert.deepEqual(both.c[0][0].citationSuffix, []);
+  assert.equal(stringify(both.c[0][1].citationSuffix), ", Fig. 3");
+  assert.equal(stringify(citeToPandoc({ keys: ["a"], suffix: "; also" }, textToInlines).c[0][0].citationSuffix), "; also");
+  // (and back)
+  assert.deepEqual(citeFromPandoc(both.c[0], stringify), { keys: ["a", "b"], form: "normal", prefix: "see", suffix: "Fig. 3" });
+  assert.deepEqual(citeFromPandoc(author.c[1][0].c[0], stringify, true), { keys: ["a"], form: "author", prefix: "", suffix: "" });
+});
+
+test("every form, with text before and after, survives the editor -> pandoc -> Markdown -> editor round trip (a .pwf's document.md), as pandoc's own citation syntax", () => {
+  const cites = [
+    { keys: ["smith2020"], form: "intext", prefix: "", suffix: "" },
+    { keys: ["smith2020", "jones2019"], form: "normal", prefix: "see", suffix: "Fig. 3" },
+    { keys: ["lee2018"], form: "year", prefix: "", suffix: "p. 12" },
+    { keys: ["jones2019"], form: "author", prefix: "", suffix: "" },
+    { keys: ["lee2018"], form: "normal", prefix: "", suffix: "" },
+  ];
+  const d = doc(t("A "), ...cites.flatMap((c) => [N.citation.create(c), t(" and ")]), t("end."));
+  const md = toMd(docToPandoc(d, {}));
+  assert.match(md, /@smith2020 and \[see @smith2020; @jones2019, Fig\. 3\] and \[-@lee2018, p\. 12\] and \[@jones2019\]\{\.cite-author\} and \[@lee2018\]/);
+  const back = pandocToDoc(toJson(md)).doc;
+  const got = [];
+  // (pandoc's Markdown keeps "p." with its number: a non-breaking space)
+  back.descendants((n) => { if (n.type === N.citation) got.push({ ...n.attrs, suffix: n.attrs.suffix.replace(/\u00a0/g, " ") }); return true; });
+  assert.deepEqual(got, cites);
+  // (pandoc's own syntax typed or imported: a citation in its form)
+  const typed = pandocToDoc(toJson("As @lee2018 [p. 4] showed [-@jones2019].")).doc;
+  const forms = [];
+  typed.descendants((n) => { if (n.type === N.citation) forms.push([n.attrs.form, n.attrs.suffix.replace(/\u00a0/g, " ")]); return true; });
+  assert.deepEqual(forms, [["intext", "p. 4"], ["year", ""]]);
+});
+
+test("copied and pasted inside prose, a citation keeps its form and its text before and after", () => {
+  const node = N.citation.create({ keys: ["a"], form: "intext", prefix: "see", suffix: "Fig. 3" });
+  const dom = DOMSerializer.fromSchema(schema).serializeNode(node, { document: fakeDocument() });
+  assert.equal(dom.attrs["data-form"], "intext");
+  const parsed = schema.nodes.citation.spec.parseDOM[0].getAttrs({ dataset: { keys: dom.attrs["data-keys"], form: dom.attrs["data-form"], prefix: dom.attrs["data-prefix"], suffix: dom.attrs["data-suffix"] } });
+  assert.deepEqual(parsed, { keys: ["a"], form: "intext", prefix: "see", suffix: "Fig. 3" });
+  const plain = DOMSerializer.fromSchema(schema).serializeNode(N.citation.create({ keys: ["a"] }), { document: fakeDocument() });
+  assert.equal(plain.attrs["data-form"], undefined, "a plain citation is written as before");
+});
+
+test("names as natbib's short list: one author, two with 'and', three or more 'et al.', a particle kept; no details, its key", () => {
+  assert.equal(shortNames(REFS.jones2019), "Jones");
+  assert.equal(shortNames(REFS.lee2018), "Lee and Park");
+  assert.equal(shortNames(REFS.smith2020), "Smith et al.");
+  assert.equal(shortNames(REFS.berg2001), "van den Berg");
+  assert.equal(shortNames({ title: "Flora of the Sierra Nevada" }), "Flora of");
+  assert.equal(shortNames(undefined, "nowhere1999"), "nowhere1999");
+});
+
+test("a numbered journal in the editor: the bracket a raised number; in the sentence, the names on the line with each number raised; year only and author only as words", () => {
+  const label = (keys) => keys.map((k) => ({ smith2020: 3, jones2019: 4, lee2018: 1 }[k])).join(",");
+  assert.deepEqual(numberedView({ keys: ["smith2020"] }, label, refOf), { html: "3", words: false });
+  assert.deepEqual(numberedView({ keys: ["smith2020"], prefix: "see", suffix: "Fig. 3" }, label, refOf), { html: "see 3, Fig. 3", words: false });
+  assert.deepEqual(numberedView({ keys: ["smith2020"], form: "intext" }, label, refOf), { html: 'Smith et al.<sup class="cite-n">3</sup>', words: true });
+  assert.equal(numberedView({ keys: ["smith2020", "jones2019"], form: "intext", suffix: "p. 4" }, label, refOf).html,
+    'Smith et al.<sup class="cite-n">3</sup> and Jones<sup class="cite-n">4, p. 4</sup>');
+  assert.deepEqual(numberedView({ keys: ["smith2020"], form: "year" }, label, refOf), { html: "(2020)", words: true });
+  assert.deepEqual(numberedView({ keys: ["lee2018", "jones2019"], form: "author" }, label, refOf), { html: "Lee and Park, Jones", words: true });
+  // (word count's Count Citations as Words: the names it shows, a number one word)
+  assert.equal(shownWords({ keys: ["smith2020"] }, refOf), "1");
+  assert.equal(shownWords({ keys: ["smith2020"], form: "intext" }, refOf).replace(/\s+/g, " ").trim(), "Smith et al. 1");
+});
+
+test("an author–year journal while the style's own text comes, and the examples the menu and the Edit Citation box show for each form", () => {
+  assert.equal(authorYearText({ keys: ["smith2020", "jones2019"], prefix: "see", suffix: "Fig. 3" }, refOf), "(see Smith et al., 2020; Jones, 2019, Fig. 3)");
+  assert.equal(authorYearText({ keys: ["smith2020", "jones2019"], form: "intext" }, refOf), "Smith et al. (2020) and Jones (2019)");
+  assert.equal(authorYearText({ keys: ["smith2020"], form: "year" }, refOf), "(2020)");
+  assert.equal(authorYearText({ keys: ["smith2020"], form: "author" }, refOf), "Smith et al.");
+  const label = () => "3";
+  assert.deepEqual(examples({ keys: ["smith2020"] }, { numbered: false, labelOf: label, refOf }),
+    { intext: "Smith et al. (2020)", normal: "(Smith et al., 2020)", year: "(2020)", author: "Smith et al." });
+  assert.deepEqual(examples({ keys: ["smith2020"] }, { numbered: true, labelOf: label, refOf }),
+    { intext: "Smith et al. [3]", normal: "[3]", year: "(2020)", author: "Smith et al." });
+});
+
+test("a citation's form changed in one step, selected after; the same form again changes nothing", () => {
+  const d = doc(t("Trees "), N.citation.create({ keys: ["a"] }), t(" grow."));
+  let pos = null;
+  d.descendants((n, p) => { if (n.type === N.citation) pos = p; return true; });
+  let state = EditorState.create({ schema, doc: d });
+  let steps = 0;
+  const view = { get state() { return state; }, dispatch: (tr) => { steps++; state = state.apply(tr); } };
+  assert.ok(setCitationForm(view, pos, { form: "intext" }));
+  assert.equal(state.doc.nodeAt(pos).attrs.form, "intext");
+  assert.ok(state.selection instanceof NodeSelection && state.selection.from === pos);
+  setCitationForm(view, pos, { prefix: " see ", suffix: "Fig. 3 " });
+  assert.deepEqual(formOf(state.doc.nodeAt(pos).attrs), { form: "intext", prefix: "see", suffix: "Fig. 3" });
+  setCitationForm(view, pos, { form: "intext" });
+  assert.equal(steps, 2);
+  assert.equal(setCitationForm(view, pos - 1, { form: "year" }), false, "only on a citation");
+});
+
+test("a citation in a form still numbers its references in order", () => {
+  const d = doc(N.citation.create({ keys: ["b"], form: "author" }), t(" and "), N.citation.create({ keys: ["a"], form: "intext" }), t(" "), N.citation.create({ keys: ["b"] }));
+  const nums = computeNumbers(d);
+  assert.equal(citeLabel(["b"], nums), "1");
+  assert.equal(citeLabel(["a"], nums), "2");
+});
+
+// (a document just good enough for DOMSerializer: its output read back as attrs)
+function fakeDocument() {
+  const el = (tag) => ({ tag, attrs: {}, children: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); return c; } });
+  return { createElement: el, createElementNS: (_ns, tag) => el(tag), createTextNode: (text) => ({ text }) };
+}

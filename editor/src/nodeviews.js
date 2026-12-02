@@ -15,13 +15,14 @@ import { baseName } from "./paths.js";
 import { SHOW_IN } from "./keys.js";
 import { resized } from "./awayfigs.js";
 import { AuthorBlockView } from "./authorblock.js";
+import { paintCitation, textKey } from "./citeforms.js";
 
 // The views that show numbers, refreshed after every change (labels.refresh)
 export const labels = {
   views: new Set(),
   nums: null,
   citeMode: "numbers",   // or "author-date": citations as author and year (app.js refreshCitationTexts)
-  citeText: null,        // Map: a citation's keys ("a|b") -> its text as the style writes it (HTML)
+  citeText: null,        // Map: a citation's keys ("a|b"; with its form: citeforms.js textKey) -> its text as the style writes it (HTML)
   refresh(nums) {
     this.nums = nums;
     for (const v of this.views) v.label(nums);
@@ -486,11 +487,14 @@ class RefView {
     if (this.kind === "citation") {
       const keys = this.node.attrs.keys || [];
       const ay = labels.citeMode === "author-date";
-      this.dom.classList.toggle("cite-ay", ay);
-      const text = ay && labels.citeText && labels.citeText.get(keys.join("|"));
-      if (text) this.dom.innerHTML = text;
-      else if (ay) this.dom.textContent = this.ctx.citeFallback ? this.ctx.citeFallback(keys) : `(${keys.join("; ")})`;
-      else this.dom.textContent = citeLabel(keys, nums, typeof this.getPos === "function" ? this.getPos() : null);
+      const pos = typeof this.getPos === "function" ? this.getPos() : null;
+      // (in its form, "Smith et al. (2020)", "Smith et al.³": citeforms.js)
+      paintCitation(this.dom, this.node.attrs, {
+        ay, text: ay && labels.citeText && labels.citeText.get(textKey(this.node.attrs)),
+        labelOf: (ks) => citeLabel(ks, nums, pos),
+        refOf: (k) => (this.ctx.citeRef ? this.ctx.citeRef(k) : null),
+        fallback: (ks) => (this.ctx.citeFallback ? this.ctx.citeFallback(ks) : `(${ks.join("; ")})`),
+      });
       // (its references in full on pointing at it, a card with their DOIs to click: citepeek.js, which
       // reads its keys here. No tooltip: it came slowly, one line, and would show with the card)
       this.dom.dataset.keys = JSON.stringify(keys);

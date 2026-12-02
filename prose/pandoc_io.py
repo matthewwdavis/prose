@@ -18,6 +18,7 @@ from .tools import HIDDEN
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILTER = os.path.join(HERE, "filters", "prose.lua")
 AFTER_CITEPROC = os.path.join(HERE, "filters", "after_citeproc.lua")   # (a supplement exported alone)
+CITEFORMS = os.path.join(HERE, "filters", "citeforms.lua")   # (a citation's form: just before citeproc or natbib)
 LONGWORDS = os.path.join(HERE, "filters", "longwords.lua")   # (long words given places to break: last, after the references)
 TEMPLATES = os.path.join(HERE, "templates")
 
@@ -353,35 +354,62 @@ def bibliography_html(keys: list[str], references: list[dict], csl: str | None) 
     return out
 
 
-def citation_texts(citations: list[list[str]], references: list[dict], csl: str | None) -> list[str]:
-    """Each citation (its keys), in the order they come, as a style (CSL) writes it in the text:
-    "(Smith et al. 2020)", "(Smith & Lee, 2020; Jones, 2019)": HTML, for the editor. Formatted
-    together, so "2020a" and "2020b" tell two papers apart as on the pages."""
+def _words(text: str) -> list:
+    """Text as pandoc's words and spaces."""
+    out: list = []
+    for part in re.split(r"(\s+)", text):
+        if part:
+            out.append({"t": "Space"} if part.isspace() else {"t": "Str", "c": part})
+    return out
+
+
+CITE_MODES = {"intext": "AuthorInText", "author": "AuthorInText", "year": "SuppressAuthor"}
+
+
+def cite_inline(keys: list[str], form: str = "normal", prefix: str = "", suffix: str = "") -> dict:
+    """A citation as the editor writes it for pandoc (editor/src/citeforms.js citeToPandoc): its form as
+    each reference's mode (author only: Span.cite-author round it), the text before on the first
+    reference, the text after on the last (after a comma, unless it starts with punctuation)."""
+    mode = CITE_MODES.get(form, "NormalCitation")
+    cits = [{"citationId": k, "citationPrefix": [], "citationSuffix": [], "citationMode": {"t": mode},
+             "citationNoteNum": 0, "citationHash": 0} for k in keys]
+    if cits and prefix.strip():
+        cits[0]["citationPrefix"] = _words(prefix.strip())
+    if cits and suffix.strip():
+        after = suffix.strip()
+        cits[-1]["citationSuffix"] = _words(after) if re.match(r"[,;:.)\]]", after) else [{"t": "Str", "c": ","}, {"t": "Space"}, *_words(after)]
+    cite = {"t": "Cite", "c": [cits, [{"t": "Str", "c": "[@cite]"}]]}
+    return {"t": "Span", "c": [["", ["cite-author"], []], [cite]]} if form == "author" else cite
+
+
+def citation_texts(citations: list, references: list[dict], csl: str | None) -> list[str]:
+    """Each citation, in the order they come, as a style (CSL) writes it in the text: "(Smith et al.
+    2020)", "(Smith & Lee, 2020; Jones, 2019)": HTML, for the editor. A citation is its keys, or
+    {"keys", "form", "prefix", "suffix"} (its form: citeforms.lua). Formatted together, so "2020a"
+    and "2020b" tell two papers apart as on the pages."""
     import tempfile
     known = {r.get("id") for r in references}
     if not citations:
         return []
-    paras = []
-    for i, keys in enumerate(citations):
-        ks = [k for k in keys if k in known]
+    paras, cited = [], set()
+    for c in citations:
+        c = c if isinstance(c, dict) else {"keys": c}
+        ks = [k for k in c.get("keys") or [] if k in known]
+        cited.update(ks)
         if not ks:
             paras.append({"t": "Para", "c": [{"t": "Str", "c": "?"}]})
             continue
-        paras.append({"t": "Para", "c": [{"t": "Cite", "c": [[{"citationId": k, "citationPrefix": [], "citationSuffix": [],
-                                                               "citationMode": {"t": "NormalCitation"}, "citationNoteNum": i + 1,
-                                                               "citationHash": 0} for k in ks], [{"t": "Str", "c": "[@cite]"}]]}]})
-    doc = {"pandoc-api-version": [1, 23, 1], "meta": {"suppress-bibliography": {"t": "MetaBool", "c": True}}, "blocks": paras}
+        paras.append({"t": "Para", "c": [cite_inline(ks, c.get("form") or "normal", c.get("prefix") or "", c.get("suffix") or "")]})
+    doc = {"pandoc-api-version": [1, 23, 1], "meta": {"suppress-bibliography": {"t": "MetaBool", "c": True},
+                                                      "prose-cite-texts": {"t": "MetaBool", "c": True}}, "blocks": paras}
     with tempfile.TemporaryDirectory(prefix="prose-cite-") as tmp:
         refs = os.path.join(tmp, "refs.json")
         with open(refs, "w", encoding="utf-8") as fh:
-            json.dump([r for r in references if any(r.get("id") in c for c in citations)], fh)
-        args = ["-f", "json", "-t", "html", "--wrap=none", "--citeproc", f"--bibliography={refs}"] + ([f"--csl={csl}"] if csl and os.path.isfile(csl) else [])
+            json.dump([r for r in references if r.get("id") in cited], fh)
+        args = ["-f", "json", "-t", "html", "--wrap=none", f"--lua-filter={CITEFORMS}", "--citeproc", f"--bibliography={refs}"]
+        args += ([f"--csl={csl}"] if csl and os.path.isfile(csl) else []) + [f"--lua-filter={AFTER_CITEPROC}"]
         html = run(args, json.dumps(doc)).decode("utf-8")
-    out = []
-    for p in re.findall(r"<p>(.*?)</p>", html, re.S):
-        m = re.search(r'<span class="citation"[^>]*>(.*)</span>', p, re.S)
-        out.append(m.group(1).strip() if m else "?")
-    return out
+    return [p.strip() or "?" for p in re.findall(r"<p>(.*?)</p>", html, re.S)]
 
 
 def template(journal: str, name: str) -> str:
@@ -402,7 +430,7 @@ def citation_args(refs_path: str | None, csl: str | None, per_chapter: bool = Fa
     if per_chapter:
         args = ["-M", f"bibliography={refs_path}", "-M", "prose-chapter-refs=true", "-M", "prose-citeproc=true"]
         return args + (["-M", f"csl={csl}"] if csl else [])
-    args = ["--citeproc", f"--bibliography={refs_path}", "-M", "prose-citeproc=true"]
+    args = [f"--lua-filter={CITEFORMS}", "--citeproc", f"--bibliography={refs_path}", "-M", "prose-citeproc=true"]
     if csl:
         args.append(f"--csl={csl}")
     return args + [f"--lua-filter={AFTER_CITEPROC}"]
@@ -773,7 +801,7 @@ def json_to_latex(doc: dict, journal: str, variables: dict, cwd: str | None = No
     numbered ("on", whatever the journal's class would do: as prose's pages show them) or not ("off")."""
     doc = authors_once(with_columns(doc, journal), journal, title_block=True)
     thesis = thesis_args(journal)
-    cite = citation_args(refs_path, csl, per_chapter=bool(thesis)) if refs_path else ["--natbib"]
+    cite = citation_args(refs_path, csl, per_chapter=bool(thesis)) if refs_path else [f"--lua-filter={CITEFORMS}", "--natbib"]
     args = ["-f", "json", "-t", "latex", f"--lua-filter={FILTER}", f"--template={template(journal, 'journal.latex')}", *cite,
             *journal_meta(journal), *thesis, "-M", f"prose-numbering={numbering}"]
     if thesis:   # (chapters: \\chapter)

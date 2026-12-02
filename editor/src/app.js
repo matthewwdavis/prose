@@ -46,6 +46,7 @@ import { openDialog, message, askSave, ask, esc } from "./dialogs.js";
 import { fontStack, setFallbacks } from "./fonts.js";
 import { altRequests, withAlts } from "./figalt.js";
 import { citationPicker } from "./cite.js";
+import { describe as citeDescribe, formOf as citeFormOf, textKey as citeTextKey, citeContext, shownWords as citeWords, ownStep } from "./citeforms.js";
 import { searchEntries } from "./citesearch.js";
 import { copiedForWord } from "./copyword.js";
 import { searchPlugin, searchKey, setSearch, findNext, findFirst, replaceCurrent, replaceAll, revealRange, replaceToggle } from "./search.js";
@@ -375,6 +376,7 @@ export class App {
       editXref: (pos) => this.editXref(pos),
       referenceTitle: (key) => this.referenceTitle(key),
       citeFallback: (keys) => this.citeFallback(keys),
+      citeRef: (key) => this.references.find((r) => r.id === key),
       goTo: (pos) => this.goTo(pos),
       editAlt: (pos) => this.editAlt(pos),
       setPin: (pos, on) => this.setKeepHere(pos, on),
@@ -1515,8 +1517,9 @@ export class App {
 
   async refreshCitationTexts(force = false) {
     const mode = this.citeMode(), doc = this.view.state.doc;
-    const list = [];
-    doc.descendants((n) => { if (n.type === N.citation) list.push(n.attrs.keys || []); return true; });
+    const list = [], ids = [];
+    // (each with its form: citeforms.js)
+    doc.descendants((n) => { if (n.type === N.citation) { list.push(citeDescribe(n.attrs)); ids.push(citeTextKey(n.attrs)); } return true; });
     const key = JSON.stringify([mode, list, this.settings.journal, this.references.length]);
     if (!force && key === this.citeKey) return;
     this.citeKey = key;
@@ -1526,7 +1529,7 @@ export class App {
     try { texts = await call("citation_texts", list, this.citedReferences(doc), this.settings.journal); } catch (e) { console.warn("citations:", e.message); return; }
     if (key !== this.citeKey) return;   // (asked again since)
     const map = new Map();
-    list.forEach((keys, i) => { const k = keys.join("|"); if (!map.has(k)) map.set(k, texts[i]); });
+    ids.forEach((k, i) => { if (!map.has(k)) map.set(k, texts[i]); });
     labels.citeText = map;
     labels.refresh(computeNumbers(this.view.state.doc));
   }
@@ -6129,15 +6132,17 @@ export class App {
     this.view.focus();
   }
 
-  async editCitation(pos) {
+  // (opts.focus "prefix": straight to its text before: the right-click's Text Before and After…)
+  async editCitation(pos, opts = {}) {
     const node = this.view.state.doc.nodeAt(pos);
     if (!node || node.type !== N.citation) return;
     const pre = node.attrs.keys.map((k) => this.references.find((r) => r.id === k)).filter(Boolean).map((r) => this.summary(r, "This document"));
-    const items = await citationPicker(this, pre);
+    // (with how it reads, and its text before and after: citeforms.js)
+    const items = await citationPicker(this, pre, { form: citeFormOf(node.attrs), ctx: citeContext(this, labels.nums, pos), focus: opts.focus || null });
     if (!items) return this.view.focus();
     const keys = this.addReferences(items);
-    const tr = this.view.state.tr;
-    if (keys.length) tr.setNodeMarkup(pos, null, { keys });
+    const tr = ownStep(this.view.state.tr);
+    if (keys.length) tr.setNodeMarkup(pos, null, { ...node.attrs, ...(items.form || {}), keys });
     else tr.delete(pos, pos + node.nodeSize);
     this.view.dispatch(tr);
     this.view.focus();
@@ -7257,8 +7262,9 @@ export class App {
   // The words a citation shows: a number's one ("[1–3]"); an author-year citation's own words
   citeShown(node) {
     const keys = node.attrs.keys || [];
-    if (labels.citeMode !== "author-date") return "1";
-    const html = labels.citeText && labels.citeText.get(keys.join("|"));
+    // (a numbered citation in a form: the names it shows too, citeforms.js)
+    if (labels.citeMode !== "author-date") return citeWords(node.attrs, (k) => this.references.find((r) => r.id === k));
+    const html = labels.citeText && labels.citeText.get(citeTextKey(node.attrs));
     return html ? html.replace(/<[^>]+>/g, " ") : this.citeFallback(keys);
   }
 
@@ -7665,7 +7671,7 @@ export class App {
           R("Sync Libraries", "sources", "syncLibraries", { title: "Copy papers between Zotero and Paperpile so each has them all (nothing is removed)" })] },
         { name: "Papers", items: [R("Add by DOI", "doi", "addByDoi", { title: "A paper by its DOI, PMID or PMCID: cited at the cursor, and added to Zotero too" }),
           R("Check References", "refcheck", "checkReferences", { title: "The papers cited: retracted ones, preprints since published, missing DOIs, the same paper twice" })] },
-        { name: "Citation", items: [R("Edit Citation", "editCite", "editCitationSel", { title: "Change the selected citation's references (or double-click it)", enabled: (s) => s.selection.node?.type === N.citation }),
+        { name: "Citation", items: [R("Edit Citation", "editCite", "editCitationSel", { title: "Change the selected citation's references, how it reads and its text before and after (or double-click it)", enabled: (s) => s.selection.node?.type === N.citation }),
           R("Go to Reference", "goToRef", "goToReference", { title: "The selected citation's entry in the reference list (click again for its next reference)", enabled: (s) => s.selection.node?.type === N.citation })] },
         { name: "Captions", items: [R("Cross-reference", "xref", "insertXref")] },
       ] },

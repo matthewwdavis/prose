@@ -766,6 +766,42 @@ export async function scene(app, which) {
       el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 1, clientY: r.top + 1 }));
       await new Promise((r2) => setTimeout(r2, 600));
     }
+  } else if (which === "cite-forms-menu" || which === "cite-forms-box" || which === "cite-forms-numbered") {
+    // Citation forms (citeforms.js): the right-click menu's forms; the Edit Citation box's forms and
+    // text before and after; -numbered: Nature's numbers with the names in the sentence
+    app.contextMenu.close();   // (the last scene's menu)
+    await app.setTheme({ theme: "light", pageWhite: false, accent: "blue" });
+    await app.setView({ layout: "print", comments: false, navigation: false });
+    if (app.prefs.citeView === "author-year") await app.setCiteView("journal");
+    app.setJournal(which === "cite-forms-numbered" ? "nature" : "genetics");
+    const t = (x) => schema.text(x);
+    app.references = [
+      { id: "ling2024", type: "article-journal", title: "Growth slows in the shoot apical meristem of long-lived trees", author: [{ family: "Ling", given: "Wei" }, { family: "Okafor", given: "Grace" }, { family: "Park", given: "Dana" }],
+        "container-title": "The Plant Cell", issued: { "date-parts": [[2024]] } },
+      { id: "darwin1859", type: "book", title: "On the Origin of Species", author: [{ family: "Darwin", given: "Charles" }], issued: { "date-parts": [[1859]] }, publisher: "John Murray" },
+      { id: "ross2021", type: "article-journal", title: "Shade and branching", author: [{ family: "Ross", given: "A." }, { family: "Kim", given: "B." }], issued: { "date-parts": [[2021]] }, "container-title": "New Phytologist" },
+    ];
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower")),
+      N.heading.create({ level: 1 }, t("Introduction")),
+      N.paragraph.create(null, [N.citation.create({ keys: ["ling2024"], form: "intext" }), t(" found that long-lived trees slow their growth from shoot to shoot "),
+        N.citation.create({ keys: ["darwin1859", "ross2021"], prefix: "see", suffix: "ch. 4" }), t(". "), N.citation.create({ keys: ["ross2021"], form: "author" }),
+        t(" saw the same in etiolated trees "), N.citation.create({ keys: ["ross2021"], form: "year" }), t(".")])]));
+    await app.refreshBibliography(true);
+    await app.refreshCitationTexts(true);
+    await new Promise((r) => setTimeout(r, 600));
+    app.scroller.scrollTop = 0;
+    let pos = null;
+    v.state.doc.descendants((n, p) => { if (n.type === N.citation && pos === null) pos = p; return pos === null; });
+    if (which === "cite-forms-menu") {
+      const el = v.nodeDOM(pos), r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 4, clientY: (r.top + r.bottom) / 2, button: 2 }));
+      await new Promise((r2) => setTimeout(r2, 300));
+    } else if (which === "cite-forms-box") {
+      let second = null;
+      v.state.doc.descendants((n, p) => { if (n.type === N.citation && p > pos && second === null) second = p; return second === null; });
+      app.editCitation(second, { focus: "prefix" });
+      await new Promise((r2) => setTimeout(r2, 900));
+    }
   } else if (which === "highlights" || which === "highlights-dark" || which === "highlights-view") {
     // Comments (yellow) and Find's matches (green, outlined), one match inside a comment: markcolours.js
     await app.setTheme({ theme: which.endsWith("-dark") ? "dark" : "light", pageWhite: false, accent: "blue", commentColour: null, findColour: null });
@@ -7459,6 +7495,74 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { numbered, apa, genetics, back };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, now: document.querySelector("sup.citation")?.textContent });
+  });
+
+  await check("Citation forms: a citation's right-click menu puts the author in the sentence, “Doe and Roe (2021)”, in the text and on the pages; the Edit Citation box adds text before and after, “(see Doe and Roe 2021, Fig. 3)”; ⌘Z puts it back; a numbered journal prints “Doe and Roe [1]” and switching back keeps the form; Word gets it too", async () => {
+    // (citeforms.js; the pages and exports: citeforms.lua)
+    const until = async (cond, ms = 4000) => { for (let i = 0; i < ms / 50 && !cond(); i += 1) await wait(50); return !!cond(); };
+    app.prefs.last_journal = "genetics";
+    app.dirty = false;
+    await app.newDocument(true);
+    const keys = app.addReferences([{ key: "doe2021cf", authors: "Doe", year: "2021", title: "Shoot forms",
+      csl: { id: "doe2021cf", type: "article-journal", title: "Shoot forms", author: [{ family: "Doe", given: "J." }, { family: "Roe", given: "K." }], issued: { "date-parts": [[2021]] }, "container-title": "Journal of Tests" } }]);
+    endText("Branching follows shade, as ");
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    cmd.insertInline(N.citation.create({ keys }))(v.state, v.dispatch);
+    v.dispatch(v.state.tr.insertText(" showed."));
+    let pos = null;
+    v.state.doc.descendants((n, p) => { if (n.type === N.citation) pos = p; return pos === null; });
+    const el = () => v.nodeDOM(pos);
+    const attrs = () => v.state.doc.nodeAt(pos).attrs;
+    await app.refreshCitationTexts(true);
+    const bracket = await until(() => el()?.textContent === "(Doe and Roe 2021)");
+    // Right-click it: the four forms, the bracket ticked; Author in the Sentence
+    const r = el().getBoundingClientRect();
+    el().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 4, clientY: (r.top + r.bottom) / 2, button: 2 }));
+    await until(() => !!document.querySelector(".context-menu"));
+    const items = [...document.querySelectorAll(".context-menu .cm-item")];
+    const item = (words) => items.find((b) => b.textContent.includes(words));
+    const menu = ["Author in the Sentence: Doe and Roe (2021)", "In Brackets: (Doe and Roe, 2021)", "Year Only: (2021)", "Author Only: Doe and Roe", "Text Before and After…"].every((w) => !!item(w))
+      && item("In Brackets")?.querySelector(".cm-tick")?.textContent === "✓";
+    item("Author in the Sentence")?.click();
+    const intext = attrs().form === "intext" && await until(() => el()?.textContent === "Doe and Roe (2021)");
+    // The pages beside
+    await app.render();
+    const pageText = async () => ((await call("selftest_page_lines", app.docId, app.pageMap.rev, 0)).lines || []).map((l) => l.text).join(" ");
+    const pages = (await pageText()).includes("as Doe and Roe (2021) showed.");
+    // Edit Citation: straight to the text before (the menu's Text Before and After…), the bracket again
+    const done = app.editCitation(pos, { focus: "prefix" });
+    await until(() => !!document.querySelector(".prose-dialog .cite-forms"));
+    const box = document.querySelector(".prose-dialog .cite-forms");
+    const pre = box.querySelector(".cf-prefix"), post = box.querySelector(".cf-suffix");
+    const focused = document.activeElement === pre && box.querySelector("input[value=intext]").checked;
+    pre.value = "see"; pre.dispatchEvent(new Event("input"));
+    post.value = "Fig. 3"; post.dispatchEvent(new Event("input"));
+    box.querySelector("input[value=normal]").click();
+    const reads = box.querySelector(".cf-reads").textContent === "Reads: (see Doe and Roe, 2021, Fig. 3)";
+    [...document.querySelectorAll(".prose-dialog .dialog-buttons button")].find((b) => b.textContent === "OK")?.click();
+    await done;
+    const a = attrs();
+    const edited = a.form === "normal" && a.prefix === "see" && a.suffix === "Fig. 3" && a.keys.join() === keys.join()
+      && await until(() => el()?.textContent === "(see Doe and Roe 2021, Fig. 3)");
+    // ⌘Z: back in the sentence
+    undo(v.state, v.dispatch);
+    const undone = attrs().form === "intext" && !attrs().prefix && await until(() => el()?.textContent === "Doe and Roe (2021)");
+    // A numbered journal: the names, then its number; back again, still in the sentence
+    app.setJournal("plos_genetics");
+    const numbered = await until(() => el()?.textContent === "Doe and Roe1" && !!el().querySelector(".cite-n"));
+    await app.render();
+    const numberedPages = (await pageText()).includes("as Doe and Roe [1] showed.");
+    app.setJournal("genetics");
+    const kept = attrs().form === "intext" && await until(() => el()?.textContent === "Doe and Roe (2021)");
+    // Word
+    const doc = v.state.doc, path = `${dir}/selftest-citeforms.docx`;
+    const out = await call("export", app.docId, "docx", docToPandoc(doc, app.meta), app.renderSettings(doc), app.citedReferences(doc), "selftest", path);
+    const back = out ? await call("import_word", path) : null;
+    const word = !!back && JSON.stringify(back.pandoc.blocks).includes('"Doe"},{"t":"Space"},{"t":"Str","c":"and"},{"t":"Space"},{"t":"Str","c":"Roe"},{"t":"Space"},{"t":"Str","c":"(2021)"}');
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    const got = { bracket, menu, intext, pages, focused, reads, edited, undone, numbered, numberedPages, kept, word };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, now: el()?.textContent, page: await pageText() });
   });
 
   await check("The mini toolbar over a mouse selection (Bold, highlighter), none for a keyboard one or with View ▸ Mini Toolbar off; the ribbon’s highlighter palette; pasted highlights and colours, not black", async () => {

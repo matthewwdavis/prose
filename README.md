@@ -70,6 +70,10 @@
   them there with the manuscript's title as the subject.
 - **Citations from your library.** Search Zotero, Paperpile or a BibTeX file as you write; check
   references against Crossref and PubMed, and find preprints that have since been published.
+- **Citations that read the way your sentence needs.** Right-click a citation to put the author in
+  the sentence ("Smith et al. (2020) showed"), keep it in brackets, or show the year or the author
+  alone; Edit Citation adds words before and after it, such as "see" or "Fig. 3". Each citation
+  keeps its form in every journal, on the pages and in the PDF, Word and LaTeX.
 - **Figures placed exactly as they are.** PDFs from R or [mosaic](https://github.com/matthewwdavis/mosaic)
   go in as they are, cropped to their drawing, with legends lettered the journal's way. Place a mosaic
   document (.mff) itself and its figures follow it: when mosaic saves a changed R plot, the manuscript
