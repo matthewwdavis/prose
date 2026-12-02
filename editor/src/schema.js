@@ -9,6 +9,7 @@ import { fontStack } from "./fonts.js";
 import { Schema } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
 import { addSuggestionMarks } from "@handlewithcare/prosemirror-suggest-changes";
+import { TERM_NODE } from "./termnode.js";   // (a defined term's use: terms.js)
 
 const SUGGESTIONS = "insertion modification deletion";
 // (and Leave Out on a whole block: a figure, table or equation left out, leaveout.js)
@@ -338,6 +339,8 @@ const nodes = {
     parseDOM: [{ tag: "span.linked-value", getAttrs: (dom) => ({ source: dom.dataset.source || "", name: dom.dataset.name || "", text: dom.textContent || "" }) }],
     toDOM: (node) => ["span", { class: "linked-value", "data-source": node.attrs.source, "data-name": node.attrs.name }, node.attrs.text || "?"],
   },
+  // A defined term's use (Insert ▸ Defined Term, \name typed): its definition's text, following it (terms.js)
+  term: TERM_NODE,
   // In a Response to Reviewers: where a passage of its manuscript is, by its line numbers ("lines
   // 212–230"), kept up to date (anchor: the passage's lineref mark there; lines: as last worked out)
   linecite: {

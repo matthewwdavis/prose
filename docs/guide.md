@@ -622,6 +622,22 @@ Track Changes on doesn't flip tabs.
     abbreviations used with no definition (DNA, RNA, PCR and the like need none).
   - **List of Abbreviations** (References ▸ List of Abbreviations): the ones used, spelled out, for a
     dissertation's front matter.
+- **Defined terms** (Insert ▸ Defined Term…), as LaTeX's `\newcommand`: a name for a piece of text,
+  formatting and all, such as `\ucb` for "*Prunus dulcis* UCB-1". Type `\ucb` then a space or
+  punctuation and the text goes in (Settings ▸ LaTeX-style typing). Change the term once and every
+  use follows, italics included; the pages, PDF, Word and LaTeX print its text.
+  - **Making one:** select the text (with its italics) and choose Insert ▸ Defined Term… (or
+    right-click ▸ Make a Defined Term…). prose suggests a name, and offers to make the other places
+    the same text is typed into uses too. ⌘Z puts the text back. With nothing selected, Insert ▸
+    Defined Term… lists the document's terms to put one in at the cursor, or New Term….
+  - **The Defined Terms pane** (Insert ▸ Defined Terms, or the Abbreviations pane's second tab) lists each term: its name, its
+    text, how many uses, ◀ and ▶ through them, Insert, Edit…, Save to My Terms and Delete… (its uses
+    become ordinary text, reading as they did). On the page a use has a faint tint; right-click it to
+    edit the term or make that one use ordinary text.
+  - **My Terms:** terms you keep for other documents. Save to My Terms (or tick "Keep it in My Terms
+    too" when you make one), then From My Terms… in another document copies them in. Each document
+    has its own copy, so changing a term in one never changes another. A use copied into another
+    document brings its term with it.
 - **House style follows the journal** (Format ▸ House Style Follows the Journal): the small things
   each journal prints its own way, put in its way as you type, on paste, when you switch journals (a
   ticked item in the list) and from Check for Submission's Fix: P values (P or p, italic or not, spaces,
@@ -1190,8 +1206,8 @@ Track Changes on doesn't flip tabs.
   may break there at the end of a line, with nothing shown otherwise); and `~` typed between two
   characters with no space either side becomes a non-breaking space ("Fig.~2", "et~al."), so the two
   stay on one line. With a space or an opening bracket before it (" ~5 cm", "(~5 cm)") the `~` stays,
-  meaning "about". Backspace straight after any of them puts back what you typed, and AutoCorrect's
-  own (`-->` →, `<--` ←, `~=` ≈, `\mu` µ) keep working.
+  meaning "about". `\name` then a space puts in a defined term. Backspace straight after any of them
+  puts back what you typed, and AutoCorrect's own (`-->` →, `<--` ←, `~=` ≈, `\mu` µ) keep working.
 - **Symbols and AutoCorrect:** Insert ▸ Symbol has the symbols science writing uses, with names to
   search. Click one and it goes in at the cursor and the box closes
   (the ones you used lately are at the top next time). AutoCorrect turns `-->` into →, `+-` into ±, `<= ` into ≤ and `\alpha` into α. Backspace

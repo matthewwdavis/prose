@@ -15,6 +15,7 @@ import { pandocToDoc } from "./pandoc.js";
 import { clean } from "./submission.js";
 import { isBackMatter } from "./headings.js";
 import { panelsText } from "./figrefs.js";
+import { textNodes } from "./terms.js";
 
 const N = schema.nodes, M = schema.marks;
 export const DEFAULT_PARTS = { note: true, abstract: true, appendix: true, statements: true };
@@ -140,6 +141,7 @@ function withChapterIds(blocks, key, { appendix, dataNo, suppNo }) {
     }
     if (n.type === N.tnote_ref) return n.type.create({ ...n.attrs, note: want(n.attrs.note) }, null, keep(n.marks));
     if (n.type === N.value) return schema.text(n.attrs.text || "?", keep(n.marks));
+    if (n.type === N.term) return textNodes(n.attrs.runs, keep(n.marks));   // (a defined term's use: its text, terms.js)
     const attrs = { ...n.attrs };
     if (attrs.id && !String(attrs.id).startsWith("sec-ch-")) attrs.id = want(attrs.id);
     if (n.type === N.table_figure) attrs.source = null;

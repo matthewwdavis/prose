@@ -2,7 +2,8 @@
 // (a soft hyphen: the word may break there at the end of a line, and shows nothing otherwise), ``
 // and '' curly double quotes (“ ”), and ~ a non-breaking space where it's typed between two
 // characters with no space either side ("Fig.~2", "et~al."). " ~5 cm" and "(~5 cm)" keep their
-// tilde: biologists' "about". Backspace straight after puts back what was typed, and Settings ▸
+// tilde: biologists' "about". \name then a space or punctuation puts in a defined term (terms.js),
+// as a LaTeX command would. Backspace straight after puts back what was typed, and Settings ▸
 // "LaTeX-style typing" turns them all off.
 //
 // Its own plugin, put before the other typing rules (app.js createState). It takes only what it
@@ -23,12 +24,15 @@ const tieAfter = (c) => !!c && !/[\s=~'"`]/u.test(c);
 const tieBefore = (s) => !!s && !NO_TIE_BEFORE.test(s);
 // An opening ` not yet closed before the cursor (as mdtyping.js reads one)
 const OPEN_CODE = /(?:^|[^`\p{L}\p{N}_\\])`[^`]*$/u;
+// After \name, what ends it (as the typed symbol codes: symbolkeys.js)
+const TERM_END = /^[\s.,;:)\]]$/;
 
 // What typing `typed` does here, or null: {del: characters before the cursor it replaces, text:
-// what goes in, typed: what Backspace straight after puts back (null: nothing), kind}. before /
-// after: the text block's text either side of the cursor (an inline object as ￼). ctx: last (this
-// plugin's conversion just before the cursor: {kind}), quoteJust (a ' that smart quotes just made
-// curly is the one before the cursor)
+// what goes in, term: a defined term to put first, typed: what Backspace straight after puts back
+// (null: nothing), kind}. before / after: the text block's text either side of the cursor (an
+// inline object as ￼). ctx: last (this plugin's conversion just before the cursor: {kind}),
+// quoteJust (a ' that smart quotes just made curly is the one before the cursor), term(name) (a
+// defined term, or null), code(name) (true: a typed symbol code AutoCorrect will take)
 export function latexTyped(before, typed, after = "", ctx = {}) {
   if (typeof typed !== "string" || [...typed].length !== 1) return null;
   const last = ctx.last || null;
@@ -60,15 +64,25 @@ export function latexTyped(before, typed, after = "", ctx = {}) {
       if (end === "'" || ((end === "’" || end === "‘") && ctx.quoteJust)) return { del: 1, text: "”", typed: "''", kind: "rquote" };
       return null;
     default:
-      return null;
+      break;
   }
+  // \name and a space or punctuation: the defined term of that name (AutoCorrect's codes first)
+  if (TERM_END.test(typed) && ctx.term) {
+    const m = /(?:^|[^\\])\\([A-Za-z]+)$/.exec(before);
+    if (m && !(ctx.code && ctx.code(m[1]))) {
+      const def = ctx.term(m[1]);
+      if (def) return { del: m[1].length + 1, text: typed, term: def, typed: `\\${m[1]}${typed}`, kind: "term" };
+    }
+  }
+  return null;
 }
 
 export const latexKey = new PluginKey("latexTyping");
 
 // The plugin. on() is read each time (Settings); told(kind) after each conversion, for a first-time
-// note
-export function latexTypingPlugin({ on = () => true, told = () => {} } = {}) {
+// note; terms() the document's defined terms (a Map of name → definition), termNode(def, marks) one
+// of them as a node; code(name): true for a symbol code AutoCorrect takes
+export function latexTypingPlugin({ on = () => true, told = () => {}, terms = () => null, termNode = null, code = () => false } = {}) {
   return new Plugin({
     key: latexKey,
     // (the conversion just made, for Backspace: {from, to, typed, kind}; gone with the next change)
@@ -98,12 +112,24 @@ export function latexTypingPlugin({ on = () => true, told = () => {} } = {}) {
           const u = p.getState(state);
           return !!u && u.text === "'" && u.from === from - 1;
         });
-        const got = latexTyped(before, text, after, { last, quoteJust });
+        const defs = terms();
+        const got = latexTyped(before, text, after, { last, quoteJust, code,
+          term: termNode && defs ? (name) => (defs.get ? defs.get(name) : null) || null : null });
         if (!got) return false;
         const start = from - got.del;
         const marks = state.storedMarks || $from.marks();
-        const tr = state.tr.replaceWith(start, from, state.schema.text(got.text, marks));
-        tr.setMeta(latexKey, got.typed == null ? null : { from: start, to: start + got.text.length, typed: got.typed, kind: got.kind });
+        const tr = state.tr;
+        let size;
+        if (got.term) {
+          const node = termNode(got.term, marks);
+          if (!node || !parent.canReplaceWith($from.index(), $from.index(), node.type)) return false;
+          tr.replaceWith(start, from, [node, state.schema.text(got.text, marks)]);
+          size = node.nodeSize + got.text.length;
+        } else {
+          tr.replaceWith(start, from, state.schema.text(got.text, marks));
+          size = got.text.length;
+        }
+        tr.setMeta(latexKey, got.typed == null ? null : { from: start, to: start + size, typed: got.typed, kind: got.kind });
         view.dispatch(tr.scrollIntoView());
         if (got.kind !== "plain") told(got.kind);
         return true;
@@ -127,6 +153,7 @@ export function latexTypingPlugin({ on = () => true, told = () => {} } = {}) {
 export const TOLD = {
   endash: "An en dash, from --", emdash: "An em dash, from ---", softhyphen: "A hyphenation point, from \\- (the word may break there at a line's end)",
   lquote: "An opening quote, from ``", rquote: "A closing quote, from ''", nbsp: "A non-breaking space, from ~ (the two sides stay on one line)",
+  term: "A defined term, from \\ and its name",
 };
 
 // The first of each kind made this session: a note saying what happened and how to undo it

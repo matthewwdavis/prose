@@ -463,6 +463,9 @@ sup.tnote-ref.missing::after { color: var(--del); }
 /* A number from R's values file: shaded like a field in Word */
 .linked-value { background: rgba(120, 120, 135, .14); border-radius: 2px; }
 .linked-value.missing { background: transparent; text-decoration: underline wavy var(--del); }
+/* (a defined term's use, terms.js: a faint tint, as a linked value's; its text is its definition's) */
+.ProseMirror .term { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 2px; }
+.ProseMirror .term.ProseMirror-selectednode { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); }
 .ProseMirror table { border-collapse: collapse; width: 100%; font-size: .95em; border-top: 1.5px solid var(--rule-strong); border-bottom: 1.5px solid var(--rule-strong); }
 .ProseMirror th, .ProseMirror td { padding: 3px 6px; vertical-align: top; text-align: left; border-bottom: .5px solid var(--rule-soft); position: relative; }
 .ProseMirror th { border-bottom: 1px solid var(--rule-strong); font-weight: bold; }
@@ -1435,6 +1438,29 @@ body.show-abbrev #abbrevpane { display: flex; flex-direction: column; }
 .abbr-offer { position: fixed; z-index: 900; display: flex; align-items: center; gap: 8px; max-width: 380px; padding: 8px 10px; font: 12.5px var(--ui); color: var(--ink);
   background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); }
 .abbr-offer span { flex: 1; line-height: 1.35; }
+/* (its Defined Terms tab, and the term boxes: termspane.js) */
+#abbrevpane .ab-tabs { display: flex; gap: 2px; }
+#abbrevpane .ab-tab { border: 0; background: none; font: 600 13px var(--ui); color: var(--ink-2); padding: 2px 8px; border-radius: 6px; cursor: pointer; }
+#abbrevpane .ab-tab.on { color: var(--ink); background: var(--surface); box-shadow: 0 0 0 1px var(--line-color); }
+#abbrevpane .ab-page[hidden], #abbrevpane .ab-edit[hidden] { display: none; }
+#abbrevpane .tm-actions { display: flex; gap: 6px; margin: 8px 12px 0; }
+#abbrevpane .tm-list { padding: 4px 12px 16px; }
+#abbrevpane .tm-name, .term-pick .tm-name, .term-mine .tm-name { font-family: var(--mono, Menlo, monospace); font-size: 12px; }
+#abbrevpane .tm-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+#abbrevpane .tm-buttons button { font-size: 11.5px; padding: 1px 8px; }
+.term-dialog .tm-name-row { display: flex; align-items: center; gap: 2px; }
+.term-dialog .tm-slash { font: 14px var(--mono, Menlo, monospace); color: var(--ink-2); }
+.term-dialog .tm-name { flex: 1; font-family: var(--mono, Menlo, monospace); }
+.term-dialog .tm-tools { display: flex; gap: 3px; margin: 4px 0; }
+.term-dialog .tm-tools button { min-width: 28px; padding: 1px 6px; }
+.term-dialog .tm-text { min-height: 1.6em; padding: 5px 7px; border: 1px solid var(--line-color); border-radius: 6px; background: var(--surface); color: var(--ink); font: 14px var(--serif, Georgia, serif); outline: none; }
+.term-dialog .tm-text:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.term-pick .tm-pick-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; }
+.term-pick .tm-pick { text-align: left; padding: 5px 8px; }
+.term-mine .tm-mine-list { max-height: 300px; overflow: auto; }
+.term-mine .tm-mine-row { display: flex; align-items: center; gap: 6px; }
+.term-mine .tm-mine-row label { flex: 1; }
+.term-mine .tm-forget { border: 0; background: none; color: var(--ink-2); cursor: pointer; }
 
 /* 40. Side by Side (Review ▸ Side by Side, Compare… ▸ side by side: sidebyside.js): a document's
    tracked changes as two versions next to each other, over the ribbon and the page. Both panes draw

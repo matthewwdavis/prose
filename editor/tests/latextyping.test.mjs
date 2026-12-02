@@ -1,5 +1,5 @@
 // LaTeX typing habits (plan 2 Dec, B2): -- – , --- —, \- a soft hyphen, `` and '' curly quotes, ~
-// a non-breaking space only between two characters (latextyping.js);
+// a non-breaking space only between two characters, and \name a defined term (latextyping.js);
 // Backspace straight after puts back what was typed; AutoCorrect's own shortcuts keep working.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,15 +10,17 @@ import { schema } from "../src/schema.js";
 import { markdownTypingPlugins } from "../src/mdtyping.js";
 import { autocorrectRules, NAMES } from "../src/symbols.js";
 import { latexTypingPlugin, latexTyped, NBSP, SHY } from "../src/latextyping.js";
+import { termNode, definitionMap } from "../src/terms.js";
 
 const N = schema.nodes, M = schema.marks;
 const docOf = (...blocks) => N.doc.create(null, [N.title.create(null, schema.text("T")), ...blocks]);
+const DEFS = definitionMap([{ name: "ucb", runs: [{ text: "Prunus", marks: ["em"] }, { text: " UCB-1" }] }]);
 
 // An editor with the typing rules in prose's order (app.js createState), typed into key by key
-function editor({ on = () => true, autocorrect = () => true } = {}) {
+function editor({ on = () => true, autocorrect = () => true, terms = () => DEFS } = {}) {
   const told = [];
   const plugins = [...markdownTypingPlugins({ on: () => true }),
-    latexTypingPlugin({ on, told: (k) => told.push(k) }),
+    latexTypingPlugin({ on, told: (k) => told.push(k), terms, termNode, code: (n) => autocorrect() && Object.prototype.hasOwnProperty.call(NAMES, n) }),
     inputRules({ rules: [textblockTypeInputRule(/^```([A-Za-z0-9+#.-]*)\s$/, N.code_block, (m) => ({ lang: m[1] || "" })),
       ...autocorrectRules(autocorrect), ...smartQuotes, emDash] }), history()];
   let state = EditorState.create({ schema, doc: docOf(N.paragraph.create()), plugins });
@@ -36,7 +38,7 @@ function editor({ on = () => true, autocorrect = () => true } = {}) {
   const select = (at) => view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)));
   const read = () => {
     let s = "";
-    state.doc.lastChild.forEach((c) => { s += c.isText ? c.text : "?"; });
+    state.doc.lastChild.forEach((c) => { s += c.isText ? c.text : c.type === N.term ? `\\${c.attrs.name}{${c.textContent}}` : "?"; });
     return s.replace(/ /g, "␣").replace(/­/g, "¬");
   };
   return { type, backspace, select, read, told, get state() { return state; }, view };
@@ -114,10 +116,26 @@ test("~ is a non-breaking space only between two characters with no space either
   assert.equal(mid.read(), "Fig.␣2");
 });
 
+test("\\name and a space puts in that defined term; a symbol code wins; Backspace puts back what was typed", () => {
+  const e = editor();
+  e.type("Leaves of \\ucb, and \\nope here");
+  assert.equal(e.read(), "Leaves of \\ucb{Prunus UCB-1}, and \\nope here");
+  const use = e.state.doc.lastChild.child(1);
+  assert.equal(use.type, N.term);
+  assert.deepEqual(use.attrs.runs, [{ text: "Prunus", marks: ["em"] }, { text: " UCB-1", marks: [] }]);
+  const b = editor();
+  b.type("\\ucb ");
+  assert.ok(b.backspace());
+  assert.equal(b.read(), "\\ucb ");
+  const clash = editor({ terms: () => definitionMap([{ name: "mu", runs: [{ text: "MU" }] }]) });
+  clash.type("\\mu ");
+  assert.equal(clash.read(), "µ ");
+});
+
 test("Settings' switch off: everything as typed; in inline code and code boxes too", () => {
   const off = editor({ on: () => false });
-  off.type("``a'' Fig.~2 \\- ");
-  assert.equal(off.read(), "``a’’ Fig.~2 \\- ");
+  off.type("``a'' Fig.~2 \\- \\ucb ");
+  assert.equal(off.read(), "``a’’ Fig.~2 \\- \\ucb ");
   const code = editor();
   code.type("run `a--b` ok");
   let inCode = "";

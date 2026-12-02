@@ -24,6 +24,8 @@
 //                    [Div.table-note #tn-x [Para [Span.tnote-label [Superscript], …]]]]; a note's
 //                    marker Span.tnote-ref (note) [Superscript label]; a number from R's values file
 //                    Span.linked-value (source, name) [its text]
+//   defined terms    Span.prose-term (name) [its text, formatted]: a use of a defined term (terms.js);
+//                    the pages and exports print its text
 //   panel labels     in a legend, the label's text as the journal writes it (saved: read back by
 //                    legends.js); an export puts it in Span.prose-panel-label (panel, sub); a legend's
 //                    prompt is Span.prose-prompt (kind, panel), saved only (panels.js)
@@ -42,6 +44,7 @@ import { referencedNumbers, referencedGone } from "./numbering.js";
 import { portableTex } from "./mathtex.js";
 import { writtenOut } from "./figrefs.js";
 import { leftOut, allLeftOut, cutsOf, keptPieces, goneNode, markLeftOut } from "./leaveout.js";
+import { runsFromNodes } from "./terms.js";
 
 export const API_VERSION = [1, 23, 1];
 const XREF = /^(fig|tbl|eq|sfig|stbl|seq|sdata|snote|sec)-/;
@@ -206,6 +209,11 @@ function inlinesOf(node, ctx, titleEnd = 0, panels = null) {
         break;
       case "value":
         items = [{ t: "Span", c: [attr("", ["linked-value"], [["source", child.attrs.source || ""], ["name", child.attrs.name || ""]]), textToInlines(child.attrs.text || "?")] }];
+        break;
+      case "term":
+        // (a defined term: its text, formatted as defined, terms.js)
+        items = [{ t: "Span", c: [attr("", ["prose-term"], [["name", child.attrs.name || ""]]),
+          buildInlines((child.attrs.runs || []).map((r) => ({ chain: chainFor((r.marks || []).filter((n) => schema.marks[n]).map((n) => schema.marks[n].create())), items: textToInlines(r.text || "") })))] }];
         break;
       case "text": {
         textAt = leaves.length;
@@ -846,6 +854,9 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           out.push(schema.nodes.legend_prompt.create({ kind: kvGet(kv, "kind") || "panel", panel: kvGet(kv, "panel") || "" }, null, withComments(marks)));
         } else if (classes.includes("linked-value")) {
           out.push(schema.nodes.value.create({ source: kvGet(kv, "source") || "", name: kvGet(kv, "name") || "", text: stringify(content) }, null, withComments(marks)));
+        } else if (classes.includes("prose-term")) {
+          // (a defined term's use: terms.js)
+          out.push(schema.nodes.term.create({ name: kvGet(kv, "name") || "", runs: runsFromNodes(inlineNodes(content, { ...ctx, open: new Set(), openLr: null })) }, null, withComments(marks)));
         } else if (classes.includes("comment-start")) {
           const id = markerId();
           ctx.comments[id] = { id, author: kvGet(kv, "author") || "", date: kvGet(kv, "date") || "", text: stringify(content) };

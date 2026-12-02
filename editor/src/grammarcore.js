@@ -51,7 +51,8 @@ export function blockText(node, start) {
     }
     // (a number or field linked to a file or the manuscript: its words, as they read)
     const standIn = child.type === N.citation ? "[1]" : child.type === N.xref ? "Fig. 1" : child.type === N.math_inline ? "x"
-      : child.type === N.hard_break ? " " : child.type === N.value ? (child.attrs.text || "1") : child.type === N.tnote_ref ? "" : "";
+      : child.type === N.hard_break ? " " : child.type === N.value ? (child.attrs.text || "1") : child.type === N.tnote_ref ? ""
+      : child.type === N.term ? child.textContent : "";   // (a defined term's use: its text, terms.js)
     for (let i = 0; i < standIn.length; i++) { starts.push(pos); ends.push(pos + child.nodeSize); stand.push(true); }
     text += standIn;
   });
