@@ -13,6 +13,7 @@ import { abbreviationReport, typedDefinitions, undefinedAbbreviations, takeInTyp
 import { computeNumbers, numberingStyle } from "./numbering.js";
 import { objectLabel } from "./nodeviews.js";
 import { openDialog } from "./dialogs.js";
+import { TermsTab } from "./termspane.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -22,12 +23,16 @@ export class AbbrevPane {
     this.app = app;
     this.el = el;
     this.timer = null;
-    el.innerHTML = `<div class="ab-head"><div class="ab-title">Abbreviations</div>
+    // (two tabs: the abbreviations, and the defined terms, termspane.js)
+    el.innerHTML = `<div class="ab-head"><div class="ab-title ab-tabs" role="tablist"><button class="ab-tab on" data-tab="abbrev" role="tab">Abbreviations</button><button class="ab-tab" data-tab="terms" role="tab">Defined Terms</button></div>
         <button class="ab-edit" title="Add, change or take out abbreviations; keep one for all your documents">Edit List…</button>
         <button class="ab-close" title="Close">✕</button></div>
-      <p class="ab-note">Type the short form. Where it's first used, the page prints it spelled out, “long form (SNP)”, shown with a faint tint; one used too few times prints as its long form alone.</p>
-      <div class="ab-body"></div>`;
+      <div class="ab-page" data-tab="abbrev"><p class="ab-note">Type the short form. Where it's first used, the page prints it spelled out, “long form (SNP)”, shown with a faint tint; one used too few times prints as its long form alone.</p>
+      <div class="ab-body"></div></div><div class="ab-page tm-page" data-tab="terms" hidden></div>`;
     this.body = el.querySelector(".ab-body");
+    this.tab = "abbrev";
+    this.terms = new TermsTab(app, el.querySelector(".tm-page"));
+    el.querySelectorAll(".ab-tab").forEach((b) => { b.onclick = () => this.show(b.dataset.tab); });
     el.querySelector(".ab-close").onclick = () => this.close();
     el.querySelector(".ab-edit").onclick = async () => { await this.app.abbreviationsDialog(); this.refresh(); };
     el.addEventListener("click", (e) => this.clicked(e));
@@ -35,9 +40,20 @@ export class AbbrevPane {
 
   get visible() { return document.body.classList.contains("show-abbrev"); }
 
-  toggle() { if (this.visible) this.close(); else this.open(); }
+  // (tab: "abbrev" or "terms"; the other tab's command, with the pane open, switches to it)
+  toggle(tab = "abbrev") { if (this.visible && this.tab === tab) this.close(); else this.open(tab); }
 
-  open() {
+  show(tab) {
+    this.tab = tab === "terms" ? "terms" : "abbrev";
+    this.el.querySelectorAll(".ab-tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === this.tab));
+    this.el.querySelectorAll(".ab-page").forEach((p) => { p.hidden = p.dataset.tab !== this.tab; });
+    this.el.querySelector(".ab-edit").hidden = this.tab !== "abbrev";
+    if (this.visible) this.refresh();
+    this.app.refreshUI?.();
+  }
+
+  open(tab = null) {
+    if (tab) this.show(tab);
     // (one pane beside the page at a time)
     for (const p of [this.app.thesaurus, this.app.checkPane, this.app.refPane, this.app.grammarPane]) if (p && p.visible) p.close();
     document.body.classList.add("show-abbrev");
@@ -83,6 +99,7 @@ export class AbbrevPane {
 
   refresh() {
     if (!this.visible) return null;
+    if (this.tab === "terms") this.terms.refresh();
     const r = this.report();
     this.last = r;
     const nums = computeNumbers(this.app.view.state.doc);

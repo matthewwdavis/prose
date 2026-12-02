@@ -32,6 +32,7 @@ import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
 import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
+import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -263,6 +264,8 @@ export async function scene(app, which) {
   if (which === "pages") {
     const pdf = await call("selftest_pdf_pages", 4);
     app.insertPicture(pdf);   // (the dialog stays open for the picture)
+  } else if (which === "terms" || which === "terms-dialog") {
+    await termScene(app, which);   // (defined terms: the pane's tab, the box to change one: selftest-terms.js)
   } else if (which === "grammar") {
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area")), N.heading.create({ level: 1 }, t("Introduction")),
@@ -3913,7 +3916,7 @@ export async function runSelfTest(app) {
     const undone = para().endsWith(" +-");
     app.prefs.autocorrect = false;
     type(" -->");
-    const off = para().endsWith("-->") || para().endsWith("—>");
+    const off = para().endsWith("-->") || para().endsWith("—>") || para().endsWith("–>");   // (–: LaTeX-style typing's -- )
     app.prefs.autocorrect = true;
     // Insert ▸ Symbol: search, click
     const p = app.insertSymbol();
@@ -3966,6 +3969,9 @@ export async function runSelfTest(app) {
     const got = { code: code === "samtools sort", eq: eq === "x^2", mono, drawn, prices, undone };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, text: last.textContent });
   });
+
+  // LaTeX-style typing, defined terms (selftest-terms.js)
+  await termChecks({ check, app, wait, line: w5Line, type: w5Type });
 
   await check("⌃= opens a small equation box at the cursor; what's typed there goes into the line as an equation on Return, and typing goes on after it", async () => {
     await w5Line();

@@ -61,6 +61,11 @@
   Commands…) opens command search: type a few letters, such as "track" or just "tc" for Track
   Changes, and Return runs the command. Each one shows its keyboard shortcut and the menu it's in,
   and the ones you used last are at the top. mosaic has the same, on the same keys.
+- **Habits from LaTeX.** Name a piece of text once, "*Prunus dulcis* UCB-1" as `\ucb`, and type
+  `\ucb` for it: change it once and every use follows, italics and all (Insert ▸ Defined Term…; keep
+  your favourites in My Terms for other documents). Type `--` for an en dash, `---` for an em dash,
+  ``` `` ``` and `''` for curly quotes, `\-` for a hyphenation point and `~` between two characters
+  for a non-breaking space ("Fig.~2"). Backspace straight after puts back what you typed.
 - **Leave Out without deleting.** ⌘/ (Format ▸ Leave Out) leaves out the paragraph you're in, or
   exactly what you've selected, a whole figure or table included. It stays in your document, light
   grey with a % in the margin, but it isn't printed, exported, counted or numbered, and a reference

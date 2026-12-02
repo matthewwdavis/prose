@@ -12,6 +12,9 @@ import { gapCursor } from "prosemirror-gapcursor";
 import { inputRules, smartQuotes, emDash, ellipsis, undoInputRule, textblockTypeInputRule } from "prosemirror-inputrules";
 import { SYMBOLS, SHORTCUTS, autocorrectRules } from "./symbols.js";
 import { markdownTypingPlugins } from "./mdtyping.js";
+import { latexTypingPlugin, tellOnce as latexTold } from "./latextyping.js";   // (-- –, ~ a tie, \name a defined term …)
+import { termsPlugin, termNode } from "./terms.js";   // (defined terms, as \newcommand: termspane.js)
+import { termDefs, termsArrived, termsLoaded, insertTerm } from "./termspane.js";
 import { installHoldMenu, holdMap, codeMap, symbolShortcutsDialog } from "./symbolkeys.js";
 import { openInlineEquationBox } from "./inlinemath.js";
 import { symbolPicks } from "./symbolbox.js";
@@ -518,6 +521,10 @@ export class App {
         authorBlockPlugin(() => authorApp.offerInfo(this)),
         // (`code` and $x^2$ as you type, before the other typing rules: mdtyping.js)
         ...markdownTypingPlugins({ on: () => this.prefs.mdTyping !== false, told: (kind) => this.mdTypingTold(kind) }),
+        // (LaTeX's typing habits, before the other rules too: latextyping.js; a defined term's uses following its definition: terms.js)
+        latexTypingPlugin({ on: () => this.prefs.latexTyping !== false, told: (kind) => latexTold(this, kind), terms: () => termDefs(this), termNode,
+          code: (name) => this.prefs.autocorrect !== false && Object.prototype.hasOwnProperty.call(codeMap(this.prefs), name) }),
+        termsPlugin({ definitions: () => termDefs(this), unknown: (defs) => termsArrived(this, defs) }),
         inputRules({ rules: [
           // (``` and a space, or ```bash: a code box, as in Markdown)
           textblockTypeInputRule(/^```([A-Za-z0-9+#.-]*)\s$/, N.code_block, (m) => ({ lang: m[1] || "" })),
@@ -956,6 +963,9 @@ export class App {
       insertListTables: () => d(cmd.toggleToc("tables")), insertListAbbreviations: () => d(cmd.toggleToc("abbreviations")),
       abbreviations: () => { for (const p of [this.checkPane, this.refPane, this.grammarPane]) if (p.visible) p.close(); this.abbrevPane.toggle(); },
       abbreviationsList: () => this.abbreviationsDialog(),
+      // (defined terms: the pane's other tab, and Insert ▸ Defined Term…, termspane.js)
+      definedTerms: () => { for (const p of [this.checkPane, this.refPane, this.grammarPane]) if (p.visible) p.close(); this.abbrevPane.toggle("terms"); },
+      insertTerm: () => insertTerm(this),
       lineRefToResponse: () => this.lineRefToResponse("lines"), quoteInResponse: () => this.lineRefToResponse("quote"),
       combine: () => this.combineFiles(), googleCopy: () => this.copyForGoogleDocs(), googleSend: () => this.sendToGoogle(),
       googleFetch: () => this.fetchFromGoogle(), googleSetup: () => this.googleSetup(),
@@ -1436,6 +1446,8 @@ export class App {
       // (a supplement in a file of its own: its manuscript, and that manuscript's items for its cross-references)
       role: settings.role || null, main: settings.main || null, mainItems: settings.mainItems || null, mainCites: settings.mainCites || null,
       abbreviations: settings.abbreviations || [],
+      // (defined terms, as LaTeX's \newcommand: terms.js)
+      terms: Array.isArray(settings.terms) ? settings.terms : [],
       // (house style kept as typed in one place: housekeep.js)
       houseKeep: settings.houseKeep || [],
       // (a manuscript's Response to Reviewers, and a response's manuscript and which copy its line numbers are in)
@@ -1475,6 +1487,7 @@ export class App {
     // (an older document's panel letters after its figure references taken into them: nothing to save)
     const own = absorbRange(this.view.state.tr);
     if (own.docChanged) this.rawDispatch(own.setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
+    termsLoaded(this);   // (each defined term's uses as its definition has them: termspane.js)
     this.openClock.mark("editor");
     this.lastRender = null;
     // (the numbers its references' items last had, as saved; kept apart from Document Info)
@@ -6932,6 +6945,7 @@ export class App {
       <label class="check"><input type="checkbox" class="hold-menu" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
       <p class="sk-open-row"><button type="button" class="sk-open">Symbol Shortcuts…</button> <span class="muted">The keys to hold and the codes to type, yours to change</span></p>
       <label class="check"><input type="checkbox" class="md-typing" ${this.prefs.mdTyping === false ? "" : "checked"}> Markdown-style typing: \`text\` in backticks becomes inline code, $x^2$ an inline equation (a price like $5 stays as typed). Backspace straight after puts back what you typed.</label>
+      <label class="check"><input type="checkbox" class="latex-typing" ${this.prefs.latexTyping === false ? "" : "checked"}> LaTeX-style typing: -- becomes an en dash (–), --- an em dash (—), \\- a hyphenation point, \`\` and '' curly quotes (“ ”), ~ between two characters a non-breaking space (Fig.~2; “~5 cm” keeps its ~), and \\name a defined term. Backspace straight after puts back what you typed.</label>
       <label class="check"><input type="checkbox" class="capitals" ${this.prefs.capitals === false ? "" : "checked"}> Capitalize the first letter of sentences: only where a sentence really starts (not after “Fig.”, “e.g.”, “et al.” or a closing bracket). Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="figrefs" ${this.prefs.figrefs === false ? "" : "checked"}> Figure references follow the template as you type and paste: “Figure 2” becomes the journal's form (“Fig. 2”), linked to Figure 2 when it's placed so it renumbers. ⌘Z or Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="house" ${this.prefs.houseStyle === false ? "" : "checked"}> House style follows the journal as you type and paste: P values, spaces before units, ranges, thousands, % and °C, Latin phrases, unit spellings and legends’ panel letters in its way. Backspace straight after keeps what you typed.</label>
@@ -6977,7 +6991,7 @@ export class App {
     if (!ok) { this.updates.view = null; return; }
     const before = this.prefs;
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
-      autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
+      autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
       exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body) });
     macHelp.applyToPage(this.prefs);
@@ -7661,7 +7675,7 @@ export class App {
         { name: "Contents", items: [R("Table of Contents", "toc", "insertToc", { title: "The headings, with their pages, kept up to date (Typst, LaTeX and Word write their own). Click again to take it out", active: (s) => cmd.hasToc(s, "contents") }),
           R("List of Figures", "toc", "insertListFigures", { title: "The figures and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "figures") }),
           R("List of Tables", "toc", "insertListTables", { title: "The tables and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "tables") })] },
-        { name: "Abbreviations", items: [R("Abbreviations", "abbr", "abbreviations", { title: "The Abbreviations pane: each abbreviation, its uses and where it's spelled out, with Previous and Next", active: () => !!this.abbrevPane && this.abbrevPane.visible }),
+        { name: "Abbreviations", items: [R("Abbreviations", "abbr", "abbreviations", { title: "The Abbreviations pane: each abbreviation, its uses and where it's spelled out, with Previous and Next", active: () => !!this.abbrevPane && this.abbrevPane.visible && this.abbrevPane.tab !== "terms" }),
           R("List of Abbreviations", "toc", "insertListAbbreviations", { title: "The abbreviations used, spelled out (a dissertation's front matter). Click again to take it out", active: (s) => cmd.hasToc(s, "abbreviations") })] },
         { name: "Citations", items: [R("Insert Citation", "citation", "insertCitation"), R("Reference List", "reflist", "refsPane", { title: "The references cited, as the journal lists them, with Go To", active: () => this.refPane.visible }),
           R("Export References", "refExport", "exportReferenceFile", { title: "The references cited, as a file anyone can import into their reference manager (BibTeX, RIS or CSL JSON), whether or not the papers are in their library" }),
@@ -7865,6 +7879,7 @@ export class App {
       { title: "Insert", items: [
         { title: "Picture…", action: "insertPicture" }, { title: "Replace Figure File…", action: "replaceFigureFile" }, { title: "Table", action: "insertTable" },
         { title: "Table from File…", action: "insertLinkedTable" }, { title: "Value from File…", action: "insertLinkedValue" },
+        { title: "Defined Term…", action: "insertTerm" }, { title: "Defined Terms", action: "definedTerms" },
         { title: "Chapter from Paper…", action: "insertPaperChapter" }, "-",
         { title: "Equation", action: "insertEquation" }, { title: "Numbered Equation", action: "insertEquationBlock" }, "-",
         { title: "Citation…", action: "insertCitation" }, { title: "Citation by DOI or PMID…", action: "addByDoi" }, { title: "Check References…", action: "checkReferences" }, { title: "Link Paperpile Citations…", action: "linkPaperpile" }, { title: "Sync Zotero and Paperpile…", action: "syncLibraries" }, { title: "Cross-reference…", action: "insertXref" }, { title: "Footnote", action: "insertFootnote", keys: "⌥⌘F" },

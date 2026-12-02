@@ -22,6 +22,7 @@ import { replaceFigureFile, linkToMosaic, linkable } from "./mosaicfigs.js";
 import { prevWord } from "./grammarcore.js";
 import { leaveOutLabel } from "./leaveout.js";
 import { formMenuItems } from "./citeforms.js";
+import { termMenuItems } from "./termspane.js";
 
 export { wordAt };
 
@@ -228,6 +229,11 @@ export class ContextMenu {
       items.push({ label: "Unlink Value", run: () => app.unlinkValueAt(vpos) });
       sep();
     }
+    // A defined term's use: edit the term, or make this one ordinary text (termspane.js)
+    if (node && node.type === N.term) {
+      items.push(...termMenuItems(app, node, at.inside));
+      sep();
+    }
     const tablePos = figPos === null ? objectAt(state, sel) : null;
     const tableNode = tablePos !== null ? state.doc.nodeAt(tablePos) : null;
     const linkedTable = tableNode && tableNode.type === N.table_figure && tableNode.attrs.source;
@@ -274,6 +280,10 @@ export class ContextMenu {
       items.push({ label: "Line Reference in Response", run: () => app.lineRefToResponse("lines") });
       items.push({ label: "Quote in Response", run: () => app.lineRefToResponse("quote") });
       sep();
+    }
+    // (text selected in a paragraph: a defined term made of it, termspane.js)
+    if (!sel.empty && !sel.node && figPos === null && sel.$from.sameParent(sel.$to) && sel.$from.parent.inlineContent && !sel.$from.parent.type.spec.code) {
+      items.push({ label: "Make a Defined Term…", run: () => app.run("insertTerm") });
     }
     items.push({ label: "New Comment", keys: "⌥⌘A", run: () => app.run("newComment") });
     if (link) {

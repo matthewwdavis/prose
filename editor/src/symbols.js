@@ -52,7 +52,7 @@ export function autocorrectRules(enabled, names = () => NAMES) {
   });
   return [
     rule(/<(?:--|—)$/, "←"),
-    rule(/(?:--|—)>$/, "→"),
+    rule(/(?:--|[—–])>$/, "→"),
     rule(/<->$/, "↔"),
     rule(/<=>$/, "⇔"),
     rule(/==>$/, "⇒"),
