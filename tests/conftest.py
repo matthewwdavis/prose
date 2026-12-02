@@ -18,6 +18,11 @@ if not os.environ.get("LABAPP_LIBRARY_CACHE"):
     import tempfile
     os.environ["LABAPP_LIBRARY_CACHE"] = tempfile.mkdtemp(prefix="prose-tests-library-")
 
+# archive's libraries (prose's first citation source): never the person's own in tests, an empty
+# settings folder of the tests' own (a test that wants libraries makes them there: test_archivelink.py)
+import tempfile  # noqa: E402
+os.environ["ARCHIVE_HOME"] = tempfile.mkdtemp(prefix="prose-tests-archive-")
+
 # PDFium's guard (prose/pdfengine.py) in place before any test opens a PDF with pypdfium2 itself, so
 # what those tests leave for the garbage collector is closed under PDFium's lock, as it was when
 # prose loaded PDFium itself (since Stage 3 the PDF helper does: test_pdfium_threads.py's lock checks

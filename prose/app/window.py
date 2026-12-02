@@ -92,6 +92,9 @@ def run_app(document: str | None = None) -> int:
             print(f"The update couldn't start installing: {exc}", file=sys.stderr, flush=True)
     if sys.platform != "darwin" and not smoke:
         instance = singleinstance.listen(lambda paths: _from_elsewhere(api, paths))
+    # archive's messages to prose (Cite in prose: labapp's applink, every system; api_archive.py)
+    from .._labapp import applink
+    link = applink.listen("prose", api._applink_message)
     srv = start_server(api)
     # Updates: this prose is open (the last one to close installs a downloaded update), and it
     # looks shortly after starting and every 6 hours (updates.py; not in the self-test)
@@ -112,6 +115,8 @@ def run_app(document: str | None = None) -> int:
     if smoke:   # (mosaic, run to relabel the self-test's figures, keeps its caches out of ~/.mosaic)
         from ..constants import CACHE_DIR
         os.environ.setdefault("MOSAIC_HOME", os.path.join(CACHE_DIR, "selftest-mosaic-home"))
+        # (and archive's libraries are the self-test's own, never the person's: archivelink.py)
+        os.environ.setdefault("ARCHIVE_HOME", os.path.join(CACHE_DIR, "selftest-archive-home"))
         # (and the self-test's problem report goes in a scratch folder, not on the Desktop)
         os.environ.setdefault("PROSE_REPORT_DIR", os.path.join(CACHE_DIR, f"selftest-reports-{os.getpid()}"))
     if smoke and not api.prefs_get().get("user_name"):
@@ -674,6 +679,7 @@ def run_app(document: str | None = None) -> int:
         recovery.discard_all_mine()
     if instance is not None:
         singleinstance.release(instance)
+    applink.release(link)
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(0)

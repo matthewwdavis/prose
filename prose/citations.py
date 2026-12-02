@@ -1,6 +1,8 @@
 """Citations: searching the reference managers in use, and turning entries into CSL JSON.
 
 Sources:
+  archive    the person's archive libraries (archivelink.py: read through labapp.references, so
+             archive needn't be open), searched first
   Zotero     its local API (Zotero 7 or later, with Settings > Advanced > "Allow other applications
              on this computer to communicate with Zotero"), while Zotero is open
   Paperpile  the private BibTeX link it keeps up to date (Workflows and Integrations > BibTeX)
@@ -207,8 +209,10 @@ def match_score(query, item: dict) -> int:
 
 
 class Citations:
-    def __init__(self, prefs_get):
+    def __init__(self, prefs_get, prefs_set=None):
         self.prefs_get = prefs_get     # () -> the user's settings
+        from .archivelink import Archive
+        self.archive = Archive(prefs_get, prefs_set)   # (archive's libraries: searched first)
         self.lock = threading.Lock()
         self.paperpile: dict = {"url": None, "items": [], "fetched": 0.0, "error": None, "etag": None,
                                 "modified": None, "changed": None, "text": ""}
@@ -408,7 +412,11 @@ class Citations:
         self._paperpile_items()
         self._zotero_library()   # (Insert Citation asks first: Zotero's library read while the search is typed)
         p = self.paperpile
-        return {"zotero": self.zotero_status(),
+        try:
+            archive = self.archive.status()
+        except Exception as exc:   # noqa: BLE001 (archive's libraries unreadable: the other sources still)
+            archive = {"enabled": self.archive.enabled(), "libraries": [], "error": str(exc)}
+        return {"archive": archive, "zotero": self.zotero_status(),
                 "paperpile": ("not set up" if not p.get("url")
                               else f"{len(p['items'])} references" + (f" (last download failed: {p['error']})" if p.get("error") else "")),
                 "paperpileCount": len(p["items"]) if p.get("url") else None,
@@ -418,12 +426,19 @@ class Citations:
                 "bib_files": list(self.prefs_get().get("bib_files") or [])}
 
     def search(self, q: str, limit: int = 60) -> list[dict]:
-        """Every source's entries that match (match_score): Zotero's (its own search, and prose's
-        over its whole library once that has been read), Paperpile's and the .bib files', the best
-        matches first."""
+        """Every source's entries that match (match_score): the archive libraries' first (the best
+        matches first among them), then Zotero's (its own search, and prose's over its whole library
+        once that has been read), Paperpile's and the .bib files', the best matches first. A paper
+        found in an archive library isn't listed again from another source (the same DOI)."""
         query = parse_query(q)
         if not query:
             return []
+        try:
+            first = self.archive.search(q, limit)
+        except Exception as exc:   # noqa: BLE001 (archive's libraries unreadable: the other sources still)
+            print(f"Couldn't search the archive libraries: {exc}", flush=True)
+            first = []
+        dois = {fold(it["csl"].get("DOI")) for it in first if it["csl"].get("DOI")}
         scored = []
         seen = set()
         for it in self.zotero_search(q):   # (Zotero's own answer, while prose's copy of the library is read)
@@ -441,4 +456,5 @@ class Citations:
             if score:
                 scored.append((score, len(scored), summary(it, name)))
         scored.sort(key=lambda x: (-x[0], x[1]))
-        return [it for _, _, it in scored[:limit]]
+        rest = [it for _, _, it in scored if not (dois and it["csl"].get("DOI") and fold(it["csl"]["DOI"]) in dois)]
+        return (first + rest)[:limit]
