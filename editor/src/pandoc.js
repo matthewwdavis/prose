@@ -42,6 +42,7 @@ import { referencedNumbers, referencedGone } from "./numbering.js";
 import { portableTex } from "./mathtex.js";
 import { writtenOut } from "./figrefs.js";
 import { leftOut, allLeftOut, cutsOf, keptPieces, goneNode, markLeftOut } from "./leaveout.js";
+import { citeToPandoc, citeFromPandoc } from "./citeforms.js";
 
 export const API_VERSION = [1, 23, 1];
 const XREF = /^(fig|tbl|eq|sfig|stbl|seq|sdata|snote|sec)-/;
@@ -248,11 +249,10 @@ function inlinesOf(node, ctx, titleEnd = 0, panels = null) {
       case "math_inline":
         items = [{ t: "Math", c: [{ t: "InlineMath" }, portableTex(child.attrs.tex)] }];
         break;
-      case "citation": {
-        const keys = child.attrs.keys || [];
-        items = [{ t: "Cite", c: [keys.map((k) => citationObject(k)), [Str(`[${keys.map((k) => "@" + k).join("; ")}]`)]] }];
+      case "citation":
+        // (its form, text before and after: citeforms.js)
+        items = [citeToPandoc(child.attrs, textToInlines)];
         break;
-      }
       case "xref": {
         // (its form: the number alone is pandoc's suppressed author, -@fig-x; the first of several,
         // "Figs. 2", a Span.xref-plural round it. Its panel letters written out after it, as text,
@@ -806,7 +806,7 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
             out.push(schema.nodes.xref.create({ target: id, form: number ? "number" : "label" }, null, withComments(marks)));
           });
         } else if (ids.length) {
-          out.push(schema.nodes.citation.create({ keys: ids }, null, withComments(marks)));
+          out.push(schema.nodes.citation.create(citeFromPandoc(el.c[0], stringify), null, withComments(marks)));
         }
         break;
       }
@@ -829,6 +829,9 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
         if (form && cite && XREF.test(cite.citationId)) {
           // (the first of several references, "Figs. 2"; a heading's text or page)
           out.push(schema.nodes.xref.create({ target: cite.citationId, form }, null, withComments(marks)));
+        } else if (classes.includes("cite-author") && content.length === 1 && content[0].t === "Cite" && !content[0].c[0].some((c) => XREF.test(c.citationId))) {
+          // (a citation as its author only: citeforms.js)
+          out.push(schema.nodes.citation.create(citeFromPandoc(content[0].c[0], stringify, true), null, withComments(marks)));
         } else if (classes.includes("lineref-start")) {
           ctx.openLr = ctx.openLr || new Set();
           ctx.openLr.add(String(kvGet(kv, "lr-id") ?? ident));

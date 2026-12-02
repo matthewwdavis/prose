@@ -423,6 +423,21 @@ Track Changes on doesn't flip tabs.
     ⌘-click each (they gather under the list), then click Insert. Return cites the gathered papers,
     or the paper marked in the list (↑ and ↓ move the mark). The list stays the same size while you
     search, so nothing moves as you aim.
+  - **How a citation reads:** right-click a citation and choose one of four forms; the menu shows how
+    each would read:
+    - **Author in the Sentence:** "Smith et al. (2020) showed…". In a journal that numbers its
+      citations: "Smith et al. [3]".
+    - **In Brackets** (the usual one): "(Smith et al., 2020)", or the journal's number.
+    - **Year Only:** "(2020)", after a name you've typed yourself.
+    - **Author Only:** "Smith et al." The paper is still cited: it stays in the reference list and
+      keeps its number.
+
+    **Text Before and After…** (also in **Edit Citation**, or double-click the citation) adds words
+    inside the brackets: "see" before and "Fig. 3" or "p. 12" after gives "(see Smith et al., 2020,
+    Fig. 3)". The words after print exactly as you type them, in every journal. Several papers in one
+    citation in the sentence read "Smith et al. (2020) and Jones (2019)". ⌘Z undoes a change of form.
+    Each citation keeps its form when you switch journal, and the pages, PDF, Word and LaTeX all
+    print it (LaTeX as natbib's `\citet`, `\citep`, `\citeyearpar` and `\citeauthor`).
   - **Add by DOI** (References ▸ Add by DOI, Insert ▸ Citation by DOI or PMID): paste a DOI, PMID or
     PMCID (or its doi.org or PubMed link). The paper's details come from doi.org or NCBI, it's cited
     at the cursor, and, ticked when Zotero is open, it goes into Zotero too.

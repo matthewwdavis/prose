@@ -493,6 +493,9 @@ dialog.prose-dialog.eq-keyboard-open:not(.dialog-moved) { margin-top: 12px; max-
 .xref { color: var(--link); cursor: pointer; border-bottom: 1px dotted var(--accent-line); }
 sup.citation { color: var(--link); cursor: pointer; font-size: .7em; }
 sup.citation.cite-ay { vertical-align: baseline; font-size: 1em; }   /* (author and year: View ▸ Citations While Writing) */
+/* (a numbered citation in a form: its names on the line, its number raised: citeforms.js) */
+sup.citation.cite-words { vertical-align: baseline; font-size: 1em; }
+sup.citation .cite-n { font-size: .7em; vertical-align: super; line-height: 0; }
 .xref.selected, sup.citation.selected { background: var(--accent-soft); }
 /* (a figure reference's panel letters: part of it, "Fig. 2b"; and the panel they name, flashed when followed) */
 .xref .xref-letters { font-style: inherit; }
@@ -739,6 +742,17 @@ label.ce-row:hover { background: var(--hover); }
 .cite-empty { padding: 12px; color: var(--ink-2); }
 .cite-chosen { margin-top: 8px; font-size: 12px; min-height: 1.6em; white-space: nowrap; overflow-x: auto; }
 .cite-chosen .chip { background: var(--accent-soft); border-radius: 10px; padding: 1px 8px; margin-right: 4px; cursor: pointer; }
+/* Edit Citation: how it reads, and its text before and after (citeforms.js) */
+.cite-picker.cite-editing .cite-results { height: min(30vh, 280px); }
+.cite-forms { margin-top: 8px; border-top: 1px solid var(--line-soft); padding-top: 8px; font-size: 12.5px; }
+.cite-forms .cf-head { font-weight: 600; margin-bottom: 4px; }
+.cite-forms .cf-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+.cite-forms .cf-choice { display: flex; align-items: baseline; gap: 5px; min-width: 0; white-space: nowrap; }
+.cite-forms .cf-example { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
+.cite-forms .cf-text { display: flex; gap: 12px; margin-top: 8px; }
+.cite-forms .cf-text label { flex: 1; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cite-forms .cf-text input { flex: 1; min-width: 0; }
+.cite-forms .cf-reads { margin-top: 6px; min-height: 1.3em; }
 .xref-row { display: block; padding: 5px 2px; }
 .fatal { position: fixed; inset: 40% 20% auto; background: var(--surface); border: 1px solid var(--del); padding: 16px; border-radius: 8px; }
 
@@ -913,6 +927,9 @@ label.ce-row:hover { background: var(--hover); }
 .context-menu .cm-item { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 24px;
   padding: 3px 10px; border: 0; border-radius: 4px; background: none; font: inherit; color: inherit; text-align: left; cursor: default; }
 .context-menu .cm-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (a ticked choice, a citation's form: its name beside its tick, not pushed to the right) */
+.context-menu .cm-item .cm-tick { flex: none; }
+.context-menu .cm-item .cm-tick + span { flex: 1; margin-left: -18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .context-menu .cm-item:not([disabled]):hover, .context-menu .cm-item:not([disabled]):focus { background: var(--accent); color: var(--on-accent); outline: none; }
 .context-menu .cm-item:not([disabled]):hover .cm-keys, .context-menu .cm-item:not([disabled]):focus .cm-keys { color: rgba(255, 255, 255, .85); }
 .context-menu .cm-item[disabled] { color: var(--ink-3); }

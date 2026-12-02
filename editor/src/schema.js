@@ -280,12 +280,17 @@ const nodes = {
     parseDOM: [{ tag: "span.math-inline", getAttrs: (dom) => ({ tex: dom.dataset.tex || "" }) }],
     toDOM: (node) => ["span", { class: "math-inline", "data-tex": node.attrs.tex }],
   },
-  // A citation of one or more references (citation keys in the document's reference list)
+  // A citation of one or more references (citation keys in the document's reference list). form: how
+  // it reads, "normal" (the usual bracket), "intext" (author in the sentence), "year", "author";
+  // prefix, suffix: its text before and after ("see", "Fig. 3"): citeforms.js
   citation: {
     group: "inline", inline: true, atom: true,
-    attrs: { keys: { default: [] } },
-    parseDOM: [{ tag: "span.citation", getAttrs: (dom) => ({ keys: JSON.parse(dom.dataset.keys || "[]") }) }],
-    toDOM: (node) => ["span", { class: "citation", "data-keys": JSON.stringify(node.attrs.keys) }],
+    attrs: { keys: { default: [] }, form: { default: "normal" }, prefix: { default: "" }, suffix: { default: "" } },
+    parseDOM: [{ tag: "span.citation", getAttrs: (dom) => ({ keys: JSON.parse(dom.dataset.keys || "[]"), form: dom.dataset.form || "normal",
+      prefix: dom.dataset.prefix || "", suffix: dom.dataset.suffix || "" }) }],
+    toDOM: (node) => ["span", { class: "citation", "data-keys": JSON.stringify(node.attrs.keys),
+      ...(node.attrs.form !== "normal" ? { "data-form": node.attrs.form } : {}),
+      ...(node.attrs.prefix ? { "data-prefix": node.attrs.prefix } : {}), ...(node.attrs.suffix ? { "data-suffix": node.attrs.suffix } : {}) }],
   },
   // A cross-reference to a figure, table, equation, supplementary item or heading ("Fig. 2",
   // "Supplementary Table 3", "Section 2.3"), numbered as the document changes. form: "label" (Fig. 2),

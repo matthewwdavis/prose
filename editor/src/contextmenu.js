@@ -8,7 +8,7 @@ import { canMove } from "./movefigure.js";
 import { call } from "./rpc.js";
 import { IS_MAC } from "./keys.js";
 import { schema } from "./schema.js";
-import { cropping } from "./nodeviews.js";
+import { cropping, labels } from "./nodeviews.js";
 import { linkRange } from "./commands.js";
 import { isBackMatter } from "./headings.js";
 import { supplementOf, inSupplement } from "./supplement.js";
@@ -21,6 +21,7 @@ import { copyText } from "./resubmit.js";
 import { replaceFigureFile, linkToMosaic, linkable } from "./mosaicfigs.js";
 import { prevWord } from "./grammarcore.js";
 import { leaveOutLabel } from "./leaveout.js";
+import { formMenuItems } from "./citeforms.js";
 
 export { wordAt };
 
@@ -249,7 +250,13 @@ export class ContextMenu {
       else items.push({ label: `Move to ${name}`, run: () => app.moveObjectToSupplement(object) });
       sep();
     }
-    if (citation !== null) items.push({ label: "Edit Citation…", run: () => app.editCitation(citation) });
+    if (citation !== null) {
+      items.push({ label: "Edit Citation…", run: () => app.editCitation(citation) });
+      // (how it reads: author in the sentence, in brackets, year only, author only; text before and after: citeforms.js)
+      sep();
+      items.push(...formMenuItems(app, citation, labels.nums));
+      sep();
+    }
     // A heading, when headings are numbered: number it or leave it out (back matter never is)
     if (figPos === null && app.numberedHeadings()) {
       for (let d = sel.$from.depth; d > 0; d--) {
