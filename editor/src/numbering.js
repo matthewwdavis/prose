@@ -6,6 +6,7 @@
 import { isBackMatter } from "./headings.js";
 import { sectionMarks } from "./structure.js";
 import { allLeftOut } from "./leaveout.js";
+import { viewOf } from "./versionmarks.js";
 
 // (set by the app) byChapter: a dissertation's; extended: the journal's supplementary figures are
 // its Extended Data figures (Nature, whose Supplementary Information holds no figures); headings:
@@ -33,7 +34,8 @@ const GROUP_HEADING = new Set(["supplementary figures", "supplementary tables", 
 export const isNote = (node, topLevel) => node.attrs.level === topLevel && !node.attrs.unnumbered
   && !GROUP_HEADING.has(node.textContent.trim().toLowerCase().replace(/[\s.:]+$/, ""));
 
-export function computeNumbers(doc) {
+export function computeNumbers(source) {
+  const doc = viewOf(source);   // (the version shown: what's in other versions only takes no number, versionmarks.js)
   const byChapter = numberingStyle.byChapter;
   const fig = new Map(), tbl = new Map(), eq = new Map(), cite = new Map(), note = new Map();
   // (the Supplementary Information's, numbered on their own; efig: Nature's Extended Data figures;

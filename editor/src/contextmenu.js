@@ -23,6 +23,7 @@ import { prevWord } from "./grammarcore.js";
 import { leaveOutLabel } from "./leaveout.js";
 import { formMenuItems } from "./citeforms.js";
 import { termMenuItems } from "./termspane.js";
+import { contextItem as versionItem } from "./versions.js";
 
 export { wordAt };
 
@@ -303,6 +304,9 @@ export class ContextMenu {
         app.leaveOutNow(lo.out ? "putBack" : "toggle");
       } });
     }
+    // Version ▸ (versions.js): which versions it's in, for a document with versions
+    const vItem = versionItem(app, loAt);
+    if (vItem) { if (!lo) sep(); items.push(vItem); }
     if (inTable && !linkedTable) {
       sep();
       items.push({ label: "Insert Row Below", run: () => app.run("tableRow") });

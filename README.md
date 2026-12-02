@@ -70,6 +70,11 @@
   exactly what you've selected, a whole figure or table included. It stays in your document, light
   grey with a % in the margin, but it isn't printed, exported, counted or numbered, and a reference
   cited only there isn't in the reference list. ⌘/ again puts it back.
+- **One document, several versions.** Keep a Paper and a Thesis (any names) in one document, each
+  with its own journal or template. **Format ▸ Version** puts a sentence, a paragraph or a figure in
+  one version only; the status bar's Version button (or **View ▸ Version**) shows one version, the
+  rest of the text greyed and the pages beside in that version's journal, without changing a word.
+  Exports and the Submission Package ask which version to make. Text in no version is left out.
 - **Your co-authors one step away.** **File ▸ Copy Co-author Emails** lists every author in
   Document Info with their email: copy the addresses into your mail app, or start a new email to
   them there with the manuscript's title as the subject.

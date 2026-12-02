@@ -19,6 +19,9 @@
 //   chapters         Div.paper-chapter (link: its file and parts, as JSON) round a chapter from a paper
 //   left out         Span.leftout round text left out (Format ▸ Leave Out: leaveout.js), Div.leftout round a
 //                    whole block; saved only: the pages and exports (opts.leaveOut) leave them out
+//   versions         Span.version (versions: a JSON list of names) round text in some versions only
+//                    (versions.js), Div.version round a whole block; saved only: the pages and exports
+//                    are made from the version shown, with none (versionmarks.js resolveVersion)
 //   code boxes       CodeBlock (lang as its class); one with tracked changes in it, Div.code-box
 //   tables           Div #tbl-x (source: the file it's linked to, as JSON) [Table, Div.table-notes
 //                    [Div.table-note #tn-x [Para [Span.tnote-label [Superscript], …]]]]; a note's
@@ -46,6 +49,7 @@ import { writtenOut } from "./figrefs.js";
 import { leftOut, allLeftOut, cutsOf, keptPieces, goneNode, markLeftOut } from "./leaveout.js";
 import { citeToPandoc, citeFromPandoc } from "./citeforms.js";
 import { runsFromNodes } from "./terms.js";
+import { markVersion, readNames } from "./versionmarks.js";
 
 export const API_VERSION = [1, 23, 1];
 const XREF = /^(fig|tbl|eq|sfig|stbl|seq|sdata|snote|sec)-/;
@@ -65,7 +69,7 @@ export function textToInlines(text) {
   return out;
 }
 
-const WRAPPERS = ["leftout", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
+const WRAPPERS = ["leftout", "version", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
 const PANDOC_NAME = {
   strong: "Strong", em: "Emph", underline: "Underline", strikeout: "Strikeout",
   smallcaps: "SmallCaps", superscript: "Superscript", subscript: "Subscript",
@@ -82,6 +86,9 @@ function chainFor(marks) {
         make: (c) => ({ t: "Link", c: [attr(), c, [m.attrs.href, m.attrs.title || ""]] }) });
     } else if (name === "leftout") {
       chain.push({ key: "leftout", make: (c) => ({ t: "Span", c: [attr("", ["leftout"], []), c] }) });
+    } else if (name === "version") {
+      const names = JSON.stringify(m.attrs.names);
+      chain.push({ key: `version:${names}`, make: (c) => ({ t: "Span", c: [attr("", ["version"], [["versions", names]]), c] }) });
     } else if (name === "insertion" || name === "deletion") {
       const kv = [];
       if (m.attrs.author) kv.push(["author", m.attrs.author]);
@@ -588,7 +595,16 @@ function blockToPandoc(node, pos, ctx, tight = false) {
     default:
       break;
   }
-  return leftOutBlock(node, trackedBlock(node, out, ctx), ctx);
+  return versionBlock(node, leftOutBlock(node, trackedBlock(node, out, ctx), ctx), ctx);
+}
+
+// A whole block in some versions only (the mark on the block: versions.js), as saved: in a
+// Div.version with their names (the pages' marker stays outside)
+function versionBlock(node, out, ctx) {
+  const m = node.isInline ? null : node.marks.find((x) => x.type.name === "version");
+  if (!m || ctx.leaveOut) return out;
+  const lead = ctx.markers && out.length && out[0].t === "RawBlock" ? [out[0]] : [];
+  return [...lead, { t: "Div", c: [attr("", ["version"], [["versions", JSON.stringify(m.attrs.names)]]), out.slice(lead.length)] }];
 }
 
 // A whole block left out (the mark on the block: a figure, table, equation), as saved: in a
@@ -868,6 +884,8 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           ctx.open.delete(markerId());
         } else if (classes.includes("leftout")) {
           wrap(content, "leftout");   // (Format ▸ Leave Out: leaveout.js)
+        } else if (classes.includes("version") && readNames(kvGet(kv, "versions"))) {
+          wrap(content, "version", { names: readNames(kvGet(kv, "versions")) });   // (in some versions only: versions.js)
         } else if (classes.includes("insertion") || classes.includes("deletion")) {
           const name = classes.includes("insertion") ? "insertion" : "deletion";
           const sid = kvGet(kv, "sid");
@@ -1024,6 +1042,9 @@ function blockNodes(el, ctx) {
       const [[id, classes, kv], blocks] = el.c;
       // (a whole block left out: Format ▸ Leave Out, leaveout.js)
       if (classes.includes("leftout")) return blocks.flatMap((b) => blockNodes(b, ctx)).map(markLeftOut);
+      // (a whole block in some versions only: versions.js)
+      const vnames = classes.includes("version") ? readNames(Object.fromEntries(kv || []).versions) : null;
+      if (vnames) return blocks.flatMap((b) => blockNodes(b, ctx)).map((n) => markVersion(n, vnames));
       if (classes.includes("insertion") || classes.includes("deletion")) {
         const name = classes.includes("insertion") ? "insertion" : "deletion";
         const kvs = Object.fromEntries(kv || []);
