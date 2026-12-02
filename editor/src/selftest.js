@@ -3297,6 +3297,60 @@ export async function runSelfTest(app) {
     return said || JSON.stringify(line.textContent);
   });
 
+  await check("archive: Insert Citation lists an archive library's papers first, saying which library; a co-author's document adds the paper you lack (a notice, Undo) and finds the one you have under another key; the References pane offers Show in archive; a reference dropped from archive's list and Cite in prose become citations", async () => {
+    const s = await call("selftest_archive_setup");
+    app.dirty = false;
+    await app.newDocument(true);
+    // 1. Insert Citation: the archive library's paper, said to be archive's, cited with where it came from
+    const p = app.insertCitation();
+    let dlg = null;
+    for (let i = 0; i < 80 && !(dlg = document.querySelector("dialog[open] .cite-picker")?.closest("dialog")); i++) await wait(25);
+    const input = dlg.querySelector("input");
+    input.value = "Lee root hydraulics";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    let row = null;
+    for (let i = 0; i < 200 && !(row = [...dlg.querySelectorAll(".cite-row")].find((r) => /archive ·/.test(r.textContent))); i++) await wait(25);
+    const listed = !!row && row.textContent.includes("Selftest library") && [...dlg.querySelectorAll(".cite-row")].indexOf(row) === 0;
+    row?.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    await p;
+    const cited = app.references.find((r) => r.id === s.rootsKey);
+    const carried = !!cited && !!cited._archive && cited._archive.library === s.library && cited._archive.id === s.rootsId;
+    // 2. A co-author's document: the paper you lack added (the notice, with Undo), the one you have found by its DOI
+    app.dirty = false;
+    await app.openPath(s.doc);
+    let note = null;
+    for (let i = 0; i < 200 && !(note = document.querySelector(".archive-notice")); i++) await wait(25);
+    const said = !!note && /1 reference from Giulia was added to your library/.test(note.textContent);
+    let refs = await call("selftest_archive_refs", s.library);
+    const gained = refs.length === 3 && refs.some((r) => r.title.startsWith("Leaf mass"));
+    const aliased = refs.some((r) => r.title.startsWith("A chromosome") && r.aliases.includes(s.genomeKey));
+    app.refPane.open();
+    for (let i = 0; i < 100 && !document.querySelector("#refpane .rp-archive button[data-arch=show]"); i++) await wait(25);
+    const pane = document.querySelectorAll("#refpane .rp-archive button[data-arch=show]").length === 2;
+    app.refPane.close();
+    [...(note?.querySelectorAll("button") || [])].find((b) => b.textContent === "Undo")?.click();
+    for (let i = 0; i < 100 && (refs = await call("selftest_archive_refs", s.library)).length !== 2; i++) await wait(25);
+    const undone = refs.length === 2;
+    // 3. Dropped from archive's list (its link), and archive's Cite in prose
+    app.dirty = false;
+    await app.newDocument(true);
+    v.dispatch(v.state.tr.insertText("Dropped here."));
+    const dt = new DataTransfer();
+    dt.setData("text/uri-list", `archive://ref/${s.library}/${s.rootsId}`);
+    dt.setData("text/plain", `[@${s.rootsKey}]`);
+    const para = v.dom.querySelector("p") || v.dom, box = para.getBoundingClientRect();
+    para.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, clientX: box.left + 4, clientY: box.top + box.height / 2, bubbles: true, cancelable: true }));
+    const citations = () => { const k = []; v.state.doc.descendants((n) => { if (n.type === N.citation) k.push(n.attrs.keys.join("+")); return true; }); return k; };
+    for (let i = 0; i < 100 && !citations().length; i++) await wait(25);
+    const dropped = JSON.stringify(citations()) === JSON.stringify([s.rootsKey]) && !v.state.doc.textContent.includes("[@");
+    app.archiveCite([{ ...cited, id: s.rootsKey }]);
+    const sent = citations().length === 2 && app.references.filter((r) => r.id === s.rootsKey).length === 1;
+    app.dirty = false;
+    const got = { listed, carried, said, gained, aliased, pane, undone, dropped, sent };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, keys: citations(), note: note?.textContent });
+  });
+
   await check("References ▸ Sync Zotero and Paperpile: with no Paperpile link it says so, and changes nothing", async () => {
     // (the self-test's settings have no Paperpile link, so this can't reach a real library)
     const p = app.syncLibraries();

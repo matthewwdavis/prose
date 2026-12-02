@@ -1,0 +1,420 @@
+// archive, the suite's reference manager, in the editor (the build plan's sections 4.5 and 4.7;
+// prose/archivelink.py does the work through labapp.references, so archive needn't be open):
+//
+// - Insert Citation lists archive's references first, each saying its library (cite.js; the search is
+//   citations.py's). A cited one carries where it came from ({"_archive": {"library", "id"}}).
+// - A document opened: its references matched to your libraries. Those you lack are added (a notice
+//   with Undo; Settings ▸ Citation Sources: "ask me first" instead), and the References pane marks one
+//   whose details differ from your library's (Use Mine / Use Theirs / Update My Library), one that may
+//   be a paper you have (Same Paper / Different Paper), and offers Show in archive for each you have.
+// - References ▸ Archive Folder: the folder this document's references go in (what you cite is put
+//   there); Shared Library for This Paper (archive's shared libraries: not ready yet, said so).
+// - archive's Cite in prose arrives as archiveCite(items); references dragged from archive's list
+//   (archive://ref/ links, or [@key] text) become a citation where they're dropped.
+//
+// The pure parts (archiveUrls, keysOfCitationText, freeKey, sameArchive, noticeText) are tested in
+// tests/archivelink.test.mjs without a browser.
+
+import { call } from "./rpc.js";
+import { openDialog, message, ask, esc } from "./dialogs.js";
+import { schema } from "./schema.js";
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// The archive://ref/<library>/<id> links in a drag's text/uri-list (comment lines left out)
+export function archiveUrls(text) {
+  return String(text || "").split(/\r?\n/).map((s) => s.trim())
+    .filter((s) => s && !s.startsWith("#") && /^archive:\/\/ref\/[A-Za-z0-9][A-Za-z0-9-]{0,63}\/[a-z][a-z0-9]{11}\/?$/.test(s));
+}
+
+// The keys of a citation written as text ("[@a; @b]", "@a"), or null if the text isn't only that
+export function keysOfCitationText(text) {
+  const t = String(text || "").trim();
+  const m = /^\[\s*(@[^\]]+)\]$/.exec(t) || (/^@[A-Za-z0-9_][\w:.\-/]*$/.test(t) ? [t, t] : null);
+  if (!m) return null;
+  const keys = m[1].split(/\s*;\s*/).map((k) => k.trim());
+  if (!keys.length || !keys.every((k) => /^@[A-Za-z0-9_][\w:.\-/]*$/.test(k))) return null;
+  return keys.map((k) => k.slice(1).replace(/[.,]$/, ""));
+}
+
+// A key not taken by another paper in the document: the key, else key-2, key-3 … (4.7 rule 6)
+export function freeKey(key, taken) {
+  const have = new Set(taken);
+  if (!have.has(key)) return key;
+  let n = 2;
+  while (have.has(`${key}-${n}`)) n++;
+  return `${key}-${n}`;
+}
+
+// Two document entries from the same archive reference
+export function sameArchive(a, b) {
+  const x = a && a._archive, y = b && b._archive;
+  return !!(x && y && x.id && x.id === y.id && x.library === y.library);
+}
+
+// What the notice says after a document's references were set beside your libraries (the report of
+// archive_document_opened / archive_add_missing)
+export function noticeText(r) {
+  if (!r) return "";
+  if (r.added && r.added.length) {
+    const n = r.added.length, t = r.target || {};
+    const where = t.folderName ? ` (in “${t.folderName}”${t.libraryName ? `, ${t.libraryName}` : ""})` : t.libraryName ? ` (${t.libraryName})` : "";
+    return `${plural(n, "reference")}${r.who ? ` from ${r.who}` : ""} ${n === 1 ? "was" : "were"} added to your library${where}.`;
+  }
+  if (r.missing && r.missing.length) {
+    const n = r.missing.length;
+    return `${n === 1 ? "One reference" : `${n} references`} this document cites ${n === 1 ? "isn't" : "aren't"} in your library.`;
+  }
+  return "";
+}
+
+const STYLE = `
+.archive-notice { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 60; max-width: min(640px, 92vw);
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; font-size: 12.5px;
+  background: var(--menu, #fff); color: var(--ink, #222); border: 1px solid var(--menu-border, rgba(0,0,0,.15)); box-shadow: 0 6px 22px rgba(0,0,0,.18); }
+.archive-notice .an-text { flex: 1; }
+.archive-notice button { font-size: 12px; }
+.archive-notice .an-close { border: none; background: none; color: var(--ink-faint, #888); font-size: 15px; cursor: pointer; }
+#refpane .rp-archive { margin-top: 4px; font-size: 11.5px; color: var(--ink-2, #555); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#refpane .rp-archive.rp-warn { color: var(--warn, #a60); }
+#refpane .rp-archive button { font-size: 11px; }
+.archive-tie select { width: 100%; margin: 4px 0 10px; }
+`;
+
+export class ArchiveLink {
+  constructor(app) {
+    this.app = app;
+    this.state = ArchiveLink.empty();
+    this.noticeEl = null;
+    if (typeof document !== "undefined") {
+      const style = document.createElement("style");
+      style.textContent = STYLE;
+      document.head.appendChild(style);
+      // (references dragged in from archive: before the editor's own drop, which would paste the text)
+      document.addEventListener("drop", (e) => this.onDrop(e), true);
+    }
+  }
+
+  static empty() { return { libraries: 0, known: {}, differs: [], close: [], missing: [], added: [] }; }
+
+  // A document was opened (app.load with a file): its references beside your libraries
+  async opened() {
+    const app = this.app, docId = app.docId;
+    this.state = ArchiveLink.empty();
+    this.hideNotice();
+    if (!(app.references || []).length) return null;
+    let r;
+    try { r = await call("archive_document_opened", app.references, app.settings, app.name); } catch (e) { console.warn("archive:", e.message); return null; }
+    if (app.docId !== docId) return null;
+    this.state = { ...ArchiveLink.empty(), ...r };
+    app.refPane?.render?.();
+    const extra = [];
+    if (r.differs.length || r.close.length) extra.push({ label: "References Pane", run: () => app.refPane.open() });
+    const more = [r.differs.length ? `${plural(r.differs.length, "reference")} ${r.differs.length === 1 ? "differs" : "differ"} from your library` : "",
+      r.close.length ? `${plural(r.close.length, "reference")} may be ${r.close.length === 1 ? "a paper" : "papers"} you have` : ""].filter(Boolean).join("; ");
+    if (r.added.length) {
+      this.notice(noticeText(r) + (more ? ` ${more[0].toUpperCase()}${more.slice(1)}.` : ""), [
+        { label: "Undo", run: () => this.undo(r.undo) }, ...extra, { label: "Settings…", run: () => app.citationSources() }]);
+    } else if (r.missing.length && r.libraries) {
+      this.notice(noticeText(r) + (more ? ` ${more[0].toUpperCase()}${more.slice(1)}.` : ""), [
+        { label: "Add Them", run: () => this.addMissing(r.missing) }, ...extra]);
+    } else if (more) {
+      this.notice(`${more[0].toUpperCase()}${more.slice(1)}.`, extra);
+    }
+    return r;
+  }
+
+  async undo(token) {
+    if (!token) return;
+    const got = await call("archive_undo", token).catch((e) => ({ error: e.message }));
+    if (got.error) return this.notice(got.error, []);
+    for (const a of this.state.added || []) delete this.state.known[a.key];
+    this.state.missing = [...new Set([...(this.state.missing || []), ...(this.state.added || []).map((a) => a.key)])];
+    this.state.added = [];
+    this.app.refPane?.render?.();
+    this.notice("Taken out of your library again.", [], 5000);
+  }
+
+  async addMissing(keys) {
+    const app = this.app;
+    const r = await call("archive_add_missing", app.references, keys, app.settings, app.name).catch((e) => ({ error: e.message }));
+    if (r.error) return this.notice(`Couldn't add them: ${r.error}`, []);
+    for (const a of r.added) this.state.known[a.key] = { library: a.library, id: a.id, how: "added", libraryName: a.libraryName, refKey: a.refKey };
+    this.state.missing = (this.state.missing || []).filter((k) => !r.added.some((a) => a.key === k));
+    this.state.added = [...(this.state.added || []), ...r.added];
+    app.refPane?.render?.();
+    if (r.added.length) this.notice(noticeText(r), [{ label: "Undo", run: () => this.undo(r.undo) }]);
+    return r;
+  }
+
+  // The notice at the bottom of the window: text and buttons; it goes after a while (pointing at it keeps it)
+  notice(text, buttons = [], ms = 20000) {
+    if (typeof document === "undefined" || !text) return;
+    this.hideNotice();
+    const el = document.createElement("div");
+    el.className = "archive-notice";
+    el.setAttribute("role", "status");
+    el.innerHTML = `<span class="an-text">${esc(text)}</span>${buttons.map((b, i) => `<button type="button" data-i="${i}">${esc(b.label)}</button>`).join("")}<button type="button" class="an-close" title="Close" aria-label="Close">×</button>`;
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      this.hideNotice();
+      if (b.dataset.i != null) buttons[Number(b.dataset.i)].run?.();
+    });
+    let timer = setTimeout(() => this.hideNotice(el), ms);
+    el.addEventListener("mouseenter", () => clearTimeout(timer));
+    el.addEventListener("mouseleave", () => { timer = setTimeout(() => this.hideNotice(el), 6000); });
+    document.body.appendChild(el);
+    this.noticeEl = el;
+  }
+
+  hideNotice(which = null) {
+    if (this.noticeEl && (!which || which === this.noticeEl)) { this.noticeEl.remove(); this.noticeEl = null; }
+  }
+
+  // The References pane: what archive says of an entry (by its key)
+  paneExtras(key) {
+    const s = this.state, k = esc(key);
+    const differs = s.differs.find((d) => d.key === key), close = s.close.find((c) => c.key === key), known = s.known[key];
+    const out = [];
+    if (differs) {
+      out.push(`<div class="rp-archive rp-warn">Differs from your library (${esc(differs.fields.join(", "))}):
+        <button data-arch="mine" data-key="${k}" title="This document takes your library's details (still cited as ${k})">Use Mine</button>
+        <button data-arch="theirs" data-key="${k}" title="This document keeps its details; prose stops saying they differ">Use Theirs</button>
+        <button data-arch="update" data-key="${k}" title="Your library takes this document's details (its notes and PDFs stay)">Update My Library</button></div>`);
+    }
+    if (close) {
+      out.push(`<div class="rp-archive rp-warn">May be “${esc(close.mine.title)}” (${esc(close.mine.authors)} ${esc(close.mine.year)}) in your library:
+        <button data-arch="same" data-key="${k}">Same Paper</button><button data-arch="notsame" data-key="${k}">Different Paper</button></div>`);
+    }
+    if (known) {
+      out.push(`<div class="rp-archive">In ${esc(known.libraryName || "your library")}${known.how === "added" ? " (added from this document)" : ""}
+        <button data-arch="show" data-key="${k}" title="archive, at this reference">Show in archive</button></div>`);
+    } else if (!close && s.libraries && (s.missing || []).includes(key)) {
+      out.push(`<div class="rp-archive">Not in your library <button data-arch="add" data-key="${k}">Add to My Library</button></div>`);
+    }
+    return out.join("");
+  }
+
+  wirePane(el) {
+    for (const b of el.querySelectorAll("button[data-arch]")) b.onclick = () => this.paneAction(b.dataset.arch, b.dataset.key, b);
+  }
+
+  async paneAction(act, key, button) {
+    const app = this.app, s = this.state;
+    const entry = app.references.find((r) => r.id === key);
+    if (!entry) return;
+    if (button) button.disabled = true;
+    const done = (text) => { app.refPane?.render?.(); if (text) app.flash(text, 6000); };
+    try {
+      if (act === "show") {
+        const k = s.known[key];
+        const got = await call("archive_show", k.library, k.id);
+        if (!got.ok) await message("Couldn't show it in archive", got.error || "archive didn't answer.");
+        return done("");
+      }
+      if (act === "add") { await this.addMissing([key]); return done(""); }
+      const d = s.differs.find((x) => x.key === key), c = s.close.find((x) => x.key === key);
+      if (act === "mine" && d) {
+        const got = await call("archive_use_mine", key, d.library, d.id);
+        if (got.error) return message("Couldn't use your library's details", got.error);
+        const old = entry;
+        app.references = app.references.map((r) => (r.id === key ? got.entry : r));
+        s.differs = s.differs.filter((x) => x !== d);
+        app.markDirty(); app.refreshBibliography(true); app.refreshCitationTexts?.(true);
+        done("");
+        return this.notice(`“${key}” now has your library's details in this document.`, [{ label: "Undo", run: () => {
+          app.references = app.references.map((r) => (r.id === key ? old : r));
+          s.differs = [...s.differs, d];
+          app.markDirty(); app.refreshBibliography(true); app.refreshCitationTexts?.(true); app.refPane?.render?.();
+        } }]);
+      }
+      if (act === "theirs" && d) {
+        await call("archive_keep_theirs", entry, d.library, d.id);
+        s.differs = s.differs.filter((x) => x !== d);
+        return done(`“${key}” keeps this document's details`);
+      }
+      if (act === "update" && d) {
+        const got = await call("archive_update_library", entry, d.library, d.id, app.name);
+        if (got.error) return message("Couldn't update your library", got.error);
+        s.differs = s.differs.filter((x) => x !== d);
+        done("");
+        return this.notice(`Your library now has this document's details for “${key}”.`, got.undo ? [{ label: "Undo", run: () => this.undo(got.undo) }] : []);
+      }
+      if ((act === "same" || act === "notsame") && c) {
+        const got = await call("archive_confirm", entry, c.library, c.id, act === "same", app.settings, app.name);
+        s.close = s.close.filter((x) => x !== c);
+        if (act === "same" && got.known) s.known[key] = got.known;
+        for (const a of got.added || []) s.known[a.key] = { library: a.library, id: a.id, how: "added", libraryName: a.libraryName, refKey: a.refKey };
+        done("");
+        if (got.added && got.added.length) this.notice(noticeText(got), [{ label: "Undo", run: () => this.undo(got.undo) }]);
+      }
+    } catch (e) {
+      await message("archive", e.message);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  // Just cited (app.addReferences): a tied document's references put in its folder; an entry that came
+  // from elsewhere (Zotero, Paperpile) takes the archive id it now has there
+  async afterCite(entries) {
+    const app = this.app;
+    if (!entries.length) return;
+    let got;
+    try { got = await call("archive_cited", entries, app.settings, app.name); } catch { return; }
+    let changed = false;
+    for (const [key, where] of Object.entries(got.updates || {})) {
+      const r = app.references.find((x) => x.id === key);
+      if (r && !r._archive) { r._archive = where; changed = true; }
+      this.state.known[key] = { library: where.library, id: where.id, how: "added", libraryName: "" };
+    }
+    if (changed) app.markDirty();
+  }
+
+  // Picker items from archive's own entries (what archive sends, and drops)
+  static items(entries) {
+    return entries.map((e) => (e.csl ? e : { key: e.id, csl: e, archive: e._archive || null }));
+  }
+
+  insertAt(items, pos = null) {
+    const app = this.app, view = app.view;
+    const keys = app.addReferences(ArchiveLink.items(items));
+    if (!keys.length) return [];
+    const node = schema.nodes.citation.create({ keys });
+    const tr = pos == null ? view.state.tr.replaceSelectionWith(node, false) : view.state.tr.insert(pos, node);
+    view.dispatch(tr.scrollIntoView());
+    view.focus();
+    return keys;
+  }
+
+  // archive's Cite in prose: these references cited at the cursor
+  cite(items) {
+    const keys = this.insertAt(items || []);
+    if (keys.length) this.app.flash(`Cited ${keys.map((k) => `@${k}`).join("; ")} from archive`, 5000);
+    return keys;
+  }
+
+  onDrop(e) {
+    const view = this.app.view;
+    if (!view || !e.dataTransfer || !view.dom.contains(e.target)) return;
+    const dt = e.dataTransfer;
+    const urls = archiveUrls(dt.getData("text/uri-list"));
+    const keys = urls.length ? null : keysOfCitationText(dt.getData("text/plain"));
+    if (!urls.length && !keys) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+    this.dropCite(urls, keys || [], at ? at.pos : null, dt.getData("text/plain"));
+  }
+
+  async dropCite(urls, keys, pos, text = "") {
+    const app = this.app;
+    const inDoc = keys.filter((k) => app.references.some((r) => r.id === k));
+    let got = { entries: [], missing: [] };
+    const ask = keys.filter((k) => !inDoc.includes(k));
+    if (urls.length || ask.length) {
+      try { got = await call("archive_entries_for", ask, urls); } catch { got = { entries: [], missing: [...ask, ...urls] }; }
+    }
+    const items = [...inDoc.map((k) => app.summary(app.references.find((r) => r.id === k), "This document")), ...got.entries];
+    if (!items.length) {   // (nothing known by those keys: the text goes in as it was dragged)
+      if (text) app.view.dispatch(pos == null ? app.view.state.tr.insertText(text) : app.view.state.tr.insertText(text, pos));
+      return [];
+    }
+    const cited = this.insertAt(items, pos);
+    if (got.missing.length) app.flash(`Not found in your libraries: ${got.missing.join(", ")}`, 8000);
+    return cited;
+  }
+
+  // Combine: a co-author's copy had a different paper under one of this document's keys
+  saidRenamed(renamed, who) {
+    if (!renamed || !renamed.length) return;
+    const one = (r) => `“${r.from}” was another paper in ${who || "their copy"} (${r.title || "untitled"}): it's cited as “${r.to}” now.`;
+    this.notice(renamed.map(one).join(" "), [], 30000);
+  }
+
+  // References ▸ Archive Folder: the folder this document's references go in
+  async tieDialog() {
+    const app = this.app;
+    let libs, tie;
+    try { [libs, tie] = await Promise.all([call("archive_folders"), call("archive_tie", app.settings)]); } catch (e) { return message("archive", e.message); }
+    if (!libs.length) {
+      return message("No archive library", "There's no archive library on this computer yet. Open archive to make one; prose then searches it when you cite, and can put this document's references in one of its folders.");
+    }
+    const options = [];
+    for (const lib of libs) {
+      options.push(`<optgroup label="${esc(lib.name)}"><option value="${esc(lib.id)}|">${esc(lib.name)} (no folder)</option>`
+        + lib.folders.map((f) => `<option value="${esc(lib.id)}|${esc(f.id)}">${esc(f.name)}</option>`).join("")
+        + `<option value="${esc(lib.id)}|+">New folder in ${esc(lib.name)}…</option></optgroup>`);
+    }
+    const cur = tie ? `${tie.library}|${tie.folder || ""}` : "";
+    const body = document.createElement("div");
+    body.className = "archive-tie";
+    body.innerHTML = `<p>What you cite in this document goes in this folder too (added to that library if it isn't in it), so the paper's references stay together in archive.</p>
+      <select>${cur ? "" : '<option value="" selected>Choose a folder…</option>'}${options.join("")}</select>
+      <p class="hint">${tie ? `Now: ${esc(tie.folderName || "no folder")}, ${esc(tie.libraryName)}${tie.own ? "" : " (yours only: the document's own folder is in a library you don't have)"}.` : "Not tied to a folder yet."}</p>`;
+    if (cur) body.querySelector("select").value = cur;
+    const choice = await openDialog({ title: "Archive Folder", body, width: 480,
+      buttons: [...(app.settings.archiveFolder ? [{ label: "Untie", value: "untie" }] : []), { label: "Cancel", value: null }, { label: "Tie", value: (dlg) => dlg.querySelector("select").value, primary: true }] });
+    if (!choice) return null;
+    if (choice === "untie") { delete app.settings.archiveFolder; app.markDirty(); app.flash("This document isn't tied to an archive folder now"); return null; }
+    let [library, folder] = choice.split("|");
+    if (folder === "+") {
+      const name = await ask("New Folder", "Name", app.name || "");
+      if (!name) return null;
+      try { folder = (await call("archive_new_folder", library, name)).id; } catch (e) { return message("Couldn't make the folder", e.message); }
+    }
+    app.settings.archiveFolder = { library, folder: folder || null };
+    app.markDirty();
+    // (what's cited already goes in too)
+    const cited = app.citedReferences(app.view.state.doc);
+    if (cited.length) await this.afterCite(cited);
+    app.flash(`Tied to ${folder ? "the folder" : "the library"}: what you cite here goes in it`, 6000);
+    return app.settings.archiveFolder;
+  }
+
+  // References ▸ Shared Library for This Paper (4.7 rule 9): made by archive's sharing, once it's there
+  async sharedLibrary() {
+    const app = this.app;
+    const people = ((app.meta && app.meta.author) || []).map((a) => (typeof a === "string" ? a : a.name || "")).filter(Boolean);
+    const ok = await openDialog({ title: "Shared Library for This Paper", width: 500,
+      body: `<p>A shared archive library for “${esc(app.name)}”: its co-authors are its members, anything any of you cites goes into it as it's cited, everyone searches the same papers, and the PDFs are shared.</p>`,
+      buttons: [{ label: "Not Now", value: false }, { label: "Make It", value: true, primary: true }] });
+    if (!ok) return null;
+    const got = await call("archive_shared_library", app.name, people).catch((e) => ({ available: false, message: e.message }));
+    if (got.available === false) return message("Not available yet", got.message);
+    app.settings.archiveFolder = { library: got.library.id, folder: null };
+    app.markDirty();
+    app.flash(`Tied to the shared library “${got.library.name}”`, 6000);
+    return got;
+  }
+
+  // Settings ▸ Citation Sources: archive's part
+  settingsHTML(prefs, status) {
+    const st = status || { libraries: [] };
+    const libs = st.libraries || [];
+    const list = libs.length ? libs.map((l) => `${esc(l.name)}${l.count != null ? ` (${l.count})` : ""}`).join(", ") : "";
+    const chosen = prefs.archive_library || "";
+    return `<h3>archive</h3><p>${libs.length ? `Your libraries: ${list}. Searched first when you cite, whether archive is open or not.` : "No archive library on this computer. Once there is one, prose searches it first when you cite."}</p>
+      <label class="check"><input type="checkbox" class="ar-source" ${prefs.archive_source === false ? "" : "checked"}> Search my archive libraries when citing (before Zotero, Paperpile and .bib files)</label>
+      <label class="check"><input type="checkbox" class="ar-auto" ${prefs.archive_add_auto === false ? "" : "checked"}> When a document I open cites papers I don't have, add them to my library (a notice says so, with Undo). Off: ask me first.</label>
+      ${libs.length > 1 ? `<label class="field">Add references from documents to <select class="ar-lib"><option value="">${esc(libs[0].name)} (the first)</option>${libs.map((l) => `<option value="${esc(l.id)}" ${l.id === chosen ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>` : ""}`;
+  }
+
+  fromSettings(body) {
+    const out = {};
+    const src = body.querySelector(".ar-source"), auto = body.querySelector(".ar-auto"), lib = body.querySelector(".ar-lib");
+    if (src) out.archive_source = src.checked;
+    if (auto) out.archive_add_auto = auto.checked;
+    if (lib) out.archive_library = lib.value || null;
+    return out;
+  }
+}
+
+// The picker's status line: archive's libraries, first
+export function sourceLine(status) {
+  const a = status && status.archive;
+  if (!a || !a.libraries || !a.libraries.length) return "";
+  if (a.enabled === false) return "archive: off";
+  return `archive: ${a.libraries.map((l) => l.name).join(", ")}`;
+}

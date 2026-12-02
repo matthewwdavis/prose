@@ -18,6 +18,7 @@ from .. import __version__, datalinks, docfile, exporting, journalfigs, journals
 from .. import history as doc_history
 from .. import pictures as picture_files
 from ..citations import Citations
+from .api_archive import ArchiveApi
 from ..constants import APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
 from ..render import Renderer
 from ..workspace import Workspace
@@ -93,7 +94,7 @@ def double_click_time() -> float:
     return t if 0.05 <= t <= 10 else 0.5
 
 
-class Api:
+class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
     def __init__(self):
         # The app's windows, a document in each, by number (pywebview's Window objects), and what
         # each has open: {path, dirty, doc_id, title}. Each editor sends its window's number with
@@ -119,7 +120,7 @@ class Api:
         self.workspaces: dict[str, Workspace] = {}
         self.lock = threading.Lock()
         self._prefs = None
-        self.citations = Citations(self.prefs_get)
+        self.citations = Citations(self.prefs_get, self.prefs_set)
         # History (File ▸ History…): each document's checkpoints, kept on this computer once it's switched
         # on in Settings (prose/history.py); off, prose keeps its versions as before (versions.py)
         self.history_service = doc_history.make_service(self.prefs_get, self.prefs_set, author=self._history_author)
@@ -995,18 +996,31 @@ class Api:
                                              file_types=(f"Word documents and {DOC_KIND}s (*.docx;{OPEN_PATTERN})",))
         return list(res) if res else []
 
-    def combine_read(self, doc_id: str, path: str) -> dict:
+    def combine_read(self, doc_id: str, path: str, references: list | None = None) -> dict:
         """A co-author's copy: its text (pandoc JSON) and comments, who made it, and the version it was
-        made from (its stamp: "<document id>/<version id>", or None)."""
+        made from (its stamp: "<document id>/<version id>", or None). Given this document's references,
+        a prose copy's are merged with them by paper, not by key (archivelink.py, 4.7 rule 7): its
+        citations of a paper this document cites under another key are made this document's key, a
+        different paper under one of this document's keys is renamed key-2 ("renamed"), and the
+        references it brings ("references") are the new ones."""
         ws = self.workspace(doc_id)
         if path.lower().endswith(".docx"):
             got = self._word_into(path, ws)
             return {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}}, "author": self.compare_author(path),
                     "stamp": exporting.word_stamp_of(path), "name": os.path.basename(path)}
         got = docfile.load(path, ws.assets)
-        return {"pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "review": got.get("review") or {"comments": {}},
-                "author": os.path.splitext(os.path.basename(path))[0], "stamp": (got.get("settings") or {}).get("sentFrom"),
-                "name": os.path.basename(path)}
+        pd = got["pandoc"] or pandoc_io.md_to_json(got["markdown"])
+        out = {"review": got.get("review") or {"comments": {}},
+               "author": os.path.splitext(os.path.basename(path))[0], "stamp": (got.get("settings") or {}).get("sentFrom"),
+               "name": os.path.basename(path)}
+        if references is not None:
+            from ..archivelink import rename_cites
+            from .._labapp.references import documents
+            merged = documents.merge_entries(references, got.get("references") or [])
+            pd = rename_cites(pd, merged["renames"])
+            added = set(merged["added"])
+            out.update(references=[e for e in merged["entries"] if e.get("id") in added], renamed=merged["renamed"])
+        return {"pandoc": pd, **out}
 
     def version_open(self, doc_uid: str, vid: str) -> dict:
         """A version, as a document to open (its figures in a new working copy)."""

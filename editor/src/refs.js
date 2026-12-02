@@ -1,7 +1,8 @@
 // The references a document cites, where you can read them: the reference list under the
 // References heading, as the journal formats and numbers it (read-only there: the exports make
 // their own), and the References pane (References ▸ Reference List, View ▸ References Pane), each
-// entry with how often it's cited and Go To. The list comes from pandoc (api.bibliography), asked
+// entry with how often it's cited and Go To (and, from archivelink.js, whether it's in your archive
+// library, differs from it, or may be a paper you have). The list comes from pandoc (api.bibliography), asked
 // for again when the citations or the journal change.
 import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
@@ -110,11 +111,12 @@ export class RefPane {
       <p class="rp-summary">${n ? `${n} reference${n === 1 ? "" : "s"} cited, in ${this.app.prefs.citeView === "author-year" && this.app.journal().citation_format !== "author-date" ? "APA’s order (author–year while writing)" : `${esc(this.app.journal().name)}’s order`}` : "No references cited yet."}</p>
       <ol class="rp-list">${this.entries.map((e) => {
         const times = (at.get(e.id) || []).length;
-        return `<li data-id="${esc(e.id)}"><div class="rp-text">${e.html}</div><div class="rp-meta">cited ${times === 1 ? "once" : `${times} times`} <button class="rp-go" data-id="${esc(e.id)}">Go To</button></div></li>`;
+        return `<li data-id="${esc(e.id)}"><div class="rp-text">${e.html}</div><div class="rp-meta">cited ${times === 1 ? "once" : `${times} times`} <button class="rp-go" data-id="${esc(e.id)}">Go To</button></div>${this.app.archive ? this.app.archive.paneExtras(e.id) : ""}</li>`;
       }).join("")}</ol>
       ${missing.length ? `<p class="rp-missing">Cited but not in your libraries: ${missing.map(esc).join(", ")} (References ▸ Sources).</p>` : ""}`;
     this.el.querySelector(".rp-close").onclick = () => this.close();
     for (const b of this.el.querySelectorAll(".rp-go")) b.onclick = () => this.goTo(b.dataset.id);
+    this.app.archive?.wirePane(this.el);   // (what archive says of each: archivelink.js)
   }
 
   // Go To: the reference's citations one after another

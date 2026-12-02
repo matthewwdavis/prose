@@ -1,4 +1,4 @@
-// The citation picker: search Zotero, Paperpile and .bib files (and the document's own reference
+// The citation picker: search archive's libraries (first), Zotero, Paperpile and .bib files (and the document's own reference
 // list), choose one or more entries, and insert them as a citation.
 //
 // One click cites (Matthew, 22 Nov 2026: it sometimes took two). A click on a paper inserts it at
@@ -12,6 +12,7 @@
 import { call } from "./rpc.js";
 import { openDialog, esc } from "./dialogs.js";
 import { samePaper } from "./citesearch.js";
+import { sourceLine } from "./archivelink.js";
 
 // What a click on a row does: "insert" (a plain click: cite it, with any gathered) or "gather"
 // (⌘ or ⇧ held: add it to the citation, or take it out, and keep choosing)
@@ -68,7 +69,7 @@ export function citationPicker(app, preselected = []) {
     div.dataset.key = it.key;
     div.__item = it;
     div.innerHTML = `<div class="cite-title">${esc(it.title || "(no title)")}</div>
-      <div class="cite-meta">${esc(it.authors)}${it.year ? ` · ${esc(it.year)}` : ""}${it.journal ? ` · <i>${esc(it.journal)}</i>` : ""} <span class="cite-src">${esc(it.source)}</span></div>`;
+      <div class="cite-meta">${esc(it.authors)}${it.year ? ` · ${esc(it.year)}` : ""}${it.journal ? ` · <i>${esc(it.journal)}</i>` : ""} <span class="cite-src"${it.archive ? ' title="In your archive library"' : ""}>${it.archive ? "archive · " : ""}${esc(it.source)}</span></div>`;
     div.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();   // (the search box keeps the typing cursor)
@@ -122,7 +123,8 @@ export function citationPicker(app, preselected = []) {
   call("citations_status").then((s) => {
     const z = s.zotero === "connected" ? "Zotero: connected" : `Zotero: ${s.zotero}`;
     const el = body.querySelector(".cite-sources");
-    el.innerHTML = `${esc(z)} · Paperpile: ${esc(s.paperpile)}${s.bib_files.length ? ` · ${s.bib_files.length} .bib file(s)` : ""} · <a href="#" class="cite-setup">Set up…</a>`;
+    const ar = sourceLine(s);   // (archive's libraries, searched first: archivelink.js)
+    el.innerHTML = `${ar ? `${esc(ar)} · ` : ""}${esc(z)} · Paperpile: ${esc(s.paperpile)}${s.bib_files.length ? ` · ${s.bib_files.length} .bib file(s)` : ""} · <a href="#" class="cite-setup">Set up…</a>`;
     el.title = el.textContent.replace(/ · Set up…$/, "");
     body.querySelector(".cite-setup").onclick = (e) => { e.preventDefault(); app.citationSources(); };
   }).catch(() => {});
