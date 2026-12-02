@@ -14,7 +14,8 @@
 //                    a heading's text or page: Span.xref-text / Span.xref-page round it
 //   numbered maths   Para [Span #eq-x [Math DisplayMath]]
 //   page breaks      Div.pagebreak     landscape pages  Div.landscape
-//   contents lists   Div.toc (kind=contents|figures|tables)
+//   contents lists   Div.toc (kind=contents|figures|tables|abbreviations|index)
+//   index entries    Span.indexentry (term, sub) round the words an entry is for (indexentries.js)
 //   alignment        Div.prose-align (align=left|center|right|justify) around a paragraph or heading
 //   chapters         Div.paper-chapter (link: its file and parts, as JSON) round a chapter from a paper
 //   left out         Span.leftout round text left out (Format ▸ Leave Out: leaveout.js), Div.leftout round a
@@ -50,6 +51,7 @@ import { leftOut, allLeftOut, cutsOf, keptPieces, goneNode, markLeftOut } from "
 import { citeToPandoc, citeFromPandoc } from "./citeforms.js";
 import { runsFromNodes } from "./terms.js";
 import { markVersion, readNames } from "./versionmarks.js";
+import { indexWrappers } from "./indexentries.js";
 
 export const API_VERSION = [1, 23, 1];
 const XREF = /^(fig|tbl|eq|sfig|stbl|seq|sdata|snote|sec)-/;
@@ -69,7 +71,7 @@ export function textToInlines(text) {
   return out;
 }
 
-const WRAPPERS = ["leftout", "version", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
+const WRAPPERS = ["leftout", "version", "indexentry", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
 const PANDOC_NAME = {
   strong: "Strong", em: "Emph", underline: "Underline", strikeout: "Strikeout",
   smallcaps: "SmallCaps", superscript: "Superscript", subscript: "Subscript",
@@ -89,6 +91,8 @@ function chainFor(marks) {
     } else if (name === "version") {
       const names = JSON.stringify(m.attrs.names);
       chain.push({ key: `version:${names}`, make: (c) => ({ t: "Span", c: [attr("", ["version"], [["versions", names]]), c] }) });
+    } else if (name === "indexentry") {
+      chain.push(...indexWrappers(marks));   // (Insert ▸ Index Entry: Span.indexentry, indexentries.js)
     } else if (name === "insertion" || name === "deletion") {
       const kv = [];
       if (m.attrs.author) kv.push(["author", m.attrs.author]);
@@ -886,6 +890,9 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           wrap(content, "leftout");   // (Format ▸ Leave Out: leaveout.js)
         } else if (classes.includes("version") && readNames(kvGet(kv, "versions"))) {
           wrap(content, "version", { names: readNames(kvGet(kv, "versions")) });   // (in some versions only: versions.js)
+        } else if (classes.includes("indexentry")) {
+          // (Insert ▸ Index Entry: indexentries.js)
+          wrap(content, "indexentry", { term: kvGet(kv, "term") || stringify(content), sub: kvGet(kv, "sub") || "" });
         } else if (classes.includes("insertion") || classes.includes("deletion")) {
           const name = classes.includes("insertion") ? "insertion" : "deletion";
           const sid = kvGet(kv, "sid");

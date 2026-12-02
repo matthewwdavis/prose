@@ -932,6 +932,66 @@ export async function scene(app, which) {
     box.focus();
     for (const ch of "We saw teh chromothripsis in Pistacia.") { document.execCommand("insertText", false, ch); await wait0(5); }
     await wait0(1500);
+  } else if (which === "todos" || which === "todos-package") {
+    // To-dos: comments ticked as To-do on their cards, the To-do List beside the page (one done, shown);
+    // todos-package: the Submission Package saying how many are still open, with Show them
+    app.setJournal("nature");
+    const t = (x) => schema.text(x);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade and growth in sunflower")), N.heading.create({ level: 1 }, t("Results")),
+      N.paragraph.create(null, t("Seedlings wilt by noon in the glasshouse, so the trays were watered twice a day.")),
+      N.paragraph.create(null, t("Roots spread out in the summer heat. Shoots branch at every node, and the older wood flowers first."))]));
+    await app.setView({ comments: true });
+    const still = document.createElement("style");
+    still.textContent = ".comment-card { transition: none !important; }";
+    document.head.append(still);
+    const at = (w) => { let p = null; v.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(w)) p = pos + n.text.indexOf(w); return p === null; }); return p; };
+    for (const [w, say, kind] of [["Seedlings", "Check the watering times in the glasshouse log.", "todo"], ["Roots", "Is this from the 2024 data?", ""],
+      ["Shoots", "Count the branches on the second tree.", "todo"], ["older wood", "Add the flowering dates to Table 1.", "done"]]) {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(w), at(w) + w.length)));
+      app.comments.add();
+      const id = app.comments.active;
+      app.comments.post(id, say);
+      if (kind) app.comments.setTodo(id, true);
+      if (kind === "done") app.comments.resolve(id, true);
+    }
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at("Seedlings") + 2)));
+    app.todoPane.showDone = true;
+    app.todoPane.open();
+    app.equalize();   // (as the next frame would: a hidden window doesn't draw one)
+    app.comments.render();
+    if (which === "todos-package") {
+      app.submissionPackage();   // (not waited for: the picture is of the dialog)
+      for (let i = 0; i < 80 && !document.querySelector("dialog[open] .pk-todos"); i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => setTimeout(r, 600));
+  } else if (which === "index-entry" || which === "index") {
+    // The index: Insert ▸ Index Entry on a word already in it (index-entry), and the index itself at the
+    // end, by letter, each term with its pages and sub-entries (index)
+    app.setJournal("general");
+    if (app.todoPane.visible) app.todoPane.close();
+    const t = (x) => schema.text(x), p = (x) => N.paragraph.create(null, t(x));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade avoidance in sunflower")), N.heading.create({ level: 1 }, t("Introduction")),
+      p("Auxin moves down the stem toward the roots, where it slows their growth."), p("Shoots in shade grow taller: auxin and gibberellin both rise, and the leaves turn up."),
+      N.page_break.create(), N.heading.create({ level: 1 }, t("Results")), p("Roots bend toward the auxin. Wax covers the leaves of the shaded trees."), p("Gibberellin levels doubled within a day.")]));
+    // (the entries, as Index Entry marks them: every use of a word, or one)
+    const uses = (w) => { const out = []; const re = new RegExp(`\\b${w}\\b`, "gi"); v.state.doc.descendants((n, pos) => { if (n.isText) for (const m of n.text.matchAll(re)) out.push(pos + m.index); return true; }); return out.map((f) => [f, f + w.length]); };
+    const tr = v.state.tr;
+    for (const [w, term, sub, every] of [["auxin", "auxin", "", true], ["gibberellin", "gibberellin", "", true], ["roots", "roots", "", true], ["Wax", "plant surfaces", "wax", false],
+      ["leaves", "plant surfaces", "leaves", true], ["shade", "shade avoidance", "", false]]) {
+      for (const [from, to] of every ? uses(w) : uses(w).slice(0, 1)) tr.addMark(from, to, schema.marks.indexentry.create({ term, sub }));
+    }
+    app.rawDispatch(tr);
+    if (which === "index") {
+      v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+      app.run("insertIndex");
+      await new Promise((r) => setTimeout(r, 1500));
+      document.querySelector(".prose-toc")?.scrollIntoView({ block: "center" });
+    } else {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, uses("auxin")[1][0] + 2)).scrollIntoView());
+      app.run("insertIndexEntry");   // (not waited for: the picture is of the dialog)
+      for (let i = 0; i < 80 && !document.querySelector("dialog[open] .index-entry-dialog"); i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => setTimeout(r, 400));
   } else if (which === "comment-edit" || which === "comment-edit-box") {
     // Your own comments edited: the active card with Edit under your messages (Delete on your reply),
     // none beside Nora's, one marked "edited"; a closed card with an edit not saved yet;
@@ -5538,6 +5598,84 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, numberedAs, contents: entries("Contents"), lot: entries("List of Tables") });
   });
 
+  await check("Insert ▸ Index Entry marks a word, this use or every use, with a sub-entry if wanted; Insert ▸ Index lists each term letter by letter with its pages, an entry clicked goes there; ⌘Z takes an entry back; a left-out use isn’t listed, and the PDF has the index", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const p = (text) => N.paragraph.create(null, schema.text(text));
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Auxin moves down the stem."), p("Roots bend toward the auxin."),
+      N.page_break.create(), p("Shoots need auxin and light."), p("Wax covers the leaves.")]));
+    const textAt = (word) => { let at = null; v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.includes(word)) at = pos + n.text.indexOf(word); return at === null; }); return at; };
+    const spans = (term) => v.dom.querySelectorAll(`span.index-entry[data-term="${term}"]`).length;
+    const until = async (fn, ms = 2000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(30); } return fn(); };
+    const r = {};
+    // 1. The cursor in "auxin": Index Entry offers it, and every use of it (three: "Auxin" too)
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("auxin.") + 2)));
+    app.run("insertIndexEntry");
+    let dlg = await settleDialog();
+    r.offered = !!dlg && dlg.querySelector(".ix-term").value === "auxin" && /Every use of “auxin” \(3 places/.test(dlg.querySelector(".ix-scope").textContent);
+    if (dlg) { dlg.querySelector("input[name=ix-scope][value=every]").checked = true; dlg.querySelector(".dialog-buttons button.primary").click(); }
+    r.every = await until(() => spans("auxin") === 3, 500);
+    // 2. "Wax", this use, under a main entry with a sub-entry
+    await wait(600);   // (its own step for ⌘Z)
+    const wax = textAt("Wax");
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, wax, wax + 3)));
+    app.run("insertIndexEntry");
+    dlg = await settleDialog();
+    if (dlg) {
+      // (the main entry is needed)
+      dlg.querySelector(".ix-term").value = " ";
+      dlg.querySelector(".dialog-buttons button.primary").click();
+      await wait(50);
+      r.needsTerm = !!dialogOpen() && /Type the main entry/.test(dlg.textContent);
+      dlg.querySelector(".ix-term").value = "plant surfaces";
+      dlg.querySelector(".ix-sub").value = "wax";
+      dlg.querySelector(".dialog-buttons button.primary").click();
+    }
+    r.sub = await until(() => v.dom.querySelectorAll('span.index-entry[data-term="plant surfaces"][data-sub="wax"]').length === 1, 500);
+    // 3. ⌘Z takes it back (the auxin ones stay); Redo puts it back
+    app.run("undo");
+    await wait(50);
+    r.undo = spans("plant surfaces") === 0 && spans("auxin") === 3;
+    app.run("redo");
+    await wait(50);
+    r.redo = spans("plant surfaces") === 1;
+    // 4. The words already in the index, listed in the dialog with Remove
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("Auxin") + 1)));
+    app.run("insertIndexEntry");
+    dlg = await settleDialog();
+    r.already = !!dlg && [...dlg.querySelectorAll(".ix-here-row span")].map((e) => e.textContent).join() === "auxin" && !!dlg.querySelector(".ix-here-row .ix-remove");
+    if (dlg) dlg.querySelector(".dialog-buttons button").click();
+    await wait(50);
+    // 5. Insert ▸ Index at the end: by letter, each term with its pages (auxin on both), a sub-entry under its term
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    app.run("insertIndex");
+    const index = () => [...document.querySelectorAll(".prose-toc")].find((el) => el.querySelector(".toc-title")?.textContent === "Index");
+    const rows = () => [...(index()?.querySelectorAll(".toc-ix-letter, .toc-entry") || [])].map((e) => (e.classList.contains("toc-ix-letter") ? `[${e.textContent}]`
+      : `${e.classList.contains("toc-ix-sub") ? "  " : ""}${e.querySelector(".toc-text").textContent}|${e.querySelector(".toc-ix-pages")?.textContent || ""}`));
+    r.listed = await until(() => { const x = rows(); return x.length === 5 && x[0] === "[A]" && /^auxin\|\S+, \S+$/.test(x[1]) && x[2] === "[P]" && x[3] === "plant surfaces|" && /^ {2}wax\|\S+$/.test(x[4]); });
+    const listedAs = rows();
+    // (an entry clicked: the cursor goes to its words)
+    index()?.querySelector(".toc-ix-sub")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    await wait(30);
+    r.went = v.state.selection.$from.parent.textContent === "Wax covers the leaves.";
+    // 6. The page-2 use left out: auxin on one page only
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("Shoots") + 2)));
+    app.run("leaveOut");
+    r.leftOut = await until(() => /^auxin\|\S+$/.test(rows()[1] || "")) && spans("auxin") === 3;
+    // 7. A PDF: the index at the end, with its pages, without the left-out use
+    const dir = await call("selftest_dir");
+    const pdf = `${dir}/index.pdf`;
+    const exporting = app.exportAs("pdf", pdf);
+    for (let i = 0; i < 900; i++) { const pnl = document.querySelector("dialog.export-panel"); if (pnl && (pnl.classList.contains("done") || pnl.classList.contains("failed"))) { pnl.querySelector(".export-ok")?.click(); break; } await wait(50); }
+    await exporting;
+    const text = (await call("selftest_pdf_text", pdf)).replace(/\s+/g, " ");
+    const tail = text.slice(text.lastIndexOf("Index"));
+    r.pdf = /auxin, \d+/.test(tail) && !/auxin, \d+, \d+/.test(tail) && /plant surfaces/.test(tail) && /wax, \d+/.test(tail) && !/Shoots/.test(text);
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, listedAs, now: rows(), tail: tail.slice(0, 300) });
+  });
+
   await check("Word Count: each part against the journal's limits (≈ where unconfirmed), limits set for the document, the status bar says what's over; citations counted or not (typed ones too), the status bar giving the main text's count", async () => {
     app.dirty = false;
     await app.newDocument(true);
@@ -7193,6 +7331,71 @@ export async function runSelfTest(app) {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("A comment ticked as To-do: tagged on its card and in the To-do List; Check for Submission lists it as an error, with Done; the Submission Package says it’s still open, with Show them, and can still be made; Done in the list closes it", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const shown = !!app.prefs.view?.comments;
+    await app.setView({ comments: true });
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.heading.create({ level: 1 }, schema.text("Introduction")),
+      N.paragraph.create(null, schema.text("Seedlings wilt by noon in the glasshouse."))]));
+    let at = null;
+    v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.startsWith("Seedlings")) at = pos; return at === null; });
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at, at + 9)));
+    const r = {};
+    // 1. Review ▸ New To-do: a comment on the words, ticked as a to-do
+    app.run("newTodo");
+    const id = app.comments.active;
+    app.comments.post(id, "Check the watering times.");
+    await wait(100);
+    const card = () => document.querySelector(`.comment-card[data-id="${id}"]`);
+    const box = () => card()?.querySelector(".comment-todo-box input");
+    r.card = !!card() && card().classList.contains("todo") && card().querySelector(".comment-todo-tag")?.textContent === "To-do" && !!box()?.checked
+      && card().querySelector(".comment-actions .resolve")?.textContent === "Done";
+    // (unticked on its card, it's a comment again; ticked, a to-do)
+    box()?.click();
+    await wait(50);
+    r.untick = !app.comments.threads[id]?.todo && !card().classList.contains("todo") && app.openTodos().length === 0;
+    box()?.click();
+    await wait(50);
+    r.tick = app.comments.threads[id]?.todo === true && app.openTodos().length === 1;
+    r.saved = app.comments.data().comments[id]?.todo === true;   // (kept with the document's comments)
+    // 2. Check for Submission: an error, with Go To and Done
+    app.checkPane.open();
+    await wait(80);
+    const item = [...document.querySelectorAll("#check .ck-item")].find((x) => x.querySelector("p").textContent.startsWith("To-do still open: “Check the watering times.” (on “Seedlings”)"));
+    r.check = !!item && item.classList.contains("ck-error") && ["Go To", "Done"].every((b) => [...item.querySelectorAll("button")].some((x) => x.textContent === b));
+    app.checkPane.close();
+    // 3. The Submission Package: how many are open, with Show them; Make the Package still there
+    const making = app.submissionPackage();
+    const dlg = await settleDialog();
+    const line = dlg && dlg.querySelector(".pk-todos");
+    r.package = !!line && line.textContent.startsWith("1 to-do still open. Show them") && !!dlg.querySelector(".dialog-buttons button.primary") && !dlg.querySelector(".dialog-buttons button.primary").disabled;
+    if (line) line.querySelector(".pk-todos-show").click();
+    else if (dlg) dlg.querySelector(".dialog-buttons button").click();
+    await making;
+    // 4. Show them: the To-do List, with it in
+    const pane = document.getElementById("todopane");
+    r.list = !dialogOpen() && app.todoPane.visible && pane.getBoundingClientRect().width > 100
+      && pane.querySelector(".td-summary").textContent === "1 to-do still open" && pane.querySelector(".td-item .td-text")?.textContent === "Check the watering times.";
+    // 5. Done ticked in the list: resolved, off Check for Submission, and the package says nothing
+    pane.querySelector(".td-item .td-done input")?.click();
+    await wait(80);
+    r.done = !!app.comments.threads[id]?.resolved && app.openTodos().length === 0 && !app.checkIssues().some((i) => i.text.startsWith("To-do still open"))
+      && pane.querySelector(".td-summary").textContent === "Nothing left to do";
+    const again = app.submissionPackage();
+    const dlg2 = await settleDialog();
+    r.packageClear = !!dlg2 && !dlg2.querySelector(".pk-todos");
+    if (dlg2) dlg2.querySelector(".dialog-buttons button").click();
+    await again;
+    app.todoPane.close();
+    app.comments.remove(id);
+    if (!shown) await app.setView({ comments: false });
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, item: item?.textContent, pk: line?.textContent, summary: pane.querySelector(".td-summary").textContent });
   });
 
   await check("Check for Submission and the Submission Package: what Nature would send back, with Go To and Fix; a first submission’s files in a folder", async () => {

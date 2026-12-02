@@ -25,6 +25,7 @@ import { baseName, dirName, isAbsolute, joinPath } from "./paths.js";
 import { planStatements } from "./statements.js";
 import { planAbstract, partIssues } from "./frontmatter.js";
 import { lostReferences } from "./lostrefs.js";
+import { todoIssues } from "./todos.js";
 
 const N = schema.nodes;
 const words = countWords;   // (as Word Count counts them: wordcount.js)
@@ -439,6 +440,8 @@ export function checkDocument(c) {
   for (const d of c.detachedComments || []) {
     add("warning", `A comment${d.author ? ` from ${d.author}` : ""} lost its words (${quote(d.text || "")} was deleted): attach it to other words (select them, then Attach to Selection on its card) or delete it.`, { pos: d.pos });
   }
+  // (to-dos still open, ticked on their comments: todos.js; each with Go To and Done)
+  issues.push(...todoIssues(c.openTodos));
 
   const order = { error: 0, warning: 1, note: 2 };
   return issues.sort((a, b) => order[a.severity] - order[b.severity]);

@@ -62,6 +62,10 @@ import { SideBySide } from "./sidebyside.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
 import { CheckPane } from "./checkpane.js";
+// (to-dos on comments and the To-do List; the index and its entries: todos.js, indexentries.js)
+import { TodoPane } from "./todopane.js";
+import { todoList } from "./todos.js";
+import { indexEntryDialog } from "./indexdialog.js";
 import { checkDocument } from "./check.js";
 import { onRunningHead, runningTitle, shortLength, shortParts } from "./shorttitle.js";
 import { partsHTML, titleCountKey, titleCountPlugin } from "./titlecount.js";
@@ -344,6 +348,7 @@ export class App {
     this.preview = new Preview(this.el.preview, this);
     this.thesaurus = new ThesaurusPane(this, document.getElementById("thesaurus"));
     this.checkPane = new CheckPane(this, document.getElementById("check"));
+    this.todoPane = new TodoPane(this);
     this.abbrevPane = new AbbrevPane(this, document.getElementById("abbrevpane"));
     this.refPane = new RefPane(this, document.getElementById("refpane"));
     // (a citation's references in full on pointing at it, their DOIs to click: citepeek.js)
@@ -968,6 +973,8 @@ export class App {
       acceptAll: () => d(track.acceptAll), rejectAll: () => d(track.rejectAll),
       prevChange: () => d(track.goToSuggestion(-1)), nextChange: () => d(track.goToSuggestion(1)),
       newComment: () => this.comments.add(),
+      newTodo: () => this.comments.addTodo(), todoList: () => this.todoPane.toggle(),
+      insertIndexEntry: () => indexEntryDialog(this), insertIndex: () => d(cmd.toggleToc("index")),
       // (each a toggle: lit while the document has one, clicked again to take it out)
       insertToc: () => d(cmd.toggleToc("contents")), insertListFigures: () => d(cmd.toggleToc("figures")),
       insertListTables: () => d(cmd.toggleToc("tables")), insertListAbbreviations: () => d(cmd.toggleToc("abbreviations")),
@@ -3411,6 +3418,13 @@ export class App {
     return true;
   }
 
+  // The to-dos still open (todos.js), in the document's order: Check for Submission, the package
+  openTodos() {
+    let places;
+    try { places = this.comments.places(); } catch { places = new Map(); }
+    return todoList(this.comments.threads, places, this.view.state.doc, "open");
+  }
+
   // Check for Submission (check.js): the issues, and their fixes
   checkIssues() {
     // (what's left out isn't checked: leaveout.js; where each issue is, in the document itself)
@@ -3434,6 +3448,7 @@ export class App {
     return checkDocument({ doc, journal: { ...this.journal(), house_style: this.houseStyleNow() }, meta: this.meta, references: this.references, abbreviations: this.abbrevDefs(),
       placeholders: new Set(this.info.placeholders || []), limits: this.limitCheck(doc), commentCount: comments,
       detachedComments: lo.same ? this.comments.detachedList() : this.comments.detachedList().map((d) => ({ ...d, pos: lo.map(d.pos) })).filter((d) => d.pos !== null),
+      openTodos: this.openTodos().map((t) => ({ ...t, pos: lo.same || t.pos === null ? t.pos : lo.map(t.pos) })),
       labels: ls && ls.key === this.journal().key ? ls : null, linkable: lo.same ? linkable(this) : linkableFigures(doc, this.mffBeside), refHealth: this.refHealth || null, italics: this.italicLists(),
       letter: this.journal().letter ? { journal: this.info.journals[this.settings.forJournal] || null, letterhead: !!(this.prefs.letterhead || {}).name } : null });
   }
@@ -3457,6 +3472,7 @@ export class App {
       case "typeInAuthors": this.typeInAuthors(); break;
       case "liveAuthors": authorApp.liveAuthors(this); break;
       case "removeAuthorBlock": authorApp.removeBlock(this); break;
+      case "todoDone": this.comments.resolve(fix.id, true); break;   // (a to-do ticked Done: todos.js)
       case "placeAuthorBlock": authorApp.placeBlock(this); break;
       case "insertAbstract": cmd.insertAbstract(this.view.state, this.view.dispatch); break;
       case "abstractIntoBox": run(abstractIntoBox(this.view.state)); break;
@@ -4056,7 +4072,7 @@ export class App {
       tr.addMark(from, to, schema.marks.comment.create({ id }));
       this.comments.threads[id] = thread;
     };
-    for (const c of res.comments) add(c.from, c.to, { thread: (c.thread.thread || []).map((m) => ({ ...m })), resolved: !!c.thread.resolved });
+    for (const c of res.comments) add(c.from, c.to, { thread: (c.thread.thread || []).map((m) => ({ ...m })), resolved: !!c.thread.resolved, ...(c.thread.todo ? { todo: true } : {}) });
     // (their replies to your comments, in your threads: combine.js)
     for (const r of res.replies || []) this.comments.mergeReplies(r);
     for (const k of res.notes || []) this.comments.threads[k.id] = { thread: [{ author: "prose", date: now, text: k.text }], resolved: false };
@@ -7702,7 +7718,11 @@ export class App {
       { id: "references", name: "References", groups: [
         { name: "Contents", items: [R("Table of Contents", "toc", "insertToc", { title: "The headings, with their pages, kept up to date (Typst, LaTeX and Word write their own). Click again to take it out", active: (s) => cmd.hasToc(s, "contents") }),
           R("List of Figures", "toc", "insertListFigures", { title: "The figures and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "figures") }),
-          R("List of Tables", "toc", "insertListTables", { title: "The tables and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "tables") })] },
+          R("List of Tables", "toc", "insertListTables", { title: "The tables and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "tables") }),
+          // (the index: Mark Entry in the compact ribbon's free place, Index behind its arrow; both in the full one)
+          R("Mark Entry", "indexEntry", "insertIndexEntry", { title: "The words selected in the index, this use or every use, with a sub-entry if you like (as \\index in LaTeX)",
+            more: [{ label: "Index", run: () => this.run("insertIndex") }] }),
+          R("Index", "toc", "insertIndex", { compactHidden: true, title: "The index, where the cursor is: the words marked, in order, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "index") })] },
         { name: "Abbreviations", items: [R("Abbreviations", "abbr", "abbreviations", { title: "The Abbreviations pane: each abbreviation, its uses and where it's spelled out, with Previous and Next", active: () => !!this.abbrevPane && this.abbrevPane.visible && this.abbrevPane.tab !== "terms" }),
           R("List of Abbreviations", "toc", "insertListAbbreviations", { title: "The abbreviations used, spelled out (a dissertation's front matter). Click again to take it out", active: (s) => cmd.hasToc(s, "abbreviations") })] },
         { name: "Citations", items: [R("Insert Citation", "citation", "insertCitation"), R("Reference List", "reflist", "refsPane", { title: "The references cited, as the journal lists them, with Go To", active: () => this.refPane.visible }),
@@ -7741,6 +7761,7 @@ export class App {
           R("Reply", "reply", "commentReply", { title: "Reply to the comment the cursor is in", enabled: (s) => !!this.comments.activeAt(s) }),
           R("Resolve", "resolve", "commentResolve", { title: "Mark the comment the cursor is in as resolved", enabled: (s) => { const id = this.comments.activeAt(s); return !!id && !!this.comments.threads[id]?.thread.length; } }),
           R("Delete", "deleteComment", "commentDelete", { title: "Delete the comment the cursor is in", enabled: (s) => !!this.comments.activeAt(s) }),
+          R("To-dos", "todo", "todoList", { title: "The To-do List: comments ticked as To-do and not done yet, with Done to tick", active: () => !!this.todoPane && this.todoPane.visible }),
           R("Show Comments", "comment", "toggleComments", { active: () => this.prefs.view.comments })] },
         { name: "Proofing", items: [R("Thesaurus", "thesaurus", "thesaurus", { keys: "⇧F7", title: "Synonyms for the word at the cursor, how often each is used in papers, and scientific vocabularies' names for a term",
           active: () => !!this.thesaurus && this.thesaurus.visible }),
@@ -7917,7 +7938,8 @@ export class App {
         { title: "Abstract", action: "insertAbstract" }, { title: "Symbol…", action: "insertSymbol" }, { title: "Code Box", action: "insertCodeBox" }, "-",
         { title: "Table of Contents", action: "insertToc", check: cmd.hasToc(this.view.state, "contents") }, { title: "List of Figures", action: "insertListFigures", check: cmd.hasToc(this.view.state, "figures") },
         { title: "List of Tables", action: "insertListTables", check: cmd.hasToc(this.view.state, "tables") },
-        { title: "List of Abbreviations", action: "insertListAbbreviations", check: cmd.hasToc(this.view.state, "abbreviations") }, { title: "Abbreviations", action: "abbreviations", check: !!this.abbrevPane && this.abbrevPane.visible }, { title: "Edit Abbreviations…", action: "abbreviationsList" }, "-",
+        { title: "List of Abbreviations", action: "insertListAbbreviations", check: cmd.hasToc(this.view.state, "abbreviations") }, { title: "Abbreviations", action: "abbreviations", check: !!this.abbrevPane && this.abbrevPane.visible }, { title: "Edit Abbreviations…", action: "abbreviationsList" },
+        { title: "Index Entry…", action: "insertIndexEntry" }, { title: "Index", action: "insertIndex", check: cmd.hasToc(this.view.state, "index") }, "-",
         { title: "Page Break", action: "insertPageBreak" }, { title: "Landscape Pages", action: "insertLandscape" }, "-",
         { title: "Supplementary Information", action: "insertSupplement", check: !!supplementOf(this.view.state.doc) }, { title: "Data File…", action: "insertDataFile" }] },
       { title: "Format", items: [
@@ -7954,7 +7976,8 @@ export class App {
         { title: "Accept Change", action: "accept" }, { title: "Reject Change", action: "reject" },
         { title: "Next Change", action: "nextChange" }, { title: "Previous Change", action: "prevChange" },
         { title: "Accept All Changes", action: "acceptAll" }, { title: "Reject All Changes", action: "rejectAll" }, "-",
-        { title: "New Comment", action: "newComment", keys: "⌥⌘A" }, { title: "Attach Comment to Selection", action: "commentAttach" }, { title: "Bring In an Annotated PDF…", action: "annotatedPdf" }, "-",
+        { title: "New Comment", action: "newComment", keys: "⌥⌘A" }, { title: "Attach Comment to Selection", action: "commentAttach" }, { title: "Bring In an Annotated PDF…", action: "annotatedPdf" },
+        { title: "New To-do", action: "newTodo" }, { title: "To-do List", action: "todoList", check: !!this.todoPane && this.todoPane.visible }, "-",
         { title: "All Markup", action: "markupAll", check: (this.prefs.view.markup || "all") === "all" },
         { title: "Simple Markup", action: "markupSimple", check: this.prefs.view.markup === "simple" },
         { title: "No Markup", action: "markupNone", check: this.prefs.view.markup === "none" },
@@ -8035,6 +8058,7 @@ export class App {
       ...versions.menuChecks(this),   // (View ▸ Version: versions.js)
       toggleGrammarLive: !!this.grammar && this.grammar.prefs().live, grammarPane: !!this.grammarPane && this.grammarPane.visible, toggleSpelling: this.prefs.spelling !== false, toggleCompletion: this.prefs.completion !== false,
       insertToc: cmd.hasToc(this.view.state, "contents"), insertListFigures: cmd.hasToc(this.view.state, "figures"), insertListTables: cmd.hasToc(this.view.state, "tables"),
+      insertIndex: cmd.hasToc(this.view.state, "index"), todoList: !!this.todoPane && this.todoPane.visible,
     };
     const key = JSON.stringify(checks);
     if (key !== this.lastChecks) { this.lastChecks = key; call("set_menu_checks", checks).catch(() => {}); }

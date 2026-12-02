@@ -16,6 +16,7 @@ import { SHOW_IN } from "./keys.js";
 import { resized } from "./awayfigs.js";
 import { AuthorBlockView } from "./authorblock.js";
 import { paintCitation, textKey } from "./citeforms.js";
+import { indexHtml, entryUses } from "./indexentries.js";
 
 // The views that show numbers, refreshed after every change (labels.refresh)
 export const labels = {
@@ -615,9 +616,9 @@ export const tocs = {
   refresh() { for (const v of this.views) v.render(); },
 };
 
-const TOC_TITLES = { contents: "Contents", figures: "List of Figures", tables: "List of Tables", abbreviations: "List of Abbreviations" };
+const TOC_TITLES = { contents: "Contents", figures: "List of Figures", tables: "List of Tables", abbreviations: "List of Abbreviations", index: "Index" };
 
-// Which lists have something in them: {figures, tables}
+// Which lists have something in them: {figures, tables, index}
 function listsWithEntries(doc) {
   const has = { figures: false, tables: false };
   doc.descendants((n) => {
@@ -625,6 +626,7 @@ function listsWithEntries(doc) {
     else if (n.type.name === "table_figure") has.tables = true;
     return !(has.figures && has.tables) && !n.isTextblock;
   });
+  has.index = entryUses(doc).length > 0;   // (a dissertation's index, as its contents list it: index.lua)
   return has;
 }
 
@@ -678,6 +680,12 @@ class TocView {
 
   render() {
     const kind = this.node.attrs.kind;
+    if (kind === "index") {
+      // (the words marked for the index, with their pages: indexentries.js)
+      const html = indexHtml(this.view.state.doc, (pos) => this.ctx.pageOf(this.view.state, pos));
+      if (html !== this.last) { this.dom.innerHTML = html; this.last = html; }
+      return;
+    }
     if (kind === "abbreviations") {
       // (the abbreviations used, spelled out: abbrev.js)
       const list = this.ctx.abbreviationList ? this.ctx.abbreviationList() : [];

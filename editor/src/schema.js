@@ -401,6 +401,14 @@ const baseMarks = {
     parseDOM: [{ tag: "span.lineref", getAttrs: (dom) => ({ id: dom.dataset.lineref }) }],
     toDOM: (mark) => ["span", { class: "lineref", "data-lineref": mark.attrs.id }, 0],
   },
+  // An index entry (Insert ▸ Index Entry: indexentries.js): the words it's for, listed in the index
+  // under term (and sub, a sub-entry under it, or ""); several can be on the same words
+  indexentry: {
+    attrs: { term: {}, sub: { default: "" } }, excludes: "", inclusive: false,
+    parseDOM: [{ tag: "span.index-entry", getAttrs: (dom) => ({ term: dom.dataset.term || dom.textContent || "", sub: dom.dataset.sub || "" }) }],
+    toDOM: (mark) => ["span", { class: "index-entry", "data-term": mark.attrs.term, ...(mark.attrs.sub ? { "data-sub": mark.attrs.sub } : {}),
+      title: `Index: ${mark.attrs.term}${mark.attrs.sub ? ` › ${mark.attrs.sub}` : ""}` }, 0],
+  },
   font: {
     attrs: { family: {} },
     parseDOM: [{ tag: "span[data-font]", getAttrs: (dom) => ({ family: dom.dataset.font }) }],

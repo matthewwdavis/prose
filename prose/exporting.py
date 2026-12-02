@@ -1733,6 +1733,9 @@ def _last_error(log: str) -> str:
 def _compile_check(tectonic: str, pkg: str, progress: Progress) -> tuple[bool, str]:
     """Tectonic on the package, the bar following the passes it reports (TeX, BibTeX, TeX again,
     the PDF). Returns (it compiled, what it said)."""
+    # (an index: sorted first from a compile of its own, as makeindex would, so the PDF has it: indexing.py)
+    from .indexing import index_pass
+    index_pass(lambda out: subprocess.run([tectonic, "-X", "compile", "-k", "-o", out, "manuscript.tex"], cwd=pkg, capture_output=True, timeout=900, **HIDDEN), pkg)
     # (its notes on each pass come on standard output, its warnings and errors on the other)
     proc = subprocess.Popen([tectonic, "-X", "compile", "manuscript.tex"], cwd=pkg, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1, **HIDDEN)

@@ -13,6 +13,7 @@ import { columnPlaces } from "./cardlayout.js";
 import { BoxGrow } from "./boxgrow.js";
 import { anchorsKey, commentSpans, detachedComments, attachComment, restoreAnchors, savedAnchor, commentAt } from "./anchors.js";
 import { isMine, ensureIds, newMessageId, findMessage, editMessage, putBack, removeMessage, restoreMessage, applyNews, editedWhen } from "./commentedit.js";
+import { setTodo } from "./todos.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -341,6 +342,21 @@ export class Comments {
     this.render();
   }
 
+  // To-dos (todos.js): a comment ticked as To-do on its card, or made as one (Review ▸ New To-do);
+  // done = resolved, so Done and Reopen work as Resolve does
+  setTodo(id, on) {
+    if (!setTodo(this.threads, id, on)) return;
+    this.forget();
+    this.app.markDirty();
+    this.render();
+  }
+
+  addTodo() {
+    if (!this.add()) { this.app.flash?.("Select the words the to-do is about first"); return false; }
+    this.setTodo(this.active, true);
+    return true;
+  }
+
   // Review ▸ Resolve: the comment the cursor is in (activeAt: the innermost), named in the flash,
   // as its card may be out of sight or the comments hidden
   resolveFromMenu(id) {
@@ -447,6 +463,7 @@ export class Comments {
   render(focusNew = false) {
     const view = this.app.view;
     if (!view) return;
+    this.app.todoPane?.soon();   // (the To-do List, while it's open: todopane.js)
     const anchors = this.places(view.state);
     const at = this.activeAt(view.state);
     // The active comment: the one the cursor is in; else the one just made or whose card you're in
@@ -527,7 +544,7 @@ export class Comments {
       const card = document.createElement("div");
       // (only the active card shows its reply box and buttons, as in Google Docs: app.css; a new
       // comment not posted yet, with nothing else to show, keeps its box)
-      card.className = "comment-card" + (id === this.active ? " active" : "") + (t.resolved ? " resolved" : "") + (place.detached ? " detached" : "") + (t.thread.length ? "" : " empty");
+      card.className = "comment-card" + (id === this.active ? " active" : "") + (t.resolved ? " resolved" : "") + (place.detached ? " detached" : "") + (t.thread.length ? "" : " empty") + (t.todo ? " todo" : "");
       card.dataset.id = id;
       // (a picture: handwriting or a drawing from an annotated PDF, its words under it when read)
       // (yours: Edit under its words, and Delete on a reply, shown on the active card; one being
@@ -544,8 +561,9 @@ export class Comments {
       }).join("");
       // (what it was on: typed over, "was: …", always shown; its words deleted, what they were)
       const d = place.detached;
-      const note = d ? `<div class="comment-note comment-detached">Text deleted: “${esc(d.text)}”${d.was ? ` (was: <i>${esc(d.was)}</i>)` : ""}</div>`
-        : place.was ? `<div class="comment-note comment-was">was: <i>${esc(place.was)}</i></div>` : "";
+      const note = (t.todo ? `<div class="comment-todo-tag">${t.resolved ? "To-do: done" : "To-do"}</div>` : "")
+        + (d ? `<div class="comment-note comment-detached">Text deleted: “${esc(d.text)}”${d.was ? ` (was: <i>${esc(d.was)}</i>)` : ""}</div>`
+          : place.was ? `<div class="comment-note comment-was">was: <i>${esc(place.was)}</i></div>` : "");
       if (d) {
         card.innerHTML = `${note}${msgs}<div class="comment-actions"><button class="attach" title="Select the words it's about in the text first">Attach to Selection</button><button class="delete">Delete</button></div>`;
         card.querySelector(".attach").onclick = () => this.attach(id);
@@ -560,7 +578,7 @@ export class Comments {
         continue;
       }
       card.innerHTML = `${note}${msgs}<textarea class="comment-reply" rows="2" placeholder="${t.thread.length ? "Reply…" : "Add a comment…"}"></textarea>
-        <div class="comment-actions"><button class="post">${t.thread.length ? "Reply" : "Post"}</button>${t.thread.length ? `<button class="resolve">${t.resolved ? "Reopen" : "Resolve"}</button>` : ""}<button class="delete">Delete</button></div>${t.thread.length ? `<button class="comment-hover-reply" tabindex="-1" title="Reply to this comment">Reply</button>` : ""}`;
+        <div class="comment-actions"><label class="comment-todo-box" title="Something still to do: in the To-do List until it's done, and Check for Submission says so"><input type="checkbox"${t.todo ? " checked" : ""}> To-do</label><button class="post">${t.thread.length ? "Reply" : "Post"}</button>${t.thread.length ? `<button class="resolve">${t.resolved ? "Reopen" : t.todo ? "Done" : "Resolve"}</button>` : ""}<button class="delete">Delete</button></div>${t.thread.length ? `<button class="comment-hover-reply" tabindex="-1" title="Reply to this comment">Reply</button>` : ""}`;
       const ta = replyBox(card);
       // (as tall as its words as they're typed: first, so the grey and the underlines below are drawn
       // over it at its new height)
@@ -592,6 +610,8 @@ export class Comments {
       // (this card's own comment, as it is when clicked)
       if (res) res.onclick = () => this.resolve(id, !this.threads[id]?.resolved);
       card.querySelector(".delete").onclick = () => this.remove(id);
+      const todoBox = card.querySelector(".comment-todo-box input");
+      if (todoBox) todoBox.onchange = () => this.setTodo(id, todoBox.checked);
       for (const b of card.querySelectorAll(".comment-msg-edit")) b.onclick = () => this.startEdit(id, b.dataset.msg);
       for (const b of card.querySelectorAll(".comment-msg-delete")) b.onclick = () => this.deleteMessage(id, b.dataset.msg);
       const eb = edit && card.querySelector(".comment-edit-box");

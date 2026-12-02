@@ -24,6 +24,7 @@ import { leaveOutLabel } from "./leaveout.js";
 import { formMenuItems } from "./citeforms.js";
 import { termMenuItems } from "./termspane.js";
 import { contextItem as versionItem } from "./versions.js";
+import { entriesAt } from "./indexentries.js";
 
 export { wordAt };
 
@@ -288,6 +289,11 @@ export class ContextMenu {
       items.push({ label: "Make a Defined Term…", run: () => app.run("insertTerm") });
     }
     items.push({ label: "New Comment", keys: "⌥⌘A", run: () => app.run("newComment") });
+    // (a to-do: a comment ticked To-do, todos.js; the index: words already in it, or words selected, indexentries.js)
+    items.push({ label: "New To-do", run: () => app.run("newTodo") });
+    if (figPos === null && (inSelection || entriesAt(view.state, view.state.selection.from, view.state.selection.to).length)) {
+      items.push({ label: "Index Entry…", run: () => app.run("insertIndexEntry") });
+    }
     if (link) {
       items.push({ label: "Open Link", run: () => call("open_url", link.href) });
       items.push({ label: "Edit Link…", keys: "⌘K", run: () => app.insertLink(link) });
@@ -395,7 +401,9 @@ export class ContextMenu {
     const id = card.dataset.id;
     this.show([{ label: "Copy", keys: "⌘C", disabled: !picked, run: () => copyText(picked) },
       { label: "Copy Comment", disabled: !text.trim(), run: () => copyText(text) }, "-",
-      { label: "Attach to Selection", disabled: this.app.view.state.selection.empty, run: () => this.app.comments.attach(id) }], e.clientX, e.clientY);
+      { label: "Attach to Selection", disabled: this.app.view.state.selection.empty, run: () => this.app.comments.attach(id) },
+      // (a to-do or not: todos.js)
+      { label: "To-do", checked: !!this.app.comments.threads[id]?.todo, run: () => this.app.comments.setTodo(id, !this.app.comments.threads[id]?.todo) }], e.clientX, e.clientY);
   }
 
   // The spelling checker's answer, in place of "Checking spelling…" (and Ignore, for a word the Mac's
