@@ -917,6 +917,13 @@ export async function scene(app, which) {
     bar.querySelector(".find-q").value = "gene";
     if (which === "find-replace") bar.querySelector(".find-r").value = "locus";
     app.runSearch();
+  } else if (which === "latex-open" || which === "latex-open-dark") {
+    // A LaTeX project folder opened (latexio.js): the document, and what prose couldn't take in
+    await app.setTheme({ theme: which === "latex-open-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    app.dropFiles([files.folder]);
+    for (let i = 0; i < 300 && !document.querySelector("dialog[open] .latex-left"); i++) await new Promise((r) => setTimeout(r, 50));
   }
 }
 
@@ -3114,6 +3121,65 @@ export async function runSelfTest(app) {
     app.prefs = await call("prefs_set", { bib_files: [] });
     const got = { offered, linked, refs, threaded, noEmptyHeading: !emptyHeading, undone, redone };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, keys: keysNow(), choices: selects.map((x) => x.value) });
+  });
+
+  // LaTeX in and out (Matthew, 2 Dec 2026: latexio.js, latexin.py, latexout.py)
+  const latexDialog = async () => {
+    let dlg = null;
+    for (let i = 0; i < 300 && !(dlg = [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector("h2")?.textContent === "Opened from LaTeX")); i++) await wait(50);
+    return dlg;
+  };
+  const latexParts = () => {
+    const got = { heads: [], cites: [], xrefs: [], figs: [], tables: [], eqs: [] };
+    v.state.doc.descendants((n) => {
+      if (n.type === N.heading) got.heads.push(n.textContent);
+      if (n.type === N.citation) got.cites.push(n.attrs.keys.join("+"));
+      if (n.type === N.xref) got.xrefs.push(`${n.attrs.target}:${n.attrs.form}`);
+      if (n.type === N.figure) got.figs.push(`${n.attrs.id}:p${n.attrs.page}:${n.attrs.asset ? "asset" : "none"}:${n.firstChild.textContent}`);
+      if (n.type === N.table_figure) got.tables.push(`${n.attrs.id}:${n.firstChild.textContent}`);
+      if (n.type === N.math_display) got.eqs.push(`${n.attrs.id}:${n.attrs.tex}`);
+      return true;
+    });
+    return got;
+  };
+  await check("a LaTeX project folder dropped on the window opens as a new document: headings, citations with refs.bib's references, the figure's page placed from its file, the table, the numbered equation and cross-references; the LaTeX files are left as they were, and what couldn't come in is listed", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.dropFiles([files.folder]);
+    const dlg = await latexDialog();
+    const said = dlg ? dlg.textContent : "";
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    const parts = latexParts();
+    const got = {
+      title: v.state.doc.firstChild.type === N.title && v.state.doc.firstChild.textContent === "Leaf shape in Pistacia",
+      authors: (app.meta.authors || []).map((a) => a.family).join(",") === "Doe,Roe",
+      heads: parts.heads.join("|") === "Introduction|Methods",
+      cites: parts.cites.join("|") === "smith2020+doe2019|smith2020",
+      refs: ["smith2020", "doe2019"].every((id) => app.references.some((r) => r.id === id)),
+      figure: parts.figs.join("|") === "fig-leaf:p2:asset:Leaf outlines.",
+      table: parts.tables.join("|") === "tbl-n:Trees measured.",
+      equation: parts.eqs.join("|") === "eq-area:A = \\pi r^2",
+      xrefs: parts.xrefs.join("|") === "fig-leaf:label|tbl-n:label|eq-area:number",
+      footnote: !!findNode(N.footnote),
+      named: app.name === "Leaf paper" && !app.path && app.dirty,
+      listed: /What prose couldn.t take in/.test(said) && said.includes("tikzpicture") && said.includes("\\todo") && said.includes("Brought in: 2 headings, 1 figure, 1 table, 1 equation"),
+      untouched: (await call("selftest_latex_project", files.folder)).hash === files.hash,
+    };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts, said: said.slice(0, 400) });
+  });
+
+  await check("File ▸ Open with an Overleaf zip: the same document, the zip only read", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.openPath(files.zip);
+    const dlg = await latexDialog();
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    const parts = latexParts();
+    const got = { dialog: !!dlg, name: app.name === "Leaf paper", figure: parts.figs.join("|") === "fig-leaf:p2:asset:Leaf outlines.",
+      cites: parts.cites.length === 2, table: parts.tables.length === 1, untouched: (await call("selftest_latex_project", files.folder)).hash === files.hash };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts });
   });
 
   await check("an in-house template: File ▸ New starts with its sections (editable), in its look, and typesets", async () => {

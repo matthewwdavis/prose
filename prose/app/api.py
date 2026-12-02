@@ -15,6 +15,7 @@ import time
 import uuid
 
 from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
+from .. import latexin
 from .. import history as doc_history
 from .. import pictures as picture_files
 from ..citations import Citations
@@ -403,11 +404,13 @@ class Api:
         return res if isinstance(res, str) else res[0]
 
     def choose_file(self, kind: str = "document") -> str | None:
-        """Ask which file to open: a prose document or a Word file (File ▸ Open: a Word file opens as a
-        new prose document), just a Word file, either to compare, or a PDF."""
+        """Ask which file to open: a prose document, a Word file or LaTeX (File ▸ Open: a Word file or a
+        LaTeX manuscript opens as a new prose document), just a Word file, either to compare, or a PDF."""
         if kind == "word":
             return self._dialog_open(("Word documents (*.docx)",))
-        if kind in ("compare", "document"):
+        if kind == "document":   # (and LaTeX: a .tex, an Overleaf zip, latexin.py)
+            return self._dialog_open((f"{DOC_KIND}s, Word documents and LaTeX ({OPEN_PATTERN};*.docx;*.tex;*.zip)",))
+        if kind == "compare":
             return self._dialog_open((f"{DOC_KIND}s and Word documents ({OPEN_PATTERN};*.docx)",))
         if kind == "pdf":
             return self._dialog_open(("PDFs (*.pdf)",))
@@ -608,6 +611,86 @@ class Api:
             return {"pandoc": None, "references": [], "paperpile": {"links": 0}}
         pd, refs, report = self._link_paperpile(pandoc, choices or {}, force=True)
         return {"pandoc": pd, "references": refs, "paperpile": report}
+
+    # LaTeX in (latexin.py; the editor's side: editor/src/latexio.js)
+    def import_latex(self, path: str | None = None) -> dict | None:
+        """A LaTeX manuscript (a .tex, its project folder, or an Overleaf "Download Source" zip) as a
+        new document, as import_word gives a Word file, with "latex": what came in and what couldn't.
+        The LaTeX files are only read."""
+        path = path or self._dialog_open(("LaTeX manuscripts and Overleaf zips (*.tex;*.zip)",))
+        if not path:
+            return None
+        ws = self._new_workspace()
+        try:
+            got = latexin.open_project(path, ws, self.citations.library)
+        except Exception:
+            self.close_document(ws.id)
+            raise
+        return {"docId": ws.id, "path": None, "name": got["name"], "pandoc": got["pandoc"], "review": {"comments": {}},
+                "references": got["references"], "latex": got["report"],
+                "settings": {"journal": self.prefs_get().get("last_journal") or journals.DEFAULT}}
+
+    def latex_sources(self, paths: list) -> list:
+        """Of files dropped on a window, the LaTeX manuscripts: a .tex, a folder with one, an Overleaf zip."""
+        return [p for p in paths if isinstance(p, str) and latexin.is_source(p)]
+
+    def selftest_latex_project(self, check: str | None = None) -> dict:
+        """The self-test's LaTeX manuscript: a project folder (main.tex with an \\input, refs.bib, a
+        two-page figure) and the same as an Overleaf zip, with a fingerprint of the folder's files;
+        check: a folder, its fingerprint now (to see that opening it wrote nothing)."""
+        import hashlib
+
+        def print_of(folder: str) -> str:
+            h = hashlib.sha256()
+            for root, dirs, files in sorted(os.walk(folder)):
+                dirs.sort()
+                for f in sorted(files):
+                    full = os.path.join(root, f)
+                    h.update(os.path.relpath(full, folder).encode() + b"\0" + str(os.path.getmtime(full)).encode() + b"\0")
+                    with open(full, "rb") as fh:
+                        h.update(fh.read())
+            return h.hexdigest()
+        if check:
+            return {"hash": print_of(check)}
+        import zipfile
+
+        import typst
+        top = os.path.join(self.selftest_dir(), "latex")
+        folder = os.path.join(top, "Leaf paper")
+        shutil.rmtree(top, ignore_errors=True)
+        os.makedirs(os.path.join(folder, "figures"))
+        os.makedirs(os.path.join(folder, "sections"))
+        files = {
+            "main.tex": "\\documentclass{article}\n\\usepackage{graphicx,booktabs,natbib}\n\\graphicspath{{figures/}}\n"
+                        "\\title{Leaf shape in \\emph{Pistacia}}\n\\author{Jane Doe \\and John Roe}\n\\begin{document}\n\\maketitle\n"
+                        "\\begin{abstract}\nLeaves vary.\n\\end{abstract}\n\\section{Introduction}\\label{sec:intro}\n"
+                        "Leaves differ \\citep{smith2020, doe2019}; \\citet{smith2020} measured them (Figure~\\ref{fig:leaf}, "
+                        "Table~\\ref{tab:n}, equation~\\eqref{eq:area}).\n\\input{sections/methods}\n"
+                        "\\begin{figure}[tbp]\n\\centering\n\\includegraphics[page=2]{leaf}\n\\caption{Leaf outlines.}\\label{fig:leaf}\n\\end{figure}\n"
+                        "\\begin{table}\n\\caption{Trees measured.}\\label{tab:n}\n\\begin{tabular}{lr}\n\\toprule\nTree & Leaves\\\\\n"
+                        "\\midrule\nA & 12\\\\\n\\bottomrule\n\\end{tabular}\n\\end{table}\n"
+                        "\\begin{equation}\\label{eq:area}\nA = \\pi r^2\n\\end{equation}\n"
+                        "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n\\todo{measure more trees}\n"
+                        "\\bibliographystyle{plainnat}\n\\bibliography{refs}\n\\end{document}\n",
+            "sections/methods.tex": "\\section{Methods}\nWe counted\\footnote{By hand.} the leaves of \\textbf{twelve} trees.\n",
+            "refs.bib": "@article{smith2020, author={Smith, A.}, title={Leaf shapes}, journal={Nature}, year={2020}}\n"
+                        "@article{doe2019, author={Doe, J.}, title={Old leaves}, journal={Science}, year={2019}}\n",
+        }
+        for name, text in files.items():
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
+                fh.write(text)
+        src = os.path.join(top, "leaf.typ")
+        with open(src, "w") as fh:
+            fh.write("#set page(width: 90mm, height: 60mm, margin: 0mm)\n#rect(width: 100%, height: 100%, fill: green)\n"
+                     "#pagebreak()\n#rect(width: 100%, height: 50%, fill: olive)\n")
+        typst.compile(src, output=os.path.join(folder, "figures", "leaf.pdf"))
+        zpath = os.path.join(top, "Leaf paper.zip")
+        with zipfile.ZipFile(zpath, "w") as z:
+            for root, _, names in os.walk(folder):
+                for f in names:
+                    full = os.path.join(root, f)
+                    z.write(full, os.path.relpath(full, folder))
+        return {"folder": folder, "zip": zpath, "tex": os.path.join(folder, "main.tex"), "hash": print_of(folder)}
 
     def save_document(self, doc_id: str, payload: dict, path: str | None = None, save_as: bool = False,
                       expected: str | None = None, force: bool = False, history_choice: str | None = None) -> dict | None:

@@ -1525,6 +1525,8 @@ Track Changes on doesn't flip tabs.
 - **Dragging files onto the window:**
   - a Word file (.docx) or prose document opens: in that window if it's blank, otherwise in a
     window of its own;
+  - a LaTeX project's folder, its main .tex or an Overleaf zip opens as a new document (From
+    LaTeX, below);
   - a picture (PDF, SVG, PNG, JPEG, TIFF, GIF, WebP, BMP, HEIC) is placed as a figure where it's
     dropped (for a PDF of several pages, choose which).
   A blank prose says so, with Open a Document…, until you type.
@@ -1549,6 +1551,27 @@ Track Changes on doesn't flip tabs.
   2015) is shown in its sentence for you to choose; one not in your library stays as text.
   References ▸ Link Paperpile runs it again after you add papers to Paperpile. Paperpile's old
   reference list goes, since prose makes the list.
+- **From LaTeX:** File ▸ Open takes a .tex file or the zip Overleaf downloads (Menu ▸ Download ▸
+  Source). Choose the project's main .tex and prose reads the whole folder; dragging the folder onto
+  the window works too. It opens as a new prose document, and your LaTeX files are never changed (a
+  zip is only read). It brings in:
+  - the title, authors and abstract, headings, lists, footnotes and emphasis, with the files that
+    \input and \include bring in;
+  - citations (\cite, \citep, \citet and the rest, with their "see" and page notes) and every
+    reference in the project's .bib files, so the ones not cited yet are there to cite. A key the
+    .bib doesn't have is looked up in your libraries (References ▸ Sources);
+  - figures from the project's files at their true size, cropped to their drawing as Insert ▸ Picture
+    does (\includegraphics' page= is kept), with their legends; tables with their captions; and
+    equations, numbered ones with their numbers;
+  - \ref, \eqref, \autoref and \cref to figures, tables, equations and sections, as cross-references
+    ("Fig. 1").
+  A box then says what came in and lists what prose couldn't take in, each with an example and the
+  file and line it's on: drawings (TikZ), commands of your own it doesn't know (their words are
+  kept), a figure or .bib file that isn't in the project, a reference to a label that isn't there
+  (shown as ??), a reference list typed out with thebibliography. Layout commands (\vspace,
+  \newpage, \clearpage …) are dropped without a mention, since the journal sets the layout. A
+  figure from a folder remembers its file, as one placed with Insert ▸ Picture does; one from a zip
+  doesn't, since the zip isn't kept. The first Save asks where to keep the prose document.
 - **Renaming:** double-click the document's name at the top of the window (or File ▸ Rename…)
   to rename its file. Right-click the name for Rename…, Show in Finder, Copy File Path and the
   folders the file is in, as in mosaic.

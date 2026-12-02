@@ -98,6 +98,7 @@ import { authorBlockPlugin, authorBlocks, authorsInText, findBlock, blockStyle, 
 import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
+import { isLatexPath, latexFolders, openLatex } from "./latexio.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
@@ -457,7 +458,7 @@ export class App {
     // Documents double-clicked in the Finder that started prose: asked for first, so the first opens
     // straight away, with no blank document made and typeset before it (a window opened for
     // something of its own asks after, as before)
-    const own = ["open", "import", "job", "compare", "sample", "new"].some((k) => params.get(k));
+    const own = ["open", "import", "latex", "job", "compare", "sample", "new"].some((k) => params.get(k));
     let launched = [];
     if (this.info.windows && !own) { try { launched = await call("launch_documents"); } catch { launched = []; } }
     if (params.get("open")) {
@@ -465,6 +466,9 @@ export class App {
     } else if (params.get("import")) {
       await this.newDocument(true);
       await this.importWord(params.get("import"));
+    } else if (params.get("latex")) {   // (a LaTeX manuscript opened in a window of its own: latexio.js)
+      await this.newDocument(true);
+      await openLatex(this, params.get("latex"));
     } else if (params.get("job")) {   // (a document made for this window: the Response to Reviewers)
       await this.newDocument(true);
       let job = null;
@@ -1062,6 +1066,7 @@ export class App {
     if (!starting && this.startingUp) await Promise.race([this.startingUp, new Promise((r) => setTimeout(r, 30000))]);
     for (const p of paths) {
       if (/\.docx$/i.test(p)) await this.importWord(p);
+      else if (isLatexPath(p)) await openLatex(this, p);
       else await this.openPath(p);
     }
   }
@@ -1102,6 +1107,7 @@ export class App {
       if (!path) return;
     }
     if (/\.docx$/i.test(path)) return this.importWord(path);
+    if (isLatexPath(path)) return openLatex(this, path);   // (a .tex or an Overleaf zip: latexio.js)
     if (await this.elsewhere(path, "open")) return;
     if (!(await this.confirmDiscard())) return;
     const launch = this.launchClock;
@@ -5011,16 +5017,18 @@ export class App {
   // if this one is blank, else in windows of their own), figures placed where they were dropped
   async dropFiles(paths) {
     document.body.classList.remove("dropping");
-    const docs = paths.filter((p) => /\.docx$/i.test(p) || !!splitExt(p, this.info.docExts)[1]);   // (.pwf, an older .prose, Word)
+    const docs = paths.filter((p) => /\.docx$/i.test(p) || isLatexPath(p) || !!splitExt(p, this.info.docExts)[1]);   // (.pwf, an older .prose, Word, LaTeX)
     const figs = paths.filter((p) => /\.(pdf|svg|png|jpe?g|tiff?|gif|webp|bmp|heic|heif|mff|mosaic|figasm)$/i.test(p));   // (a mosaic document too: mosaicfigs.js)
-    const other = paths.filter((p) => !docs.includes(p) && !figs.includes(p));
+    const latex = await latexFolders(paths.filter((p) => !docs.includes(p) && !figs.includes(p)));   // (a LaTeX project's folder: latexio.js)
+    const other = paths.filter((p) => !docs.includes(p) && !figs.includes(p) && !latex.includes(p));
     if (figs.length) {
       const at = this.dragAt && this.view.posAtCoords({ left: this.dragAt.x, top: this.dragAt.y });
       if (at) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(at.pos))));
       for (const p of figs) await this.insertPicture(p);
     }
     if (docs.length) await this.openFromSystem(docs);
-    if (other.length) this.flash(`prose opens Word and prose documents, and places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP and HEIC pictures and mosaic documents: ${other.map((p) => baseName(p)).join(", ")} left alone`
+    for (const p of latex) await openLatex(this, p);
+    if (other.length) this.flash(`prose opens Word, LaTeX and prose documents, and places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP and HEIC pictures and mosaic documents: ${other.map((p) => baseName(p)).join(", ")} left alone`
       + (other.some((p) => /\.e?ps$/i.test(p)) ? " (save an EPS as a PDF or SVG first)" : ""), 9000);
   }
 
