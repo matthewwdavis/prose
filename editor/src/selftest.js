@@ -7838,7 +7838,7 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, items, issue: issue && issue.text, hint: hint && hint.textContent.slice(0, 200), a: { original: a.original, sourceSig: a.sourceSig, pageId: a.pageId, asset: a.asset, was: before.asset } });
   });
 
-  await check("The ribbon: compact by default (names beside the icons, two rows), no tab taller than Home's two rows, Review fitting the window, Accept All behind Accept's arrow; View ▸ Compact Ribbon off gives the full ribbon, no tab taller than Home; hidden buttons stay hidden; the dropdowns show their choices", async () => {
+  await check("The ribbon: compact by default (names beside the icons, two rows), no tab taller than Home's two rows, Review and References fitting the window, Accept All behind Accept's arrow, Published Versions behind Check References'; View ▸ Compact Ribbon off gives the full ribbon, no tab taller than Home; hidden buttons stay hidden; the dropdowns show their choices", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     await app.newDocument(true);
@@ -7858,6 +7858,11 @@ export async function runSelfTest(app) {
       hidden: !label("Update Line Numbers") || label("Update Line Numbers").offsetParent === null,
       more: !!document.querySelector(".ribbon-body .ribbon-more .ribbon-split-arrow") && !label("Accept All"),
     };
+    // (References: Published Versions behind Check References' arrow, its own button in the full ribbon)
+    const arrowOf = (text) => label(text)?.closest(".ribbon-more")?.querySelector(".ribbon-split-arrow");
+    app.ribbon.select("references");
+    r.published = !label("Published Versions") && !!arrowOf("Check References")?.title.includes("Published Versions");
+    app.ribbon.select("review");
     const markup = [...document.querySelectorAll(".ribbon-body select")].find((s) => s.title.startsWith("What changes look like"));
     r.filled = !!markup && markup.options.length === 4 && markup.options[0].textContent === "All Markup" && markup.value === (app.prefs.view.markup || "all");
     // The full ribbon: big buttons, a dropdown beside its button; no tab taller than Home
@@ -7868,6 +7873,8 @@ export async function runSelfTest(app) {
     // a few of the full ribbon's labels take a third line there and Review and View come out taller)
     r.full = !body().classList.contains("compact") && !!document.querySelector(".ribbon-body .ribbon-btn.large")
       && (!IS_MAC || Object.values(full).every((h) => h <= full.home + 6));
+    app.ribbon.select("references");
+    r.publishedFull = !!label("Published Versions") && !arrowOf("Check References");
     await app.toggleRibbonCompact();
     r.backOn = app.prefs.ribbonCompact !== false && body().classList.contains("compact");
     app.prefs.ribbonCompact = was;

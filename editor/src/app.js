@@ -7754,8 +7754,11 @@ export class App {
           R("Link Paperpile", "citation", "linkPaperpile", { title: "Turn Paperpile's citations from Google Docs into prose citations" }),
           R("Sync Libraries", "sources", "syncLibraries", { title: "Copy papers between Zotero and Paperpile so each has them all (nothing is removed)" })] },
         { name: "Papers", items: [R("Add by DOI", "doi", "addByDoi", { title: "A paper by its DOI, PMID or PMCID: cited at the cursor, and added to Zotero too" }),
-          R("Check References", "refcheck", "checkReferences", { title: "The papers cited: retracted ones, preprints since published, missing DOIs, the same paper twice" }),
-          R("Published Versions", "refcheck", "publishedVersions", { title: "The preprints this document cites that your archive libraries know have been published, with Replace" })] },
+          // (Published Versions: behind Check References' arrow in the compact ribbon, where its column made
+          // the tab wider than the window; its own button in the full one)
+          R("Check References", "refcheck", "checkReferences", { title: "The papers cited: retracted ones, preprints since published, missing DOIs, the same paper twice",
+            more: [{ label: "Published Versions", run: () => this.run("publishedVersions") }] }),
+          R("Published Versions", "refcheck", "publishedVersions", { compactHidden: true, title: "The preprints this document cites that your archive libraries know have been published, with Replace" })] },
         { name: "Citation", items: [R("Edit Citation", "editCite", "editCitationSel", { title: "Change the selected citation's references (or double-click it)", enabled: (s) => s.selection.node?.type === N.citation }),
           R("Go to Reference", "goToRef", "goToReference", { title: "The selected citation's entry in the reference list (click again for its next reference)", enabled: (s) => s.selection.node?.type === N.citation })] },
         { name: "Captions", items: [R("Cross-reference", "xref", "insertXref")] },
