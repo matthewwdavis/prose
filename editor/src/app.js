@@ -80,6 +80,7 @@ import { IS_MAC, keyLabel, SHOW_IN, FILES_APP } from "./keys.js";
 import { installTips } from "../../prose/_labapp/web/tips.js";   // (labapp's, shared with mosaic)
 import { makeZoomBox } from "../../prose/_labapp/web/zoombox.js";   // (the zoom percentage to type into: labapp's, shared with mosaic)
 import { historyPanel, historySettings } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
+import { themeGallery, themeInUse, svg as themeSvg } from "../../prose/_labapp/web/themes.js";   // (the theme gallery: labapp's, shared with mosaic and archive)
 import { abbrevPlugin, abbrevKey, undoAbbrev, definitions as abbrevDefinitions, expansions as abbrevExpansions, expansionMap,
   abbreviationList, undefinedAbbreviations, takeInDefinitions, definitionsIn, typedDefinitions } from "./abbrev.js";
 import { AbbrevPane, offerTyped, offerFollows, takeInTyped } from "./abbrevpane.js";
@@ -190,6 +191,8 @@ const confirmBox = (title, text, yes = "OK") => openDialog({ title, body: `<p>${
 // shades made from them (app.css's --accent tokens)
 export const ACCENTS = { blue: ["Blue", 221, 64], graphite: ["Graphite", 220, 9], green: ["Green", 148, 48], purple: ["Purple", 266, 48],
   red: ["Red", 356, 60], orange: ["Orange", 26, 80], teal: ["Teal", 182, 60] };
+// The themes' groups, as the gallery and the View tab's list name them (prose/themes.py GROUP_TITLES)
+export const THEME_GROUPS = { prose: "prose", RStudio: "RStudio favourites", Crops: "Crops", Science: "Science" };
 export function accentVars(key, dark) {
   const [, h, s] = ACCENTS[key] || ACCENTS.blue;
   const c = (l, a = 1, sat = s) => (a === 1 ? `hsl(${h} ${sat}% ${l}%)` : `hsl(${h} ${sat}% ${l}% / ${a})`);
@@ -1004,8 +1007,10 @@ export class App {
       docInfo: () => this.documentInfo(), toggleSubmission: () => this.toggleSubmission(), journal: () => this.switchJournal(),
       findJournal: () => findJournal(this).then((k) => k && this.changeJournal(k)),
       citationSources: () => this.citationSources(), preferences: () => this.citationSources(),
+      themeSettings: () => this.citationSources({ focus: "theme" }),
     };
     if (name.startsWith("open:")) return this.openPath(name.slice(5));
+    if (name.startsWith("theme_")) return this.setTheme({ theme: name.slice(6) });   // (View ▸ Theme: a theme by its id)
     const fn = actions[name];
     if (fn) return fn();
     console.warn("unknown command", name);
@@ -5461,28 +5466,69 @@ export class App {
     return true;
   }
 
-  // Light, Dark or the system's (View ▸ Appearance), the page dark too unless kept white, and the
-  // accent colour (View ▸ Accent Colour); the window's own parts follow (macOS)
+  // The theme (View ▸ Theme, Settings ▸ Theme: the suite's 22, prose/themes.py), or Match the
+  // System's day and night themes. Its colours are written into the page by the server as it loads,
+  // and asked for again here when the theme (or its day or night theme) changes. prose's own Light
+  // and Dark take View ▸ Accent Colour's shades, and Dark makes the page dark too unless kept white;
+  // every other theme brings its own accent and keeps the page white paper. The window's own parts
+  // follow (macOS)
+  themeNow() {
+    let systemDark = false;
+    try { systemDark = matchMedia("(prefers-color-scheme: dark)").matches; } catch { systemDark = false; }
+    const list = this.info?.themes || [], pref = this.prefs?.theme || "system";
+    const id = themeInUse(this.prefs, systemDark);
+    const fallback = pref === "system" && systemDark ? "dark" : "light";
+    return list.find((t) => t.id === id) || list.find((t) => t.id === fallback)
+      || { id: fallback, name: fallback === "dark" ? "Dark" : "Light", dark: fallback === "dark", own: true };
+  }
+
+  ownTheme() { const t = this.themeNow(); return t.id === "light" || t.id === "dark"; }
+
   applyTheme() {
     const pref = this.prefs.theme || "system";
-    let dark = pref === "dark";
-    if (pref === "system") { try { dark = matchMedia("(prefers-color-scheme: dark)").matches; } catch { dark = false; } }
+    const t = this.themeNow(), dark = !!t.dark, own = t.id === "light" || t.id === "dark";
     const root = document.documentElement;
     root.dataset.theme = dark ? "dark" : "light";
-    root.dataset.page = dark && !this.prefs.pageWhite ? "dark" : "white";
+    root.dataset.uiTheme = t.id;
+    root.dataset.page = t.id === "dark" && !this.prefs.pageWhite ? "dark" : "white";
+    // (the accent: View ▸ Accent Colour's in prose's own Light and Dark; the theme's own elsewhere)
     const accent = this.prefs.accent || "blue";
-    for (const [k, v] of Object.entries(accentVars(accent, dark))) root.style.setProperty(k, v);
-    // (comments' and Find's colours, light, dark and on a white page in the dark: markcolours.js)
+    for (const [k, v] of Object.entries(accentVars(accent, dark))) {
+      if (own) root.style.setProperty(k, v);
+      else root.style.removeProperty(k);
+    }
+    // (comments' and Find's colours, light, dark and on the white page: markcolours.js)
     if (!this.markStyle) this.markStyle = document.head.appendChild(document.createElement("style"));
     const marks = markCSS(this.prefs.commentColour, this.prefs.findColour);
     if (this.markStyle.textContent !== marks) this.markStyle.textContent = marks;
-    // (a white page in the dark: the light accent on it)
+    // (a white page in prose's Dark: the light accent on it)
     if (this.el.page) for (const [k, v] of Object.entries(accentVars(accent, false))) {
-      if (dark && this.prefs.pageWhite) this.el.page.style.setProperty(k, v);
+      if (t.id === "dark" && this.prefs.pageWhite) this.el.page.style.setProperty(k, v);
       else this.el.page.style.removeProperty(k);
     }
-    if (this.appearanceSent !== pref) { this.appearanceSent = pref; call("set_appearance", pref).catch(() => {}); }
-    this.glassReady = (this.glass ||= new Glass(this)).apply();   // (the window's glass, and the title bar in the theme's colour: glass.js)
+    // (the theme's colours: as the server wrote them, or asked for now that the theme changed)
+    const key = [pref, this.prefs.theme_day || "light", this.prefs.theme_night || "dark"];
+    let ready = Promise.resolve();
+    if (key.join("|") !== this.themeKey) {
+      const first = this.themeKey === undefined, style = document.getElementById("theme-vars");
+      this.themeKey = key.join("|");
+      if (!first || (style && !style.textContent)) {
+        ready = call("theme_css", ...key).then((css) => {
+          if (key.join("|") !== this.themeKey) return;
+          const el = document.getElementById("theme-vars") || document.head.appendChild(Object.assign(document.createElement("style"), { id: "theme-vars" }));
+          el.textContent = css;
+        }).catch(() => {});
+      }
+    }
+    this.themeReady = ready;
+    // (the Mac's title bar, menus and scroll bars: the system's own when a light day theme and a
+    // dark night theme follow it, else the theme's light or dark)
+    const byId = Object.fromEntries((this.info?.themes || []).map((x) => [x.id, x]));
+    const follows = pref === "system" && byId[key[1]]?.dark === false && byId[key[2]]?.dark !== false;
+    const look = follows ? "system" : dark ? "dark" : "light";
+    if (this.appearanceSent !== look) { this.appearanceSent = look; call("set_appearance", look).catch(() => {}); }
+    // (the window's glass, and the title bar in the theme's colour: glass.js, once the colours are in)
+    this.glassReady = ready.then(() => (this.glass ||= new Glass(this)).apply());
   }
 
   async setTheme(changes) {
@@ -5491,6 +5537,7 @@ export class App {
     await this.glassReady;
     this.refreshUI();
     this.buildMenus?.();
+    if (this.themeGalleryBox?.isConnected) this.themeGalleryBox.refresh();   // (Settings' gallery, open while the menu chose)
   }
 
   // View ▸ Comment Colour and Search Colour (markcolours.js): said so if both are now the same
@@ -6946,11 +6993,12 @@ export class App {
     return true;
   }
 
-  async citationSources() {
+  async citationSources(opts = {}) {
     const status = await call("citations_status").catch(() => ({ zotero: "unknown", paperpile: "", bib_files: [] }));
     const body = document.createElement("div");
     body.className = "sources";
     body.innerHTML = `<label class="field">Your name (on comments and tracked changes)<input class="name" value="${esc(this.prefs.user_name || "")}"></label>
+      <h3 class="theme-head">Theme</h3><div class="theme-slot"></div>
       ${this.archive.settingsHTML(this.prefs, status.archive)}
       <h3>Zotero</h3><p>${status.zotero === "connected" ? "Connected: prose searches your Zotero library while Zotero is open." : `Not connected (${esc(status.zotero)}). Use Zotero 7 or later, and turn on Zotero ▸ Settings ▸ Advanced ▸ “Allow other applications on this computer to communicate with Zotero”.`}</p>
       <h3>Paperpile</h3><p>In Paperpile, open Workflows and Integrations, set up a BibTeX export as a private web link, and paste the link here. A BibTeX file on GitHub works too: paste the file's page or its Raw link (the repository has to be public). prose checks for new references every minute.</p>
@@ -7000,7 +7048,14 @@ export class App {
     // changed, as the libraries above are)
     const historyBox = historySettings(document, { call: (action, p) => call("history", action, p), appName: "prose", confirm: confirmBox, message });
     body.querySelector(".history-slot").appendChild(historyBox.el);
-    const ok = await openDialog({ title: "Settings", body, width: 560, buttons: [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] });
+    // (Settings ▸ Theme: labapp's gallery, web/themes.js, shared with mosaic and archive; a theme
+    // chosen applies at once, as View ▸ Theme does)
+    body.querySelector(".theme-slot").appendChild(this.themeGallery());
+    const onOpen = opts.focus === "theme" ? () => {
+      body.querySelector(".theme-head")?.scrollIntoView({ block: "start" });
+      body.querySelector('.theme-tile[aria-checked="true"]')?.focus();
+    } : undefined;
+    const ok = await openDialog({ title: "Settings", body, width: 560, onOpen, buttons: [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] });
     await this.historyChanged();   // (switched on or off there: the File menu follows)
     if (!ok) { this.updates.view = null; return; }
     const before = this.prefs;
@@ -7766,11 +7821,14 @@ export class App {
           R("100%", "zoom100", "zoomReset"), R("Page Width", "zoomWidth", "zoomPageWidth", { title: "The page's width filling the window" }),
           R("Whole Page", "zoomPage", "zoomWholePage", { title: "One whole page in the window" })] },
         { name: "Appearance", rows: [
-          [{ type: "select", title: "Light, dark, or as the system is set", width: "150px", options: () => [["system", "Use System Setting"], ["light", "Light"], ["dark", "Dark"]],
+          [{ type: "select", title: "The theme: the window's colours (the page stays white paper). Match the System uses a day theme and a night theme (Settings ▸ Theme)", width: "150px",
+            options: () => [{ value: "system", label: "Match the System" }, ...(this.info?.themes || []).map((t) => ({ value: t.id, label: t.name, group: THEME_GROUPS[t.group] || t.group }))],
             value: () => this.prefs.theme || "system", change: (v) => this.setTheme({ theme: v }) }],
-          [{ type: "select", title: "The accent colour", width: "150px", options: () => Object.entries(ACCENTS).map(([k, [name]]) => [k, `${name} accent`]),
+          [{ type: "select", title: "The accent colour, in prose's Light and Dark", width: "150px", options: () => Object.entries(ACCENTS).map(([k, [name]]) => [k, `${name} accent`]),
+            enabled: () => this.ownTheme(), disabledTitle: () => `The accent colour is for prose's Light and Dark: ${this.themeNow().name} has its own`,
             value: () => this.prefs.accent || "blue", change: (v) => this.setTheme({ accent: v }) }],
-          [R("White Page", "page", "togglePageWhite", { title: "In the dark, keep the page white, as printed", active: () => !!this.prefs.pageWhite })],
+          [R("White Page", "page", "togglePageWhite", { title: "In prose's Dark, keep the page white, as printed (in every other theme it is white)",
+            active: () => !!this.prefs.pageWhite || this.themeNow().id !== "dark", enabled: () => this.ownTheme() })],
           [{ type: "select", title: "Liquid Glass: how much of what's behind the window shows through the ribbon, panes and status bar (the page stays solid)", width: "150px",
             options: () => GLASS_LEVELS.map(([k, name]) => [k, k === "off" ? "Glass off" : `${name} glass`]), value: () => glassLevel(this.prefs.glass), change: (v) => this.setTheme({ glass: v }) }]] },
         { name: "Highlights", rows: [
@@ -7879,11 +7937,9 @@ export class App {
         { title: "Comments", action: "toggleComments", check: !!v.comments }, { title: "References Pane", action: "refsPane", check: !!this.refPane && this.refPane.visible },
         { title: "Citations While Writing", items: [{ title: "As the Journal Prints Them", action: "citeViewJournal", check: this.prefs.citeView !== "author-year" },
           { title: "Author–Year", action: "citeViewAuthorYear", check: this.prefs.citeView === "author-year" }] },
-        { title: "Appearance", items: [{ title: "Light", action: "themeLight", check: this.prefs.theme === "light" }, { title: "Dark", action: "themeDark", check: this.prefs.theme === "dark" },
-          { title: "Use System Setting", action: "themeSystem", check: (this.prefs.theme || "system") === "system" }, "-",
-          { title: "Keep the Page White", action: "togglePageWhite", check: !!this.prefs.pageWhite }] },
+        { title: "Theme", items: this.themeMenu() },
         { title: "Glass", items: GLASS_LEVELS.map(([k, name]) => ({ title: name, action: `glass_${k}`, check: glassLevel(this.prefs.glass) === k })) },
-        { title: "Accent Colour", items: Object.entries(ACCENTS).map(([k, [name]]) => ({ title: name, action: `accent_${k}`, check: (this.prefs.accent || "blue") === k })) },
+        { title: "Accent Colour", items: this.accentMenu() },
         { title: "Comment Colour", items: Object.entries(MARK_COLOURS).map(([k, c]) => ({ title: c.name, action: `commentColour_${k}`, check: markKey(this.prefs.commentColour, COMMENT_DEFAULT) === k })) },
         { title: "Search Colour", items: Object.entries(MARK_COLOURS).map(([k, c]) => ({ title: c.name, action: `findColour_${k}`, check: markKey(this.prefs.findColour, FIND_DEFAULT) === k })) },
         { title: "Mini Toolbar", action: "toggleMiniToolbar", check: this.prefs.miniToolbar !== false },
@@ -7964,6 +8020,60 @@ export class App {
     ];
   }
 
+  // Settings ▸ Theme: a picture of each theme (the ribbon with its button, the navigation pane, the
+  // area round the page in the theme's colours; the white page with its text, and a comment box,
+  // over them), Match the System first with its day and night themes
+  themeGallery() {
+    const preview = (c, x = 0, w = 72) => [
+      themeSvg("rect", { x, width: w, height: 44, fill: c.desk }),
+      themeSvg("rect", { x, width: w, height: 10, fill: c.chrome }),
+      themeSvg("rect", { x: x + 3, y: 3, width: Math.min(9, w - 6), height: 4, rx: 1, fill: c.accent }),
+      themeSvg("rect", { x: x + 15, y: 4, width: Math.min(12, w - 18), height: 2, fill: c.ink_2 }),
+      themeSvg("rect", { x, y: 10, width: Math.min(13, w), height: 34, fill: c.chrome }),
+      themeSvg("rect", { x: x + 2, y: 14, width: Math.min(8, w - 2), height: 2, fill: c.ink }),
+      themeSvg("rect", { x: x + 2, y: 19, width: Math.min(6, w - 2), height: 2, fill: c.ink_2 }),
+      themeSvg("rect", { x: x + 2, y: 24, width: Math.min(8, w - 2), height: 2, fill: c.ink_2 }),
+    ];
+    const page = (c) => [themeSvg("rect", { x: 19, y: 14, width: 31, height: 30, fill: c.paper || "#ffffff" }),
+      ...[18, 22, 26, 30, 34].map((y, i) => themeSvg("rect", { x: 23, y, width: i === 4 ? 14 : 23, height: 1.6, fill: c.paper_ink || "#1d1d22" })),
+      themeSvg("rect", { x: 53, y: 16, width: 16, height: 11, rx: 1.5, fill: c.surface, stroke: c.line_color, "stroke-width": 0.6 }),
+      themeSvg("rect", { x: 53, y: 16, width: 1.6, height: 11, fill: c.accent }),
+      themeSvg("rect", { x: 56, y: 19, width: 10, height: 1.5, fill: c.ink }),
+      themeSvg("rect", { x: 56, y: 22.5, width: 7, height: 1.5, fill: c.ink_2 })];
+    const box = themeGallery({
+      themes: this.info?.themes || [], groups: THEME_GROUPS,
+      prefs: () => this.prefs, save: (changes) => this.setTheme(changes),
+      preview, overlay: page,
+      hint: "Themes colour the window: the ribbon, panes, menus, dialogs and comment boxes. The page stays white paper, as printed (in prose's Dark it can be dark too: View ▸ Theme ▸ Keep the Page White). View ▸ Accent Colour is for prose's Light and Dark; every other theme has its own accent.",
+    });
+    this.themeGalleryBox = box;
+    return box;
+  }
+
+  // View ▸ Theme: Match the System (its day and night themes: Settings ▸ Theme), then every theme by
+  // group; Keep the Page White (prose's Dark: every other theme's page is white)
+  themeMenu() {
+    const cur = this.prefs.theme || "system", now = this.themeNow();
+    const out = [{ title: "Match the System", action: "themeSystem", check: cur === "system" }];
+    let group = null;
+    for (const t of this.info?.themes || []) {
+      if (t.group !== group) { out.push("-"); group = t.group; }
+      out.push({ title: t.name, action: `theme_${t.id}`, check: cur === t.id });
+    }
+    const own = now.id === "light" || now.id === "dark";
+    out.push("-", { title: "Keep the Page White", action: "togglePageWhite", check: !!this.prefs.pageWhite || !own, enabled: own });
+    if (!own) out.push({ title: `The page is always white in ${now.name}`, enabled: false });
+    out.push("-", { title: "Theme Settings…", action: "themeSettings" });
+    return out;
+  }
+
+  // View ▸ Accent Colour: prose's Light and Dark; another theme has its own (greyed, saying so)
+  accentMenu() {
+    const own = this.ownTheme(), cur = this.prefs.accent || "blue";
+    const list = Object.entries(ACCENTS).map(([k, [name]]) => ({ title: name, action: `accent_${k}`, check: cur === k, ...(own ? {} : { enabled: false }) }));
+    return own ? list : [{ title: `For Light and Dark: ${this.themeNow().name} has its own`, enabled: false }, "-", ...list];
+  }
+
   // The menus: the Mac's own menu bar; on Windows and Linux, the same menus in a bar in the window
   buildMenus() {
     if (!(this.info && this.info.html_menus)) { call("build_menus", this.menuSpec()).catch(() => {}); return; }
@@ -8010,7 +8120,9 @@ export class App {
       toggleComments: !!v.comments, toggleSubmission: !!this.settings.submission, toggleNumbering: this.numberedHeadings(), toggleJustify: !this.settings.raggedRight, toggleHyphenate: !!this.settings.hyphenate, toggleFigrefs: this.prefs.figrefs !== false, toggleHouseStyle: this.prefs.houseStyle !== false, toggleOrdinals: this.prefs.ordinals !== false, abbreviations: !!this.abbrevPane && this.abbrevPane.visible, toggleItalics: this.prefs.italicAuto !== false, trackToggle: isSuggestChangesEnabled(this.view.state),
       toggleMiniToolbar: this.prefs.miniToolbar !== false, toggleRibbonAuto: this.prefs.ribbonAuto !== false, toggleRibbonCompact: this.prefs.ribbonCompact !== false,
       refsPane: !!this.refPane && this.refPane.visible,
-      themeLight: this.prefs.theme === "light", themeDark: this.prefs.theme === "dark", themeSystem: (this.prefs.theme || "system") === "system", togglePageWhite: !!this.prefs.pageWhite,
+      themeLight: this.prefs.theme === "light", themeDark: this.prefs.theme === "dark", themeSystem: (this.prefs.theme || "system") === "system",
+      togglePageWhite: !!this.prefs.pageWhite || !this.ownTheme(),
+      ...Object.fromEntries((this.info?.themes || []).map((t) => [`theme_${t.id}`, (this.prefs.theme || "system") === t.id])),
       ...Object.fromEntries(Object.keys(ACCENTS).map((k) => [`accent_${k}`, (this.prefs.accent || "blue") === k])),
       ...Object.fromEntries(GLASS_LEVELS.map(([k]) => [`glass_${k}`, glassLevel(this.prefs.glass) === k])),
       ...Object.fromEntries(Object.keys(MARK_COLOURS).map((k) => [`commentColour_${k}`, markKey(this.prefs.commentColour, COMMENT_DEFAULT) === k])),

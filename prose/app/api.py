@@ -16,6 +16,7 @@ import uuid
 
 from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
 from .. import history as doc_history
+from .. import themes
 from .. import pictures as picture_files
 from ..citations import Citations
 from .api_archive import ArchiveApi
@@ -50,6 +51,18 @@ def _view_moved(view: dict, saved: dict) -> dict:
         view["pagesHidden"] = True
         view["draftMoved"] = True
     return view
+def _theme_moved(prefs: dict) -> dict:
+    """The theme as saved before the suite's themes came, carried over: prose's Light, Dark and Use
+    System Setting are the themes "light" and "dark" and Match the system (by day Light, at night
+    Dark, unless chosen otherwise); a theme no longer known is Match the system (themes.py setting)."""
+    if "theme" in prefs:
+        prefs["theme"] = themes.setting(prefs["theme"])
+    for key, default in (("theme_day", "light"), ("theme_night", "dark")):
+        if key in prefs and prefs[key] not in themes.BY_ID:
+            prefs[key] = default
+    return prefs
+
+
 # The open and save boxes' file types: any prose document opens (.pwf, an older .prose); a new
 # one, and Save As, is saved as .pwf (constants.py has the one list)
 OPEN_PATTERN = ";".join(f"*{ext}" for ext in DOC_EXTS)
@@ -256,6 +269,7 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         return {"version": __version__, "app": APP_NAME, "docExt": DOC_EXT, "docExts": list(DOC_EXTS), "mosaicExts": list(MOSAIC_EXTS), "journals": journals.refresh_user(),   # (your own journals read again: one added in mosaic since)
                 "placeholders": journals.placeholders(),
                 "fonts": fonts.available(), "fontFallbacks": fonts.FALLBACKS, "sizes": fonts.SIZES, "prefs": self.prefs_get(), "platform": sys.platform,
+                "themes": themes.catalog(),   # (View ▸ Theme and Settings' gallery: themes.py)
                 # (the system's double-click time, seconds: a click on a cross-reference waits that long
                 # before following it, so a double-click can still open its dialog)
                 "doubleClick": double_click_time(),
@@ -278,6 +292,7 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
                 _view_moved(prefs["view"], saved_view)
             except (OSError, ValueError):
                 pass
+            _theme_moved(prefs)
             self._prefs = prefs
         return self._prefs
 
@@ -1406,8 +1421,14 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
     def math_to_tex(self, kind: str, items: list) -> list:
         return mathpaste.omml_to_tex(items) if kind == "omml" else mathpaste.mathml_to_tex(items)
 
-    # The appearance (View ▸ Appearance): the window's own parts follow it on macOS (title bar,
-    # menus, scroll bars); on Windows and Linux the window frame follows the system's
+    # The theme's colours (View ▸ Theme, Settings: themes.py), for the page's <style id="theme-vars">:
+    # written in by the server as the window loads, and asked for again when the theme changes
+    def theme_css(self, theme: str | None = None, day: str | None = None, night: str | None = None) -> str:
+        p = self.prefs_get()
+        return themes.css(theme or p.get("theme", "system"), day or p.get("theme_day", "light"), night or p.get("theme_night", "dark"))
+
+    # The appearance (the theme's light or dark): the window's own parts follow it on macOS (title
+    # bar, menus, scroll bars); on Windows and Linux the window frame follows the system's
     def set_appearance(self, mode: str) -> bool:
         """"dark", "light" or "system"."""
         if sys.platform != "darwin":

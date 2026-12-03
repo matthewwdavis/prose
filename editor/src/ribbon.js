@@ -382,6 +382,13 @@ export class Ribbon {
       if (b.select) {
         if (b.shown) b.el.hidden = !b.shown(state);
         if (document.activeElement !== b.el) this.fillSelect(b.el, b.select, state);
+        // (a list that doesn't apply now: greyed, its tip saying why, e.g. the accent in a theme with its own)
+        if (b.select.enabled) {
+          const on = !!b.select.enabled(state);
+          b.el.disabled = !on;
+          const why = on ? b.select.title || "" : (typeof b.select.disabledTitle === "function" ? b.select.disabledTitle(state) : b.select.disabledTitle) || b.select.title || "";
+          if (b.el.title !== why) { b.el.title = why; tip(b.el, why, ""); }
+        }
         continue;
       }
       if (b.color) { b.el.querySelector(".color-bar").style.background = b.color.bar(); continue; }

@@ -10,6 +10,7 @@ below.
 - [The math fonts](#the-math-fonts) (in `prose/ui/mathlive/fonts`)
 - [Citation styles](#citation-styles) (in `prose/templates/csl`)
 - [The journals' templates](#the-journals-templates) (in `prose/templates`)
+- [Interface themes after code-editor themes](#interface-themes-after-code-editor-themes) (in `prose/themes.py`)
 - [Downloaded when asked](#downloaded-when-asked) (not part of prose)
 - [Software prose uses](#software-prose-uses) (installed separately)
 
@@ -91,6 +92,23 @@ that computer (`prose/templatefiles.py`; see "Downloaded when asked"). Molecular
 style is Cell Press's with prose's own changes: prose holds only those changes
 (`molecular_plant.edits.json`) and makes the style on the computer from the file fetched there.
 The in-house bioRxiv template's logo belongs to bioRxiv (Cold Spring Harbor Laboratory).
+
+## Interface themes after code-editor themes
+
+Twelve of the interface themes (`prose/themes.py`, from the suite's shared list in
+`prose/_labapp/themes.py`, "RStudio favourites") take their colours, and their names, from
+code-editor themes of the same names, as RStudio ships them. Only colour values were taken,
+applied to prose's own interface; no theme files are included. Thanks to their authors:
+
+- **Textmate** and **Dawn:** themes of the TextMate editor
+- **Tomorrow** and **Tomorrow Night:** Chris Kempson
+- **Solarized Light** and **Solarized Dark:** Ethan Schoonover
+- **Xcode:** Apple's Xcode editor
+- **Monokai:** Wimer Hazenberg
+- **Dracula:** Zeno Rocha and the Dracula Theme contributors
+- **Cobalt:** Jacob Rus
+- **Material:** Mattia Astorino
+- **Twilight:** Michael Sheets
 
 ## Downloaded when asked
 

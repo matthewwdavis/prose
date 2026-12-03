@@ -189,7 +189,7 @@ takes it away. Settings ▸ Buttons turns the callouts off (the buttons' plain t
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Published Versions (cited preprints since published, from archive), Cross-reference, Abbreviations (the pane), List of Abbreviations |
 | Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Compare, Side by Side, Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
-| View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (Light, Dark or the system's; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
+| View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (the theme, 22 of them or Match the System; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
 | Picture | (while a figure is selected) Crop, To the Drawing, Whole Page, Replace Picture, Choose Page, Alt Text, Move Up, Move Down, Keep Here, Relabel |
 | Table | (while the cursor is in a table) Insert Above/Below/Left/Right, Delete Row/Column/Table, Merge Cells, Split Cell, Header Row, Note; for a table linked to a file, Update Now and Unlink |
 | Equation | (while an equation is selected) Edit, Inline or Numbered, fractions and other structures, Greek letters and symbols |
@@ -1089,11 +1089,25 @@ Track Changes on doesn't flip tabs.
     it), from the manuscript as it stands while its window is open, else as last saved. In the
     response, Review ▸ Changes Shown numbers from the copy with the changes shown instead, and Update
     Line Numbers works them out again; double-click a reference to see its passage.
-- **Appearance** (View ▸ Appearance): Light, Dark, or Use System Setting (it follows the computer as
-  it switches). In Dark the page goes dark too; View ▸ Keep the Page White keeps it
-  white. Figures stay on white either way, and the typeset pages stay white, as printed. View ▸
-  Accent Colour picks the app's colour (blue, graphite, green, purple, red, orange or teal). On a Mac
-  the title bar and menus follow.
+- **Theme** (View ▸ Theme, the View tab's Appearance, or Settings ▸ Theme): the colours of the
+  window, its ribbon, side panes, menus, dialogs, Settings, comment boxes and the area round the
+  pages. There are 22, in four groups: prose's own (Light, Dark and High contrast), RStudio
+  favourites (twelve, light and dark), Crops (Pistachio, Walnut, Alfalfa) and Science (Lab notebook,
+  Blueprint, Chalkboard, Terminal). Settings ▸ Theme shows each as a small picture of the window;
+  click one to use it straight away. Every theme keeps its text easy to read.
+  - **The page stays white.** In every theme the page you type on is white paper with the text in
+    its printed colours, and the typeset pages stay white too, so what you see is what prints. Only
+    prose's Dark can make the page dark as well (as it always has); View ▸ Theme ▸ Keep the Page
+    White keeps it white there.
+  - **Match the System** (the first choice) switches with the computer between a day theme and a
+    night theme: Light and Dark unless you choose others under By day and At night in Settings ▸
+    Theme.
+  - **Accent Colour** (View ▸ Accent Colour) picks the colour of buttons, the selection and the
+    active tab (blue, graphite, green, purple, red, orange or teal) in Light and Dark. Every other
+    theme brings its own, so the menu is greyed there and says so.
+  - If you had chosen Light, Dark or Use System Setting before themes came, prose carries it over
+    (Use System Setting is Match the System, with Light by day and Dark at night). On a Mac the title
+    bar and menus follow the theme.
 - **Glass** (View ▸ Glass; the View tab's Appearance): the ribbon, the side panes, the status bar
   and the title bar are see-through, like frosted glass, so whatever is behind the window shows
   through them, blurred, as in the Mac's own apps. The page you type on and the typeset pages stay

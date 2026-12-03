@@ -23,7 +23,7 @@ from .constants import CACHE_DIR, SETTINGS_DIR
 
 APP = "prose"
 LIBRARIES = ("pywebview", "typst", "pypdfium2", "pikepdf", "pillow", "pyobjc-core", "pythonnet", "PyGObject", "PyQt6", "qtpy")
-SAFE_TEXT = ("last_journal", "citeView", "theme", "accent", "appearance", "dialect")   # (settings whose words are choices, not yours)
+SAFE_TEXT = ("last_journal", "citeView", "theme", "theme_day", "theme_night", "accent", "appearance", "dialect")   # (settings whose words are choices, not yours)
 
 
 def _tools() -> dict:

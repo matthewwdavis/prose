@@ -9,23 +9,21 @@
    readable over anything behind the window (tests/test_glass.py holds them to 4.5:1 against the
    worst the glass shows: _labapp/glass.py WORST). */
 
-:root { --glass-a: 100%; --glass-pop-a: 100%; --glass-shade: 100%; }
-:root[data-glass="subtle"] { --glass-a: 85%; --glass-pop-a: 92%; }
-:root[data-glass="standard"] { --glass-a: 60%; --glass-pop-a: 88%; }
-:root[data-glass="clear"] { --glass-a: 35%; --glass-pop-a: 84%; }
-:root[data-theme="dark"][data-glass="subtle"] { --glass-a: 88%; --glass-pop-a: 92%; }
-:root[data-theme="dark"][data-glass="standard"] { --glass-a: 72%; --glass-pop-a: 88%; }
-:root[data-theme="dark"][data-glass="clear"] { --glass-a: 58%; --glass-pop-a: 84%; }
-/* (Dark: the chrome's colours a shade darker on glass, as the Mac's dark glass is) */
-:root[data-theme="dark"] { --glass-shade: 70%; }
+/* (each theme's amounts come with its colours, in <style id="theme-vars">: prose/themes.py
+   glass_amounts, its words readable over anything; the numbers here are Light's, as a fallback) */
+:root { --glass-a: 100%; --glass-pop-a: 100%; }
+:root[data-glass="subtle"] { --glass-a: var(--glass-subtle, 85%); --glass-pop-a: var(--glass-pop-subtle, 92%); }
+:root[data-glass="standard"] { --glass-a: var(--glass-standard, 60%); --glass-pop-a: var(--glass-pop-standard, 88%); }
+:root[data-glass="clear"] { --glass-a: var(--glass-clear, 35%); --glass-pop-a: var(--glass-pop-clear, 84%); }
+/* (a dark theme's chrome is a shade darker on glass, as the Mac's dark glass is: --glass-shade, 70%) */
 /* (Increase Contrast: nearly solid) */
 :root[data-glass-contrast="more"]:not([data-glass="off"]) { --glass-a: 94%; --glass-pop-a: 96%; }
 @media (prefers-contrast: more) { :root[data-glass]:not([data-glass="off"]) { --glass-a: 94%; --glass-pop-a: 96%; } }
 
 /* The theme's own solid colours, taken at the root, for the see-through ones below */
 :root[data-glass]:not([data-glass="off"]) {
-  --glass-chrome: color-mix(in srgb, var(--chrome) var(--glass-shade), #000); --glass-chrome-2: color-mix(in srgb, var(--chrome-2) var(--glass-shade), #000);
-  --glass-surface: color-mix(in srgb, var(--surface) var(--glass-shade), #000); --glass-surface-2: color-mix(in srgb, var(--surface-2) var(--glass-shade), #000);
+  --glass-chrome: color-mix(in srgb, var(--chrome) var(--glass-shade, 100%), #000); --glass-chrome-2: color-mix(in srgb, var(--chrome-2) var(--glass-shade, 100%), #000);
+  --glass-surface: color-mix(in srgb, var(--surface) var(--glass-shade, 100%), #000); --glass-surface-2: color-mix(in srgb, var(--surface-2) var(--glass-shade, 100%), #000);
   --glass-menu: var(--menu); --glass-pop: var(--surface); --glass-pop-chrome: var(--chrome);
   --glass-ink: var(--ink); --glass-ink-2: var(--ink-2); --glass-ink-3: var(--ink-3);
 }

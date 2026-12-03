@@ -59,65 +59,13 @@
   color-scheme: light;
   --code-bg: #f3f3f6;
 }
-/* Dark (View ▸ Appearance; app.js sets data-theme, resolving "Use System Setting", and the accent) */
-:root[data-theme="dark"] {
-  --chrome: #2b2b30;
-  --chrome-2: #36363c;
-  --line-color: #45454d;
-  --line-soft: #34343a;
-  --ink: #e6e6ea;
-  --ink-2: #a6a6b0;
-  --ink-3: #8c8f99;
-  --ink-faint: rgba(220, 220, 230, .45);
-  --accent: #6e9cff;
-  --accent-soft: #263552;
-  --accent-line: #3f5a8e;
-  --accent-ink: #a9c4ff;
-  --accent-strong: #4f86f7;
-  --accent-veil: rgba(110, 156, 255, .22);
-  --accent-faint: rgba(110, 156, 255, .1);
-  --accent-half: rgba(110, 156, 255, .6);
-  --desk: #19191c;
-  --preview-desk: #141416;
-  --surface: #242428;
-  --surface-2: #202024;
-  --hover: #2f3038;
-  --menu: #2a2a2f;
-  --menu-border: rgba(255, 255, 255, .14);
-  --overlay-hover: rgba(255, 255, 255, .08);
-  --preview-num-bg: rgba(30, 30, 34, .8);
-  --on-accent: #fff;
-  --print: #fff;
-  --figure-bg: #fff;
-  --page: #1e1e21;
-  --rule-strong: #d6d6dc;
-  --rule-soft: #45454d;
-  --link: #8fb3ff;
-  --comment: rgba(255, 214, 80, .28);
-  --comment-active: rgba(255, 200, 40, .5);
-  --comment-line: #c9a227;
-  --find: rgba(96, 205, 110, .26);
-  --find-current: rgba(80, 200, 100, .52);
-  --find-line: #57b863;
-  --ins: #6aa5ff;
-  --del: #ff6b5e;
-  --bad: #ff7a6e;
-  --bad-soft: #3b2522;
-  --warn: #e3ac4c;
-  --warn-soft: #3a3020;
-  --warn-line: #b8862a;
-  --good: #6fcf8a;
-  --good-soft: #1f3326;
-  --good-strong: #3fae65;
-  --gr-spelling: #ff6b6b;
-  --gr-grammar: #6aa5ff;
-  --gr-style: #e3ac4c;
-  --sheet-shadow: 0 1px 3px rgba(0, 0, 0, .6), 0 0 0 .5px rgba(255, 255, 255, .07);
-  color-scheme: dark;
-  --code-bg: #2a2a30;
-}
-/* Dark with the page kept white (View ▸ Keep the Page White): the page in the light colours */
-:root[data-theme="dark"][data-page="white"] .ProseMirror {
+/* These are prose's Light theme's colours. The theme chosen in View ▸ Theme or Settings (prose/themes.py:
+   Light, Dark and the suite's other 20) is written into the page's <style id="theme-vars"> and
+   overrides them; app.js sets data-theme (light or dark), data-ui-theme (its id), data-page and,
+   in prose's own Light and Dark, the accent (View ▸ Accent Colour) */
+/* The page as white paper, in its printed colours: in every theme but prose's own Dark with its dark
+   page (View ▸ Keep the Page White keeps Dark's page white too). (In Light these are its colours already) */
+:root[data-page="white"] .ProseMirror {
   --chrome: #f3f3f5;
   --chrome-2: #e9e9ec;
   --line-color: #d4d4d9;
@@ -166,6 +114,11 @@
   --code-bg: #f3f3f6;
 }
 * { box-sizing: border-box; }
+/* Settings ▸ Theme: the shared gallery (labapp's web/themes.js and themes.css) in prose's colours */
+.theme-chooser { --themes-text: var(--ink); --themes-muted: var(--ink-2); --themes-line: var(--line-color); --themes-hover: var(--hover);
+  --themes-sel: var(--accent); --themes-pressed: var(--accent-soft); margin-bottom: 6px; }
+.theme-chooser .theme-daynight .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink-2); }
+.theme-chooser .hint { font-size: 12px; color: var(--ink-2); margin: 8px 0 0; }
 html, body { margin: 0; height: 100%; background: var(--desk); color: var(--ink); font: 13px/1.35 var(--ui); }
 #app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); height: 100%; }
 button { font: inherit; color: inherit; }

@@ -48,22 +48,22 @@ test("every colour has a fill, a stronger shade and a line, for a light page and
   assert.ok(contrast(MARK_COLOURS.green.light.line, "#ffffff") >= 3);
 });
 
-test("the variables for a choice, light and dark; the style sheet sets them on the light page, the dark one and a white page in the dark", () => {
+test("the variables for a choice, light and dark; the style sheet sets them on a light theme, a dark one and the white page (every theme but prose's Dark with its dark page)", () => {
   assert.deepEqual(markVars("purple", "orange", false), { "--comment": "#ece3ff", "--comment-active": "#c8adff", "--comment-line": "#8657e8",
     "--find": "#ffe7cf", "--find-current": "#ffbc77", "--find-line": "#e8842a" });
   assert.equal(markVars(undefined, undefined, true)["--find"], MARK_COLOURS.green.dark.fill);
   const sheet = markCSS("pink", "teal");
   assert.match(sheet, /^:root \{ --comment: #ffe1ec;/);
   assert.match(sheet, /:root\[data-theme="dark"\] \{ --comment: rgba\(244, 114, 182, \.26\);/);
-  assert.match(sheet, /:root\[data-theme="dark"\]\[data-page="white"\] \.ProseMirror \{ --comment: #ffe1ec;[^}]*--find: #d2f4f0;/);
+  assert.match(sheet, /:root\[data-page="white"\] \.ProseMirror \{ --comment: #ffe1ec;[^}]*--find: #d2f4f0;/);
 });
 
 test("app.css's own colours (before the choice is put on) are the defaults: the page doesn't change colour when prose starts", () => {
   const block = (sel) => { const i = css.indexOf(`${sel} {\n`); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf("\n}", i)); };
   const has = (b, vars) => { for (const [k, v] of Object.entries(vars)) assert.ok(b.includes(`${k}: ${v};`), `${k}: ${v}`); };
   has(block(":root"), markVars(COMMENT_DEFAULT, FIND_DEFAULT, false));
-  has(block(':root[data-theme="dark"]'), markVars(COMMENT_DEFAULT, FIND_DEFAULT, true));
-  has(block(':root[data-theme="dark"][data-page="white"] .ProseMirror'), markVars(COMMENT_DEFAULT, FIND_DEFAULT, false));
+  // (a dark theme's, Dark's among them, come with its colours: prose/themes.py, tests/test_themes.py)
+  has(block(':root[data-page="white"] .ProseMirror'), markVars(COMMENT_DEFAULT, FIND_DEFAULT, false));
   // (each match outlined in its colour; the one Find is on more strongly)
   assert.match(css, /\.ProseMirror \.find-match \{[^}]*box-shadow: inset 0 0 0 1px var\(--find-line\)/);
   assert.match(css, /\.ProseMirror \.find-match\.find-current \{[^}]*background: var\(--find-current\)/);

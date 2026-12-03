@@ -17,13 +17,21 @@ UI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 
 class Handler(_shared.Handler):
     """The server itself (the token, the editor's files, the calls) is the shared library's
-    (_labapp/server.py); this adds what is prose's: figure previews and pictures of the pages."""
+    (_labapp/server.py); this adds what is prose's: figure previews, pictures of the pages, and the
+    theme's colours written into the page."""
     server_version = "prose"
     ui_dir = UI_DIR
     hidden = ("workspace",)
 
     def error_text(self, exc: Exception) -> str:
         return str(exc) or type(exc).__name__
+
+    def ui_body(self, path: str, body: bytes) -> bytes:
+        if path == os.path.join(UI_DIR, "index.html"):
+            # The chosen theme's colours, there from the first paint (no flash of another theme: themes.py)
+            body = body.replace(b'<style id="theme-vars"></style>',
+                                f'<style id="theme-vars">{self.server.api.theme_css()}</style>'.encode("utf-8"))
+        return body
 
     def ui_file(self, rel: str) -> str:
         if rel == "js/editor.js" and self.server.testing and os.path.isfile(os.path.join(UI_DIR, "js", "editor-selftest.js")):

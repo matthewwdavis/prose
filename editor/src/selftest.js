@@ -8937,6 +8937,79 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  await check("Themes: each of the suite's themes colours the window as its catalogue says, with the ribbon's and status bar's text readable (4.5:1), and keeps the page white paper with dark text (prose's Dark alone darkens it); View ▸ Accent Colour and Keep the Page White are for Light and Dark only, greyed with the reason elsewhere; Match the system takes the day or night theme; the Settings gallery lists every theme and choosing one applies it", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const root = document.documentElement, r = {}, bad = [];
+    const was = Object.fromEntries(["theme", "theme_day", "theme_night", "glass", "pageWhite", "accent"].map((k) => [k, app.prefs[k]]));
+    // (colours as numbers, WCAG contrast; a colour with alpha laid over the one behind it)
+    const num = (c) => { const m = String(c).match(/[\d.]+/g); return m ? [+m[0], +m[1], +m[2], m[3] === undefined ? 1 : +m[3]] : null; };
+    const hex = (h) => { const s = h.replace("#", ""); const f = s.length === 3 ? [...s].map((x) => x + x) : s.match(/../g); return [...f.slice(0, 3).map((x) => parseInt(x, 16)), 1]; };
+    const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+    const lumOf = (c) => { const [R, G, B] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+    const ratio = (f, b) => { const x = lumOf(over(f, b)), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const same = (a, b) => a && b && [0, 1, 2].every((i) => Math.abs(a[i] - b[i]) <= 1);
+    const bgOf = (el) => num(getComputedStyle(el).backgroundColor);
+    const page = () => bgOf(v.dom), pageInk = () => num(getComputedStyle(v.dom).color);
+    const themes = app.info?.themes || [];
+    r.count = themes.length === 22;
+    try {
+      // 1. Every theme, chosen in turn (glass off, so the chrome is its own colour)
+      for (const t of themes) {
+        await app.setTheme({ theme: t.id, glass: "off", pageWhite: false, accent: "green" });
+        const tab = app.el.ribbon.querySelector(".ribbon-tab.active");
+        const status = bgOf(app.el.status), own = t.id === "light" || t.id === "dark";
+        const menuNote = app.themeMenu().find((m) => m && m.title === "Keep the Page White");
+        const accents = app.accentMenu().filter((m) => m && /^accent_/.test(m.action || ""));
+        const why = [
+          root.dataset.uiTheme === t.id || "data-ui-theme",
+          root.dataset.theme === (t.dark ? "dark" : "light") || "data-theme",
+          same(status, hex(t.colors.chrome)) || `status bar ${getComputedStyle(app.el.status).backgroundColor} not ${t.colors.chrome}`,
+          ratio(num(getComputedStyle(app.el.status).color), status) >= 4.5 || "status text contrast",
+          !tab || ratio(num(getComputedStyle(tab).color), bgOf(tab)) >= 4.5 || "ribbon tab contrast",
+          t.id === "dark" ? page()[0] < 60 || "Dark's dark page" : same(page(), [255, 255, 255]) || `page ${getComputedStyle(v.dom).backgroundColor}`,
+          ratio(pageInk(), page()) >= 7 || "page text",
+          own === !!root.style.getPropertyValue("--accent") || "accent inline",
+          own === accents.every((m) => m.enabled !== false) || "accent menu",
+          own || accents.every((m) => m.enabled === false) && /has its own/.test(app.accentMenu()[0].title) || "accent menu greyed",
+          own === (menuNote?.enabled !== false) || "Keep the Page White",
+          own || app.themeMenu().some((m) => m && m.title === `The page is always white in ${t.name}`) || "page note",
+        ].filter((x) => x !== true);
+        if (why.length) bad.push(`${t.id}: ${why.join(", ")}`);
+      }
+      r.themes = !bad.length;
+      // 2. Keep the Page White in prose's Dark
+      await app.setTheme({ theme: "dark", pageWhite: true });
+      r.darkWhite = root.dataset.page === "white" && same(page(), [255, 255, 255]);
+      // 3. Match the system: the day theme or the night theme, by the system's mode
+      await app.setTheme({ theme: "system", theme_day: "pistachio", theme_night: "dracula", pageWhite: false });
+      const night = matchMedia("(prefers-color-scheme: dark)").matches;
+      const css = document.getElementById("theme-vars")?.textContent || "";
+      r.system = root.dataset.uiTheme === (night ? "dracula" : "pistachio") && /prefers-color-scheme: dark/.test(css)
+        && same(bgOf(app.el.status), hex(themes.find((t) => t.id === (night ? "dracula" : "pistachio")).colors.chrome));
+      r.systemMenu = app.themeMenu()[0].check === true;
+      // 4. The Settings gallery: Match the system and every theme, a tile chosen applies it
+      const p = app.citationSources({ focus: "theme" });
+      let dlg = null;
+      for (let i = 0; i < 80 && !(dlg = document.querySelector("dialog[open] .theme-chooser")?.closest("dialog")); i++) await wait(25);
+      const tiles = dlg ? [...dlg.querySelectorAll(".theme-tile")] : [];
+      r.gallery = tiles.length === themes.length + 1 && tiles[0].dataset.themeId === "system" && tiles[0].getAttribute("aria-checked") === "true";
+      tiles.find((b) => b.dataset.themeId === "solarized-light")?.click();
+      for (let i = 0; i < 80 && root.dataset.uiTheme !== "solarized-light"; i++) await wait(25);
+      await app.glassReady;
+      r.chosen = app.prefs.theme === "solarized-light" && root.dataset.uiTheme === "solarized-light"
+        && tiles.find((b) => b.dataset.themeId === "solarized-light").getAttribute("aria-checked") === "true"
+        && same(page(), [255, 255, 255]);
+      if (dlg) [...dlg.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Cancel")?.click();
+      await p;
+    } finally {
+      await app.setTheme({ theme: was.theme || "light", theme_day: was.theme_day || "light", theme_night: was.theme_night || "dark",
+        glass: was.glass || "off", pageWhite: !!was.pageWhite, accent: was.accent || "blue" });
+    }
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, bad });
+  });
+
   await check("View ▸ Glass: the ribbon, panes and status bar show the glass (the Mac's own behind the window, the title bar tinted to match), the page stays solid, menus are frosted; Subtle paints more of prose's colour than Standard, Clear the least; Off is solid; Reduce Transparency turns it off and Increase Contrast makes it nearly solid", async () => {
     const r = {};
     const alpha = (el) => { const c = rgba(getComputedStyle(el).backgroundColor); return c ? c[3] : 1; };
