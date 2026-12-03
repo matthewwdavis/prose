@@ -53,6 +53,8 @@ class AppSpec:
                                                 # (a Mac's CFBundleURLTypes, Windows' URL Protocol, Linux's x-scheme-handler)
     icon_assets: str = ""                       # a Mac's Assets.car holding the icon named <name> (tools/make_mac_icon.py):
                                                 # macOS 26 and later draw it in the system's appearance, light or dark
+    mime_type: str = ""                         # its documents' Linux file type, when application/x-<name> is taken
+                                                # (application/x-archive is the system's AR archive: .a, .ar)
 
     @property
     def extensions(self) -> list:
@@ -66,7 +68,7 @@ class AppSpec:
 
     @property
     def mime(self) -> str:
-        return f"application/x-{self.name}"
+        return self.mime_type or f"application/x-{self.name}"
 
 
 # macOS ------------------------------------------------------------------------------------------

@@ -25,7 +25,7 @@ import urllib.parse
 from . import format as fmt
 from . import ids as idmod
 from . import lookup
-from .lookup import Http, LookupFailed
+from .lookup import Http, LookupFailed, Refused, Unreachable
 from .match import arxiv_id, first_family
 
 RETRACTION_WATCH = "https://gitlab.com/crossref/retraction-watch-data/-/raw/main/retraction_watch.csv"
@@ -135,13 +135,17 @@ def is_preprint(csl: dict) -> bool:
 
 def published_version(http: Http, csl: dict) -> dict | None:
     """A preprint's published paper: {"doi", "journal", "date"}, or None. bioRxiv's API for bioRxiv
-    and medRxiv; arXiv's own record for arXiv; Crossref's "is-preprint-of" for the rest."""
+    and medRxiv; arXiv's own record for arXiv; Crossref's "is-preprint-of" for the rest. A service
+    that can't be reached (lookup.Unreachable) or asked to be left alone (lookup.Refused) raises, so
+    the caller doesn't take "not asked" for "not published"."""
     doi = idmod.norm_doi(csl.get("DOI"))
     aid = arxiv_id(csl)
     if doi.startswith("10.1101/"):
         for server in ("biorxiv", "medrxiv"):
             try:
                 got = http.get("biorxiv", f"{lookup.BIORXIV}/pubs/{server}/{doi}").json()
+            except (Unreachable, Refused):
+                raise
             except (LookupFailed, ValueError):
                 continue
             for rec in got.get("collection") or []:
@@ -152,6 +156,8 @@ def published_version(http: Http, csl: dict) -> dict | None:
     if aid:
         try:
             pub = lookup.arxiv_published_doi(lookup.arxiv_entry(http, aid))
+        except (Unreachable, Refused):
+            raise
         except LookupFailed:
             return None
         return {"doi": pub, "journal": "", "date": ""} if pub and not pub.startswith("10.48550/") else None
@@ -159,6 +165,8 @@ def published_version(http: Http, csl: dict) -> dict | None:
         return None
     try:
         msg = lookup.crossref_work(http, doi)
+    except (Unreachable, Refused):
+        raise
     except LookupFailed:
         return None
     for rel in (msg.get("relation") or {}).get("is-preprint-of") or []:
@@ -167,27 +175,46 @@ def published_version(http: Http, csl: dict) -> dict | None:
     return None
 
 
-def find_doi(http: Http, csl: dict) -> dict | None:
-    """A DOI for a reference that has none, by its title (Crossref): {"doi", "title", "score"} when a
-    record's title is the same but for small differences (0.93), its year within one and its first
-    author the same (when both say)."""
+def find_doi(http: Http, csl: dict, skip=(), record: bool = False) -> dict | None:
+    """A DOI for a reference that has none, by its title (Crossref): {"doi", "title", "score",
+    "strict"} when a record's title is the same but for small differences (0.93), its year within
+    one and its first author the same (when both say), and the same kind of work: a preprint's
+    record for a preprint, a journal's (or a book's, a meeting's) for a journal article (a preprint
+    and its published paper often share title, authors and year; one's DOI never goes on the
+    other). "strict" is True when both say: the year and
+    the first author's family name are on the reference and on the record and agree, so the DOI may
+    be put in without asking; otherwise it is only to be offered. skip: DOIs not to offer (one the
+    person said was not this paper). record: the record itself too ("record", CSL-JSON), to fill in
+    what the reference lacks without asking Crossref again. Only the title and the first author's
+    family name are sent. Unreachable or Refused raise, as for published_version."""
     title = lookup._strip_tags(csl.get("title") or "")
     if len(title) < 12:
         return None
     try:
         hits = lookup.search_title(http, title, family=first_family(csl))
+    except (Unreachable, Refused):
+        raise
     except LookupFailed:
         return None
     year, fam = fmt.year_of(csl), first_family(csl)
+    skip = {idmod.norm_doi(d) for d in skip or ()}
+    pre = is_preprint(csl)
+    published = not pre and (csl.get("type") or "article-journal") != "article"   # ("article": either, unsaid)
     for score, rec in hits:
-        if score < 0.93 or not rec.get("DOI"):
+        if score < 0.93 or not rec.get("DOI") or idmod.norm_doi(rec["DOI"]) in skip:
             continue
-        ry = fmt.year_of(rec)
+        if (pre and not is_preprint(rec)) or (published and is_preprint(rec)):
+            continue
+        ry, rfam = fmt.year_of(rec), first_family(rec)
         if year and ry and abs(year - ry) > 1:
             continue
-        if fam and first_family(rec) and first_family(rec) != fam:
+        if fam and rfam and rfam != fam:
             continue
-        return {"doi": rec["DOI"], "title": rec.get("title", ""), "score": score}
+        out = {"doi": rec["DOI"], "title": rec.get("title", ""), "score": score,
+               "strict": bool(year and ry and fam and rfam)}
+        if record:
+            out["record"] = rec
+        return out
     return None
 
 
@@ -210,7 +237,8 @@ def check(http: Http | None, csl: dict, retractions: Retractions | None = None, 
           work: dict | None = None) -> list[dict]:
     """A reference's issues, in order: retracted / concern, published (a preprint's published paper),
     doi (one found for a reference without), incomplete. http None (or online False): only what
-    needs no network (the kept retraction list, missing details)."""
+    needs no network (the kept retraction list, missing details). lookup.Unreachable or Refused
+    raise: nothing was learned."""
     issues: list[dict] = []
     doi = idmod.norm_doi(csl.get("DOI"))
     rec = retractions.get(doi) if (retractions is not None and doi) else None

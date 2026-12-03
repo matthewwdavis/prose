@@ -1,5 +1,5 @@
 """Finding a paper's PDF where it is published open access, and only by routes lawful for anyone
-(the build plan's section 8):
+(never a shadow library, a guessed address behind a paywall or a way round a login):
 
   arxiv       arXiv's own PDF of an arXiv paper
   biorxiv     bioRxiv's / medRxiv's own PDF of a preprint there

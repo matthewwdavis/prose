@@ -10,7 +10,7 @@ messages as they are.
     reply = applink.send("archive", {"action": "show", "library": "...", "id": "r..."})   # None: not running
     applink.release(srv)
 
-Links to a reference (the build plan's section 4.5): archive://ref/<library id>/<reference id>,
+Links to a reference: archive://ref/<library id>/<reference id>,
 registered with the system as archive's (packaging.AppSpec.url_schemes), so a link in a document,
 an email or a web page opens archive at that reference.
 

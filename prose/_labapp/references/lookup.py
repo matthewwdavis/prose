@@ -15,7 +15,7 @@ Services, each sent only the identifier being looked up (or, for a title, the ti
   Open Library ISBNs Crossref doesn't know (books)
   the page     a web address that names no identifier: its citation_* / Dublin Core tags
 
-Polite use (the build plan's section 8): one request at a time to each service, a gap between
+Polite use: one request at a time to each service, a gap between
 requests each service asks for (arXiv three seconds), an honest User-Agent naming the app and no
 personal details, no retries; a service that refuses (401, 403, 429) is left alone for a while.
 
@@ -72,6 +72,11 @@ class LookupFailed(Exception):
 
 class Refused(LookupFailed):
     """A service said no (401, 403, 429): not asked again for a while."""
+
+
+class Unreachable(LookupFailed):
+    """The service couldn't be reached (no connection, a time-out): nothing was learned, so a check
+    that got this isn't counted as done."""
 
 
 class Answer:
@@ -185,7 +190,7 @@ class Http:
         except urllib.error.HTTPError as exc:
             return Answer(exc.code, b"", dict(exc.headers.items()) if exc.headers else {}, url)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            raise LookupFailed(f"Couldn't reach {urllib.parse.urlparse(url).netloc}: {getattr(exc, 'reason', exc)}") from exc
+            raise Unreachable(f"Couldn't reach {urllib.parse.urlparse(url).netloc}: {getattr(exc, 'reason', exc)}") from exc
 
 
 # CSL from each service's records -------------------------------------------------------------------

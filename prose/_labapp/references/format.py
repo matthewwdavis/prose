@@ -1,5 +1,5 @@
-"""The library format (archive's build plan, section 3; fixed): what each file in a library holds,
-how it is written, and checks that a file is as it should be.
+"""The library format: what each file in a library holds, how it is written, and checks that a
+file is as it should be. It is fixed: every device and both apps (archive, prose) read these files.
 
 A library is a folder that is also a git repository. Every file is UTF-8 JSON written with sorted
 keys, two-space indent and a final newline (dumps), so two devices write the same bytes for the

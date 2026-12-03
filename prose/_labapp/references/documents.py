@@ -1,4 +1,4 @@
-"""References inside documents (the build plan's section 4.7: documents passed between people). A
+"""References inside documents (documents passed between people: a co-author's copy comes back). A
 document (prose's references.json) carries a copy of every reference it cites, as CSL JSON whose "id"
 is the key it is cited by. A copy made from an archive reference also carries where it came from:
 

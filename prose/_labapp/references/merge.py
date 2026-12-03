@@ -1,5 +1,5 @@
 """Three-way merge of library files, by field, against the version both sides started from (the
-build plan's section 3, "Merging"). Two devices changing different references never meet here
+last synced one). Two devices changing different references never meet here
 (different files); for the same file:
 
 - lists that are sets (folders, labels, aliases): additions from both sides, removals honoured;

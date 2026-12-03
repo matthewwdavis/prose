@@ -618,7 +618,7 @@ class Library:
 
     def attach_known(self, ref_id: str, sha256: str, size: int, name: str, **fields) -> dict:
         """A file attached by its SHA-256 and size alone, its bytes not on this device: one a browser
-        extension sent straight to the library's online copy (inbox/, the build plan's 4.4). Its LFS
+        extension sent straight to the library's online copy (inbox/, archive not running). Its LFS
         pointer is written (the bytes come when it is first opened, as for any file synced from
         another device); the same file isn't attached to a reference twice."""
         if not fmt.SHA_RE.match(str(sha256 or "")):

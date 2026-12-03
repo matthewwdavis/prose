@@ -1,5 +1,5 @@
 """Is this paper in the library already? The one matcher both apps use: prose, opening a document a
-co-author sent back (the build plan's section 4.7: identity is not the key), archive's duplicates
+co-author sent back (matched by what the paper is, not by its key), archive's duplicates
 list, and the importers.
 
     ref, how = match.find(library, csl)      # how: "id" | "doi" | "pmid" | "pmcid" | "arxiv" | "title" | "close" | None
@@ -14,7 +14,8 @@ In this order:
   close  nearly the same title (difflib ratio >= 0.93, the same numbers in it), the year within
          one, the same first author's family name: shown to the person for confirmation, never taken on its own
 Two different DOIs are never the same paper by title (a preprint and its article: reference health
-links those). References in the Trash aren't matched.
+links those). References in the Trash aren't matched. A preprint folded into its published paper
+(preprints.py) is found as that paper, by its old id, DOI or arXiv id.
 """
 from __future__ import annotations
 
@@ -77,6 +78,17 @@ class Matcher:
             fam, year = first_family(csl), fmt.year_of(csl)
             self.by["title"].setdefault((t, year, fam), ref)
             self.by_author_year.setdefault((fam, year), []).append((t, re.findall(r"\d+", t), ref))
+        # (a preprint folded into this paper (preprints.py): its old id and identifiers find the paper,
+        # so a document citing it, or the preprint added again, finds what it became)
+        for p in (ref.get("related") or {}).get("preprints") or []:
+            if not isinstance(p, dict):
+                continue
+            if p.get("id"):
+                self.by["id"].setdefault(p["id"], ref)
+            pc = p.get("csl") or {}
+            for k, v in (("doi", norm_doi(pc.get("DOI"))), ("arxiv", arxiv_id(pc))):
+                if v:
+                    self.by[k].setdefault(v, ref)
 
     def find(self, csl: dict, exclude: str | None = None) -> tuple[dict | None, str | None]:
         csl = csl or {}

@@ -3,8 +3,8 @@ before archive (its aliases), so manuscripts written earlier keep resolving.
 
 A new reference's key is FamilyYear-xx, as Paperpile writes keys. It is given once and then stays
 (the person may change it; the old key becomes an alias: store.change). The rule is deterministic,
-so the same paper gets the same key in every archive library on every device (the build plan's
-section 4.7: documents passed between co-authors keep resolving):
+so the same paper gets the same key in every archive library on every device (a document passed
+between co-authors keeps resolving):
 
   Family  the first author's family name (else the first editor's; an organisation's first word),
           accents taken off (NFKD, ASCII), only the letters A-Z a-z kept, the first letter made a
