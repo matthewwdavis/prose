@@ -3351,6 +3351,124 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, keys: citations(), note: note?.textContent });
   });
 
+  await check("archive: preprints since published: opening a document lists its cited preprints now published (folded, linked, found by archive) with ticks; a folded one keeps its own details; Replace swaps their citations as one Undo (folding in the library first), as tracked changes with Track Changes on; Not Now is remembered, and References ▸ Published Versions… still lists them", async () => {
+    const s = await call("selftest_archive_preprints");
+    const cites = () => { const k = []; v.state.doc.descendants((n) => { if (n.type === N.citation) k.push(n.attrs.keys.join("+")); return true; }); return k; };
+    const waitFor = async (f, n = 200) => { let x = null; for (let i = 0; i < n && !(x = f()); i++) await wait(25); return x; };
+    app.dirty = false;
+    await app.openPath(s.doc);
+    // 1. The notice: three preprints, each with its journal and year, ticked
+    let box = await waitFor(() => document.querySelector(".archive-published"));
+    const listed = !!box && /3 preprints you cite have been published/.test(box.textContent) && box.querySelectorAll(".ap-list input:checked").length === 3
+      && /Genetics \(2025\)/.test(box.textContent) && /Plant Cell \(2024\)/.test(box.textContent) && /The Plant Journal \(2025\)/.test(box.textContent);
+    // 2. Before: the folded preprint's own details in the reference list (not the paper's)
+    await waitFor(() => app.refPane.entries.length === 3);
+    const flat = (e) => e.html.replace(/\s+/g, " ");   // (pandoc's HTML wraps its lines)
+    const before = app.refPane.entries.some((e) => flat(e).includes(s.titles.a));
+    // 3. Replace the folded and the linked ones (the found one unticked): every citation swapped, one Undo
+    for (const i of box.querySelectorAll(".ap-list input")) i.checked = i.dataset.key !== s.d;
+    box.querySelector(".ap-replace").click();
+    await waitFor(() => !cites().some((k) => k.includes(s.a)));
+    const swapped = JSON.stringify(cites()) === JSON.stringify([s.p, `${s.c}+${s.p}`, s.d]);
+    let refs = await call("selftest_archive_refs", s.library);
+    const folded = refs.some((r) => r.key === s.c && r.folded.includes(s.b)) && !refs.some((r) => r.key === s.b);
+    await waitFor(() => app.refPane.entries.some((e) => flat(e).includes(s.titles.p) && !flat(e).includes("(preprint)")));
+    const after = app.refPane.entries.length === 3 && !app.refPane.entries.some((e) => flat(e).includes(s.titles.a));
+    undo(v.state, v.dispatch);
+    const undone = JSON.stringify(cites()) === JSON.stringify([s.a, `${s.b}+${s.a}`, s.d]);
+    // 4. With Track Changes on: References ▸ Published Versions…, the found one: its paper added in archive, the citation a tracked change
+    app.run("trackToggle");
+    const dp = app.archive.publishedDialog();
+    const dlg = await waitFor(() => document.querySelector("dialog[open] .ap-list")?.closest("dialog"));
+    const inDialog = !!dlg && dlg.querySelectorAll(".ap-list input").length === 3;
+    for (const i of dlg?.querySelectorAll(".ap-list input") || []) i.checked = i.dataset.key === s.d;
+    [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Replace")?.click();
+    await dp;
+    let ins = null, del = null;
+    v.state.doc.descendants((n) => { if (n.type === N.citation) { for (const m of n.marks) { if (m.type.name === "insertion") ins = n.attrs.keys; if (m.type.name === "deletion") del = n.attrs.keys; } } return true; });
+    refs = await call("selftest_archive_refs", s.library);
+    const e = refs.find((r) => r.doi === s.eDoi);
+    const tracked = !!e && JSON.stringify(ins) === JSON.stringify([e.key]) && JSON.stringify(del) === JSON.stringify([s.d]) && e.folded.includes(s.d);
+    app.run("acceptAll");
+    app.run("trackToggle");
+    // 5. Not Now: remembered for this document (opened again: no notice), still in Published Versions…
+    app.dirty = false;
+    await app.openPath(s.doc);
+    box = await waitFor(() => document.querySelector(".archive-published"));
+    box?.querySelector(".ap-later")?.click();
+    await wait(300);
+    app.dirty = false;
+    await app.openPath(s.doc);
+    await waitFor(() => (app.archive.published || []).length === 3);
+    await wait(400);
+    const quiet = !document.querySelector(".archive-published") && app.archive.published.every((p) => p.notNow);
+    const dp2 = app.archive.publishedDialog();
+    const dlg2 = await waitFor(() => document.querySelector("dialog[open] .ap-list")?.closest("dialog"));
+    const still = !!dlg2 && /not now/.test(dlg2.textContent) && dlg2.querySelectorAll(".ap-list input").length === 3;
+    [...(dlg2?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Cancel")?.click();
+    await dp2;
+    app.dirty = false;
+    const got = { listed, before, swapped, folded, after, undone, inDialog, tracked, quiet, still };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, cites: cites(), ins, del, box: box?.textContent });
+  });
+
+  await check("archive: citing a preprint whose published paper is known cites the paper, with a notice and Cite the Preprint Instead (Insert Citation lists the paper in its place, the preprint under it; a dropped or pasted key; a paper archive found is added first); the Settings switch off cites the preprint; archive's Cite the Preprint Instead swaps its citation", async () => {
+    const s = await call("selftest_archive_preprints");
+    const cites = () => { const k = []; v.state.doc.descendants((n) => { if (n.type === N.citation) k.push(n.attrs.keys.join("+")); return true; }); return k; };
+    const waitFor = async (f, n = 200) => { let x = null; for (let i = 0; i < n && !(x = f()); i++) await wait(25); return x; };
+    app.prefs = await call("prefs_set", { archive_cite_published: true });
+    app.archive.hideNotice();
+    app.archive.hidePublished();
+    app.dirty = false;
+    await app.newDocument(true);
+    // 1. Insert Citation: the linked preprint's paper listed in its place, the preprint under it
+    const p = app.insertCitation();
+    const dlg = await waitFor(() => document.querySelector("dialog[open] .cite-picker")?.closest("dialog"));
+    const input = dlg.querySelector("input");
+    input.value = "Ruiz somatic pistachio";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const row = await waitFor(() => [...dlg.querySelectorAll(".cite-row")].find((r) => r.dataset.key === s.c));
+    const under = !!row && row.nextElementSibling?.classList.contains("cite-preprint") && row.nextElementSibling.dataset.key === s.b
+      && /preprint/i.test(row.nextElementSibling.textContent) && ![...dlg.querySelectorAll(".cite-row")].some((r) => r.dataset.key === s.b && !r.classList.contains("cite-preprint"));
+    row?.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    await p;
+    let note = await waitFor(() => document.querySelector(".archive-notice"));
+    const said = JSON.stringify(cites()) === JSON.stringify([s.c]) && !!note && /Cited the published paper \(Plant Cell 2024\) in place of the preprint/.test(note.textContent);
+    [...(note?.querySelectorAll("button") || [])].find((b) => b.textContent === "Cite the Preprint Instead")?.click();
+    const instead = JSON.stringify(cites()) === JSON.stringify([s.b]) && app.references.some((r) => r.id === s.b && r.DOI && r.DOI.startsWith("10.1101/"));
+    // 2. A pasted key of a preprint archive found published: its paper added and linked in archive, then cited
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    app.archive.pasteCite(`[@${s.d}]`);
+    await waitFor(() => cites().length === 2);
+    let refs = await call("selftest_archive_refs", s.library);
+    const e = refs.find((r) => r.doi === s.eDoi);
+    note = await waitFor(() => document.querySelector(".archive-notice"));
+    const added = !!e && cites()[1] === e.key && refs.some((r) => r.key === s.d && r.publishedAs === e.id) && /added to your library/.test(note?.textContent || "");
+    // 3. The switch off (Settings ▸ Citation Sources): a dropped preprint key cited as it is
+    app.citationSources();
+    const sd = await waitFor(() => document.querySelector("dialog[open] .ar-cite-published")?.closest("dialog"));
+    const sw = sd?.querySelector(".ar-cite-published");
+    const shown = !!sw && sw.checked && /Cite the published paper when a preprint has one/.test(sw.parentElement.textContent);
+    if (sw) sw.checked = false;
+    [...(sd?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Save")?.click();
+    await waitFor(() => app.prefs.archive_cite_published === false);
+    await app.archive.dropCite([], [s.a], null, `[@${s.a}]`);
+    const off = cites()[2] === s.a && app.references.some((r) => r.id === s.a && r.title === s.titles.a);
+    app.prefs = await call("prefs_set", { archive_cite_published: true });
+    // 4. archive's Cite in prose, then its Cite the Preprint Instead ("replaces"): one citation, swapped
+    const paper = (await call("archive_entries_for", [s.c], [])).entries[0].csl;
+    const pre = (await call("archive_entries_for", [s.b], [])).entries[0].csl;
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    app.archiveCite([paper]);
+    const n = cites().length;
+    app.archiveCite([pre], [paper.id]);
+    const replaced = cites().length === n && cites()[n - 1] === s.b;
+    app.dirty = false;
+    const got = { under, said, instead, added, shown, off, replaced };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, cites: cites(), note: note?.textContent });
+  });
+
   await check("References ▸ Sync Zotero and Paperpile: with no Paperpile link it says so, and changes nothing", async () => {
     // (the self-test's settings have no Paperpile link, so this can't reach a real library)
     const p = app.syncLibraries();

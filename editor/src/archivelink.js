@@ -12,12 +12,24 @@
 // - archive's Cite in prose arrives as archiveCite(items); references dragged from archive's list
 //   (archive://ref/ links, or [@key] text) become a citation where they're dropped.
 //
-// The pure parts (archiveUrls, keysOfCitationText, freeKey, sameArchive, noticeText) are tested in
-// tests/archivelink.test.mjs without a browser.
+// - Preprints that have since been published (prose/archivelink.py's notes): on opening, a notice lists
+//   the cited preprints your libraries know a published paper of, ticked, with Replace and Not Now
+//   (remembered for the document and the preprint); References ▸ Published Versions… lists them any
+//   time. Replace swaps every citation of each ticked preprint for the paper (one Undo; tracked changes
+//   with Track Changes on). Citing anew (Insert Citation, a dropped or pasted citation) cites the
+//   published paper in the preprint's place, with a notice and Cite the Preprint Instead (Settings ▸
+//   Citation Sources: "Cite the published paper when a preprint has one"). archive's Cite in prose may
+//   say which citation it stands in for ("replaces": its own Cite the Preprint Instead): that one is
+//   swapped, not a second added.
+//
+// The pure parts (archiveUrls, keysOfCitationText, freeKey, sameArchive, noticeText, swapKeys,
+// publishedText, swappedText) are tested in tests/archivelink.test.mjs without a browser.
 
 import { call } from "./rpc.js";
 import { openDialog, message, ask, esc } from "./dialogs.js";
 import { schema } from "./schema.js";
+import { closeHistory, undo as historyUndo } from "prosemirror-history";
+import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -68,6 +80,51 @@ export function noticeText(r) {
   return "";
 }
 
+// A citation's keys with some swapped ({old: new}): each new key where its old one was, none twice
+export function swapKeys(keys, map) {
+  const out = [];
+  for (const k of keys || []) {
+    const n = Object.prototype.hasOwnProperty.call(map, k) ? map[k] : k;
+    for (const x of Array.isArray(n) ? n : [n]) if (x && !out.includes(x)) out.push(x);
+  }
+  return out;
+}
+
+// The notice's heading for the cited preprints now published
+export function publishedText(items) {
+  const n = (items || []).length;
+  if (!n) return "";
+  return n === 1 ? "A preprint you cite has been published" : `${n} preprints you cite have been published`;
+}
+
+// One line of that list: "Okafor 2023 (bioRxiv), published in Genetics (2025)"
+export function publishedLine(it) {
+  const where = it.journal ? `${it.journal}${it.year ? ` (${it.year})` : ""}` : it.year ? `${it.year}` : "a journal";
+  return `${it.label || it.key}${it.server ? ` (${it.server})` : ""}, published in ${where}`;
+}
+
+// What the notice says after a new citation was given the published paper in the preprint's place
+export function swappedText(swaps) {
+  const n = (swaps || []).length;
+  if (!n) return "";
+  if (n === 1) {
+    const p = swaps[0].paper || {};
+    const where = [p.journal, p.year].filter(Boolean).join(" ");
+    return `Cited the published paper${where ? ` (${where})` : ""} in place of the preprint${swaps[0].added ? ". It was added to your library, linked to its preprint" : ""}.`;
+  }
+  return `Cited the published papers of ${n} preprints in their place${swaps.some((s) => s.added) ? " (added to your library, linked to their preprints)" : ""}.`;
+}
+
+// The citation nodes citing all of these keys, the nearest to pos first
+function citationsWith(doc, keys, pos = 0) {
+  const out = [];
+  doc.descendants((n, at) => {
+    if (n.type === schema.nodes.citation && keys.every((k) => (n.attrs.keys || []).includes(k))) out.push({ node: n, pos: at });
+    return true;
+  });
+  return out.sort((a, b) => Math.abs(a.pos - pos) - Math.abs(b.pos - pos));
+}
+
 const STYLE = `
 .archive-notice { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 60; max-width: min(640px, 92vw);
   display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; font-size: 12.5px;
@@ -79,6 +136,17 @@ const STYLE = `
 #refpane .rp-archive.rp-warn { color: var(--warn, #a60); }
 #refpane .rp-archive button { font-size: 11px; }
 .archive-tie select { width: 100%; margin: 4px 0 10px; }
+.archive-published { position: fixed; right: 18px; bottom: 34px; z-index: 61; width: min(440px, 92vw); padding: 10px 12px; border-radius: 9px;
+  font-size: 12.5px; background: var(--menu, #fff); color: var(--ink, #222); border: 1px solid var(--menu-border, rgba(0,0,0,.15)); box-shadow: 0 6px 22px rgba(0,0,0,.18); }
+.archive-published .ap-head { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 6px; }
+.archive-published .ap-head span { flex: 1; }
+.archive-published .an-close { border: none; background: none; color: var(--ink-faint, #888); font-size: 15px; cursor: pointer; }
+.ap-list { list-style: none; margin: 0 0 8px; padding: 0; max-height: 40vh; overflow: auto; }
+.ap-list label { display: flex; gap: 7px; align-items: flex-start; padding: 3px 0; }
+.ap-list input { margin-top: 2px; }
+.ap-sub { color: var(--ink-2, #555); font-size: 11.5px; }
+.archive-published .ap-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.archive-published button { font-size: 12px; }
 `;
 
 export class ArchiveLink {
@@ -97,9 +165,25 @@ export class ArchiveLink {
 
   static empty() { return { libraries: 0, known: {}, differs: [], close: [], missing: [], added: [] }; }
 
-  // A document was opened (app.load with a file): its references beside your libraries
+  // A document was opened (app.load with a file): its references beside your libraries, then its
+  // cited preprints that have since been published
   async opened() {
+    this.published = [];
+    this.hidePublished();
+    const r = await this.openedRefs();
+    if (r && this.app.docId === this.openedDoc) await this.checkPublished(true);
+    return r;
+  }
+
+  // A new document (no file): nothing said of the one before
+  closed() {
+    this.published = [];
+    this.hidePublished();
+  }
+
+  async openedRefs() {
     const app = this.app, docId = app.docId;
+    this.openedDoc = docId;
     this.state = ArchiveLink.empty();
     this.hideNotice();
     if (!(app.references || []).length) return null;
@@ -181,7 +265,12 @@ export class ArchiveLink {
       out.push(`<div class="rp-archive rp-warn">Differs from your library (${esc(differs.fields.join(", "))}):
         <button data-arch="mine" data-key="${k}" title="This document takes your library's details (still cited as ${k})">Use Mine</button>
         <button data-arch="theirs" data-key="${k}" title="This document keeps its details; prose stops saying they differ">Use Theirs</button>
-        <button data-arch="update" data-key="${k}" title="Your library takes this document's details (its notes and PDFs stay)">Update My Library</button></div>`);
+        ${differs.preprint ? "" : `<button data-arch="update" data-key="${k}" title="Your library takes this document's details (its notes and PDFs stay)">Update My Library</button>`}</div>`);
+    }
+    const pub = (this.published || []).find((p) => p.key === key);
+    if (pub) {
+      out.push(`<div class="rp-archive">Published since: ${esc(pub.journal || "a journal")}${pub.year ? ` (${esc(pub.year)})` : ""}
+        <button data-arch="replace" data-key="${k}" title="Cite the published paper wherever this preprint is cited">Replace</button></div>`);
     }
     if (close) {
       out.push(`<div class="rp-archive rp-warn">May be “${esc(close.mine.title)}” (${esc(close.mine.authors)} ${esc(close.mine.year)}) in your library:
@@ -214,9 +303,10 @@ export class ArchiveLink {
         return done("");
       }
       if (act === "add") { await this.addMissing([key]); return done(""); }
+      if (act === "replace") { await this.replace([key]); return done(""); }
       const d = s.differs.find((x) => x.key === key), c = s.close.find((x) => x.key === key);
       if (act === "mine" && d) {
-        const got = await call("archive_use_mine", key, d.library, d.id);
+        const got = await call("archive_use_mine", key, d.library, d.id, d.preprint || null);
         if (got.error) return message("Couldn't use your library's details", got.error);
         const old = entry;
         app.references = app.references.map((r) => (r.id === key ? got.entry : r));
@@ -230,7 +320,7 @@ export class ArchiveLink {
         } }]);
       }
       if (act === "theirs" && d) {
-        await call("archive_keep_theirs", entry, d.library, d.id);
+        await call("archive_keep_theirs", entry, d.library, d.id, d.preprint || null);
         s.differs = s.differs.filter((x) => x !== d);
         return done(`“${key}” keeps this document's details`);
       }
@@ -283,16 +373,209 @@ export class ArchiveLink {
     if (!keys.length) return [];
     const node = schema.nodes.citation.create({ keys });
     const tr = pos == null ? view.state.tr.replaceSelectionWith(node, false) : view.state.tr.insert(pos, node);
+    const at = tr.mapping.map(pos == null ? view.state.selection.from : pos, -1);
     view.dispatch(tr.scrollIntoView());
     view.focus();
+    this.lastInsert = { keys, pos: at };
     return keys;
   }
 
-  // archive's Cite in prose: these references cited at the cursor
-  cite(items) {
-    const keys = this.insertAt(items || []);
-    if (keys.length) this.app.flash(`Cited ${keys.map((k) => `@${k}`).join("; ")} from archive`, 5000);
+  // archive's Cite in prose: these references cited at the cursor, as archive chose them (its own
+  // switch for preprints). replaces: the keys of the citation archive sent just before that this one
+  // stands in for (archive's Cite the Preprint Instead): that citation's keys swapped for these
+  cite(items, replaces = null) {
+    const app = this.app;
+    items = items || [];
+    if (replaces && replaces.length) {
+      const sent = this.lastSent || { incoming: [], keys: [], pos: 0 };
+      const mine = replaces.map((k) => { const i = sent.incoming.indexOf(k); return i >= 0 ? sent.keys[i] : k; });
+      const hit = citationsWith(app.view.state.doc, mine, sent.pos)[0];
+      if (hit) {
+        const keys = app.addReferences(ArchiveLink.items(items));
+        const map = Object.fromEntries(mine.map((k, i) => [k, i === 0 ? keys : []]));
+        const tr = app.view.state.tr.setNodeMarkup(hit.pos, null, { ...hit.node.attrs, keys: swapKeys(hit.node.attrs.keys, map) });
+        app.view.dispatch(closeHistory(tr));
+        this.lastSent = { incoming: items.map((it) => it.id), keys, pos: hit.pos };
+        app.markDirty?.();
+        app.flash(`Cited ${keys.map((k) => `@${k}`).join("; ")} from archive in place of ${mine.map((k) => `@${k}`).join("; ")}`, 6000);
+        return keys;
+      }
+    }
+    const keys = this.insertAt(items);
+    if (keys.length) {
+      this.lastSent = { incoming: items.map((it) => it.id), keys, pos: this.lastInsert ? this.lastInsert.pos : 0 };
+      app.flash(`Cited ${keys.map((k) => `@${k}`).join("; ")} from archive`, 5000);
+    }
     return keys;
+  }
+
+  // Citing anew: the picked references (picker items: {key, csl, ...}) with the citing rule applied
+  // (prose/archivelink.py, cite_rule): a preprint whose published paper is known becomes the paper.
+  // Items the picker listed as the paper in a preprint's place ("inPlaceOf") count as swapped too.
+  // exact: the items picked as the preprint on purpose (its row under the paper). {items, swaps}
+  async citeRule(items) {
+    const app = this.app;
+    items = items || [];
+    if (!items.length) return { items, swaps: [] };
+    const entries = items.map((it) => ({ ...(it.csl || {}), id: it.key || (it.csl || {}).id }));
+    const exact = items.map((it, i) => (it.exact || it.inPlaceOf ? i : -1)).filter((i) => i >= 0);
+    let got = null;
+    try { got = await call("archive_cite_rule", entries, exact, app.name); } catch (e) { console.warn("archive:", e.message); }
+    const out = items.slice(), swaps = [];
+    for (const sw of (got && got.swaps) || []) {
+      const e = got.entries[sw.index];
+      out[sw.index] = { key: e.id, csl: e, source: items[sw.index].source, archive: e._archive || null };
+      swaps.push({ ...sw, index: sw.index });
+    }
+    items.forEach((it, i) => {
+      if (!it.inPlaceOf) return;
+      const pre = (it.preprints || []).find((p) => p.key === it.inPlaceOf);
+      if (pre) swaps.push({ index: i, preprint: { key: pre.key, label: `${pre.authors || ""} ${pre.year || ""}`.trim(), entry: { ...pre.csl, id: pre.key } },
+        paper: { key: it.key, journal: it.journal || "", year: it.year || "" }, added: false });
+    });
+    for (const f of (got && got.failed) || []) app.flash(`Cited the preprint ${f.key}: ${f.error}`, 8000);
+    return { items: out, swaps };
+  }
+
+  // After a citation was put in with swaps (citeRule): the notice, with Cite the Preprint Instead.
+  // keys: the citation's keys as put in (in the items' order); pos: where it is
+  saidSwapped(swaps, keys, pos) {
+    if (!swaps || !swaps.length) return;
+    const pairs = swaps.map((s) => ({ paper: keys[s.index], preprint: s.preprint }));
+    this.notice(swappedText(swaps), [{ label: "Cite the Preprint Instead", run: () => this.preprintInstead(pairs, pos) }], 30000);
+  }
+
+  // Cite the Preprint Instead: in the citation just put in, the paper's key swapped back for the preprint's
+  preprintInstead(pairs, pos) {
+    const app = this.app;
+    const hit = citationsWith(app.view.state.doc, pairs.map((p) => p.paper), pos)[0];
+    if (!hit) { app.flash("That citation isn't in the document any more", 5000); return null; }
+    const keys = app.addReferences(pairs.map((p) => ({ key: p.preprint.key, csl: { ...p.preprint.entry, id: p.preprint.key } })));
+    const map = Object.fromEntries(pairs.map((p, i) => [p.paper, keys[i]]));
+    app.view.dispatch(closeHistory(app.view.state.tr.setNodeMarkup(hit.pos, null, { ...hit.node.attrs, keys: swapKeys(hit.node.attrs.keys, map) })));
+    app.markDirty?.();
+    app.flash(pairs.length === 1 ? "Cited the preprint instead" : "Cited the preprints instead", 5000);
+    return keys;
+  }
+
+  // Preprints since published -----------------------------------------------------------------------
+
+  // The document's cited preprints that have since been published (this.published); on opening, the
+  // notice lists those not put off with Not Now (Settings can turn the notice off)
+  async checkPublished(onOpen = false) {
+    const app = this.app, docId = app.docId;
+    let got;
+    try { got = await call("archive_published", app.citedReferences(app.view.state.doc), app.settings); } catch (e) { console.warn("archive:", e.message); return []; }
+    if (app.docId !== docId) return [];
+    this.published = got.items || [];
+    app.refPane?.render?.();
+    const now = this.published.filter((p) => !p.notNow);
+    if (onOpen && got.notice && now.length) this.showPublished(now);
+    return this.published;
+  }
+
+  listHTML(items) {
+    return `<ul class="ap-list">${items.map((it) => `<li><label><input type="checkbox" data-key="${esc(it.key)}" checked>
+      <span>${esc(publishedLine(it))}${it.notNow ? ' <span class="ap-sub">(not now)</span>' : ""}<div class="ap-sub">${esc(it.paperTitle || it.title || "")}</div></span></label></li>`).join("")}</ul>`;
+  }
+
+  static ticked(el) { return [...el.querySelectorAll(".ap-list input:checked")].map((i) => i.dataset.key); }
+
+  showPublished(items) {
+    if (typeof document === "undefined") return;
+    this.hidePublished();
+    const el = document.createElement("div");
+    el.className = "archive-published";
+    el.setAttribute("role", "status");
+    el.innerHTML = `<div class="ap-head"><span>${esc(publishedText(items))}</span><button type="button" class="an-close" title="Close" aria-label="Close">×</button></div>
+      ${this.listHTML(items)}
+      <div class="ap-buttons"><button type="button" class="ap-later" title="Don't list these for this document again (References ▸ Published Versions… still does)">Not Now</button>
+      <button type="button" class="ap-replace primary" title="Cite the published paper wherever each ticked preprint is cited">Replace</button></div>`;
+    el.querySelector(".an-close").onclick = () => this.hidePublished();
+    el.querySelector(".ap-later").onclick = async () => {
+      this.hidePublished();
+      await call("archive_not_now", this.app.settings, items.map((it) => it.key), true).catch(() => null);
+      for (const it of this.published) if (items.some((x) => x.key === it.key)) it.notNow = true;
+      this.app.flash("Not now: References ▸ Published Versions… lists them when you want them", 6000);
+    };
+    el.querySelector(".ap-replace").onclick = async () => {
+      const keys = ArchiveLink.ticked(el);
+      this.hidePublished();
+      if (keys.length) await this.replace(keys);
+    };
+    for (const box of el.querySelectorAll(".ap-list input")) box.onchange = () => { el.querySelector(".ap-replace").disabled = !ArchiveLink.ticked(el).length; };
+    document.body.appendChild(el);
+    this.publishedEl = el;
+  }
+
+  hidePublished() {
+    if (this.publishedEl) { this.publishedEl.remove(); this.publishedEl = null; }
+  }
+
+  // References ▸ Published Versions…: every cited preprint now published, Not Now ones too
+  async publishedDialog() {
+    const items = await this.checkPublished(false);
+    if (!items.length) {
+      return message("Published Versions", "None of the preprints this document cites has a published version your archive libraries know of.");
+    }
+    const body = document.createElement("div");
+    body.innerHTML = `<p>${esc(publishedText(items))}. Replace cites the published paper wherever each ticked preprint is cited${isSuggestChangesEnabled(this.app.view.state) ? ", as tracked changes" : ""}; Undo takes it back.</p>${this.listHTML(items)}`;
+    const keys = await openDialog({ title: "Published Versions", body, width: 520,
+      buttons: [{ label: "Cancel", value: null }, { label: "Replace", value: () => ArchiveLink.ticked(body), primary: true }] });
+    if (!keys || !keys.length) return null;
+    return this.replace(keys);
+  }
+
+  // Replace: each of these preprints' citations swapped for its published paper (archive's library
+  // first: a linked preprint folded into its paper, a found one added and folded), one Undo
+  async replace(keys) {
+    const app = this.app;
+    let got;
+    try { got = await call("archive_replace", keys, app.citedReferences(app.view.state.doc), app.settings, app.name); }
+    catch (e) { return message("Couldn't replace them", e.message); }
+    const swaps = got.swaps || [];
+    if (got.failed && got.failed.length && !swaps.length) {
+      return message("Couldn't replace them", got.failed.map((f) => `${f.key}: ${f.error}`).join("\n"));
+    }
+    // (the paper's key in this document: the one it's cited by already, else its own, kept apart from another paper's)
+    const map = {};
+    for (const sw of swaps) {
+      const e = sw.entry;
+      const same = app.references.find((r) => r.id !== sw.from && (sameArchive(r, e) || (e.DOI && r.DOI && r.DOI.toLowerCase() === e.DOI.toLowerCase())));
+      const key = same ? same.id : freeKey(e.id, app.references.map((r) => r.id));
+      if (!same) app.references.push({ ...e, id: key });
+      map[sw.from] = key;
+    }
+    const view = app.view;
+    let tr = view.state.tr, n = 0;
+    view.state.doc.descendants((node, pos) => {
+      if (node.type === schema.nodes.citation && (node.attrs.keys || []).some((k) => k in map) && !node.marks.some((m) => m.type.name === "deletion")) {
+        tr = tr.setNodeMarkup(tr.mapping.map(pos), null, { ...node.attrs, keys: swapKeys(node.attrs.keys, map) });
+        n++;
+      }
+      return true;
+    });
+    const tracked = isSuggestChangesEnabled(view.state);
+    if (n) view.dispatch(closeHistory(tr));
+    const after = view.state.doc;
+    this.published = (this.published || []).filter((p) => !(p.key in map));
+    app.markDirty?.();
+    app.refreshBibliography(true);
+    app.refreshCitationTexts?.(true);
+    app.refPane?.render?.();
+    const count = Object.keys(map).length;
+    const text = `Replaced ${count === 1 ? "a preprint" : `${count} preprints`} with ${count === 1 ? "its published paper" : "their published papers"}`
+      + ` (${n === 1 ? "1 citation" : `${n} citations`}${tracked ? ", as tracked changes" : ""}).`
+      + (got.failed && got.failed.length ? ` Not replaced: ${got.failed.map((f) => f.key).join(", ")}.` : "");
+    this.notice(text, [{ label: "Undo", run: async () => {
+      if (view.state.doc === after && n) historyUndo(view.state, view.dispatch);
+      else if (n) app.flash("The document changed since: Edit ▸ Undo takes the replacement back", 6000);
+      for (const token of got.undo || []) await call("archive_undo", token).catch(() => null);
+      app.refreshBibliography(true);
+      app.refreshCitationTexts?.(true);
+      await this.checkPublished(false);
+    } }], 30000);
+    return { map, citations: n, tracked };
   }
 
   onDrop(e) {
@@ -321,9 +604,21 @@ export class ArchiveLink {
       if (text) app.view.dispatch(pos == null ? app.view.state.tr.insertText(text) : app.view.state.tr.insertText(text, pos));
       return [];
     }
-    const cited = this.insertAt(items, pos);
+    // (a preprint whose published paper is known: the paper, with the notice: citeRule)
+    const ruled = await this.citeRule(items);
+    const cited = this.insertAt(ruled.items, pos);
     if (got.missing.length) app.flash(`Not found in your libraries: ${got.missing.join(", ")}`, 8000);
+    else if (cited.length) this.saidSwapped(ruled.swaps, cited, this.lastInsert ? this.lastInsert.pos : 0);
     return cited;
+  }
+
+  // A citation pasted as text ("[@key]", archive's Copy Key): cited as a dropped one is; false when
+  // the text isn't only a citation
+  pasteCite(text) {
+    const keys = /^\s*\[/.test(String(text || "")) ? keysOfCitationText(text) : null;   // (only "[@…]": a pasted "@name" stays words)
+    if (!keys) return false;
+    this.dropCite([], keys, null, text);
+    return true;
   }
 
   // Combine: a co-author's copy had a different paper under one of this document's keys
@@ -398,6 +693,8 @@ export class ArchiveLink {
     return `<h3>archive</h3><p>${libs.length ? `Your libraries: ${list}. Searched first when you cite, whether archive is open or not.` : "No archive library on this computer. Once there is one, prose searches it first when you cite."}</p>
       <label class="check"><input type="checkbox" class="ar-source" ${prefs.archive_source === false ? "" : "checked"}> Search my archive libraries when citing (before Zotero, Paperpile and .bib files)</label>
       <label class="check"><input type="checkbox" class="ar-auto" ${prefs.archive_add_auto === false ? "" : "checked"}> When a document I open cites papers I don't have, add them to my library (a notice says so, with Undo). Off: ask me first.</label>
+      <label class="check"><input type="checkbox" class="ar-cite-published" ${prefs.archive_cite_published === false ? "" : "checked"}> Cite the published paper when a preprint has one (when you cite, a notice says so, with Cite the Preprint Instead). Off: what you pick is cited as it is.</label>
+      <label class="check"><input type="checkbox" class="ar-published-notice" ${prefs.archive_published_notice === false ? "" : "checked"}> When I open a document, tell me which preprints it cites have since been published, so I can replace them</label>
       ${libs.length > 1 ? `<label class="field">Add references from documents to <select class="ar-lib"><option value="">${esc(libs[0].name)} (the first)</option>${libs.map((l) => `<option value="${esc(l.id)}" ${l.id === chosen ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>` : ""}`;
   }
 
@@ -406,6 +703,9 @@ export class ArchiveLink {
     const src = body.querySelector(".ar-source"), auto = body.querySelector(".ar-auto"), lib = body.querySelector(".ar-lib");
     if (src) out.archive_source = src.checked;
     if (auto) out.archive_add_auto = auto.checked;
+    const pub = body.querySelector(".ar-cite-published"), note = body.querySelector(".ar-published-notice");
+    if (pub) out.archive_cite_published = pub.checked;
+    if (note) out.archive_published_notice = note.checked;
     if (lib) out.archive_library = lib.value || null;
     return out;
   }

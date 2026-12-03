@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.location ||= { pathname: "/ui/index.html", search: "" };
-const { archiveUrls, keysOfCitationText, freeKey, sameArchive, noticeText, sourceLine, ArchiveLink } = await import("../src/archivelink.js");
+const { archiveUrls, keysOfCitationText, freeKey, sameArchive, noticeText, sourceLine, ArchiveLink, swapKeys, publishedText, publishedLine, swappedText } = await import("../src/archivelink.js");
 
 const LIB = "0b6f6a52-3b0e-4c47-9d5e-2f9a1c3e7d10";
 
@@ -81,4 +81,40 @@ test("items for the picker from what archive sends", () => {
   assert.deepEqual(ArchiveLink.items(sent), [{ key: "Lee2020-ab", csl: sent[0], archive: { library: LIB, id: "r1" } }]);
   const picked = { key: "k", csl: { id: "k" } };
   assert.deepEqual(ArchiveLink.items([picked]), [picked]);
+});
+
+// Preprints since published
+
+test("a citation's keys with a preprint swapped for its paper", () => {
+  assert.deepEqual(swapKeys(["a", "pre", "b"], { pre: "paper" }), ["a", "paper", "b"]);
+  assert.deepEqual(swapKeys(["paper", "pre"], { pre: "paper" }), ["paper"]);   // (the paper cited there already: once)
+  assert.deepEqual(swapKeys(["x", "y"], { x: ["p", "q"], y: [] }), ["p", "q"]);   // (archive's replaces: several for one)
+  assert.deepEqual(swapKeys(["a"], {}), ["a"]);
+  assert.deepEqual(swapKeys([], { a: "b" }), []);
+});
+
+test("the published-versions notice's words", () => {
+  assert.equal(publishedText([{}]), "A preprint you cite has been published");
+  assert.equal(publishedText([{}, {}]), "2 preprints you cite have been published");
+  assert.equal(publishedText([]), "");
+  assert.equal(publishedLine({ key: "Okafor2023-pre", label: "Okafor 2023", server: "bioRxiv", journal: "Genetics", year: "2025" }),
+    "Okafor 2023 (bioRxiv), published in Genetics (2025)");
+  assert.equal(publishedLine({ key: "k", journal: "", year: "" }), "k, published in a journal");
+});
+
+test("what citing anew says when the published paper is cited", () => {
+  assert.equal(swappedText([{ paper: { journal: "Genetics", year: "2025" } }]), "Cited the published paper (Genetics 2025) in place of the preprint.");
+  assert.equal(swappedText([{ paper: {}, added: true }]), "Cited the published paper in place of the preprint. It was added to your library, linked to its preprint.");
+  assert.equal(swappedText([{ paper: {} }, { paper: {} }]), "Cited the published papers of 2 preprints in their place.");
+  assert.equal(swappedText([]), "");
+});
+
+test("the References pane marks a cited preprint since published, with Replace", () => {
+  const link = new ArchiveLink({});
+  link.state = { libraries: 1, known: {}, differs: [{ key: "pre", library: LIB, id: "r1", fields: ["title"], preprint: "r9" }], close: [], missing: [], added: [] };
+  link.published = [{ key: "pre", journal: "Genetics", year: "2025" }];
+  const html = link.paneExtras("pre");
+  assert.match(html, /Published since: Genetics \(2025\)/);
+  assert.match(html, /data-arch="replace"/);
+  assert.doesNotMatch(html, /Update My Library/);   // (a folded preprint's details are kept, not the paper's to change)
 });

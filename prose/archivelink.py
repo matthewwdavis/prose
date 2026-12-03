@@ -26,6 +26,21 @@ Opening a document someone else changed (4.7)
 Combine merges two copies' references by paper (labapp.references.documents.merge_entries): the same
 paper under another key is cited by this document's key; two papers under one key: the incoming one
 is renamed key-2, and the report says so.
+
+Preprints that have since been published (labapp.references.preprints)
+  A document's citations are never changed by themselves. A cited preprint whose published paper
+  the reader's library knows (folded into the paper, linked to it, or a published version archive
+  found and kept) is listed by published(): the editor's notice ("2 preprints you cite have been
+  published"), with Replace and Not Now (remembered per document and preprint: archive_not_now).
+  Replace (replace()) folds the preprint into its paper in the library first where it isn't yet
+  (the paper looked up by its DOI when it is known only as a finding), one checkpoint, and gives
+  the editor the paper's entry; the editor swaps the citations (one Undo, tracked when Track
+  Changes is on). A folded preprint's key keeps the preprint's own details (the document's copy,
+  and "Use Mine" gives the preprint's kept details, not the paper's).
+  Citing anew (cite_rule(): Insert Citation, a dropped or pasted citation, a document's reference
+  cited again): the published paper in the preprint's place, unless Settings ▸ Citation Sources
+  "Cite the published paper when a preprint has one" (archive_cite_published) is off. archive's own
+  Cite in prose arrives as archive chose it (its own switch).
 """
 from __future__ import annotations
 
@@ -38,7 +53,7 @@ import time
 import uuid
 
 from ._labapp import applink
-from ._labapp.references import documents, locate, match
+from ._labapp.references import documents, locate, lookup, match, preprints
 from ._labapp.references import format as rfmt
 from ._labapp.references.index import Index
 from ._labapp.references.store import Library, LibraryError
@@ -46,6 +61,34 @@ from .constants import CACHE_DIR
 
 _AT_KEY = re.compile(r"@([A-Za-z0-9_](?:[\w:.\-/]*\w)?)")   # (a key as a citation shows it: @Lee2020-ab)
 REFRESH_EVERY = 3.0   # seconds between looks at whether a library changed (an index brought up to date)
+
+# Looking a published paper up by its DOI (only when archive found it but it isn't in the library
+# yet): the services archive's reference health uses, asked only for that DOI. Recorded answers
+# stand in for the network in tests and the self-test: LOOKUP_STANDIN ({url: answer}), or the JSON
+# file PROSE_LOOKUP_STANDIN names; with PROSE_SMOKE (the self-test) nothing reaches the network.
+LOOKUP_STANDIN: dict | None = None
+_http: lookup.Http | None = None
+
+
+def _recorded(url: str):
+    if LOOKUP_STANDIN is not None and url in LOOKUP_STANDIN:
+        return LOOKUP_STANDIN[url]
+    path = os.environ.get("PROSE_LOOKUP_STANDIN")
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh).get(url)
+    return None
+
+
+def http() -> lookup.Http:
+    """The Http a paper's lookup goes through: it names prose and its version, nothing else."""
+    global _http
+    from . import __version__
+    if LOOKUP_STANDIN is not None or os.environ.get("PROSE_LOOKUP_STANDIN") or os.environ.get("PROSE_SMOKE"):
+        return lookup.Http(f"prose/{__version__} (writing app)", standin=_recorded)
+    if _http is None:
+        _http = lookup.Http(f"prose/{__version__} (writing app)")
+    return _http
 
 
 def _plain_name(name: str) -> str:
@@ -107,6 +150,14 @@ class Archive:
 
     def auto_add(self) -> bool:
         return self.prefs_get().get("archive_add_auto", True) is not False
+
+    def cite_published(self) -> bool:
+        """Settings ▸ Citation Sources: "Cite the published paper when a preprint has one" (on by default)."""
+        return self.prefs_get().get("archive_cite_published", True) is not False
+
+    def published_notice(self) -> bool:
+        """Settings ▸ Citation Sources: "Tell me when a preprint this document cites has been published"."""
+        return self.prefs_get().get("archive_published_notice", True) is not False
 
     def user(self) -> str:
         return (self.prefs_get().get("user_name") or "").strip()
@@ -218,7 +269,65 @@ class Archive:
                 s = self.summary(lib, ref, name)
                 scored.append((match_score(query, s["csl"]) or 1, len(scored), s))
         scored.sort(key=lambda x: (-x[0], x[1]))
-        return [s for _, _, s in scored[:limit]]
+        return self._with_published([s for _, _, s in scored])[:limit]
+
+    def folded_summary(self, lib: Library, paper: dict, p: dict, name: str | None = None) -> dict:
+        """A preprint folded into `paper`, as the picker lists it under the paper: cited by its own key,
+        with its own kept details (and its old id, as a document citing it before the fold has it)."""
+        from .citations import summary
+        entry = documents.carried({"key": p["key"], "id": p["id"], "csl": p.get("csl") or {}}, lib.id, by=self.user() or None)
+        name = name or self.name_of(lib.id)
+        out = summary(entry, name)
+        out["archive"] = {"library": lib.id, "id": p["id"], "libraryName": name, "foldedInto": paper["id"]}
+        out.update(preprint=True, server=preprints.server(p.get("csl") or {}))
+        return out
+
+    def _with_published(self, items: list[dict]) -> list[dict]:
+        """The picker's list with the citing rule: a preprint whose published paper is in the library
+        is listed as the paper (Settings: "Cite the published paper when a preprint has one"), the
+        preprint under it marked "preprint" ("preprints": [...], cited as it is when picked there); a
+        paper's folded preprints are listed under it too; a preprint whose paper archive found but
+        hasn't added says so ("published": {"journal", "year"}: picking it cites the paper)."""
+        prefer = self.cite_published()
+        out, at = [], {}   # (at: (library, paper id) -> its item in out)
+        for s in items:
+            a = s.get("archive") or {}
+            lib = self.library(a.get("library")) if a.get("library") else None
+            ref = lib.get(a.get("id")) if lib is not None else None
+            if ref is None:
+                out.append(s)
+                continue
+            name = a.get("libraryName")
+            got = preprints.to_cite(lib, ref, prefer=prefer)
+            paper = got["ref"]
+            if got["swapped"]:
+                pre = {**s, "preprint": True, "server": preprints.server(ref.get("csl") or {})}
+                item = at.get((lib.id, paper["id"]))
+                if item is None:
+                    item = self.summary(lib, paper, name)
+                    out.append(item)
+                    at[(lib.id, paper["id"])] = item
+                item.setdefault("inPlaceOf", s["key"])   # (cited, it says so: the citing rule's notice)
+                item.setdefault("preprints", [])
+                if not any(x["key"] == pre["key"] for x in item["preprints"]):
+                    item["preprints"].append(pre)
+            else:
+                item = at.get((lib.id, ref["id"]))
+                if item is None:
+                    item = s
+                    out.append(item)
+                    at[(lib.id, ref["id"])] = item
+                if got["finding"]:
+                    f = got["finding"]
+                    item["published"] = {"journal": f.get("journal") or "", "year": (f.get("date") or "")[:4], "doi": f["doi"]}
+                elif not prefer and preprints.published_paper(lib, ref) is not None:
+                    pc = preprints.published_paper(lib, ref).get("csl") or {}
+                    item["published"] = {"journal": rfmt.plain(pc.get("container-title")), "year": str(rfmt.year_of(pc) or ""), "linked": True}
+            for p in preprints.folded(paper):
+                item.setdefault("preprints", [])
+                if not any(x["key"] == p["key"] for x in item["preprints"]):
+                    item["preprints"].append(self.folded_summary(lib, paper, p, name))
+        return out
 
     def entries_for(self, keys=(), urls=()) -> dict:
         """References for citations dropped or pasted: archive://ref/ links, else keys ([@key]) found
@@ -238,7 +347,10 @@ class Archive:
             for _e, lib in libs:
                 ref = lib.by_key(key)
                 if ref is not None and not ref.get("deleted"):
-                    hit = self.summary(lib, ref)
+                    p = preprints.folded_entry(ref, key) if key != ref.get("key") else None
+                    # (a folded preprint's key: the preprint, with its own kept details; the citing
+                    # rule, cite_rule, then puts the paper in its place unless that's switched off)
+                    hit = self.folded_summary(lib, ref, p) if p is not None else self.summary(lib, ref)
                     hit["csl"]["id"] = hit["key"] = key   # (cited by the key it was dropped with)
                     break
             (found.append(hit) if hit else missing.append(key))
@@ -426,13 +538,22 @@ class Archive:
             if how == "close":
                 out["close"].append({"key": key, **info, "mine": self.summary(lib, ref)})
                 continue
+            # (a preprint folded into the paper the library has now: set beside the preprint's own kept
+            # details, never the paper's, so nothing in the reference list changes by itself; the key
+            # isn't made the paper's: the published-versions notice offers to replace it)
+            p = self._folded_for(ref, entry)
+            if p is not None:
+                info["folded"] = p["key"]
             out["known"][key] = info
-            if key != ref["key"] and key not in (ref.get("aliases") or []):
+            if p is None and key != ref["key"] and key not in (ref.get("aliases") or []):
                 aliases.setdefault(lib.id, []).append((ref["id"], key))
-            diff = documents.differences(entry, ref.get("csl") or {})
-            if diff and kept.get(f"{lib.id}/{ref['id']}") != self._fingerprint(entry, ref.get("csl") or {}):
-                out["differs"].append({"key": key, "library": lib.id, "id": ref["id"], "fields": diff,
-                                       "mine": {**self.entry(lib, ref), "id": key}, "libraryName": info["libraryName"]})
+            csl = (p.get("csl") or {}) if p is not None else (ref.get("csl") or {})
+            diff = documents.differences(entry, csl)
+            if diff and kept.get(f"{lib.id}/{ref['id']}") != self._fingerprint(entry, csl):
+                mine = documents.carried({"key": key, "id": p["id"], "csl": csl}, lib.id, by=self.user() or None) if p is not None \
+                    else {**self.entry(lib, ref), "id": key}
+                out["differs"].append({"key": key, "library": lib.id, "id": ref["id"], "fields": diff, "mine": mine,
+                                       "libraryName": info["libraryName"], **({"preprint": p["id"]} if p is not None else {})})
         # (the document's keys become aliases of the references it cites them by: 4.7 rule 3)
         for lib_id, pairs in aliases.items():
             lib = self.library(lib_id)
@@ -510,22 +631,27 @@ class Archive:
 
     # Same paper, different details (4.7 rule 5) -------------------------------------------------------------
 
-    def use_mine(self, key: str, lib_id: str, ref_id: str) -> dict:
-        """Use Mine: the library's details for the document's entry, still cited by the document's key."""
+    def use_mine(self, key: str, lib_id: str, ref_id: str, preprint: str | None = None) -> dict:
+        """Use Mine: the library's details for the document's entry, still cited by the document's key
+        (preprint: the id of a preprint folded into that reference: its own kept details, not the paper's)."""
         lib = self.library(lib_id)
         ref = lib.get(ref_id) if lib is not None else None
         if ref is None:
             return {"error": "That reference isn't in your library any more."}
+        p = preprints.folded_entry(ref, preprint) if preprint else None
+        if p is not None:
+            return {"entry": documents.carried({"key": key, "id": p["id"], "csl": p.get("csl") or {}}, lib.id, by=self.user() or None)}
         return {"entry": {**self.entry(lib, ref), "id": key}}
 
-    def keep_theirs(self, entry: dict, lib_id: str, ref_id: str) -> dict:
+    def keep_theirs(self, entry: dict, lib_id: str, ref_id: str, preprint: str | None = None) -> dict:
         """Use Theirs: the document keeps its details, and prose stops saying they differ (until either changes)."""
         lib = self.library(lib_id)
         ref = lib.get(ref_id) if lib is not None else None
         if ref is None:
             return {"ok": False}
+        p = preprints.folded_entry(ref, preprint) if preprint else None
         kept = self._kept()
-        kept[f"{lib_id}/{ref_id}"] = self._fingerprint(entry, ref.get("csl") or {})
+        kept[f"{lib_id}/{ref_id}"] = self._fingerprint(entry, (p.get("csl") if p is not None else ref.get("csl")) or {})
         self.prefs_set({"archive_kept": kept})
         return {"ok": True}
 
@@ -567,6 +693,243 @@ class Archive:
             return {"known": {"library": lib_id, "id": ref_id, "how": "confirmed", "libraryName": self.name_of(lib_id), "refKey": ref["key"]}}
         got = self.add_missing([entry], [entry.get("id")], settings, name)
         return got
+
+    # Preprints that have since been published --------------------------------------------------------------
+
+    @staticmethod
+    def _folded_for(ref: dict, entry: dict) -> dict | None:
+        """The preprint folded into `ref` that a document's entry cites (by the preprint's old id, its key,
+        its DOI or its arXiv id), or None (the entry cites the paper itself, or ref has none folded)."""
+        fs = preprints.folded(ref)
+        if not fs or not isinstance(entry, dict):
+            return None
+        a = documents.archive_of(entry).get("id")
+        if a:
+            p = preprints.folded_entry(ref, a)
+            if p is not None:
+                return p
+            if a == ref.get("id"):
+                return None   # (the paper itself)
+        key = entry.get("id")
+        if key and key != ref.get("key"):
+            p = preprints.folded_entry(ref, key)
+            if p is not None:
+                return p
+        doi = match.norm_doi(entry.get("DOI"))
+        if doi and doi != match.norm_doi((ref.get("csl") or {}).get("DOI")):
+            p = next((p for p in fs if match.norm_doi((p.get("csl") or {}).get("DOI")) == doi), None)
+            if p is not None:
+                return p
+        aid = match.arxiv_id(entry)
+        if aid and aid != match.arxiv_id(ref.get("csl") or {}):
+            return next((p for p in fs if match.arxiv_id(p.get("csl") or {}) == aid), None)
+        return None
+
+    def _published_of(self, entry: dict, libs, findings: bool = True) -> dict | None:
+        """A document's entry that cites a preprint whose published paper the reader's library knows:
+        {"kind": "folded" (folded into the paper) | "linked" (both kept, linked) | "finding" (archive found
+        it and kept the finding; not added yet), "lib", "preprint": {"id", "key", "csl"}, "paper": the
+        paper's reference (None for a finding), "finding": {"doi", "journal", "date"} | None}, else None."""
+        lib, ref, how = self.find(entry, libs)
+        if ref is None or how == "close":
+            return None
+        p = self._folded_for(ref, entry)
+        if p is not None:
+            return {"kind": "folded", "lib": lib, "preprint": {"id": p["id"], "key": p["key"], "csl": p.get("csl") or {}},
+                    "paper": ref, "finding": None}
+        paper = preprints.published_paper(lib, ref)
+        if paper is not None:
+            return {"kind": "linked", "lib": lib, "preprint": {"id": ref["id"], "key": ref["key"], "csl": ref.get("csl") or {}},
+                    "paper": paper, "finding": None}
+        if findings and preprints.is_preprint(ref.get("csl") or {}):
+            f = preprints.kept_finding(lib, ref)
+            if f is not None:
+                return {"kind": "finding", "lib": lib, "preprint": {"id": ref["id"], "key": ref["key"], "csl": ref.get("csl") or {}},
+                        "paper": preprints.find_paper(lib, f["doi"]), "finding": f}
+        return None
+
+    def _describe(self, key: str, m: dict, entry: dict | None = None) -> dict:
+        pc = (m["paper"] or {}).get("csl") or {}
+        f = m["finding"] or {}
+        own = entry if entry is not None else m["preprint"]["csl"]
+        return {"key": key, "kind": m["kind"], "library": m["lib"].id, "libraryName": self.name_of(m["lib"].id),
+                "preprintId": m["preprint"]["id"], "paperId": (m["paper"] or {}).get("id"), "paperKey": (m["paper"] or {}).get("key"),
+                "journal": rfmt.plain(pc.get("container-title")) if pc else f.get("journal") or "",
+                "year": str(rfmt.year_of(pc) or "") if pc else (f.get("date") or "")[:4],
+                "doi": pc.get("DOI") or f.get("doi") or "", "paperTitle": rfmt.plain(pc.get("title")) if pc else "",
+                "server": preprints.server(own), "label": who_year(own), "title": rfmt.plain(own.get("title"))}
+
+    def _not_now(self, settings: dict) -> list:
+        doc = (settings or {}).get("id")
+        return list(((self.prefs_get().get("archive_not_now") or {}).get(doc) or [])) if doc else []
+
+    def published(self, references: list, settings: dict) -> dict:
+        """The document's cited preprints that have since been published, as the reader's libraries know
+        (the editor sends the cited entries): {"items": [{"key", "kind", "journal", "year", "label",
+        "server", "title", "notNow", ...}], "notice": whether to say so on opening (the setting)}."""
+        out = {"items": [], "notice": self.published_notice()}
+        if not self.enabled():
+            return out
+        libs = self.libraries()
+        if not libs:
+            return out
+        later = set(self._not_now(settings))
+        for entry in references or []:
+            if not isinstance(entry, dict) or not entry.get("id"):
+                continue
+            m = self._published_of(entry, libs)
+            if m is not None:
+                out["items"].append({**self._describe(entry["id"], m, entry), "notNow": entry["id"] in later})
+        return out
+
+    def not_now(self, settings: dict, keys: list, later: bool = True) -> dict:
+        """Not Now on the notice: these preprints not listed for this document again on opening (they
+        stay in References ▸ Published Versions…); later=False takes that back."""
+        doc = (settings or {}).get("id")
+        if not doc:
+            return {"ok": False}
+        allm = dict(self.prefs_get().get("archive_not_now") or {})
+        have = list(allm.get(doc) or [])
+        have = list(dict.fromkeys(have + list(keys or []))) if later else [k for k in have if k not in set(keys or [])]
+        if have:
+            allm[doc] = have
+        else:
+            allm.pop(doc, None)
+        self.prefs_set({"archive_not_now": allm})
+        return {"ok": True, "notNow": have}
+
+    def _look_up(self, lib: Library, m: dict) -> None:
+        """A finding's paper: found in the library by its DOI, else looked up (m["csl"]), else m["error"]."""
+        if m["kind"] != "finding" or m.get("paper") is not None:
+            return
+        m["paper"] = preprints.find_paper(lib, m["finding"]["doi"])
+        if m["paper"] is None:
+            try:
+                m["csl"] = lookup.slim(lookup.by_doi(http(), m["finding"]["doi"]))
+            except lookup.LookupFailed as exc:
+                m["error"] = f"The published paper couldn't be looked up ({exc})"
+
+    def replace(self, keys: list, references: list, settings: dict, name: str = "") -> dict:
+        """Replace on the notice: each of these cited preprints swapped for its published paper. In the
+        library first, where it isn't yet: a linked preprint folded into its paper; one known only as a
+        finding, its paper added (looked up by its DOI) and the preprint folded into it; one checkpoint
+        per library, which the editor's Undo takes back. The editor swaps the citations itself.
+        {"swaps": [{"from": the preprint's key, "entry": the paper's entry for the document, "label",
+        "paperLabel", "journal", "year", "kind"}], "failed": [{"key", "error"}], "undo": [tokens]}."""
+        out = {"swaps": [], "failed": [], "undo": []}
+        libs = self.libraries()
+        want = set(keys or [])
+        groups: dict[str, list] = {}
+        for entry in references or []:
+            if not isinstance(entry, dict) or entry.get("id") not in want:
+                continue
+            m = self._published_of(entry, libs)
+            if m is None:
+                out["failed"].append({"key": entry["id"], "error": "No published version of it is known any more"})
+                continue
+            groups.setdefault(m["lib"].id, []).append((entry, m))
+        doc = _plain_name(name)
+        for lib_id, todo in groups.items():
+            lib = self.library(lib_id)
+            for _entry, m in todo:   # (any lookup before the library is held)
+                self._look_up(lib, m)
+            done, changed = [], 0
+            with lib.lock():
+                for entry, m in todo:
+                    if m.get("error"):
+                        out["failed"].append({"key": entry["id"], "error": m["error"]})
+                        continue
+                    try:
+                        paper = m["paper"]
+                        if m["kind"] == "finding":
+                            paper = preprints.link(lib, m["preprint"]["id"], paper=paper, csl=m.get("csl"), by=self.user())
+                        if m["kind"] != "folded":
+                            paper = preprints.fold(lib, m["preprint"]["id"], paper["id"], by=self.user())
+                            changed += 1
+                    except LibraryError as exc:
+                        out["failed"].append({"key": entry["id"], "error": str(exc)})
+                        continue
+                    done.append((entry, m, paper))
+                sha = None
+                if changed:
+                    first = next((x for x in done if x[1]["kind"] != "folded"), None)
+                    message = (f"Replaced the preprint {who_year(first[1]['preprint']['csl'])} with its published paper, "
+                               f"{who_year(first[2].get('csl') or {})}" if changed == 1 else
+                               f"Replaced {changed} preprints with their published papers") + f", from “{doc}”"
+                    sha = lib.checkpoint(message, by=self.user())
+            self._changed(lib)
+            if sha:
+                token = uuid.uuid4().hex[:12]
+                self._undo[token] = {"library": lib.id, "checkpoint": sha, "message": message}
+                out["undo"].append(token)
+            for entry, m, paper in done:
+                pc = paper.get("csl") or {}
+                out["swaps"].append({"from": entry["id"], "entry": self.entry(lib, paper), "kind": m["kind"], "label": who_year(entry),
+                                     "paperLabel": who_year(pc), "journal": rfmt.plain(pc.get("container-title")), "year": str(rfmt.year_of(pc) or "")})
+        return out
+
+    def cite_rule(self, entries: list, exact: list | None = None, name: str = "") -> dict:
+        """References about to be cited anew (Insert Citation, a dropped or pasted citation, a document's
+        own reference cited again), with the citing rule: a preprint whose published paper is known is
+        cited as the paper (Settings: "Cite the published paper when a preprint has one"; off, or an
+        index in exact (picked as the preprint on purpose): as it is). A paper known only from a finding
+        is added and linked first (one checkpoint, Undo on the notice). {"entries": what to cite, in the
+        same order, "swaps": [{"index", "preprint": {"key", "label", "entry"}, "paper": {"key", "label",
+        "journal", "year"}, "added"}], "undo": token | None, "failed": [{"key", "error"}]}."""
+        entries = [e for e in entries or [] if isinstance(e, dict)]
+        out = {"entries": [dict(e) for e in entries], "swaps": [], "undo": None, "failed": []}
+        if not self.enabled() or not self.cite_published():
+            return out
+        libs = self.libraries()
+        if not libs:
+            return out
+        skip = {int(i) for i in exact or []}
+        found = []
+        for i, e in enumerate(entries):
+            if i in skip or not e.get("id"):
+                continue
+            m = self._published_of(e, libs)
+            if m is not None:
+                found.append((i, e, m))
+        # (papers known only as findings: added and linked first, one checkpoint per library)
+        for lib_id in {m["lib"].id for _i, _e, m in found if m["kind"] == "finding"}:
+            lib = self.library(lib_id)
+            todo = [(i, e, m) for i, e, m in found if m["lib"].id == lib_id and m["kind"] == "finding"]
+            for _i, _e, m in todo:
+                self._look_up(lib, m)
+            made = []
+            with lib.lock():
+                for i, e, m in todo:
+                    if m.get("error"):
+                        out["failed"].append({"key": e["id"], "error": m["error"]})
+                        continue
+                    new = m["paper"] is None
+                    try:
+                        m["paper"] = preprints.link(lib, m["preprint"]["id"], paper=m["paper"], csl=m.get("csl"), by=self.user())
+                    except LibraryError as exc:
+                        out["failed"].append({"key": e["id"], "error": str(exc)})
+                        m["error"] = str(exc)
+                        continue
+                    m["added"] = new
+                    made.append(m)
+                sha = None
+                if made:
+                    message = (f"Added and linked the published paper of {who_year(made[0]['preprint']['csl'])}" if len(made) == 1
+                               else f"Added and linked the published papers of {len(made)} preprints")
+                    sha = lib.checkpoint(message, by=self.user())
+            self._changed(lib)
+            if sha:
+                out["undo"] = uuid.uuid4().hex[:12]
+                self._undo[out["undo"]] = {"library": lib.id, "checkpoint": sha, "message": message}
+        for i, e, m in found:
+            if m.get("error") or m["paper"] is None:
+                continue
+            paper, pc = m["paper"], m["paper"].get("csl") or {}
+            out["entries"][i] = self.entry(m["lib"], paper)
+            out["swaps"].append({"index": i, "preprint": {"key": e["id"], "label": who_year(e), "entry": e},
+                                 "paper": {"key": paper["key"], "label": who_year(pc), "journal": rfmt.plain(pc.get("container-title")),
+                                           "year": str(rfmt.year_of(pc) or "")}, "added": bool(m.get("added"))})
+        return out
 
     # Show in archive (4.5) ------------------------------------------------------------------------------
 

@@ -63,13 +63,17 @@ export function citationPicker(app, preselected = []) {
     showChosen();
   };
 
-  const row = (it) => {
+  const row = (it, sub = false) => {
     const div = document.createElement("div");
-    div.className = "cite-row" + (chosen.has(it.key) ? " chosen" : "");
+    div.className = "cite-row" + (sub ? " cite-preprint" : "") + (chosen.has(it.key) ? " chosen" : "");
     div.dataset.key = it.key;
-    div.__item = it;
-    div.innerHTML = `<div class="cite-title">${esc(it.title || "(no title)")}</div>
-      <div class="cite-meta">${esc(it.authors)}${it.year ? ` · ${esc(it.year)}` : ""}${it.journal ? ` · <i>${esc(it.journal)}</i>` : ""} <span class="cite-src"${it.archive ? ' title="In your archive library"' : ""}>${it.archive ? "archive · " : ""}${esc(it.source)}</span></div>`;
+    div.__item = sub ? { ...it, exact: true } : it;   // (a preprint under its paper: cited as the preprint, as picked)
+    // (archive's libraries: a preprint listed as its published paper says so; one whose paper archive
+    // found says it's the paper that's cited: archivelink.py, _with_published)
+    const pub = it.published ? `<div class="cite-note">Published since${it.published.journal ? ` in <i>${esc(it.published.journal)}</i>` : ""}${it.published.year ? ` (${esc(it.published.year)})` : ""}${it.published.linked ? "" : ": the published paper is cited"}</div>` : "";
+    const was = !sub && it.inPlaceOf ? '<div class="cite-note">The published paper, listed in place of its preprint (below)</div>' : "";
+    div.innerHTML = `<div class="cite-title">${sub ? '<span class="cite-badge">preprint</span> ' : ""}${esc(it.title || "(no title)")}</div>
+      <div class="cite-meta">${esc(it.authors)}${it.year ? ` · ${esc(it.year)}` : ""}${sub && it.server ? ` · ${esc(it.server)}` : it.journal ? ` · <i>${esc(it.journal)}</i>` : ""} <span class="cite-src"${it.archive ? ' title="In your archive library"' : ""}>${it.archive ? "archive · " : ""}${esc(it.source)}</span></div>${was}${pub}`;
     div.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();   // (the search box keeps the typing cursor)
@@ -108,7 +112,7 @@ export function citationPicker(app, preselected = []) {
     const fresh = found.filter((f) => !known.has(f.key) && !inDoc.some((r) => r.id === f.key || samePaper(r, f.csl || {})));
     // (added below what's shown: nothing above moves)
     const more = [];
-    if (fresh.length) more.push(head("Your libraries"), ...fresh.map(row));
+    if (fresh.length) more.push(head("Your libraries"), ...fresh.flatMap((f) => [row(f), ...(f.preprints || []).map((p) => row(p, true))]));
     else if (!mine.length) more.push(Object.assign(document.createElement("div"), { className: "cite-empty", textContent: "Nothing found. Check the sources above, or try fewer words." }));
     if (waiting) waiting.replaceWith(...more); else results.append(...more);
     mark(marked);

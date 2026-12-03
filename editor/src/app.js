@@ -908,7 +908,7 @@ export class App {
       removeSupplement: () => this.removeSupplementPart(), supplementOwnFile: () => this.supplementToOwnFile(), supplementBringIn: () => this.supplementBringIn(),
       insertLink: () => this.insertLink(), insertCitation: () => this.insertCitation(), insertXref: () => this.insertXref(),
       linkPaperpile: () => this.linkPaperpile(), syncLibraries: () => this.syncLibraries(), insertSymbol: () => this.insertSymbol(),
-      archiveFolder: () => this.archive.tieDialog(), sharedLibrary: () => this.archive.sharedLibrary(),
+      archiveFolder: () => this.archive.tieDialog(), sharedLibrary: () => this.archive.sharedLibrary(), publishedVersions: () => this.archive.publishedDialog(),
       cycleCase: () => d(cycleCase), formatPainter: () => this.formatPainter(false), copyFormat: () => this.copyFormat(),
       pasteFormat: () => this.pasteFormat(),
       ...Object.fromEntries(CASES.map(([k]) => [`case_${k}`, () => d(changeCase(k))])),
@@ -1498,6 +1498,7 @@ export class App {
     this.refreshBibliography(true);
     this.refreshCitationTexts(true);
     if (path) this.archive.opened();   // (its references beside your archive libraries: archivelink.js)
+    else this.archive.closed();
     this.grammar?.setDoc();
     this.openClock.shown();
   }
@@ -6113,8 +6114,9 @@ export class App {
     const keys = [], fresh = [];
     for (const it of items) {
       const csl = { ...it.csl };
+      // (the same title with two different DOIs is a preprint and its published paper: two papers)
       const same = this.references.find((r) => sameArchive(r, csl) || (csl.DOI && r.DOI && r.DOI.toLowerCase() === csl.DOI.toLowerCase())
-        || (r.title && csl.title && r.title.toLowerCase() === csl.title.toLowerCase()));
+        || (r.title && csl.title && r.title.toLowerCase() === csl.title.toLowerCase() && !(csl.DOI && r.DOI)));
       if (same) { keys.push(same.id); continue; }
       let key = it.key || csl.id || "ref", n = 0;
       const base = key;
@@ -6131,16 +6133,21 @@ export class App {
     return keys;
   }
 
-  // archive's Cite in prose (api_archive.py): its references cited at the cursor
-  archiveCite(items) {
-    return this.archive.cite(items);
+  // archive's Cite in prose (api_archive.py): its references cited at the cursor (replaces: the keys of
+  // the citation archive sent just before that this one stands in for: archivelink.js)
+  archiveCite(items, replaces = null) {
+    return this.archive.cite(items, replaces);
   }
 
   async insertCitation() {
-    const items = await citationPicker(this);
-    if (!items || !items.length) return this.view.focus();
+    const picked = await citationPicker(this);
+    if (!picked || !picked.length) return this.view.focus();
+    // (a preprint whose published paper is known: the paper, with a notice and Cite the Preprint Instead)
+    const { items, swaps } = await this.archive.citeRule(picked);
     const keys = this.addReferences(items);
+    const at = this.view.state.selection.from;
     cmd.insertInline(N.citation.create({ keys }))(this.view.state, this.view.dispatch);
+    this.archive.saidSwapped(swaps, keys, at);
     this.view.focus();
   }
 
@@ -6148,9 +6155,17 @@ export class App {
     const node = this.view.state.doc.nodeAt(pos);
     if (!node || node.type !== N.citation) return;
     const pre = node.attrs.keys.map((k) => this.references.find((r) => r.id === k)).filter(Boolean).map((r) => this.summary(r, "This document"));
-    const items = await citationPicker(this, pre);
-    if (!items) return this.view.focus();
+    const picked = await citationPicker(this, pre);
+    if (!picked) return this.view.focus();
+    // (only the references added to it now go by the citing rule: those it cited already stay)
+    const had = new Set(pre.map((p) => p.key));
+    const fresh = picked.map((it, i) => [it, i]).filter(([it]) => !had.has(it.key));
+    const ruled = await this.archive.citeRule(fresh.map(([it]) => it));
+    const items = picked.slice();
+    fresh.forEach(([, i], j) => { items[i] = ruled.items[j]; });
+    const swaps = ruled.swaps.map((s) => ({ ...s, index: fresh[s.index][1] }));
     const keys = this.addReferences(items);
+    this.archive.saidSwapped(swaps, keys, pos);
     const tr = this.view.state.tr;
     if (keys.length) tr.setNodeMarkup(pos, null, { keys });
     else tr.delete(pos, pos + node.nodeSize);
@@ -6490,6 +6505,8 @@ export class App {
     const html = dt.getData("text/html");
     if (html && html.includes("data-pm-slice")) return false;
     const files = [...dt.types].includes("Files");
+    // (a citation copied as text, "[@key]": cited, as a dropped one is: archivelink.js)
+    if (!html && !files && !this.view.state.selection.$from.parent.type.spec.code && this.archive.pasteCite(dt.getData("text/plain"))) return true;
     if (!html && !files) return false;
     this.pasteForeign(html, dt.getData("text/plain"), files ? [...dt.files] : []);
     return true;
@@ -7682,7 +7699,8 @@ export class App {
           R("Link Paperpile", "citation", "linkPaperpile", { title: "Turn Paperpile's citations from Google Docs into prose citations" }),
           R("Sync Libraries", "sources", "syncLibraries", { title: "Copy papers between Zotero and Paperpile so each has them all (nothing is removed)" })] },
         { name: "Papers", items: [R("Add by DOI", "doi", "addByDoi", { title: "A paper by its DOI, PMID or PMCID: cited at the cursor, and added to Zotero too" }),
-          R("Check References", "refcheck", "checkReferences", { title: "The papers cited: retracted ones, preprints since published, missing DOIs, the same paper twice" })] },
+          R("Check References", "refcheck", "checkReferences", { title: "The papers cited: retracted ones, preprints since published, missing DOIs, the same paper twice" }),
+          R("Published Versions", "refcheck", "publishedVersions", { title: "The preprints this document cites that your archive libraries know have been published, with Replace" })] },
         { name: "Citation", items: [R("Edit Citation", "editCite", "editCitationSel", { title: "Change the selected citation's references (or double-click it)", enabled: (s) => s.selection.node?.type === N.citation }),
           R("Go to Reference", "goToRef", "goToReference", { title: "The selected citation's entry in the reference list (click again for its next reference)", enabled: (s) => s.selection.node?.type === N.citation })] },
         { name: "Captions", items: [R("Cross-reference", "xref", "insertXref")] },
@@ -7879,7 +7897,7 @@ export class App {
         { title: "Table from File…", action: "insertLinkedTable" }, { title: "Value from File…", action: "insertLinkedValue" },
         { title: "Chapter from Paper…", action: "insertPaperChapter" }, "-",
         { title: "Equation", action: "insertEquation" }, { title: "Numbered Equation", action: "insertEquationBlock" }, "-",
-        { title: "Citation…", action: "insertCitation" }, { title: "Citation by DOI or PMID…", action: "addByDoi" }, { title: "Check References…", action: "checkReferences" }, { title: "Link Paperpile Citations…", action: "linkPaperpile" }, { title: "Sync Zotero and Paperpile…", action: "syncLibraries" }, { title: "Archive Folder for This Document…", action: "archiveFolder" }, { title: "Shared Library for This Paper…", action: "sharedLibrary" }, { title: "Cross-reference…", action: "insertXref" }, { title: "Footnote", action: "insertFootnote", keys: "⌥⌘F" },
+        { title: "Citation…", action: "insertCitation" }, { title: "Citation by DOI or PMID…", action: "addByDoi" }, { title: "Check References…", action: "checkReferences" }, { title: "Link Paperpile Citations…", action: "linkPaperpile" }, { title: "Sync Zotero and Paperpile…", action: "syncLibraries" }, { title: "Archive Folder for This Document…", action: "archiveFolder" }, { title: "Shared Library for This Paper…", action: "sharedLibrary" }, { title: "Published Versions…", action: "publishedVersions" }, { title: "Cross-reference…", action: "insertXref" }, { title: "Footnote", action: "insertFootnote", keys: "⌥⌘F" },
         { title: "Link…", action: "insertLink", keys: "⌘K" }, { title: `Next Panel Label (${keyLabel("⌘L")} in a Legend)`, action: "panelLabel" }, { title: "Next Sub-panel Label", action: "subPanelLabel", keys: "⌥⌘L" },
         { title: "Abstract", action: "insertAbstract" }, { title: "Symbol…", action: "insertSymbol" }, { title: "Code Box", action: "insertCodeBox" }, "-",
         { title: "Table of Contents", action: "insertToc", check: cmd.hasToc(this.view.state, "contents") }, { title: "List of Figures", action: "insertListFigures", check: cmd.hasToc(this.view.state, "figures") },

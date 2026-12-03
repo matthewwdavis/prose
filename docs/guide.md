@@ -187,7 +187,7 @@ takes it away. Settings ▸ Buttons turns the callouts off (the buttons' plain t
 | Home | Bold, italic, underline, superscript, subscript; bullets and numbering; alignment and Leave Out; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
 | Insert | Picture, Table, Equation, Numbered Equation, Footnote, Link, Abstract, Page Break, Landscape Pages, Chapter from Paper (in a dissertation), Table from File, Value from File, Supplementary Information, Data File |
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
-| References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Cross-reference, Abbreviations (the pane), List of Abbreviations |
+| References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Published Versions (cited preprints since published, from archive), Cross-reference, Abbreviations (the pane), List of Abbreviations |
 | Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Compare, Side by Side, Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
 | View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (Light, Dark or the system's; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
 | Picture | (while a figure is selected) Crop, To the Drawing, Whole Page, Replace Picture, Choose Page, Alt Text, Move Up, Move Down, Keep Here, Relabel |
@@ -393,6 +393,25 @@ Track Changes on doesn't flip tabs.
     replacing a crop made by hand.
   - **In every output:** the crop shows in the pages, the PDF, the journal LaTeX and Word.
 - **Citations.** References ▸ Insert Citation searches your libraries:
+  - **archive:** your archive libraries are searched first, whether archive is open or not, and each
+    paper says which library it's from. A paper cited from archive keeps where it came from, so
+    archive's **Cite in prose** and papers dragged from archive's list become citations too.
+    - **Preprints since published:** when a preprint in your library has a published paper archive
+      knows of, Insert Citation lists the paper in the preprint's place, with the preprint under it
+      (marked "preprint"). Citing a preprint like that, by clicking it, dragging it or pasting its key
+      (`[@key]`), cites the published paper; a notice says so, with **Cite the Preprint Instead**. A
+      paper archive found but hadn't added yet is added to your library first, linked to its preprint.
+      To always cite what you pick, turn off References ▸ Sources ▸ "Cite the published paper when a
+      preprint has one".
+    - **Already cited:** citations in a document never change by themselves. When you open one that
+      cites preprints since published, a notice lists them (each with its journal and year, ticked):
+      **Replace** cites the published paper wherever each ticked preprint is cited, in one step that
+      Undo takes back (as tracked changes when Track Changes is on); in archive the preprint is folded
+      into its paper first, if it isn't yet. **Not Now** stops the notice for those preprints in that
+      document; References ▸ Published Versions lists them whenever you want them, and the References
+      pane marks each one with Replace. Until it's replaced, a preprint keeps its own details in the
+      reference list. References ▸ Sources ▸ "When I open a document, tell me which preprints it cites
+      have since been published" turns the notice off.
   - **Zotero:** Zotero 7 or later, with Zotero ▸ Settings ▸ Advanced ▸ "Allow other applications on
     this computer to communicate with Zotero" turned on, and Zotero open. prose searches My Library
     as you type. A paper entered twice is listed once, and Zotero papers get keys like

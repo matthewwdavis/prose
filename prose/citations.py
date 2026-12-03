@@ -438,7 +438,8 @@ class Citations:
         except Exception as exc:   # noqa: BLE001 (archive's libraries unreadable: the other sources still)
             print(f"Couldn't search the archive libraries: {exc}", flush=True)
             first = []
-        dois = {fold(it["csl"].get("DOI")) for it in first if it["csl"].get("DOI")}
+        # (a preprint archive lists under its published paper isn't listed again from another source either)
+        dois = {fold(x["csl"].get("DOI")) for it in first for x in [it, *(it.get("preprints") or [])] if x["csl"].get("DOI")}
         scored = []
         seen = set()
         for it in self.zotero_search(q):   # (Zotero's own answer, while prose's copy of the library is read)
