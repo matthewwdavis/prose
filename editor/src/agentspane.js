@@ -139,30 +139,15 @@ export class AgentsPane {
     notice.className = "ag-notice";
     notice.setAttribute("role", "status");
     notice.hidden = true;
-    // (a document never saved: no message goes until it is, with Save… to do it)
-    const unsaved = d.createElement("div");
-    unsaved.className = "ag-unsaved-note";
-    unsaved.setAttribute("role", "status");
-    unsaved.hidden = true;
-    const words = d.createElement("p");
-    words.textContent = SAVE_FIRST;
-    const save = d.createElement("button");
-    save.setAttribute("type", "button");
-    save.textContent = "Save…";
-    save.setAttribute("data-tip-name", "Save");
-    save.setAttribute("data-tip-desc", "Save the document, so the agent can work in its folder");
-    save.addEventListener("click", () => this.app.run("save"));
-    unsaved.append(words, save);
     const body = d.createElement("div");
     body.className = "ag-body";
-    el.append(head, notice, unsaved, body);
+    el.append(head, notice, body);
     // (beside the page, before the typeset pages, as the other panes are)
     const main = d.getElementById("main"), preview = d.getElementById("preview");
     if (preview && preview.parentNode === main) main.insertBefore(el, preview);
     else (main || d.body).appendChild(el);
     this.el = el;
     this.notice = notice;
-    this.unsavedNote = unsaved;
     this.body = body;
     return el;
   }
@@ -180,6 +165,8 @@ export class AgentsPane {
         doc: this.doc,
         call: (action, payload) => this.ask(action, payload),
         context: () => this.context(),
+        // (a document never saved: the chat's own note above the box, Send and Return off)
+        blocked: () => (canSend(this.app.path) ? "" : SAVE_FIRST),
         confirm: this.confirm,
         openUrl: (url) => this.call("open_url", url).catch(() => {}),
         // (Settings, at its AI agents section)
@@ -198,15 +185,9 @@ export class AgentsPane {
   }
 
   // The document saved, renamed or another opened (app.updateTitle): the pane follows its folder,
-  // or says to save it first (a document never saved has none; the message box is then off)
+  // or says to save it first (a document never saved has none: Send is then off)
   follow() {
-    if (!this.el) return;
-    const unsaved = !canSend(this.app.path);
-    this.el.classList.toggle("ag-unsaved", unsaved);
-    this.unsavedNote.hidden = !unsaved;
-    const input = this.body.querySelector?.(".agentchat-input");
-    if (input) input.disabled = unsaved;
-    if (this.chat && this.chat.update) this.chat.update();
+    if (this.chat) this.chat.update();
   }
 
   close() {
@@ -246,7 +227,7 @@ export class AgentsPane {
 
   // Every call of the chat goes through here: its answers say when the agent may have changed files
   async ask(action, payload) {
-    if (action === "send" && !canSend(this.app.path)) { this.follow(); return { error: SAVE_FIRST }; }
+    if (action === "send" && !canSend(this.app.path)) return { error: SAVE_FIRST };   // (Send is off then; and Python refuses too)
     const got = await this.call("agentchat", action, payload);
     const when = worthChecking(got);
     if (when === "now" || (when === "soon" && this.now() - this.checkedAt >= CHECK_EVERY_MS)) this.checkDisk();

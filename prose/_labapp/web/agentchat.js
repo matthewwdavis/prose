@@ -10,12 +10,17 @@
 //   const chat = mountAgentChat(container, {
 //     call: (action, payload) => rpc("agentchat", action, payload),   // → a Promise of the answer
 //     context: () => ({ app: "prose", path, folder, selection }),     // what the person has open now
+//                      (optional selectionHeading: the app's own words for the selection, e.g.
+//                      "The selected objects"; "The selected text there" when not given)
+//     blocked: () => "words" | "",                                    // optional: why no message can go now
+//                      (e.g. "Save the figure first…"): shown above the box, Send off until it gives ""
 //     confirm: (title, text) => Promise<boolean>,                     // optional (the app's own dialog)
 //     openUrl: (url) => …,                                            // optional (install pages)
 //     openSettings: () => …,                                          // optional (Settings ▸ AI agents)
 //   });
 //   chat.refresh()   look for the agents again;   chat.focus()   the message box;   chat.destroy()
-//   chat.update()    the open document changed (saved somewhere, another opened): "In <folder>" follows
+//   chat.update()    the open document changed (saved somewhere, another opened): "In <folder>" follows,
+//                    and blocked() is asked again
 //
 // The words are plain ones: what the agent may do, not the programs' own names for their modes.
 
@@ -140,11 +145,12 @@ export function mountAgentChat(container, opts = {}) {
   const doc = opts.doc || container.ownerDocument || document;
   const call = opts.call;
   const context = opts.context || (() => ({}));
+  const blockedBy = opts.blocked || (() => "");
   const win = doc.defaultView || (typeof window !== "undefined" ? window : null);
   const setT = opts.setTimeout || ((f, ms) => setTimeout(f, ms));
   const clearT = opts.clearTimeout || ((t) => clearTimeout(t));
   const confirmBox = opts.confirm || ((title, text) => Promise.resolve(win && win.confirm ? win.confirm(`${title}\n\n${text}`) : false));
-  let st = null, conv = opts.conversation || null, model = newModel(), state = "idle", timer = null, gone = false, busy = false;
+  let st = null, conv = opts.conversation || null, model = newModel(), state = "idle", timer = null, gone = false, busy = false, blocked = "";
   const views = new Map();
 
   // The parts
@@ -166,7 +172,8 @@ export function mountAgentChat(container, opts = {}) {
   const stopBtn = button(doc, "Stop", "Stop the agent now (Esc)", () => stop(), "agentchat-stop");
   stopBtn.hidden = true;
   const where = h(doc, "div", { class: "agentchat-where" });
-  const foot = h(doc, "div", { class: "agentchat-foot" }, input, h(doc, "div", { class: "agentchat-buttons" }, where, stopBtn, sendBtn));
+  const blockedNote = h(doc, "div", { class: "agentchat-blocked", role: "note", hidden: true });
+  const foot = h(doc, "div", { class: "agentchat-foot" }, blockedNote, input, h(doc, "div", { class: "agentchat-buttons" }, where, stopBtn, sendBtn));
   const empty = h(doc, "div", { class: "agentchat-empty", hidden: true });
   const chat = h(doc, "div", { class: "agentchat-main" }, head, level, log, status, foot);
   root.append(chat, empty);
@@ -219,7 +226,7 @@ export function mountAgentChat(container, opts = {}) {
   function drawState() {
     const running = ["running", "asking", "stopping"].includes(state);
     stopBtn.hidden = !running;
-    sendBtn.disabled = running || busy;
+    sendBtn.disabled = running || busy || !!blocked;
     agentSel.disabled = running;
     const name = st && st.agents ? (st.agents.find((a) => a.id === st.agent) || {}).name : "";
     status.className = "agentchat-status";
@@ -275,6 +282,16 @@ export function mountAgentChat(container, opts = {}) {
     where.textContent = ctx.folder || ctx.path ? `In ${shortFolder(ctx.folder || dirname(ctx.path))}` : "";
   }
 
+  // Why no message can go now, from the app (blocked option): the words above the box, Send off
+  function drawBlocked() {
+    let words = "";
+    try { words = String(blockedBy() || ""); } catch { words = ""; }
+    blocked = words;
+    blockedNote.textContent = words;
+    blockedNote.hidden = !words;
+    root.classList.toggle("agentchat-is-blocked", !!words);
+  }
+
   function safeContext() {
     try { return context() || {}; } catch { return {}; }
   }
@@ -316,7 +333,8 @@ export function mountAgentChat(container, opts = {}) {
 
   async function send() {
     const text = input.value.trim();
-    if (!text || busy || ["running", "asking", "stopping"].includes(state)) return;
+    drawBlocked();
+    if (!text || busy || blocked || ["running", "asking", "stopping"].includes(state)) { drawState(); return; }
     busy = true;
     drawState();
     const ctx = safeContext();
@@ -375,6 +393,7 @@ export function mountAgentChat(container, opts = {}) {
   });
   slider.addEventListener("change", () => setLevel(Number(slider.value)));
   showFill();
+  drawBlocked();
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     else if (e.key === "Escape" && ["running", "asking"].includes(state)) { e.preventDefault(); stop(); }
@@ -388,7 +407,7 @@ export function mountAgentChat(container, opts = {}) {
   return {
     el: root,
     refresh,
-    update: () => { if (st && !gone) drawWhere(); },
+    update: () => { if (gone) return; drawBlocked(); drawState(); if (st) drawWhere(); },
     focus: () => input.focus(),
     conversation: () => conv,
     state: () => ({ state, conversation: conv, seq: model.seq, settings: st }),

@@ -1156,11 +1156,6 @@ body.show-agents #agents { display: flex; flex-direction: column; }
 #agents .ag-notice p { margin: 0 0 6px; }
 #agents .ag-notice-buttons { display: flex; gap: 6px; justify-content: flex-end; }
 #agents .ag-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#agents .ag-unsaved-note { padding: 8px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); line-height: 1.4; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-#agents .ag-unsaved-note[hidden] { display: none; }
-#agents .ag-unsaved-note p { margin: 0; }
-/* (a document never saved: no message box or Send until it is) */
-#agents.ag-unsaved .agentchat-input, #agents.ag-unsaved .agentchat-send { display: none; }
 /* Settings ▸ AI agents */
 .agents-settings .agents-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
 .agents-settings .agents-row p, .agents-settings .agents-custom p { margin: 2px 0; }

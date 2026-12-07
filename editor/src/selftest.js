@@ -3121,13 +3121,12 @@ export async function runSelfTest(app) {
       const pathWas = app.path;
       app.path = null;
       app.agentsPane.follow();
-      r.unsaved = pane().classList.contains("ag-unsaved") && !pane().querySelector(".ag-unsaved-note").hidden
-        && getComputedStyle(pane().querySelector(".agentchat-send")).display === "none" && pane().querySelector(".agentchat-input").disabled
-        && pane().querySelector(".agentchat-where").textContent === ""
+      r.unsaved = !pane().querySelector(".agentchat-blocked").hidden && /Save the document first/.test(pane().querySelector(".agentchat-blocked").textContent)
+        && pane().querySelector(".agentchat-send").disabled && pane().querySelector(".agentchat-where").textContent === ""
         && /Save the document first/.test((await call("agentchat", "send", { text: "hi", context: { app: "prose", folder: dir } })).error || "");
       app.path = pathWas;
       app.agentsPane.follow();
-      r.savedAgain = !pane().classList.contains("ag-unsaved") && !pane().querySelector(".agentchat-input").disabled
+      r.savedAgain = pane().querySelector(".agentchat-blocked").hidden && !pane().querySelector(".agentchat-send").disabled
         && /^In /.test(pane().querySelector(".agentchat-where").textContent);
       // Off again (Settings): everything of it gone
       p = app.run("preferences");

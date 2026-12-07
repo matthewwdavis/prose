@@ -262,12 +262,12 @@ test("a turn ends and the agent changed the open document's file: the pane says 
   assert.match(notice.textContent, /no longer where it was/);
 });
 
-test("a document never saved: the pane says to save it first, no message goes (not to the home folder), and no file to look at", async () => {
+test("a document never saved: the chat says to save it first, Send is off, no message goes (not to the home folder), and no file to look at", async () => {
   const { doc, pane, calls, app } = setup({ path: "", stamp: null });
   pane.open();
   await settle();
-  const el = doc.getElementById("agents"), note = el.byClass("ag-unsaved-note")[0];
-  assert.ok(el.classList.contains("ag-unsaved") && !note.hidden);
+  const el = doc.getElementById("agents"), note = el.byClass("agentchat-blocked")[0], send = el.byClass("agentchat-send")[0];
+  assert.ok(note && !note.hidden && send.disabled);
   assert.match(note.textContent, /Save the document first/);
   const sent = await pane.ask("send", { text: "hi", context: pane.context() });
   assert.match(sent.error, /Save the document first/);
@@ -277,7 +277,8 @@ test("a document never saved: the pane says to save it first, no message goes (n
   // Saved: the pane follows (app.updateTitle calls follow)
   app.path = "/Users/me/Papers/Draft/paper.pwf";
   pane.follow();
-  assert.ok(!el.classList.contains("ag-unsaved") && note.hidden);
+  assert.ok(note.hidden && !send.disabled);
+  assert.match(el.byClass("agentchat-where")[0].textContent, /^In /);
   await pane.ask("send", { text: "hi", context: pane.context() });
   assert.ok(calls.some(([m, a]) => m === "agentchat" && a === "send"));
 });
