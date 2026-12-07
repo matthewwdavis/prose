@@ -677,6 +677,10 @@ body.layout-print .ProseMirror { background: var(--page); }
 .update-view .update-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 #status .zoom { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 #status .status-parts { display: contents; }
+/* History's notices (the size notice, a restore's Undo Restore): labapp's history.css, in the status bar */
+#status .status-history:empty { display: none; }
+#status .status-history .labapp-history-toast { padding: 1px 8px; }
+#status .status-history button { border: 0; background: none; padding: 1px 6px; border-radius: 4px; color: var(--accent-ink); }
 #status .zoom-track { position: relative; display: flex; align-items: center; }
 #status .zoom-track input { width: 110px; margin: 0; accent-color: var(--accent); }
 #status .zoom-mark { position: absolute; left: 50%; top: -1px; width: 7px; height: 5px; margin-left: -3.5px; cursor: pointer; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; border-top: 4px solid var(--ink-2); box-sizing: border-box; }

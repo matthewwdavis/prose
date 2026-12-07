@@ -86,7 +86,7 @@ import { applyNotes } from "./pdfnotes.js";
 import { IS_MAC, keyLabel, SHOW_IN, FILES_APP } from "./keys.js";
 import { installTips } from "../../prose/_labapp/web/tips.js";   // (labapp's, shared with mosaic)
 import { makeZoomBox } from "../../prose/_labapp/web/zoombox.js";   // (the zoom percentage to type into: labapp's, shared with mosaic)
-import { historyPanel, historySettings } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
+import { historyPanel, historySettings, historyNotice, restoreNotice } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
 import { abbrevPlugin, abbrevKey, undoAbbrev, definitions as abbrevDefinitions, expansions as abbrevExpansions, expansionMap,
   abbreviationList, undefinedAbbreviations, takeInDefinitions, definitionsIn, typedDefinitions } from "./abbrev.js";
 import { AbbrevPane, offerTyped, offerFollows, takeInTyped } from "./abbrevpane.js";
@@ -111,11 +111,11 @@ import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
 import { commandSearch, installSearchKey, MENU_ITEM as SEARCH_MENU_ITEM } from "./commandsearch.js";   // (⇧⌘P: labapp's web/cmdsearch.js, shared with mosaic)
 import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPasteSetting, latexPasteFromSettings } from "./latexio.js";
-import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
+import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf, hasLeftOut } from "./leaveout.js";
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
 import * as versions from "./versions.js";
 import { printedDoc } from "./leaveout.js";
-import { shownVersion } from "./versionmarks.js";
+import { shownVersion, resolveVersion, hasVersionMarks } from "./versionmarks.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
@@ -147,6 +147,24 @@ import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLe
 
 const N = schema.nodes;
 const MM_PX = 96 / 25.4;
+
+// A version kept when the document was sent (Sent as Word, Sent to Google Docs) as the co-authors
+// got it, for Review ▸ Combine's base: what's left out taken away (leaveout.js), as it is from what
+// was sent, and the text of Layout versions other than the one sent (sentVersion, kept with it: null
+// for all; a copy kept before 7 Dec 2026 doesn't say, and the version shown now is taken). The
+// version itself is kept whole, so restoring it or opening it as a copy loses nothing
+const sentAs = (got) => withoutLeftOut("sentVersion" in got ? resolveVersion(pandocToDoc(got.pandoc).doc, got.sentVersion) : pandocToDoc(got.pandoc).doc).doc;
+
+// A restore of a copy kept when sending (“Sent as Word”, “Sent to Google Docs”) between Leave Out
+// (2 Dec 2026) and 7 Dec 2026: those were kept without the text left out or in other Layout versions
+// only. Said when the document restored over had such text (else nothing would be missing)
+function sentWithoutLeftOut(entry, got, before) {
+  if (!/“(Sent as Word|Sent to Google Docs)”/.test(entry.note || "")) return false;
+  if (got.settings && "sentVersion" in got.settings) return false;   // (kept whole, with the version sent)
+  const day = String(entry.restored_from || "").slice(0, 8);
+  if (!(day >= "20261202" && day <= "20261207")) return false;
+  return !!before && (hasLeftOut(before) || hasVersionMarks(before));
+}
 
 function emptyDoc() {
   return N.doc.create(null, [N.title.create(), N.paragraph.create()]);
@@ -1453,6 +1471,8 @@ export class App {
     if (!this.importing && authorsInText(this.journal())) authorApp.liveAuthors(this, "open");
     if (!this.importing) this.ensureBlocks();
     this.updateTitle();
+    this.historyDraft = null;
+    this.historyDraftFollow();   // (the draft that's open, when it isn't the first: the status bar)
   }
 
   // On opening: the author block under the title where the journal shows one (every journal but a
@@ -1718,6 +1738,7 @@ export class App {
     if (res.versionError) this.flash(`Saved ${res.name}, but prose couldn't keep a version of it (File ▸ Browse Versions): ${res.versionError}`, 8000);
     else if (res.historyError) this.flash(`Saved ${res.name}, but prose couldn't keep a checkpoint of it in History: ${res.historyError}`, 8000);
     else this.flash(`Saved ${res.name}`);
+    if (this.historyOn()) { this.historyDraftFollow(); setTimeout(() => this.takeHistoryNotices(), 1500); }   // (History's size notice, if this save passed it)
     return res;
   }
 
@@ -1866,11 +1887,21 @@ export class App {
     return this.historyOn();
   }
 
-  // File ▸ History… (⇧⌘H): the document's checkpoints and alternate versions
+  // File ▸ History… (⇧⌘H): the document's checkpoints and drafts. With History off (and the
+  // document has a history) the panel itself lets you look, Restore and Open as Copy only
   async openHistory() {
     if (this.historyOn() && !this.settings.id) return message("History", "History keeps checkpoints of saved documents: save this one, and each save is one.");
+    // (a copy made in the Finder, never saved: until it is, it has the original's id, so Restore or a
+    // switch of draft here would change the original's history. Saved first, it has its own)
+    if (await this.historyCopyUnsaved()) {
+      if (!this.historyOn()) return message("History", `“${this.name}” is a copy of another document, made outside prose, so the history it would show is the original's. Open History from the original, or turn History on and save this copy to give it a history of its own.`);
+      if (!(await confirmBox("History", `“${this.name}” is a copy of another document, made outside prose. Save it first, so it has a history of its own? (Settings ▸ History says how a copy's history starts.)`, "Save"))) return false;
+      const res = await this.save(false);
+      if (!res || !res.path) return false;
+    }
     const body = document.createElement("div");
     body.className = "history-dialog";
+    this.historyRestored = null;
     await openDialog({
       title: `History of “${this.name}”`, body, width: 760, buttons: [{ label: "Close", value: null, primary: true }],
       onOpen: (dlg, finish) => {
@@ -1881,6 +1912,7 @@ export class App {
           beforeChange: () => this.historyBeforeChange(), load: (entry) => this.historyLoad(entry),
           openCopy: (entry) => this.historyOpenCopy(entry, () => finish(null)),
           compare: (entry) => this.historyCompare(entry, () => finish(null)),
+          openSettings: () => { finish(null); return this.openHistorySettings(); },
           confirm: confirmBox, ask, message, close: () => finish(null) });
         body.appendChild(this.historyPanel.el);
         dlg.querySelector(".dialog-buttons button")?.focus();
@@ -1888,29 +1920,110 @@ export class App {
     });
     this.historyPanel = null;
     await this.historyChanged();   // (turned on from the panel: the File menu follows)
+    this.historyDraftFollow();
+    // (a restore just made, nothing changed since: its Undo Restore stays in the status bar)
+    const r = this.historyRestored;
+    this.historyRestored = null;
+    if (r && r.rev === this.editRev && r.doc === this.settings.id) this.showHistoryNotice(restoreNotice(r.entry, r.doc), 30000);
     return true;
   }
 
-  // Before the panel changes what's open (Restore, switching or starting an alternate version): the
-  // unsaved changes kept as a checkpoint first; false stops the change
+  // Settings ▸ History (the panel's line while History is off, the size notice's button)
+  async openHistorySettings() {
+    const p = this.citationSources();
+    for (let i = 0; i < 40 && !document.querySelector(".history-slot"); i++) await new Promise((ok) => setTimeout(ok, 50));
+    document.querySelector(".history-slot")?.scrollIntoView({ block: "start" });
+    return p;
+  }
+
+  // A quiet notice from History in the status bar (the size notice; a restore's Undo Restore once the
+  // panel has closed): labapp's historyNotice, its buttons doing their work here
+  showHistoryNotice(notice, timeout = 0) {
+    if (!this.el.historyNotices) return;
+    const el = historyNotice(document, notice, { timeout, call: (action, p) => call("history", action, p),
+      load: (entry) => this.historyLoad(entry), beforeChange: () => this.historyBeforeChange(), message,
+      openSettings: () => this.openHistorySettings() });
+    this.el.historyNotices.replaceChildren(el);
+    return el;
+  }
+
+  // History's notices not shown yet (it passed the size set in Settings): asked for when prose says
+  // there's one (api.py _history_notify) and after each save
+  async takeHistoryNotices() {
+    let got = [];
+    try { got = await call("history", "notices", {}); } catch { got = []; }
+    for (const n of got || []) this.showHistoryNotice(n);
+    return (got || []).length;
+  }
+
+  // The draft that's open, in the status bar when it isn't the document's first (Main): asked for
+  // on opening, after a save and when the History panel closes
+  historyDraftFollow() {
+    const uid = this.settings && this.settings.id;
+    if (!uid) { if (this.historyDraft) { this.historyDraft = null; this.lastStatus = null; this.updateStatus(); } return; }
+    call("history_draft", uid).then((d) => {
+      if (uid !== (this.settings && this.settings.id)) return;
+      const name = d ? d.name : null;
+      if (name !== (this.historyDraft ? this.historyDraft.name : null)) { this.historyDraft = d || null; this.lastStatus = null; this.updateStatus(); }
+    }).catch(() => {});
+  }
+
+  // Whether this document is a copy made in the Finder and not saved yet, whose first save gives it a
+  // history of its own (prose/app/api.py history_copy_unsaved); asked with History on or off
+  async historyCopyUnsaved() {
+    if (!this.settings.id || !this.path) return false;
+    try { return !!(await call("history_copy_unsaved", this.settings.id, this.path)); } catch { return false; }
+  }
+
+  // Before keeping a copy of the document by name when sending it (Sent as Word, Sent to Google Docs),
+  // with History on: a Finder copy never saved is saved first, so that copy goes into its own
+  // history, not the original's. False: not saved (cancelled), so nothing is sent
+  async historyCopySavedFirst() {
+    if (!this.historyOn() || !(await this.historyCopyUnsaved())) return true;
+    const res = await this.save(false);
+    return !!(res && res.path);
+  }
+
+  // The document as it's kept when sending it (keep_version): whole (left-out text and every Layout
+  // version's text too), with the Layout version that's sent (the one shown; null: all), so Review ▸
+  // Combine compares a co-author's copy with exactly what they got
+  sentPayload() {
+    const p = this.payload(this.view.state.doc);
+    return { ...p, settings: { ...p.settings, sentVersion: shownVersion() ?? null } };
+  }
+
+  // Before the panel changes what's open (Restore, Undo Restore, switching or starting a draft): the
+  // document as it is in the editor kept first, unsaved changes or not, History on or off (so the
+  // restore can be undone: HistoryService.keep_current); false stops the change
   async historyBeforeChange() {
-    if (!this.dirty || !this.settings.id) return true;
+    if (!this.settings.id) return true;
     try {
       await call("history_keep_unsaved", this.docId, this.payload(this.view.state.doc), this.path || null, this.name);
       return true;
     } catch (e) {
-      return confirmBox("History", `prose couldn't keep your unsaved changes as a checkpoint first (${e.message}). Go on and replace them?`, "Replace Them");
+      return confirmBox("History", `prose couldn't keep the document as it is as a checkpoint first (${e.message}). Go on and replace it?`, "Replace It");
     }
   }
 
-  // A checkpoint into the editor (after Restore, or a switch of alternate version), then saved so
+  // A checkpoint into the editor (after Restore, Undo Restore, or a switch of draft), then saved so
   // the file is the same (its figures come back into the working copy; the document keeps its id)
   async historyLoad(entry) {
     const got = await call("history_load", this.docId, this.settings.id, entry.id);
+    const tracking = isSuggestChangesEnabled(this.view.state);   // (the editor's state is new: Track Changes, on, stays on)
+    const before = this.view.state.doc;
     this.loadResult({ docId: this.docId, path: this.path, name: this.name, pandoc: got.pandoc, review: got.review,
       references: got.references, settings: got.settings, stamp: this.fileStamp }, true);
+    if (tracking && !isSuggestChangesEnabled(this.view.state)) toggleSuggestChanges(this.view.state, (tr) => this.view.dispatch(tr));
     if (this.path) await this.save(false);
     this.scheduleRender(0);
+    this.historyDraftFollow();
+    this.historyRestored = null;
+    if (entry && entry.kind === "restore") {
+      this.historyRestored = { entry, doc: this.settings.id, rev: this.editRev };
+      if (sentWithoutLeftOut(entry, got, before)) {
+        await message("This copy may be missing some text", "It was kept when the document was sent, between 2 and 7 December 2026, when prose kept only what was sent: text you had left out, or had in other Layout versions only, isn't in it. Undo Restore (in History, or the status bar) brings back the document as it was before.");
+      }
+    }
     return true;
   }
 
@@ -1938,7 +2051,8 @@ export class App {
     }
     const note = await ask("Save Checkpoint", "A note for the document as it is now: a named checkpoint stays in File ▸ History… until you delete it (empty: no note)", "", "Sent to Sam for comments");
     if (note === null) return null;
-    if (this.dirty || !this.path) {
+    // (a Finder copy never saved: saved first, so the checkpoint is its own, not the original's)
+    if (this.dirty || !this.path || await this.historyCopyUnsaved()) {
       const res = await this.save(false);
       if (!res || this.dirty) return null;
     }
@@ -1974,7 +2088,7 @@ export class App {
     if (!got || !got.due) return false;
     const n = (k, one, many) => `${Number(k).toLocaleString()} ${k === 1 ? one : many}`;
     const on = await openDialog({ title: "Turn On History?",
-      body: `<p>prose has kept ${n(got.versions, "earlier version", "earlier versions")} of ${n(got.documents, "document", "documents")} on this computer. History keeps them as checkpoints, with alternate versions of a document, and Restore and Open as Copy for any of them (File ▸ History…).</p>
+      body: `<p>prose has kept ${n(got.versions, "earlier version", "earlier versions")} of ${n(got.documents, "document", "documents")} on this computer. History keeps them as checkpoints, with drafts of a document, and Restore and Open as Copy for any of them (File ▸ History…).</p>
         <p class="note">Turned on, it brings them in and keeps a checkpoint each time you save. The versions stay where they are either way. Settings ▸ History turns it on or off at any time.</p>`,
       width: 520, buttons: [{ label: "Not Now", value: false }, { label: "Turn On History", value: true, primary: true }] });
     if (on !== true || !(await this.turnOnHistory())) return false;
@@ -4015,7 +4129,8 @@ export class App {
     const pandoc = docToPandoc(this.withSupplementList(doc), this.meta, this.pandocOpts(doc, { commentThread: (id) => this.comments.threadFor(id), detachedComments: this.comments.detachedAt(doc), part: supp ? "main" : null,
       coauthorDetails: this.settings.coauthorDetails === true }));   // (the author details for co-authors, as Export as Word last chose)
     let vid = null;
-    if (this.settings.id) { try { vid = await call("keep_version", this.docId, this.settings.id, this.payload(doc), "Sent to Google Docs", this.path || null, this.name); } catch { vid = null; } }
+    if (!(await this.historyCopySavedFirst())) return null;
+    if (this.settings.id) { try { vid = await call("keep_version", this.docId, this.settings.id, this.sentPayload(), "Sent to Google Docs", this.path || null, this.name); } catch { vid = null; } }
     this.setStatus("google", "Sending to Google Docs…");
     let res;
     try { res = await call("google_send", this.docId, pandoc, this.renderSettings(doc), this.exportReferences(doc), this.name, vid ? `${this.settings.id}/${vid}` : null); }
@@ -4052,10 +4167,10 @@ export class App {
       let base = null, baseName = "";
       const [uid, vid] = String(got.stamp || "").split("/");
       if (uid && vid && uid === this.settings.id) {
-        try { base = pandocToDoc((await call("version_pandoc", this.docId, uid, vid)).pandoc).doc; baseName = "the version it was made from"; } catch { base = null; }
+        try { base = sentAs(await call("version_pandoc", this.docId, uid, vid)); baseName = "the version it was made from"; } catch { base = null; }
       }
       if (!base && baseVid && this.settings.id) {
-        try { base = pandocToDoc((await call("version_pandoc", this.docId, this.settings.id, baseVid)).pandoc).doc; baseName = "the version sent to Google Docs"; } catch { base = null; }
+        try { base = sentAs(await call("version_pandoc", this.docId, this.settings.id, baseVid)); baseName = "the version sent to Google Docs"; } catch { base = null; }
       }
       if (!base) {
         const chosen = await this.chooseSentVersion(got.name);
@@ -4111,7 +4226,7 @@ export class App {
     try {
       const got = await call("version_pandoc", this.docId, this.settings.id, vid);
       const v = list.find((x) => x.id === vid);
-      return { doc: pandocToDoc(got.pandoc).doc, name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
+      return { doc: sentAs(got), name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
     } catch (e) { await message("Couldn't read that version", e.message); return null; }
   }
 
@@ -7037,7 +7152,7 @@ export class App {
       <input class="paperpile" placeholder="https://paperpile.com/eb/…" value="${esc(this.prefs.paperpile_url || "")}">
       <div class="pp-row"><p class="muted pp-status">${esc(libraryStatus(status))}</p><button class="pp-update">Update Now</button></div>
       <h3>AutoCorrect</h3><label class="check"><input type="checkbox" class="autocorrect" ${this.prefs.autocorrect === false ? "" : "checked"}> Replace typing shortcuts with symbols as you type (+- → ±, --> → →, \\alpha → α). Backspace straight after one puts back what you typed.</label>
-      <label class="check"><input type="checkbox" class="hold-menu" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
+      <label class="check"><input type="checkbox" class="hold-menu-pref" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
       <p class="sk-open-row"><button type="button" class="sk-open">Symbol Shortcuts…</button> <span class="muted">The keys to hold and the codes to type, yours to change</span></p>
       <label class="check"><input type="checkbox" class="md-typing" ${this.prefs.mdTyping === false ? "" : "checked"}> Markdown-style typing: \`text\` in backticks becomes inline code, $x^2$ an inline equation (a price like $5 stays as typed). Backspace straight after puts back what you typed.</label>
       <label class="check"><input type="checkbox" class="latex-typing" ${this.prefs.latexTyping === false ? "" : "checked"}> LaTeX-style typing: -- becomes an en dash (–), --- an em dash (—), \\- a hyphenation point, \`\` and '' curly quotes (“ ”), ~ between two characters a non-breaking space (Fig.~2; “~5 cm” keeps its ~), and \\name a defined term. Backspace straight after puts back what you typed.</label>
@@ -7087,7 +7202,7 @@ export class App {
     if (!ok) { this.updates.view = null; return; }
     const before = this.prefs;
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
-      autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
+      autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu-pref").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
       exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body), ...latexPasteFromSettings(body) });
     macHelp.applyToPage(this.prefs);
@@ -7199,7 +7314,8 @@ export class App {
       let stamp = null;
       if (kind === "docx" && this.settings.id) {
         try {
-          const vid = await call("keep_version", this.docId, this.settings.id, this.payload(doc), opts.label || "Sent as Word", this.path || null, this.name);
+          if (!(await this.historyCopySavedFirst())) return null;
+          const vid = await call("keep_version", this.docId, this.settings.id, this.sentPayload(), opts.label || "Sent as Word", this.path || null, this.name);
           if (vid) stamp = `${this.settings.id}/${vid}`;
         } catch { stamp = null; }
       }
@@ -7615,6 +7731,8 @@ export class App {
     const on = isSuggestChangesEnabled(st);
     parts.push(`<button class="status-track ${on ? "on" : ""}" title="Track Changes (${keyLabel("⇧⌘E")})" data-tip-name="Track Changes" data-tip-desc="Turn it ${on ? "off" : "on"}">Track Changes: ${on ? "On" : "Off"}</button>`);
     parts.push(versions.statusButton(this));   // (the version shown, for a document with versions: versions.js)
+    // (History: the draft that's open, when it isn't the document's first; a click opens History)
+    if (this.historyDraft) parts.push(`<button class="status-draft" data-tip-name="History" title="The draft of this document that's open, from History (File ▸ History…)">Draft: ${esc(this.historyDraft.name)}</button>`);
     parts.push(`<button class="status-journal" title="Change the journal (Format ▸ Journal…)" data-tip-name="Journal">${esc(this.journal().name)}</button>`);
     // (whose font the text is in: the journal's or his own; a click opens Font for Whole Document)
     const fu = fontInUse(this.journal(), this.settings);
@@ -7628,7 +7746,9 @@ export class App {
       if (!this.el.statusText) {
         this.el.statusText = document.createElement("span");
         this.el.statusText.className = "status-parts";
-        this.el.status.replaceChildren(...[this.el.statusText, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
+        this.el.historyNotices = document.createElement("span");   // (History's notices: showHistoryNotice)
+        this.el.historyNotices.className = "status-history";
+        this.el.status.replaceChildren(...[this.el.statusText, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
       }
       this.el.statusText.innerHTML = html;
       this.lastStatus = html;
@@ -7637,6 +7757,8 @@ export class App {
       this.el.status.querySelector(".status-font").onclick = () => this.run("wholeFont");
       this.el.status.querySelector(".status-words").onclick = () => this.run("wordCount");
       versions.bindStatus(this, this.el.status);
+      const draft = this.el.status.querySelector(".status-draft");
+      if (draft) draft.onclick = () => this.run("history");
     }
     // (the pane's page: in Pages Beside the cursor's, or the text's top after scrolling, beside.js; a
     // followed reference's page kept while its place is marked there and the cursor stays: panes.js holding)
