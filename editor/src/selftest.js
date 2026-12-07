@@ -27,8 +27,8 @@ import { SHOW_IN, IS_MAC, keyLabel } from "./keys.js";
 import { symbolShortcutsDialog } from "./symbolkeys.js";
 import { zoomToSlider } from "./zoom.js";
 import { findBlock, authorBlocks, blockMisplaced } from "./authorblock.js";
-import { withAuthorIds, rolesOf } from "./credit.js";
-import { creditBlocks, findCredit } from "./creditblock.js";
+import { withAuthorIds, rolesOf, withRoles } from "./credit.js";
+import { creditBlocks, findCredit, creditToText } from "./creditblock.js";
 import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
@@ -4952,6 +4952,31 @@ export async function runSelfTest(app) {
     r.printed = /Conceptualization: A\.L\./.test(text) || text.slice(0, 400);
     r.once = (text.match(/Li Wei/g) || []).length === 1 || text.slice(0, 400);
     r.inDoc = findCredit(v.state.doc).length === 1;
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("Authors and CRediT, opening (review 7 Dec 2026): a document opened the first time gets the author block and the CRediT block, with nothing to save; opened again once they were placed, a block taken out stays out; Make Text makes the statement ordinary text and ⌘Z puts the block back", async () => {
+    const t = (text) => schema.text(text);
+    const doc = N.doc.create(null, [N.title.create(null, t("Roots")), N.heading.create({ level: 1 }, t("Introduction")), N.paragraph.create(null, t("Text.")),
+      N.heading.create({ level: 1 }, t("Author contributions")), N.heading.create({ level: 1 }, t("References"))]);
+    const meta = { authors: withAuthorIds([{ given: "Ana", family: "Lopez" }]) };
+    const open = (settings) => app.loadResult({ docId: app.docId, path: null, name: "Blocks", pandoc: docToPandoc(doc, meta), settings }, false);
+    app.dirty = false;
+    open({ journal: "nature" });
+    await wait(30);
+    const r = { author: !!findBlock(v.state.doc), credit: findCredit(v.state.doc).length === 1, placed: app.settings.blocksPlaced === true, clean: !app.dirty };
+    // Make Text: the statement as text, ⌘Z the block again
+    app.meta.statements = { contributions: { ...withRoles(app.meta, { [app.meta.authors[0].id]: ["conceptualization"] }), mode: "credit" } };
+    creditToText(app, findCredit(v.state.doc)[0].pos);
+    r.text = !findCredit(v.state.doc).length && /A\.L\.: Conceptualization\./.test(v.state.doc.textContent);
+    undo(v.state, v.dispatch);
+    r.back = findCredit(v.state.doc).length === 1 && !/A\.L\.: Conceptualization\./.test(v.state.doc.textContent);
+    // Opened again, the blocks placed before and taken out since: they stay out
+    open({ journal: "nature", blocksPlaced: true });
+    await wait(30);
+    r.authorOut = !findBlock(v.state.doc);
+    r.creditOut = !findCredit(v.state.doc).length;
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });

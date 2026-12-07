@@ -16,7 +16,7 @@ import { call } from "./rpc.js";
 import { schema } from "./schema.js";
 import { CREDIT, STATEMENTS, initials, fullName, statementText, planStatements, writeStatements } from "./statements.js";
 import { rolesOf, withRoles, distinctInitials, authorKey } from "./credit.js";
-import { creditBlocks } from "./creditblock.js";
+import { creditBlocks, commitCredit } from "./creditblock.js";
 import { formFields } from "./formfields.js";
 import { compareJournals as fitAll, figureSizes } from "./journalfit.js";
 import { sectionsOf } from "./structure.js";
@@ -139,6 +139,9 @@ export async function statementsDialog(app) {
     buttons: [{ label: "Cancel", value: null }, { label: "Save", value: () => ({ write: false, data: read() }) },
       { label: "Save and Put in the Document", value: () => ({ write: true, data: read() }), primary: true }] });
   if (!choice) return false;
+  // (the contributions as a step of the editor's history, as the CRediT block's ticks are: an undo of
+  // an earlier tick can't put back the ticks from before the dialog over what it saved)
+  if (JSON.stringify(choice.data.contributions) !== JSON.stringify((app.meta.statements || {}).contributions || {})) commitCredit(app, choice.data.contributions);
   app.meta.statements = choice.data;
   creditBlocks.refresh();   // (the CRediT block shows the ticks as they are now: creditblock.js)
   app.scheduleRender(0);

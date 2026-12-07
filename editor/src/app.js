@@ -1449,16 +1449,21 @@ export class App {
     this.dirty = dirty;
     // (author lines typed under the title, in a template that has them made from Document Info: read
     // in once, the block in their place, said with Undo: authorapp.js)
-    if (!this.importing) authorApp.liveAuthors(this, "open");
+    // (a journal that prints them from Document Info in its own title block: ensureBlocks, once)
+    if (!this.importing && authorsInText(this.journal())) authorApp.liveAuthors(this, "open");
     if (!this.importing) this.ensureBlocks();
     this.updateTitle();
   }
 
   // On opening: the author block under the title where the journal shows one (every journal but a
   // thesis or letter: authorblock.js), and the CRediT block in an empty Author contributions section
-  // where the journal has it by default (creditblock.js). Out of the history; nothing to save
+  // where the journal has it by default (creditblock.js). Out of the history; nothing to save. Once
+  // for a document (settings.blocksPlaced, saved with it): a block taken out stays out when the
+  // document is opened again (a switch of journal, Check and Insert put one back)
   ensureBlocks() {
     if (this.settings.role === "supplement" || this.comparison) return;
+    if (this.settings.blocksPlaced) return;
+    this.settings.blocksPlaced = true;
     const j = this.journal();
     if (authorBlockShown(j) && !authorsInText(j) && !findBlock(this.view.state.doc)) authorApp.liveAuthors(this, "open");
     creditApp.ensureCredit(this, "open");
@@ -1507,6 +1512,8 @@ export class App {
       docTheme: settings.docTheme || null, look: settings.look || null,
       // (Word copies with the author details for co-authors to fill in: Export as Word's choice)
       coauthorDetails: settings.coauthorDetails === true,
+      // (the author and CRediT blocks put in on its first opening: a block taken out stays out, ensureBlocks)
+      blocksPlaced: settings.blocksPlaced === true,
       // (its versions, each with its journal, and the one shown: versions.js)
       versions: settings.versions || null };
     versions.loadVersions(this);
