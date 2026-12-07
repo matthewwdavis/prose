@@ -337,3 +337,89 @@ def test_two_checkpoints_compared_and_one_with_the_document_as_it_is(home):
     with pytest.raises(Exception):
         api.history_compare(ws, res["id"], "0" * 40, None, doc("Unsaved."), [], settings, names, "", True)
     assert set(api.workspaces) == before
+
+
+def test_before_a_change_the_document_is_kept_with_history_off_too(home):
+    """The panel's beforeChange (history_keep_unsaved → keep_current): with History off, a document
+    that has a history still gets the document as it is kept before a restore, so the restore can be
+    undone; History off lets the panel look, restore and undo, but not name or change drafts."""
+    from prose import constants
+    from prose.history import HistoryError
+    api = api_()
+    ws = api.new_document()["docId"]
+    path = str(home / "paper.pwf")
+    turn_on(api)
+    uid = save(api, ws, "First.", path)["id"]
+    settings = {"journal": "nature", "id": uid}
+    res = save(api, ws, "Second.", path, settings)
+    first = api.history("list", {"doc": uid})["entries"][-1]["id"]
+    api.history("set_settings", {"changes": {"enabled": False}})
+    save(api, ws, "Third, saved with History off.", path, settings, expected=res["stamp"])
+    kept = api.history_keep_unsaved(ws, payload("Third, saved with History off.", settings), path, "paper")
+    assert kept and kept["kind"] == "editing", "the file as it is, kept before the restore"
+    assert api.history_keep_unsaved(ws, payload("Third, saved with History off.", settings), path, "paper")["id"] == kept["id"], "not twice"
+    restored = api.history("restore", {"doc": uid, "id": first})
+    undone = api.history("undo_restore", {"doc": uid, "id": restored["id"]})
+    assert text_of(api.history_load(ws, uid, undone["id"])["pandoc"]) == "Third, saved with History off."
+    with pytest.raises(HistoryError):
+        api.history("new_version", {"doc": uid, "name": "Off"})
+    # (a document with no history: nothing kept, no store made)
+    other = api_()
+    other.history_service.root = str(home / "elsewhere")
+    ows = other.new_document()["docId"]
+    assert other.history_keep_unsaved(ows, payload("New.", {"journal": "nature", "id": "f" * 32}), None, "x") is None
+    assert not os.path.exists(str(home / "elsewhere"))
+    assert os.path.isdir(os.path.join(constants.SETTINGS_DIR, "history"))
+
+
+def test_the_draft_open_is_said_outside_the_panel(home):
+    from prose import constants
+    api = api_()
+    assert api.history_draft("a" * 32) is None and not os.path.exists(os.path.join(constants.SETTINGS_DIR, "history")), "no store made for asking"
+    turn_on(api)
+    ws = api.new_document()["docId"]
+    uid = save(api, ws, "Text.", str(home / "paper.pwf"))["id"]
+    assert api.history_draft(uid) is None, "the first draft (Main): nothing said"
+    api.history("new_version", {"doc": uid, "name": "Shorter abstract"})
+    assert api.history_draft(uid)["name"] == "Shorter abstract"
+    api.history("switch_version", {"doc": uid, "version": "v1"})
+    assert api.history_draft(uid) is None
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_copy_kept_when_sending_says_which_layout_version_was_sent(home, on):
+    api = api_()
+    ws = api.new_document()["docId"]
+    path = str(home / "paper.pwf")
+    uid = save(api, ws, "Text.", path)["id"]
+    if on:
+        turn_on(api)
+    sent = api.keep_version(ws, uid, payload("Text.", {"journal": "nature", "id": uid, "sentVersion": "Paper"}), "Sent as Word", path, "paper")
+    assert api.version_pandoc(ws, uid, sent)["sentVersion"] == "Paper"
+    every = api.keep_version(ws, uid, payload("Text, all.", {"journal": "nature", "id": uid, "sentVersion": None}), "Sent to Google Docs", path, "paper")
+    assert "sentVersion" in api.version_pandoc(ws, uid, every) and api.version_pandoc(ws, uid, every)["sentVersion"] is None
+    older = api.keep_version(ws, uid, payload("Text, before.", {"journal": "nature", "id": uid}), "Sent as Word", path, "paper")
+    assert "sentVersion" not in api.version_pandoc(ws, uid, older), "kept before 7 Dec 2026: not said"
+
+
+def test_sending_from_an_unsaved_copy_is_refused_until_it_is_saved(home):
+    from prose.history import HistoryError
+    api = api_()
+    uid, first, copy, opened = finder_copy(home, api, "own")
+    with pytest.raises(HistoryError):
+        api.keep_version(opened["docId"], uid, payload("Original.", opened["settings"]), "Sent as Word", copy, "paper copy")
+    assert not any(e["named"] for e in api.history("list", {"doc": uid})["entries"])
+
+
+def test_history_notices_reach_a_window(home):
+    api = api_()
+    assert api.history_service._notify == api._history_notify
+    api._history_notify({"kind": "size", "text": "History now takes 3 GB"})   # (no window: nothing to tell yet)
+    shown = []
+
+    class Win:
+        def evaluate_js(self, js):
+            shown.append(js)
+    api._windows["1"] = Win()
+    api._history_notify({"kind": "size", "text": "History now takes 3 GB"})
+    assert shown and "takeHistoryNotices" in shown[0]
