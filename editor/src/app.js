@@ -1869,6 +1869,13 @@ export class App {
   // File ▸ History… (⇧⌘H): the document's checkpoints and alternate versions
   async openHistory() {
     if (this.historyOn() && !this.settings.id) return message("History", "History keeps checkpoints of saved documents: save this one, and each save is one.");
+    // (a copy made in the Finder, never saved: until it is, it has the original's id, so Restore or a
+    // switch of alternate version here would change the original's history. Saved first, it has its own)
+    if (await this.historyCopyUnsaved()) {
+      if (!(await confirmBox("History", `“${this.name}” is a copy of another document, made outside prose. Save it first, so it has a history of its own? (Settings ▸ History says how a copy's history starts.)`, "Save"))) return false;
+      const res = await this.save(false);
+      if (!res || !res.path) return false;
+    }
     const body = document.createElement("div");
     body.className = "history-dialog";
     await openDialog({
@@ -1889,6 +1896,13 @@ export class App {
     this.historyPanel = null;
     await this.historyChanged();   // (turned on from the panel: the File menu follows)
     return true;
+  }
+
+  // Whether this document is a copy made in the Finder and not saved yet, whose first save gives it a
+  // history of its own (prose/app/api.py history_copy_unsaved)
+  async historyCopyUnsaved() {
+    if (!this.historyOn() || !this.settings.id || !this.path) return false;
+    try { return !!(await call("history_copy_unsaved", this.settings.id, this.path)); } catch { return false; }
   }
 
   // Before the panel changes what's open (Restore, switching or starting an alternate version): the
@@ -1938,7 +1952,8 @@ export class App {
     }
     const note = await ask("Save Checkpoint", "A note for the document as it is now: a named checkpoint stays in File ▸ History… until you delete it (empty: no note)", "", "Sent to Sam for comments");
     if (note === null) return null;
-    if (this.dirty || !this.path) {
+    // (a Finder copy never saved: saved first, so the checkpoint is its own, not the original's)
+    if (this.dirty || !this.path || await this.historyCopyUnsaved()) {
       const res = await this.save(false);
       if (!res || this.dirty) return null;
     }

@@ -174,6 +174,36 @@ def test_unsaved_copy_keeps_its_editing_out_of_the_original(home):
     assert api.history_service.store.record(uid)["path"] == str(home / "paper.pwf")
 
 
+def test_save_checkpoint_on_an_unsaved_copy_leaves_the_original_alone(home):
+    """A Finder copy made, the original saved on, then Save Checkpoint in the copy's window before
+    it's ever saved: the checkpoint mustn't go into the original's history and move its record to
+    the copy's file (the original's next save would then be taken for the copy, and get a new id).
+    The editor saves the copy first; with the rule "share" the two share one history anyway."""
+    from prose import docfile
+    from prose.history import HistoryError
+    api = api_()
+    uid, first, copy, opened = finder_copy(home, api, "own")
+    path = str(home / "paper.pwf")
+    ws = api.new_document()["docId"]
+    res = save(api, ws, "Original, moved on.", path, {"journal": "nature", "id": uid})
+    assert api.history_copy_unsaved(uid, copy) is True and api.history_copy_unsaved(uid, path) is False
+    with pytest.raises(HistoryError):
+        api.history_checkpoint(opened["docId"], payload("Original.", opened["settings"]), "From the copy", copy, "paper copy")
+    assert api.history_service.store.record(uid)["path"] == path
+    assert not any(e["named"] for e in api.history("list", {"doc": uid})["entries"])
+    again = save(api, ws, "Original, saved again.", path, {"journal": "nature", "id": uid}, expected=res["stamp"])
+    assert again["id"] == uid and docfile.read_id(path) == uid, "the original keeps its id"
+    # Saved (as the editor does first), the copy has its own id and the checkpoint is its own
+    mine = api.save_document(opened["docId"], payload("Original.", opened["settings"]), copy)
+    assert mine["id"] != uid and api.history_copy_unsaved(mine["id"], copy) is False
+    entry = api.history_checkpoint(opened["docId"], payload("Original.", {**opened["settings"], "id": mine["id"]}), "From the copy", copy, "paper copy")
+    assert entry["named"] and api.history_service.store.record(mine["id"])["path"] == os.path.abspath(copy)
+    # (shared histories: nothing to save first)
+    api.history("set_settings", {"changes": {"duplicates": "share"}})
+    shutil.copyfile(path, str(home / "shared.pwf"))
+    assert api.history_copy_unsaved(uid, str(home / "shared.pwf")) is False
+
+
 def test_editing_checkpoints_when_due(home):
     api = api_()
     turn_on(api, every_minutes=5)

@@ -1160,11 +1160,28 @@ class Api:
         settings = dict(payload.get("settings") or {})
         return settings.get("id"), doc_history.files(payload, settings, self.workspace(doc_id).assets)
 
+    def history_copy_unsaved(self, doc_uid: str | None, path: str | None) -> bool:
+        """Whether the document open at `path` is a Finder copy not saved yet whose first save gives it
+        a history of its own (Settings ▸ History's rule for copies isn't "share"): until it's saved,
+        History ▸ Restore, alternate versions and Save Checkpoint would change the original's history.
+        The editor saves it first."""
+        hist = self.history_service
+        if not doc_uid or not path or not hist.enabled() or hist.rules()["duplicates"] == "share":
+            return False
+        try:
+            return doc_history.unsaved_copy(hist, doc_uid, os.path.abspath(path))
+        except Exception:   # noqa: BLE001 (an unreadable record: as for any document)
+            return False
+
     def history_checkpoint(self, doc_id: str, payload: dict, note: str | None, path: str | None = None, name: str = "") -> dict:
-        """File ▸ Save Checkpoint…: the document as it is now, with a note (kept until deleted). Its entry."""
+        """File ▸ Save Checkpoint…: the document as it is now, with a note (kept until deleted). Its entry.
+        A Finder copy not saved yet isn't kept in the original's history (and the original's record
+        isn't moved to the copy's file): the editor saves it first (history_copy_unsaved)."""
         uid, files = self._history_files(doc_id, payload)
         if not uid:
             raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        if self.history_copy_unsaved(uid, path):
+            raise doc_history.HistoryError("This document is a copy of another, made outside prose: save it first, so it has a history of its own.")
         return self.history_service.checkpoint(uid, files, (note or "").strip() or None, path=path,
                                                words=payload.get("words"), name=name or None)
 
