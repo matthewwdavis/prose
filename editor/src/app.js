@@ -148,6 +148,11 @@ import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLe
 const N = schema.nodes;
 const MM_PX = 96 / 25.4;
 
+// A version kept when the document was sent (Sent as Word, Sent to Google Docs) as the co-authors
+// got it, for Review ▸ Combine's base: what's left out taken away (leaveout.js), as it is from what
+// was sent. The version itself is kept whole, so restoring it or opening it as a copy loses nothing
+const sentAs = (doc) => withoutLeftOut(doc).doc;
+
 function emptyDoc() {
   return N.doc.create(null, [N.title.create(), N.paragraph.create()]);
 }
@@ -4030,7 +4035,7 @@ export class App {
     const pandoc = docToPandoc(this.withSupplementList(doc), this.meta, this.pandocOpts(doc, { commentThread: (id) => this.comments.threadFor(id), detachedComments: this.comments.detachedAt(doc), part: supp ? "main" : null,
       coauthorDetails: this.settings.coauthorDetails === true }));   // (the author details for co-authors, as Export as Word last chose)
     let vid = null;
-    if (this.settings.id) { try { vid = await call("keep_version", this.docId, this.settings.id, this.payload(doc), "Sent to Google Docs", this.path || null, this.name); } catch { vid = null; } }
+    if (this.settings.id) { try { vid = await call("keep_version", this.docId, this.settings.id, this.payload(this.view.state.doc), "Sent to Google Docs", this.path || null, this.name); } catch { vid = null; } }
     this.setStatus("google", "Sending to Google Docs…");
     let res;
     try { res = await call("google_send", this.docId, pandoc, this.renderSettings(doc), this.exportReferences(doc), this.name, vid ? `${this.settings.id}/${vid}` : null); }
@@ -4067,10 +4072,10 @@ export class App {
       let base = null, baseName = "";
       const [uid, vid] = String(got.stamp || "").split("/");
       if (uid && vid && uid === this.settings.id) {
-        try { base = pandocToDoc((await call("version_pandoc", this.docId, uid, vid)).pandoc).doc; baseName = "the version it was made from"; } catch { base = null; }
+        try { base = sentAs(pandocToDoc((await call("version_pandoc", this.docId, uid, vid)).pandoc).doc); baseName = "the version it was made from"; } catch { base = null; }
       }
       if (!base && baseVid && this.settings.id) {
-        try { base = pandocToDoc((await call("version_pandoc", this.docId, this.settings.id, baseVid)).pandoc).doc; baseName = "the version sent to Google Docs"; } catch { base = null; }
+        try { base = sentAs(pandocToDoc((await call("version_pandoc", this.docId, this.settings.id, baseVid)).pandoc).doc); baseName = "the version sent to Google Docs"; } catch { base = null; }
       }
       if (!base) {
         const chosen = await this.chooseSentVersion(got.name);
@@ -4126,7 +4131,7 @@ export class App {
     try {
       const got = await call("version_pandoc", this.docId, this.settings.id, vid);
       const v = list.find((x) => x.id === vid);
-      return { doc: pandocToDoc(got.pandoc).doc, name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
+      return { doc: sentAs(pandocToDoc(got.pandoc).doc), name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
     } catch (e) { await message("Couldn't read that version", e.message); return null; }
   }
 
@@ -7214,7 +7219,7 @@ export class App {
       let stamp = null;
       if (kind === "docx" && this.settings.id) {
         try {
-          const vid = await call("keep_version", this.docId, this.settings.id, this.payload(doc), opts.label || "Sent as Word", this.path || null, this.name);
+          const vid = await call("keep_version", this.docId, this.settings.id, this.payload(this.view.state.doc), opts.label || "Sent as Word", this.path || null, this.name);
           if (vid) stamp = `${this.settings.id}/${vid}`;
         } catch { stamp = null; }
       }

@@ -9249,6 +9249,45 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  await check("Sent as Word with text left out: the named checkpoint keeps the whole document (the left-out paragraph too, so restoring it loses nothing), and Combine still compares the co-author's copy with what was sent, leaving the left-out paragraph as it is", async () => {
+    // (7 Dec 2026: the version kept was the document without what's left out, so a Restore of
+    // “Sent as Word” dropped it)
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (x, marks) => schema.text(x, marks);
+    const LO = [schema.marks.leftout.create()];
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Left out and sent")),
+      N.paragraph.create(null, t("Etiolated trees grow tall.")), N.paragraph.create(null, t("A draft sentence kept for now.", LO)),
+      N.paragraph.create(null, t("Leaves are green in spring."))]));
+    app.path = `${dir}/leftout-sent.prose`;
+    await app.save(false);
+    const r = {};
+    try {
+      await historySwitch(true);
+      const p = app.exportAs("docx", `${dir}/leftout-sent.docx`);
+      for (let i = 0; i < 600; i++) { const dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) { dlg.querySelector(".export-ok")?.click(); break; } await wait(50); }
+      await p;
+      const sent = (await call("history", "list", { doc: app.settings.id })).entries.find((e) => e.named && e.note === "Sent as Word");
+      const kept = sent ? JSON.stringify((await call("version_pandoc", app.docId, app.settings.id, sent.id)).pandoc) : "";
+      r.whole = kept.includes("draft") && kept.includes("Etiolated");
+      const theirs = await call("selftest_coauthor", `${dir}/leftout-sent.docx`, "grow tall", "grow very tall", "leftout-nora.docx");
+      const done = app.combineFiles([theirs], { author: "Nora" });
+      const dlg = await settleDialog();
+      r.found = !!dlg && /compared with the version it was made from/.test(dlg.textContent);
+      dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      await done;
+      const texts = [];
+      v.state.doc.forEach((n) => texts.push(n.textContent));
+      r.text = texts[1] === "Etiolated trees grow very tall." && texts[2] === "A draft sentence kept for now." && texts[3] === "Leaves are green in spring.";
+      let deleted = false;
+      v.state.doc.descendants((n) => { if (n.isText && n.text.includes("draft") && n.marks.some((m) => m.type.name === "deletion")) deleted = true; return true; });
+      r.notDeleted = !deleted;
+      app.dirty = false;
+      return Object.values(r).every(Boolean) || JSON.stringify({ ...r, texts });
+    } finally { await historySwitch(false); }
+  });
+
   await check("Combine with several co-authors' Word copies of one paragraph: edits to different words all come in, tracked under each one's name; the same words both tracked, with a note naming both", async () => {
     // (26 Nov 2026: Matthew asked how two co-authors' copies merge; a paragraph both changed used to
     // keep the first's and put the second's in a comment)
