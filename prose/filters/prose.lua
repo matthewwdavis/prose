@@ -1261,8 +1261,36 @@ local function data_file(div)
   return pandoc.Para(inl)
 end
 
+-- The CRediT statement (Div.prose-credit, live: the editor's CRediT block, editor/src/credit.js):
+-- ordinary paragraphs in the Author contributions section. In Word each paragraph starts with a
+-- bookmark, prosecredit_<n>_<hash of the paragraph's text>, so a copy that comes back unchanged is
+-- read as the block again (pandoc_io.credit_from_word); one a co-author edited stays their text.
+local credit_n = 0
+local function credit_hash(text)
+  local h = 5381
+  for i = 1, #text do h = (h * 33 + text:byte(i)) % 4294967296 end
+  return string.format("%08x", h)
+end
+local function credit_block(div)
+  if not is_word then return div.content end
+  local out = pandoc.Blocks({})
+  for _, b in ipairs(div.content) do
+    if b.t == "Para" or b.t == "Plain" then
+      credit_n = credit_n + 1
+      local text = pandoc.utils.stringify(b):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+      local inl = pandoc.Inlines({ pandoc.Span({}, pandoc.Attr("prosecredit_" .. credit_n .. "_" .. credit_hash(text))) })
+      inl:extend(b.content)
+      out:insert(pandoc.Para(inl))
+    else
+      out:insert(b)
+    end
+  end
+  return out
+end
+
 local function Div(div)
   if div.classes:includes("prose-align") then return aligned(div) end
+  if div.classes:includes("prose-credit") then return credit_block(div) end
   if div.classes:includes("prose-authors") then return authors_block(div) end
   if div.classes:includes("prose-coauthor-details") then return coauthor_details(div) end
   if div.classes:includes("insertion") then return tracked_block(div, "insertion") end
