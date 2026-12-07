@@ -1802,8 +1802,8 @@ Track Changes on doesn't flip tabs.
     document. Opened on another computer, its history comes into History there (with History off,
     prose offers to turn it on first): a draft that went another way here comes in as a draft of its
     own (“… (imported)”), and opening it twice adds nothing. Saved there, it's an ordinary file again.
-  - **Backing up to GitHub** (Settings ▸ History; off, and nothing is sent, until you sign in and
-    turn it on): sign in to GitHub with a code, and each document's history is kept in a private
+  - **Backing up to GitHub** (Settings ▸ History, once prose's GitHub sign-in is ready there; off,
+    and nothing is sent, until you sign in and turn it on): sign in to GitHub with a code, and each document's history is kept in a private
     backup of its own on your GitHub account, after each named checkpoint, once a day, or only when
     you ask (**Back Up Now** in the History panel, whose foot says when it was last backed up, or
     why not). The backup is named after the document when it's first made (prose-leaf-paper-…) and

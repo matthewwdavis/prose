@@ -1973,7 +1973,7 @@ export class App {
       } else if (s && s.state === "waiting") {
         el.innerHTML = `<p class="backup-line">On GitHub, enter the code <b class="backup-code">${esc(s.user_code)}</b>, then come back here. <button type="button" data-act="open">Open GitHub</button> <button type="button" data-act="cancel">Cancel</button></p>`;
       } else if (!st.configured) {
-        el.innerHTML = `<p class="backup-line muted">Backing up to GitHub isn't set up in this copy of prose yet.</p>`;
+        el.innerHTML = "";   // (not set up in this copy of prose yet: nothing shown, nothing offered)
       } else {
         const why = s && s.state !== "done" ? { expired: "The code ran out before it was entered.", denied: "GitHub was told not to let prose in." }[s.state] || (s.error ? `GitHub didn't sign prose in (${s.error}).` : "") : "";
         el.innerHTML = `<p class="backup-line">Back up to GitHub: signed in, prose can keep each document's history in a private backup of its own there (nothing is sent until you turn it on).${why ? ` <span class="muted">${esc(why)}</span>` : ""} <button type="button" data-act="signin">Sign In to GitHub…</button></p>`;
