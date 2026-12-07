@@ -58,9 +58,11 @@ the menus).
     you've typed are never replaced: Check for Submission offers a block beside them, or makes one
     from roles typed one a line ("Conceptualization: M.W.D., A.B.").
   - **Copy ▾** puts the statement on the clipboard, formatted and as plain text. **Make Text** turns
-    the block into ordinary text to edit; Delete takes it out.
+    the block into ordinary text to edit; Delete takes it out, and it stays out when you open the
+    document again.
   - **Word copies:** a copy that comes back with the statement as sent has the block again; one a
-    co-author changed keeps their words, as text.
+    co-author changed keeps their words, as text. A Word file opened as a new document keeps the
+    statement as text.
 - **Submission Form.** Everything a submission system asks you to type in again, each with a
   **Copy** button: title, short title, the abstract as plain text, keywords, each author's name,
   email, ORCID iD and affiliation, the counts, and the statements. Emails and ORCID iDs are in
