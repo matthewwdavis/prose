@@ -77,6 +77,7 @@ import { keepTypedAt, phrasesDialog } from "./housekeep.js";
 import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
+import { combineRest, describeRest } from "./combinerest.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
 import { chaptersPlugin, chapterKey, chapterNode, paperChapters, chapterAt, unlinkChapter, defaultNote, DEFAULT_PARTS } from "./chapters.js";
@@ -103,7 +104,7 @@ import { parIndentPlugin } from "./parindent.js";
 import { longWordsPlugin } from "./longwords.js";
 import { sectionUse, sectionMarks, sectionKinds, planSections, renameSections, orderSections, addSections, structurePlugin, structureLimits } from "./structure.js";
 import { typedAuthorsPlugin } from "./typedauthors.js";
-import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL } from "./authorblock.js";
+import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL, INFO_KEYS } from "./authorblock.js";
 import * as creditApp from "./creditblock.js";
 import { setNativeCopy } from "./copymenu.js";
 import { withAuthorIds, followAuthors, creditByDefault } from "./credit.js";
@@ -116,7 +117,7 @@ import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceO
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
 import * as versions from "./versions.js";
 import { printedDoc } from "./leaveout.js";
-import { shownVersion, resolveVersion, hasVersionMarks } from "./versionmarks.js";
+import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks } from "./versionmarks.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
@@ -160,9 +161,16 @@ const sentAs = (got) => withoutLeftOut("sentVersion" in got ? resolveVersion(pan
 // (2 Dec 2026) and 7 Dec 2026: those were kept without the text left out or in other Layout versions
 // only. Said when the document restored over had such text (else nothing would be missing)
 function sentWithoutLeftOut(entry, got, before) {
-  if (!/“(Sent as Word|Sent to Google Docs)”/.test(entry.note || "")) return false;
-  if (got.settings && "sentVersion" in got.settings) return false;   // (kept whole, with the version sent)
-  const day = String(entry.restored_from || "").slice(0, 8);
+  return sentCopyIncomplete(entry.note, entry.restored_from, !!(got.settings && "sentVersion" in got.settings), before);
+}
+
+// The same for any such copy: its note, its checkpoint's id (it starts with the day it was kept),
+// whether it was kept whole (with the version sent), and a document to compare with (the one
+// restored over, or for Open as Copy the one it's opened from)
+function sentCopyIncomplete(note, cid, whole, before) {
+  if (!/“(Sent as Word|Sent to Google Docs)”/.test(note || "")) return false;
+  if (whole) return false;   // (kept whole, with the version sent)
+  const day = String(cid || "").slice(0, 8);
   if (!(day >= "20261202" && day <= "20261207")) return false;
   return !!before && (hasLeftOut(before) || hasVersionMarks(before));
 }
@@ -551,6 +559,7 @@ export class App {
     if (!params.get("selftest")) this.recoveryRecheck();
     // (versions kept before History, which was never set: offered once, a moment after start-up)
     if (!params.get("selftest") && (this.info.firstWindow ?? true)) setTimeout(() => this.offerHistory(), 8000);
+    this.backupFollow();   // (File ▸ Restore from Backup… once signed in to GitHub for backups)
   }
 
   createState(doc) {
@@ -940,6 +949,7 @@ export class App {
       new: () => this.newDocument(), open: () => this.openPath(null), save: () => this.save(false), saveAs: () => this.save(true),
       rename: () => this.rename(), browseVersions: () => this.browseVersions(), recover: () => this.offerRecovery(null, true),
       history: () => this.openHistory(), saveCheckpoint: () => this.saveCheckpoint(),
+      combineCopy: () => this.historyCombineCopy(), exportWithHistory: () => this.exportWithHistory(), restoreBackup: () => this.restoreFromBackup(),
       importWord: () => this.importWord(), exportPdf: () => this.exportAs("pdf"), exportWord: () => this.exportAs("docx"),
       exportLatex: () => this.exportAs("latex"), exportReferenceFile: () => this.exportReferenceFile(), undo: () => this.comments.undoLast() || d(undo), redo: () => this.comments.redoLast() || d(redo),
       bold: () => d(cmd.format.bold), italic: () => d(cmd.format.italic), underline: () => d(cmd.format.underline),
@@ -1178,6 +1188,8 @@ export class App {
     if (!res) return;
     this.openClock.mark("read");
     this.loadResult(res, false);
+    // (an Export with History: the history it carries, taken in or offered)
+    if (res.history) await this.historyOpened(res);
   }
 
   async importWord(path = null) {
@@ -1913,6 +1925,7 @@ export class App {
           beforeChange: () => this.historyBeforeChange(), load: (entry) => this.historyLoad(entry),
           openCopy: (entry) => this.historyOpenCopy(entry, () => finish(null)),
           compare: (entry) => this.historyCompare(entry, () => finish(null)),
+          combine: (entry) => this.historyCombine({ theirs: entry.id, version: entry.version, panel: this.historyPanel }),
           openSettings: () => { finish(null); return this.openHistorySettings(); },
           confirm: confirmBox, ask, message, close: () => finish(null) });
         body.appendChild(this.historyPanel.el);
@@ -1935,6 +1948,53 @@ export class App {
     for (let i = 0; i < 40 && !document.querySelector(".history-slot"); i++) await new Promise((ok) => setTimeout(ok, 50));
     document.querySelector(".history-slot")?.scrollIntoView({ block: "start" });
     return p;
+  }
+
+  // Whether prose is signed in to GitHub for backups (backup.py): the File menu has Restore from
+  // Backup… only then
+  async backupFollow() {
+    let st;
+    try { st = await call("backup_account"); } catch { return; }
+    if (!!st.signed_in !== !!this.backupSignedIn) { this.backupSignedIn = !!st.signed_in; this.buildMenus(); }
+  }
+
+  // Settings ▸ History's GitHub backup (backup.py): signing in to GitHub with a code entered there;
+  // signed in, History's own switches for backing up show above (labapp's historySettings). With no
+  // account nothing is sent, and nothing but this line says so
+  backupSettings(el, historyBox) {
+    let was = null, timer = null;
+    const paint = async () => {
+      let st;
+      try { st = await call("backup_account"); } catch { st = { configured: false }; }
+      if (!el.isConnected && was !== null) return;
+      const s = st.signin;
+      if (st.signed_in) {
+        el.innerHTML = `<p class="backup-line">Backing up to GitHub as <b>${esc(st.login || "you")}</b>: each document's history in a private backup of its own there, while backing up is on above. <button type="button" data-act="signout">Sign Out of GitHub</button></p>`;
+      } else if (s && s.state === "waiting") {
+        el.innerHTML = `<p class="backup-line">On GitHub, enter the code <b class="backup-code">${esc(s.user_code)}</b>, then come back here. <button type="button" data-act="open">Open GitHub</button> <button type="button" data-act="cancel">Cancel</button></p>`;
+      } else if (!st.configured) {
+        el.innerHTML = `<p class="backup-line muted">Backing up to GitHub isn't set up in this copy of prose yet.</p>`;
+      } else {
+        const why = s && s.state !== "done" ? { expired: "The code ran out before it was entered.", denied: "GitHub was told not to let prose in." }[s.state] || (s.error ? `GitHub didn't sign prose in (${s.error}).` : "") : "";
+        el.innerHTML = `<p class="backup-line">Back up to GitHub: signed in, prose can keep each document's history in a private backup of its own there (nothing is sent until you turn it on).${why ? ` <span class="muted">${esc(why)}</span>` : ""} <button type="button" data-act="signin">Sign In to GitHub…</button></p>`;
+      }
+      const on = (act, fn) => { const b = el.querySelector(`[data-act=${act}]`); if (b) b.onclick = fn; };
+      // (GitHub's page opened for the code; not by the self-test, which stands in for GitHub)
+      const browse = (uri) => { if (!this.selftestNoBrowser) call("open_url", uri).catch(() => {}); };
+      on("signin", async () => { try { const got = await call("backup_sign_in"); browse(got.uri); } catch (e) { await message("Sign In to GitHub", e.message); } paint(); });
+      on("open", () => { if (s) browse(s.uri); });
+      on("cancel", async () => { await call("backup_sign_in_cancel").catch(() => {}); paint(); });
+      on("signout", async () => {
+        if (!(await confirmBox("Sign Out of GitHub", "prose stops backing up to GitHub on this computer. The backups already there stay on GitHub.", "Sign Out"))) return;
+        await call("backup_sign_out").catch(() => {}); paint();
+      });
+      clearTimeout(timer);
+      if (s && s.state === "waiting") timer = setTimeout(() => { if (el.isConnected) paint(); }, 1000);
+      if (was !== null && was !== !!st.signed_in) historyBox.refresh();   // (its switches for backing up show, or go)
+      if (was !== !!st.signed_in) { this.backupSignedIn = !!st.signed_in; if (was !== null) this.buildMenus(); }
+      was = !!st.signed_in;
+    };
+    paint();
   }
 
   // A quiet notice from History in the status bar (the size notice; a restore's Undo Restore once the
@@ -2031,6 +2091,7 @@ export class App {
   // Open as Copy…: the checkpoint as a document of its own (asked where), with its history up to
   // then; in a window of its own, else here (the panel closed first)
   async historyOpenCopy(entry, closePanel) {
+    const from = this.view.state.doc;
     const res = await call("history_open_copy", this.settings.id, entry.id, `${this.name} (${stamp(entry.t)})`, this.historyCopyPathForTest || null);
     if (!res) return null;
     if (this.info.windows && !this.singleWindow) {
@@ -2040,7 +2101,182 @@ export class App {
       closePanel();
       await this.openPath(res.path);
     }
+    // (a copy kept when sending, 2 to 7 Dec 2026, without what was left out: said as for a Restore)
+    if (sentCopyIncomplete(entry.note, entry.id, res.whole, from)) {
+      this.historyCopyWarned = true;
+      await message("This copy may be missing some text", `“${res.name}” was kept when the document was sent, between 2 and 7 December 2026, when prose kept only what was sent: text you had left out, or had in other Layout versions only, isn't in it. The document it was opened from has all of it.`);
+    }
     return res;
+  }
+
+  // Combine (File ▸ History… ▸ Combine… on another draft; File ▸ Combine with a Copy… for a Save As,
+  // Open as Copy or Finder copy back into its original): three ways from the checkpoint both came from
+  // (History finds it), with combine.js as Review ▸ Combine does it: the other side's changes come in
+  // tracked under its name, and where you both changed the same words both are tracked side by side
+  // with a note. The rest (Document Info, settings, references): combinerest.js. Kept as a "combine"
+  // checkpoint before the save, so Undo Combine (in the panel, then the status bar) brings back the
+  // document as it was. History must be on. panel: the History panel it came from (it shows Undo Combine)
+  async historyCombine({ theirs = null, other = null, version = null, panel = null, what = "" } = {}) {
+    if (!this.historyOn()) return message("Combine", "Combining is kept by History, which is off. Turn it on in Settings ▸ History.");
+    if (!this.settings.id || !this.path) return message("Combine", "Save the document first: History keeps checkpoints of saved documents.");
+    if (await this.historyCopyUnsaved()) return message("Combine", `“${this.name}” is a copy of another document, made outside prose: save it first, so it has a history of its own.`);
+    if (!(await this.historyBeforeChange())) return null;
+    let got;
+    try { got = await call("history_combine", this.docId, this.settings.id, theirs, other, version); } catch (e) { await message("Couldn't combine", e.message); return null; }
+    const who = got.name;
+    const ours = this.view.state.doc;
+    const them = pandocToDoc(got.theirs.pandoc);
+    let base = null, baseMeta = null;
+    if (got.base) ({ doc: base, meta: baseMeta } = pandocToDoc(got.base.pandoc));
+    else {
+      // (nothing in common: every difference comes in, as Compare shows them)
+      if (!(await confirmBox("Combine", `“${who}” and this draft share no checkpoint, so prose can't tell which of the differences are new there. Bring in every difference, tracked under “${who}”?`, "Combine"))) return null;
+      base = ours;
+      baseMeta = this.meta;
+    }
+    const res = combineOne(base, ours, them.doc, { author: who, firstId: this.nextSuggestionId(), threads: (got.theirs.review && got.theirs.review.comments) || {}, ours: this.comments.threads, me: this.author() });
+    this.applyCombined(res, who);
+    const rest = combineRest({ base: got.base ? { meta: baseMeta, settings: got.base.settings } : { meta: this.meta, settings: this.settings },
+      ours: { meta: this.meta, settings: this.settings, references: this.references },
+      theirs: { meta: them.meta, settings: got.theirs.settings, references: got.theirs.references } });
+    this.applyCombinedRest(rest);
+    let entry;
+    try {
+      entry = await call("history_combined", this.docId, this.payload(this.view.state.doc), got.theirs.entry.id, other, this.path, this.name);
+    } catch (e) {
+      await message("Combined, but not kept in History", `${e.message} The combined document is open: ⌘Z takes the combining back.`);
+      return null;
+    }
+    await this.save(false);
+    this.historyRestored = { entry, doc: this.settings.id, rev: this.editRev };
+    if (panel) await panel.combined(entry);
+    else this.showHistoryNotice(restoreNotice(entry, this.settings.id), 30000);
+    await this.combineReport([{ name: what || `the draft “${who}”`, author: who, changes: res.changes, comments: res.comments.length, conflicts: res.conflicts.length,
+      clashes: res.clashes.length, leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: got.base ? "the checkpoint both came from" : "this draft as it was",
+      details: describeRest(rest, `“${who}”`).join(" ") || null }], { history: true });
+    return entry;
+  }
+
+  // Document Info, settings and references from the other side (combinerest.js), into the document
+  applyCombinedRest(rest) {
+    for (const r of rest.references) this.references.push(r);
+    const info = Object.keys(rest.meta).filter((k) => INFO_KEYS.includes(k));
+    for (const k of Object.keys(rest.meta)) {
+      if (INFO_KEYS.includes(k)) continue;
+      if (rest.meta[k] === undefined) delete this.meta[k]; else this.meta[k] = rest.meta[k];
+    }
+    if (info.length) {
+      const next = { ...this.meta };
+      for (const k of info) { if (rest.meta[k] === undefined) delete next[k]; else next[k] = rest.meta[k]; }
+      authorApp.commitInfo(this, next);
+    }
+    if (Object.keys(rest.settings).length) {
+      const next = { ...this.settings };
+      for (const [k, v] of Object.entries(rest.settings)) { if (v === undefined) delete next[k]; else next[k] = v; }
+      this.settings = next;
+      if ("versions" in rest.settings) setShownVersion(this.settings.versions ? this.settings.versions.shown : null);
+      this.refreshUI();
+    }
+    if (rest.references.length || info.length || Object.keys(rest.settings).length) { this.dirty = true; this.scheduleRender(0); }
+  }
+
+  // File ▸ Combine with a Copy…: a copy of this document (Save As, Open as Copy, a Finder copy saved
+  // since) chosen, and combined into the draft that's open
+  async historyCombineCopy() {
+    if (!this.historyOn()) {
+      const on = await confirmBox("Combine with a Copy", "Combining is kept by History, which is off. Turn it on? prose then keeps a checkpoint of your documents each time you save (Settings ▸ History has every option).", "Turn On History");
+      if (!on || !(await this.turnOnHistory())) return null;
+    }
+    if (!this.settings.id || !this.path) return message("Combine with a Copy", "Save the document first: History keeps checkpoints of saved documents.");
+    let pick;
+    try { pick = await call("history_combine_copy", this.settings.id, this.historyCopyPathForTest || null); } catch (e) { return message("Combine with a Copy", e.message); }
+    if (!pick) return null;
+    return this.historyCombine({ theirs: pick.theirs, other: pick.other, what: `“${pick.name}”` });
+  }
+
+  // File ▸ Export with History…: the document saved, then a copy of its file with its whole history
+  // inside (every draft, named checkpoints, deleted drafts still kept), for another computer or person.
+  // Opened there, the history comes in (historyOpened); saved there, the file is an ordinary one again
+  async exportWithHistory() {
+    if (!this.path || !this.settings.id || this.dirty || await this.historyCopyUnsaved()) {
+      const res = await this.save(false);
+      if (!res || !res.path || this.dirty) return null;
+    }
+    this.flash("Exporting with its history…", 60000);
+    let got;
+    try { got = await call("history_export", this.settings.id, this.path, this.name, this.historyExportPathForTest || null); }
+    catch (e) { this.flash("", 1); return message("Export with History", e.message); }
+    if (!got) { this.flash("", 1); return null; }
+    this.flash(`Exported “${got.name}” with its history${got.bytes ? ` (${(got.bytes / 1048576).toFixed(got.bytes < 10485760 ? 1 : 0)} MB)` : ""}`, 6000);
+    return got;
+  }
+
+  // A document opened that carries its history (an Export with History): taken in already with
+  // History on (open_document); with it off, offered (nothing is kept until it's on); said once in
+  // either case, and the open draft brought up to date when the history moved it ahead
+  async historyOpened(res) {
+    const h = res && res.history;
+    if (!h) return null;
+    if (h.status === "error") {
+      await message("Its history couldn't be brought in", `“${res.name}” carries its history, but prose couldn't take it in (${h.error}). The document itself is open as it was saved.`);
+      return h;
+    }
+    let got = h;
+    if (h.status === "off") {
+      const on = await openDialog({ title: "This document carries its history",
+        body: `<p>“${esc(res.name)}” was exported with its history: its checkpoints and drafts. Turn on History to bring them in?</p>
+          <p class="note">History keeps checkpoints of your documents on this computer (Settings ▸ History has every option). Not now, the document opens as it was saved; saving it here keeps the document, not the history it carries.</p>`,
+        width: 520, buttons: [{ label: "Not Now", value: false }, { label: "Turn On History", value: true, primary: true }] });
+      if (on !== true || !(await this.turnOnHistory())) return h;
+      try { got = await call("history_import", res.path); } catch (e) { await message("Its history couldn't be brought in", e.message); return h; }
+      if (!got) return h;
+    }
+    if (got.reload && got.latest && this.settings.id === got.doc) {
+      await this.historyLoad({ id: got.latest });
+      this.flash(`Its history came in: “${this.name}” is now its newest checkpoint`, 6000);
+    } else if (got.status === "new") {
+      this.flash(`Its history came in: File ▸ History… has it${got.drafts && got.drafts.length ? `, with ${got.drafts.length === 1 ? "the draft" : "the drafts"} ${got.drafts.map((n) => `“${n}”`).join(", ")}` : ""}`, 7000);
+    } else if (got.status === "joined") {
+      this.flash(got.drafts && got.drafts.length ? `Its other line of work came in as ${got.drafts.length === 1 ? "the draft" : "the drafts"} ${got.drafts.map((n) => `“${n}”`).join(", ")} (File ▸ History…)` : "The checkpoints it carried that this computer didn't have came in (File ▸ History…)", 7000);
+    }
+    this.historyDraftFollow();
+    return got;
+  }
+
+  // File ▸ Restore from Backup…: one of your documents' backups on GitHub brought in (a new computer,
+  // or another computer's checkpoints before backing up again), then opened. History must be on, and
+  // prose signed in to GitHub (Settings ▸ History)
+  async restoreFromBackup() {
+    if (!this.historyOn()) {
+      const on = await confirmBox("Restore from Backup", "Bringing a backup in keeps it in History, which is off. Turn it on?", "Turn On History");
+      if (!on || !(await this.turnOnHistory())) return null;
+    }
+    let list;
+    try { list = await call("backup_list"); } catch (e) { return message("Restore from Backup", e.message); }
+    if (!list.length) return message("Restore from Backup", "There are no backups made by prose on your GitHub account yet.");
+    const when = (t) => (t ? new Date(t).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+    const body = document.createElement("div");
+    body.innerHTML = `<p>Which document's backup? Its checkpoints and drafts come into History on this computer, and the document opens.</p>
+      <div class="xref-list">${list.map((b, i) => `<label class="xref-row"><input type="radio" name="backup" value="${i}" ${i === 0 ? "checked" : ""}> <b>${esc(b.title)}</b>${b.pushed ? ` <span class="note">backed up ${esc(when(b.pushed))}</span>` : ""}</label>`).join("")}</div>`;
+    const i = await openDialog({ title: "Restore from Backup", body, width: 520,
+      buttons: [{ label: "Cancel", value: null }, { label: "Restore", value: (dlg) => (dlg.querySelector("input:checked") || {}).value ?? null, primary: true }] });
+    if (i === null || i === undefined) return null;
+    const b = list[Number(i)];
+    this.flash(`Bringing in the backup of “${b.title}”…`, 120000);
+    let got;
+    try { got = await call("backup_restore", b.owner, b.name, b.id, this.historyRestorePathForTest || null); }
+    catch (e) { this.flash("", 1); return message("Restore from Backup", e.message); }
+    this.flash("", 1);
+    if (!got || !got.path) return null;
+    if (this.settings.id === got.doc && this.path === got.path) {
+      if (got.reload && got.latest) await this.historyLoad({ id: got.latest });
+    } else {
+      await this.openPath(got.path);
+      if (got.existing && got.reload && got.latest && this.settings.id === got.doc) await this.historyLoad({ id: got.latest });
+    }
+    const drafts = got.drafts && got.drafts.length ? ` Its other line of work came in as ${got.drafts.length === 1 ? "the draft" : "the drafts"} ${got.drafts.map((n) => `“${n}”`).join(", ")}.` : "";
+    this.flash(got.status === "unchanged" ? "This computer had all of that backup already" : `The backup of “${b.title}” came in: File ▸ History… has it.${drafts}`, 7000);
+    return got;
   }
 
   // File ▸ Save Checkpoint… (⌥⌘S): the document saved, and kept in History with a note (named ones
@@ -4259,14 +4495,17 @@ export class App {
     this.comments.render?.();
   }
 
-  async combineReport(report) {
+  async combineReport(report, { history = false } = {}) {
     if (!report.length) return report;
     const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
     const body = document.createElement("div");
     body.innerHTML = report.map((r) => r.error ? `<p><b>${esc(r.name)}</b>: couldn't be read (${esc(r.error)}).</p>`
       : `<p><b>${esc(r.author)}</b> (${esc(r.name)}, compared with ${esc(r.base)}): ${plural(r.changes, "change")}, ${plural(r.comments, "comment")}${r.clashes ? `; ${plural(r.clashes, "place")} where ${esc(r.author)} and someone else changed the same words (both tracked side by side, with a note: keep one)` : ""}${r.conflicts ? `; ${plural(r.conflicts, "paragraph")} that couldn't be merged (yours kept, theirs in a note on it)` : ""}${r.leftOut ? `; ${plural(r.leftOut, "change")} of theirs to paragraphs you've deleted or rewritten since (in a note where each was)` : ""}.${r.gone.length ? ` Couldn't be placed in the text: “${esc(r.gone[0].slice(0, 120))}”${r.gone.length > 1 ? ` and ${r.gone.length - 1} more` : ""}.` : ""}</p>`).join("")
-      + report.filter((r) => r.details).map((r) => `<p>${esc(r.details.replace(/^./, (c) => c.toUpperCase()))}.</p>`).join("")
-      + "<p class=\"note\">Their changes are tracked under their names: Review ▸ Accept or Reject, one by one or all of one person's (Review ▸ Reviewers). ⌘Z takes the combining back.</p>";
+      + report.filter((r) => r.details).map((r) => `<p>${esc(r.details.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, "."))}</p>`).join("")
+      + (history
+        // (History's drafts and copies: kept as a checkpoint, undone with Undo Combine; what combine.js leaves as yours)
+        ? "<p class=\"note\">Their changes are tracked under the draft's or copy's name: Review ▸ Accept or Reject, one by one or all of them (Review ▸ Reviewers). Undo Combine (File ▸ History…, or the status bar) brings back the document as it was. Text only left out, put back or moved between Layout versions there, its words the same, stays as it is here.</p>"
+        : "<p class=\"note\">Their changes are tracked under their names: Review ▸ Accept or Reject, one by one or all of one person's (Review ▸ Reviewers). ⌘Z takes the combining back.</p>");
     await openDialog({ title: "Combined", body, width: 560, buttons: [{ label: "OK", value: true, primary: true }] });
     return report;
   }
@@ -7173,7 +7412,7 @@ export class App {
       <label class="check"><input type="checkbox" class="tidy-legends" ${this.prefs.tidyLegends === false ? "" : "checked"}> Tidy legends pasted into a legend: “Figure 1.” taken out, the title in the journal’s style, panel labels made live (${keyLabel("⌘L")} puts in the next one). Backspace straight after keeps what you pasted.</label>
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
-      <h3>History</h3><div class="history-slot"></div>
+      <h3>History</h3><div class="history-slot"></div><div class="backup-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
       ${this.updates.settingsHTML(this.prefs)}
       <h3>BibTeX files</h3><div class="bibs">${status.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>'}</div><button class="add-bib">Add a .bib File…</button>`;
@@ -7206,6 +7445,8 @@ export class App {
     // changed, as the libraries above are)
     const historyBox = historySettings(document, { call: (action, p) => call("history", action, p), appName: "prose", confirm: confirmBox, message });
     body.querySelector(".history-slot").appendChild(historyBox.el);
+    // (and its GitHub backup: signing in, after which History's switches for it show: backupSettings)
+    this.backupSettings(body.querySelector(".backup-slot"), historyBox);
     const ok = await openDialog({ title: "Settings", body, width: 560, buttons: [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] });
     await this.historyChanged();   // (switched on or off there: the File menu follows)
     if (!ok) { this.updates.view = null; return; }
@@ -8077,6 +8318,9 @@ export class App {
         { title: "New…", action: "new", keys: "⌘N" }, { title: "Open…", action: "open", keys: "⌘O" }, { title: "Open Recent", recent: true }, "-",
         { title: "Save", action: "save", keys: "⌘S" }, { title: "Save As…", action: "saveAs", keys: "⇧⌘S" },
         { title: "Save Checkpoint…", action: "saveCheckpoint", keys: "⌥⌘S" }, { title: "Rename…", action: "rename" }, { title: "History…", action: "history", keys: "⇧⌘H" },
+        { title: "Combine with a Copy…", action: "combineCopy" }, { title: "Export with History…", action: "exportWithHistory" },
+        // (only once prose is signed in to GitHub for backups: Settings ▸ History)
+        ...(this.backupSignedIn ? [{ title: "Restore from Backup…", action: "restoreBackup" }] : []),
         // (the versions kept before History: only while it's off)
         ...(this.historyOn() ? [] : [{ title: "Name This Version…", action: "nameThisVersion" }, { title: "Browse Versions…", action: "browseVersions" }]), "-",
         { title: "Cover Letter…", action: "coverLetter" }, { title: "Your Details…", action: "yourDetails" },
