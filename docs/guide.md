@@ -1771,12 +1771,22 @@ Track Changes on doesn't flip tabs.
     window of its own: side by side (the older on the left, see Review ▸ Compare) or as tracked
     changes. **Name…** names a checkpoint;
     **Delete…** removes one (asked first; the newest, which is the document as it is, stays).
-  - **Alternate versions:** **New Alternate Version…** starts another line of the document from the
-    checkpoint you choose (a shorter abstract, a version for another journal) and opens it; the
-    version open before stays as it was. Choose a version in the History panel to see its
-    checkpoints, and **Switch to This Version** to open it. **Rename…** renames one; **Delete
-    Version…** removes one you aren't in (**Bring Back a Version…** brings it back for 30 days).
-    Before Restore or a switch, your unsaved changes are kept as a checkpoint.
+  - **Undo Restore:** after a restore, **Undo Restore** (in the panel, and in the status bar once the
+    panel is closed) brings back the document as it was just before, as a new checkpoint again.
+    Restoring clears ⌘Z's steps: Undo Restore is how a restore is taken back. Restoring a “Sent as
+    Word” or “Sent to Google Docs” copy kept between 2 and 7 December 2026 says so when it may be
+    missing text you had left out (prose kept only what was sent then).
+  - **Drafts:** **New Draft…** starts another line of the document from the checkpoint you choose (a
+    shorter abstract, a draft for another journal) and opens it; the draft open before stays as it
+    was. Choose a draft in the History panel to see its checkpoints, and **Switch to This Draft** to
+    open it. **Rename Draft…** renames one; **Delete Draft…** removes one you aren't in (**Bring Back
+    a Draft…** brings it back for 30 days). The status bar says which draft is open when it isn't
+    the first (Main); click it for History. Before Restore or a switch, the document as it is
+    (unsaved changes too) is kept as a checkpoint. (Drafts are History's; Layout's Versions, text
+    in some versions of a document only, are something else.)
+  - **History off:** what History kept stays, and File ▸ History… still shows it: you can look back,
+    Restore (and Undo Restore) and Open as Copy, but nothing new is kept, and naming, deleting and
+    drafts wait until it's on again.
   - **Renamed, moved or copied:** a renamed or moved file keeps its History. **Save As** gives the
     new document a History that starts with the original's. A copy made in the Finder, the first
     time it's saved, gets a History of its own that starts with the original's, or shares the
@@ -1787,12 +1797,15 @@ Track Changes on doesn't flip tabs.
     once to turn History on. While History is on, File ▸ Name This Version and Browse Versions give
     way to Save Checkpoint… and History…; turned off, they're back, and what History kept stays.
   - **Google Docs and Word:** the copy that a Word file or Google Doc is made from ("Sent as Word",
-    "Sent to Google Docs") is a named checkpoint, and Combine finds it again by the id stamped in
-    the file, including copies sent before History was turned on.
+    "Sent to Google Docs") is a named checkpoint of the whole document (left-out text too), kept
+    with the Layout version sent, and Combine finds it again by the id stamped in the file,
+    including copies sent before History was turned on. A copy made in the Finder and never saved
+    is saved first, so the checkpoint is its own.
   - **Room:** the History panel and Settings ▸ History say how much space History takes. A figure
-    used by many checkpoints, or by several documents, is stored once. Settings ▸ History says so
-    when all of it passes 2 GB (a setting), and **Clean Up Now** thins out every document's
-    checkpoints by the rules and frees the room nothing uses any more.
+    used by many checkpoints, or by several documents, is stored once. When all of it passes 2 GB
+    (a setting), the status bar says so once, with a button for Settings ▸ History; **Keep history
+    compact** (on) packs it tighter once a day, and **Clean Up Now** thins out
+    every document's checkpoints by the rules and frees the room nothing uses any more.
   - **Pages and figures drawn one at a time:** prose draws the pages and the pictures of your
     figures one after another inside, never two at once, however fast you scroll through a long
     document full of figures. (Drawing two at once is what made prose quit unexpectedly before

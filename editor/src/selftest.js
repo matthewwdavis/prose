@@ -319,7 +319,7 @@ export async function scene(app, which) {
       name: "shade-v2 compared with shade-v1", oldName: "shade-v1", newName: "shade-v2", view: "beside" });
     await new Promise((r) => setTimeout(r, 900));
   } else if (which === "history" || which === "history-dark" || which === "history-settings") {
-    // File ▸ History…: a document with saves, a named checkpoint and an alternate version (history,
+    // File ▸ History…: a document with saves, a named checkpoint and a draft (history,
     // history-dark); Settings ▸ History switched on (history-settings). Left open for the picture
     await app.setTheme({ theme: which === "history-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
     const t = (x) => schema.text(x), dir = await call("selftest_dir");
@@ -3048,7 +3048,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
-  await check("File ▸ History…: Save Checkpoint… keeps the document with a note; the panel lists it under its day; Restore brings it back as the newest checkpoint and saves the file (what came after stays); a new alternate version starts from an older checkpoint, switching back opens the other's newest; Open as Copy… writes a checkpoint as a new document with its history", async () => {
+  await check("File ▸ History…: Save Checkpoint… keeps the document with a note; the panel lists it under its day; Restore brings it back as the newest checkpoint and saves the file (what came after stays); a new draft starts from an older checkpoint, switching back opens the other's newest; Open as Copy… writes a checkpoint as a new document with its history", async () => {
     const r = {};
     await ensureSaved("history-panel-alone");
     try {
@@ -3083,7 +3083,8 @@ export async function runSelfTest(app) {
       r.newestStays = !!said && said !== dlg && /so it stays/.test(said.textContent);
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
-      // Restore the named one: asked first, then in the editor and saved
+      // Restore the named one: asked first, then in the editor and saved (Track Changes, on, stays on)
+      if (!isSuggestChangesEnabled(v.state)) app.run("trackToggle");
       rows().find((x) => x.dataset.id === named.id).click();
       panel().querySelector('[data-act="restore"]').click();
       let ask = null;
@@ -3095,7 +3096,9 @@ export async function runSelfTest(app) {
       r.restored = textOf().includes("History base.") && !textOf().includes("Big edit.") && !app.dirty && afterRestore[0].kind === "restore"
         && /^Restored from/.test(afterRestore[0].note || "") && afterRestore.some((e) => e.id === named.id);
       r.nothingLost = afterRestore.length === n + 1 || JSON.stringify(afterRestore.map((e) => e.kind));   // (the save after it the same: no checkpoint of its own)
-      // A new alternate version from the save with "Big edit." in it
+      r.trackingStays = isSuggestChangesEnabled(v.state);
+      if (r.trackingStays) app.run("trackToggle");
+      // A new draft from the save with "Big edit." in it
       const bigEdit = afterRestore[1];
       await untilTrue(() => rows().some((x) => x.dataset.id === bigEdit.id) && rows().length === afterRestore.length);
       rows().find((x) => x.dataset.id === bigEdit.id).click();
@@ -3112,15 +3115,17 @@ export async function runSelfTest(app) {
       await untilTrue(() => (ask = topDialog()) !== dlg);
       ask.querySelector("input").value = "Main";
       clickIn(ask, "OK");
-      await untilTrue(() => (said = topDialog()) !== dlg && said !== ask && /already a version/.test(said.textContent));
-      r.nameTaken = !!said && /already a version called/.test(said.textContent);
+      await untilTrue(() => (said = topDialog()) !== dlg && said !== ask && /already a draft/.test(said.textContent));
+      r.nameTaken = !!said && /already a draft called/.test(said.textContent);
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
       clickIn(dlg, "Close");
       await p;
       endText("Only in the long version.");
       await app.save(false);
-      // Back to Main: chosen in the panel, then Switch to This Version
+      // The draft that's open, in the status bar (not for Main)
+      r.draftShown = await untilTrue(() => /Draft: Long version/.test(document.querySelector("#status .status-draft")?.textContent || ""));
+      // Back to Main: chosen in the panel, then Switch to This Draft
       p = app.openHistory();
       dlg = await settleDialog();
       await untilTrue(() => panel()?.querySelector(".labapp-history-version"));
@@ -3131,6 +3136,7 @@ export async function runSelfTest(app) {
       panel().querySelector('[data-act="switch"]').click();
       await untilTrue(() => !textOf().includes("Big edit.") && !app.dirty);
       listed = await call("history", "list", { doc: uid });
+      r.draftGone = await untilTrue(() => !document.querySelector("#status .status-draft"));
       r.switchedBack = textOf().includes("History base.") && !textOf().includes("Only in the long version.") && listed.current === "v1"
         && (await call("history", "list", { doc: uid, version: listed.versions.find((x) => x.name === "Long version").id })).entries[0].words > 0;
       // Open as Copy… of the named checkpoint: a new document (here: the self-test's one window), its history the original's up to it
@@ -3147,6 +3153,61 @@ export async function runSelfTest(app) {
     } finally {
       app.historyCopyPathForTest = null;
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("History: after a Restore, Undo Restore stays in the status bar once the panel is closed and brings the document back; with History off the panel still looks back and restores, but drafts wait for it to be on; the size notice shows in the status bar with its Settings button", async () => {
+    const r = {};
+    await ensureSaved("history-undo-alone");
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      endText("Undo base.");
+      await app.save(false);
+      const uid = app.settings.id;
+      const base = (await call("history", "list", { doc: uid })).entries[0];
+      endText("Undo later.");
+      await app.save(false);
+      // Restore the base in the panel, then close it: Undo Restore in the status bar
+      let p = app.openHistory();
+      let dlg = await settleDialog();
+      const panel = () => dlg.querySelector(".labapp-history");
+      const rows = () => [...(panel()?.querySelectorAll(".labapp-history-row") || [])];
+      await untilTrue(() => rows().some((x) => x.dataset.id === base.id));
+      rows().find((x) => x.dataset.id === base.id).click();
+      panel().querySelector('[data-act="restore"]').click();
+      let ask = null;
+      await untilTrue(() => (ask = topDialog()) !== dlg);
+      clickIn(ask, "OK");
+      await untilTrue(() => !textOf().includes("Undo later.") && !app.dirty);
+      r.inPanel = await untilTrue(() => !!panel().querySelector('[data-act="undorestore"]'));
+      clickIn(dlg, "Close");
+      await p;
+      const undo = () => document.querySelector('#status .status-history [data-act="go"]');
+      r.inStatus = await untilTrue(() => /Undo Restore/.test(undo()?.textContent || ""));
+      undo()?.click();
+      r.undone = await untilTrue(() => textOf().includes("Undo later.") && !app.dirty) && !undo();
+      // History off: the panel looks and restores; New Draft… is refused with History's words
+      await historySwitch(false);
+      p = app.openHistory();
+      dlg = await settleDialog();
+      await untilTrue(() => rows().length >= 2);
+      r.offShown = /History is off/.test(panel()?.textContent || "") && !!panel().querySelector('[data-act="restore"]');
+      r.offNoDrafts = !panel().querySelector('[data-act="newversion"]') && !!panel().querySelector('[data-act="settings"]');
+      clickIn(dlg, "Close");
+      await p;
+      // The size notice (as HistoryService gives it): in the status bar, its button opening Settings ▸ History
+      app.showHistoryNotice({ kind: "size", text: "History now takes 2.1 GB on this computer, more than the 2 GB set in Settings ▸ History.", action: "settings" });
+      const go = document.querySelector('#status .status-history [data-act="go"]');
+      r.sizeShown = /Settings ▸ History/.test(go?.textContent || "");
+      go?.click();
+      r.settings = await untilTrue(() => !!document.querySelector("dialog[open] .history-slot .labapp-history-settings"));
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "Done") || clickIn(d, "OK");
+      app.dirty = false;
+    } finally {
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
+      if (app.el.historyNotices) app.el.historyNotices.replaceChildren();
       await historySwitch(false);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
@@ -9251,6 +9312,47 @@ export async function runSelfTest(app) {
       app.dirty = false;
     } finally { await historySwitch(false); }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("Sent as Word with text left out: the named checkpoint keeps the whole document (the left-out paragraph too, so restoring it loses nothing), and Combine still compares the co-author's copy with what was sent, leaving the left-out paragraph as it is", async () => {
+    // (7 Dec 2026: the version kept was the document without what's left out, so a Restore of
+    // “Sent as Word” dropped it)
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (x, marks) => schema.text(x, marks);
+    const LO = [schema.marks.leftout.create()];
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Left out and sent")),
+      N.paragraph.create(null, t("Etiolated trees grow tall.")), N.paragraph.create(null, t("A draft sentence kept for now.", LO)),
+      N.paragraph.create(null, t("Leaves are green in spring."))]));
+    app.path = `${dir}/leftout-sent.prose`;
+    await app.save(false);
+    const r = {};
+    try {
+      await historySwitch(true);
+      const p = app.exportAs("docx", `${dir}/leftout-sent.docx`);
+      for (let i = 0; i < 600; i++) { const dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) { dlg.querySelector(".export-ok")?.click(); break; } await wait(50); }
+      await p;
+      const sent = (await call("history", "list", { doc: app.settings.id })).entries.find((e) => e.named && e.note === "Sent as Word");
+      const keptGot = sent ? await call("version_pandoc", app.docId, app.settings.id, sent.id) : { pandoc: {} };
+      const kept = JSON.stringify(keptGot.pandoc);
+      r.whole = kept.includes("draft") && kept.includes("Etiolated");
+      r.versionKept = "sentVersion" in keptGot && keptGot.sentVersion === null;   // (no Layout versions: all of it was sent)
+      const theirs = await call("selftest_coauthor", `${dir}/leftout-sent.docx`, "grow tall", "grow very tall", "leftout-nora.docx");
+      const done = app.combineFiles([theirs], { author: "Nora" });
+      const dlg = await settleDialog();
+      r.found = !!dlg && /compared with the version it was made from/.test(dlg.textContent);
+      dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      await done;
+      const texts = [];
+      v.state.doc.forEach((n) => texts.push(n.textContent));
+      r.text = texts[1] === "Etiolated trees grow very tall." && texts[2] === "A draft sentence kept for now." && texts[3] === "Leaves are green in spring.";
+      let deleted = false;
+      v.state.doc.descendants((n) => { if (n.isText && n.text.includes("draft") && n.marks.some((m) => m.type.name === "deletion")) deleted = true; return true; });
+      r.notDeleted = !deleted;
+      app.dirty = false;
+      return Object.values(r).every(Boolean) || JSON.stringify({ ...r, texts });
+    } finally { await historySwitch(false); }
   });
 
   await check("Combine with several co-authors' Word copies of one paragraph: edits to different words all come in, tracked under each one's name; the same words both tracked, with a note naming both", async () => {

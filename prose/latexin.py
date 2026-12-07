@@ -737,7 +737,7 @@ def open_project(path: str, ws, library=None) -> dict:
             "from": os.path.basename(path), "kind": kind, "took": took,
             "bibs": bibs, "missingBibs": missing_bibs, "badBibs": bad_bibs, "fromLibrary": len(from_library),
             "kept": log.get("kept", []), "leftOut": _left_out(log, log.get("kept", [])),
-            "missingFiles": sorted({os.path.normpath(f) for f, _a, _l in log["missing"] if "prose-outside-the-project" not in f}),
+            "missingFiles": sorted({os.path.normpath(f).replace(os.sep, "/") for f, _a, _l in log["missing"] if "prose-outside-the-project" not in f}),   # (as LaTeX writes them, / on Windows too)
             "outside": sum(1 for f, _a, _l in log["missing"] if "prose-outside-the-project" in f),
             "pictures": [{"file": x["file"], "why": x["why"]} for x in report["notPlaced"]],
             "subfigures": report["subfigures"], "math": log["math"][:10],
