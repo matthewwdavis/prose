@@ -4828,7 +4828,10 @@ export async function runSelfTest(app) {
     const heads = []; v.state.doc.forEach((n) => { if (n.type === N.heading) heads.push(n.textContent); });
     const text = v.state.doc.textContent;
     const written = heads.includes("Data availability") && heads.includes("Author contributions") && /Reads are at the SRA under PRJNA1\./.test(text)
-      && /A\.L\. conceived the study\. L\.W\. wrote the software\./.test(text) && /The authors declare no competing interests\./.test(text);
+      && /The authors declare no competing interests\./.test(text)
+      // (the roles as the CRediT block, worded as the journal asks: by author, initials; 6 Dec 2026)
+      && findCredit(v.state.doc).length === 1
+      && /A\.L\.: Conceptualization\. L\.W\.: Software\./.test(document.querySelector(".ProseMirror .prose-credit-block .cr-out")?.textContent || "");
     const kept = app.meta.statements.contributions.roles["1"][0] === "software" && app.meta.statements.competing.none === true;
     // 2. The submission form
     const forming = app.run("submissionForm");
@@ -4926,8 +4929,10 @@ export async function runSelfTest(app) {
     const box = credit && credit.querySelector(`input[data-role="conceptualization"][data-key="${app.meta.authors[0].id}"]`);
     r.grid = !!credit && credit.querySelectorAll("input[type=checkbox]").length === 28;
     box.click();
-    await wait(30);
-    r.ticked = rolesOf(app.meta)[0].includes("conceptualization") && /A\.L\.: Conceptualization\./.test(credit.querySelector(".cr-out").textContent) || credit.querySelector(".cr-out").textContent;
+    // (the block drawn again with the tick: asked for afresh)
+    const out = () => document.querySelector(".ProseMirror .prose-credit-block .cr-out")?.textContent || "";
+    await until(() => /A\.L\.: Conceptualization\./.test(out()));
+    r.ticked = rolesOf(app.meta)[0].includes("conceptualization") && /A\.L\.: Conceptualization\./.test(out()) || out();
     undo(v.state, v.dispatch);
     await wait(30);
     r.undone = !rolesOf(app.meta)[0].length;
@@ -7154,7 +7159,8 @@ export async function runSelfTest(app) {
     const done = app.changeJournal("nature");
     const dlg = await settleDialog();
     const items = dlg ? [...dlg.querySelectorAll(".switch-item span")].map((x) => x.textContent) : [];
-    const listed = items.some((t) => t.startsWith("Take out the author block under the title")) && items.some((t) => t.startsWith("Move the “Abstract” section"))
+    // (the author block stays: Nature's title block prints what it shows, 6 Dec 2026)
+    const listed = !items.some((t) => t.startsWith("Take out the author block under the title")) && items.some((t) => t.startsWith("Move the “Abstract” section"))
       && items.some((t) => /^Put the 2 typed figure references/.test(t));   // (ours, and the starter's "(Figure 1)")
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
     await done;
@@ -7179,7 +7185,7 @@ export async function runSelfTest(app) {
     const headless = [...v.dom.querySelectorAll(".prose-headless")].some((e) => e.textContent.startsWith("Introduction"));
     app.prefs.last_journal = "nature";
     app.dirty = false;
-    const got = { listed, authorsGone, boxed, noSection: !section, linked, journal, sectionItems, renamed, ordered, added, greyed, headless };
+    const got = { listed, authorsGone, boxed, noSection: !section, linked, journal, sectionItems, renamed, ordered, added, greyed, headless, blockKept: !!findBlock(doc) };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, items, heads });
   });
 

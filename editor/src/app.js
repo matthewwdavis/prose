@@ -3617,13 +3617,14 @@ export class App {
       items.push({ text: `Take out the author block under the title: ${name} has no place for it.`,
         run: () => (authorApp.removeBlock(this) ? "the author block taken out" : null) });
     }
-    if (!block && authorBlockShown(after) && !authorsInText(after)) {
+    // (offered only coming from a journal without it: one taken out by hand stays out)
+    if (!block && authorBlockShown(after) && !authorsInText(after) && !authorBlockShown(before)) {
       items.push({ text: `Show the authors under the title, made from Document Info, as ${name}’s title block prints them.`,
         run: () => (authorApp.liveAuthors(this) ? "the authors under the title" : null) });
     }
     // (the CRediT block where the journal has it by default: in an Author contributions section with
     // nothing typed in it; typed contributions are kept, Check offers the block beside them)
-    if (creditByDefault(after) && creditApp.creditPlan(doc, new Set(this.info.placeholders || [])).how === "insert") {
+    if (creditByDefault(after) && !creditByDefault(before) && creditApp.creditPlan(doc, new Set(this.info.placeholders || [])).how === "insert") {
       items.push({ text: `Put a CRediT block in the Author contributions, to tick each author’s roles: ${name} prints the statement they make.`,
         run: () => (creditApp.ensureCredit(this, "switch") ? "a CRediT block in the Author contributions" : null) });
     }

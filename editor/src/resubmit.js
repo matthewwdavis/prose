@@ -81,7 +81,7 @@ export async function statementsDialog(app) {
   // (the ticks by author id, as the CRediT block keeps them: credit.js)
   const ticked = rolesOf(app.meta), labels = distinctInitials(authors);
   const grid = authors.length ? `<div class="st-grid-wrap"><table class="st-grid"><tr><th></th>${authors.map((a, i) => `<th title="${esc(fullName(a))}">${esc(labels[i] || initials(a))}</th>`).join("")}</tr>
-    ${CREDIT.map(([id, name]) => `<tr><td>${esc(name)}</td>${authors.map((a, i) => `<td><input type="checkbox" data-role="${id}" data-author="${esc(authorKey(a, i))}" ${ticked[i].includes(id) ? "checked" : ""} aria-label="${esc(name)}: ${esc(fullName(authors[i]))}"></td>`).join("")}</tr>`).join("")}</table></div>`
+    ${CREDIT.map(([id, name]) => `<tr><td>${esc(name)}</td>${authors.map((a, i) => `<td><input type="checkbox" data-role="${id}" data-author="${i}" data-key="${esc(authorKey(a, i))}" ${ticked[i].includes(id) ? "checked" : ""} aria-label="${esc(name)}: ${esc(fullName(authors[i]))}"></td>`).join("")}</tr>`).join("")}</table></div>`
     : `<p class="note">Add the authors in Document Information to tick their roles.</p>`;
   const area = (key, label, hint, rows = 3) => `<label class="st-area">${label}<textarea name="${key}" rows="${rows}" placeholder="${esc(hint)}">${esc(text(key))}</textarea></label>`;
   const body = document.createElement("div");
@@ -123,7 +123,7 @@ export async function statementsDialog(app) {
   const read = () => {
     const val = (name) => body.querySelector(`[name=${name}]`).value.trim();
     const byId = {};
-    for (const box of body.querySelectorAll("input[data-role]:checked")) (byId[box.dataset.author] ||= []).push(box.dataset.role);
+    for (const box of body.querySelectorAll("input[data-role]:checked")) (byId[box.dataset.key] ||= []).push(box.dataset.role);
     // (written both ways, by author id and by place, the block's wording switch kept: credit.js withRoles)
     const ticks = withRoles(app.meta, byId);
     const out = {
