@@ -55,33 +55,8 @@ Code for this research is maintained at [link to github]
 
 # Author contributions
 
-Conceptualization: (authors' initials, e.g. M.W.D.)
-
-Methodology:
-
-Software:
-
-Validation:
-
-Formal Analysis:
-
-Investigation:
-
-Resources:
-
-Data Curation:
-
-Writing - Original Draft:
-
-Writing - Review & Editing:
-
-Visualization:
-
-Supervision:
-
-Project Administration:
-
-Funding Acquisition:
+::: {.prose-credit live="true"}
+:::
 
 # Figures
 

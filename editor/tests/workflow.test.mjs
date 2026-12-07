@@ -47,4 +47,7 @@ test("a blank prose: an empty title and one empty paragraph", () => {
   assert.equal(isBlankDoc(N.doc.create(null, [N.title.create(), N.paragraph.create()])), true);
   assert.equal(isBlankDoc(N.doc.create(null, [N.title.create(null, t("T")), N.paragraph.create()])), false);
   assert.equal(isBlankDoc(N.doc.create(null, [N.title.create(), N.paragraph.create(null, t("a"))])), false);
+  // (a new document's author block under the title: still blank)
+  assert.equal(isBlankDoc(N.doc.create(null, [N.title.create(), N.author_block.create(), N.paragraph.create()])), true);
+  assert.equal(isBlankDoc(N.doc.create(null, [N.title.create(), N.author_block.create(), N.paragraph.create(null, t("a"))])), false);
 });

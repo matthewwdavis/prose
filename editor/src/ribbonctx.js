@@ -34,7 +34,7 @@ export const NODE_TABS = new Map([
   ["citation", "references"], ["xref", "references"], ["toc", "references"],
   ["linecite", "review"],
   ["value", "insert"], ["footnote", "insert"], ["page_break", "insert"], ["data_file", "insert"], ["supplement_link", "insert"],
-  ["author_block", "layout"],
+  ["author_block", "layout"], ["credit_block", "layout"],
 ]);
 
 // The marks at the cursor: those of the text it's in or just after, and of the text just before it

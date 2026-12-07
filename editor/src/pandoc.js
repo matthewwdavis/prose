@@ -38,6 +38,7 @@ import { HIGHLIGHT_HEX, hexOf } from "./colors.js";
 import { plainAbstract } from "./frontmatter.js";
 import { typedAuthors } from "./switching.js";
 import { blockPandoc, coauthorPandoc } from "./authorblock.js";
+import { creditPandoc, wordingOf, creditParagraphs, DEFAULT_WORDING } from "./credit.js";
 import { Mark } from "prosemirror-model";
 import { TableMap } from "prosemirror-tables";
 import { legendTitleEnd, panelStarts } from "./legends.js";
@@ -467,7 +468,7 @@ function blockToPandoc(node, pos, ctx, tight = false) {
   // (left out: not on the pages or in an export, nor a list or quote left with nothing in it)
   if (ctx.leaveOut && (leftOut(node) || (node.isTextblock && allLeftOut(node)) || (!node.isLeaf && !node.inlineContent && goneNode(node)))) return [];
   const out = [];
-  const textlike = node.isTextblock || ["figure", "math_display", "table_figure", "page_break", "toc", "data_file", "supplement_link"].includes(node.type.name);
+  const textlike = node.isTextblock || ["figure", "math_display", "table_figure", "page_break", "toc", "data_file", "supplement_link", "credit_block"].includes(node.type.name);
   if (ctx.markers && textlike) {
     out.push(marker(pos));
     ctx.blocks.push({ id: pos, ...blockText(node, pos, ctx) });
@@ -568,6 +569,11 @@ function blockToPandoc(node, pos, ctx, tight = false) {
       break;
     case "page_break":
       out.push({ t: "Div", c: [attr("", ["pagebreak"]), []] });
+      break;
+    case "credit_block":
+      // (the CRediT statement the ticks make, worded as the journal asks or as the block's switch
+      // says: ordinary paragraphs in the section, credit.js)
+      out.push(creditPandoc(ctx.meta || {}, wordingOf(ctx.meta || {}, ctx.creditForms || {})));
       break;
     case "landscape":
       out.push({ t: "Div", c: [attr("", ["landscape"]), kids(node, pos)] });
@@ -683,7 +689,9 @@ export function docToPandoc(doc, meta = {}, opts = {}) {
     // (what's left out, left out: the pages' and exports', not a saved document's: leaveout.js)
     leaveOut: !!opts.leaveOut,
     // (table notes' letters, or the journal's symbols: tablenotes.js)
-    tnotes: noteLabels(doc, opts.tableNotes || noteStyle()) };
+    tnotes: noteLabels(doc, opts.tableNotes || noteStyle()),
+    // (the document's information and the journal's forms, for the CRediT block's statement: credit.js)
+    meta, creditForms: opts.creditForms || null };
   const pmeta = {};
   // (opts.meta: what an export adds that the document doesn't keep: a cover letter's letterhead, date and addressee)
   for (const [k, v] of Object.entries({ ...meta, ...(opts.meta || {}) })) if (v !== undefined && v !== null && v !== "") pmeta[k] = toMetaValue(v);
@@ -1076,6 +1084,15 @@ function blockNodes(el, ctx) {
       if (classes.includes("pagebreak")) return [schema.nodes.page_break.create()];
       // (the author block, made from Document Info again; a co-author table that came back is read by pandoc_io.py)
       if (classes.includes("prose-authors") && kvGet(kv || [], "live") === "true") return [schema.nodes.author_block.create()];
+      // (the CRediT block, made from the ticks again: its text was the statement as last written. A
+      // block whose document came without the ticks (its information lost or edited by hand) keeps
+      // that text, as ordinary paragraphs, rather than printing nothing; a Word copy's is the block
+      // whatever its information, for Combine to compare with the document's own: pandoc_io.py)
+      if (classes.includes("prose-credit") && kvGet(kv || [], "live") === "true") {
+        const text = blocks.filter((b) => (b.t === "Para" || b.t === "Plain") && stringify(b.c).trim());
+        if (text.length && !ctx.creditPrints && kvGet(kv || [], "from") !== "word") return text.flatMap((b) => blockNodes(b, ctx));
+        return [schema.nodes.credit_block.create()];
+      }
       if (classes.includes("prose-coauthor-details")) return [];
       if (classes.includes("code-box")) {
         // (a code box with tracked changes or comments in it: its text, the marks kept)
@@ -1131,6 +1148,8 @@ function blockNodes(el, ctx) {
 export function pandocToDoc(pd) {
   const ctx = { open: new Set(), comments: {}, nextSuggestion: 1 };
   const m = pd.meta || {};
+  // (whether the document's information makes a CRediT statement: a block without it keeps its text)
+  ctx.creditPrints = creditParagraphs({ authors: fromMetaValue(m.authors) || [], statements: fromMetaValue(m.statements) || {} }, DEFAULT_WORDING).length > 0;
   const content = [];
   if (m.title) {
     const inl = m.title.t === "MetaInlines" ? m.title.c : textToInlines(String(fromMetaValue(m.title) || ""));

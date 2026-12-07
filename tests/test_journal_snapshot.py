@@ -27,6 +27,13 @@ def deliberate(before: dict) -> dict:
     for key, link in (("cell", "related"), ("plant_cell", "supports")):
         for where in (t["public"][key]["supplement"], t["journals"][key]["supplement"], t["SUPPLEMENT"][key], t["each"][key]["supplement"]):
             where["legend_link"] = link
+    # Every journal's statement forms gain its CRediT policy ("credit": prose/data/contributions.json,
+    # 2026-12, for the CRediT block); nothing else in its data, pages or exports changes
+    from prose import journals
+    for key in t["public"]:
+        policy = journals.credit_policy(key, t["public"][key]["statements"])
+        t["public"][key]["statements"]["credit"] = policy
+        t["each"][key]["statements"]["credit"] = dict(policy)
     return before
 
 

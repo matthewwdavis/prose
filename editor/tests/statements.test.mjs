@@ -9,7 +9,7 @@ import { initials, listOf, contributionText, fundingText, competingText, planSta
 const N = schema.nodes;
 const h = (text, level = 1) => N.heading.create({ level }, schema.text(text));
 const p = (text) => N.paragraph.create(null, schema.text(text));
-const outline = (doc) => { const out = []; doc.forEach((n) => out.push(n.type === N.heading ? `#${n.textContent}` : n.textContent)); return out; };
+const outline = (doc) => { const out = []; doc.forEach((n) => out.push(n.type === N.heading ? `#${n.textContent}` : n.type === N.credit_block ? "[CRediT block]" : n.textContent)); return out; };
 
 const META = {
   authors: [{ given: "Ana María", family: "López-Ruiz" }, { given: "Matthew", family: "Davis" }, { given: "Li", family: "Wei" }],
@@ -71,15 +71,19 @@ test("written under the journal's headings: replaced where there, added in its o
   const tr = writeStatements(state, META, SPEC, { contributions: "credit_list" });
   assert.deepEqual(outline(tr.doc), ["T", "#Introduction", "i", "#Results", "r", "#References",
     "#Data and code availability", "Reads are at the SRA under PRJNA1.", "Tables are in Dryad.",
-    "#Author contributions", "Conceptualization: A.M.L.-R., M.D.; Software: L.W.; Writing – original draft: A.M.L.-R., M.D.",
+    // (CRediT roles ticked: the CRediT block, which prints them in the journal's wording, since 6 Dec 2026)
+    "#Author contributions", "[CRediT block]",
     "#Conflict of interest", "The authors declare no competing interests."]);
   // Done again: nothing to change
   const after = state.apply(tr);
   assert.equal(writeStatements(after, META, SPEC, { contributions: "credit_list" }), null);
   assert.ok(planStatements(after.doc, META, SPEC, { contributions: "credit_list" }).every((s) => s.how === "same" || s.how === "left out"));
-  // Another journal's form: only the contributions change
-  const again = writeStatements(after, META, SPEC, {});
-  assert.ok(outline(again.doc).includes("A.M.L.-R. and M.D. conceived the study and wrote the first draft. L.W. wrote the software."));
+  // Another journal's form: the block stays (it words itself for each journal)
+  assert.equal(writeStatements(after, META, SPEC, {}), null);
+  // The contributions typed as words: written as text, the old way
+  const typed = { ...META, statements: { ...META.statements, contributions: { mode: "text", text: "A.M.L.-R. did it all." } } };
+  const t2 = writeStatements(state, typed, SPEC, {});
+  assert.ok(outline(t2.doc).includes("A.M.L.-R. did it all."));
 });
 
 test("with no journal structure, the statements go before the references and above a supplement", () => {

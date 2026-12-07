@@ -14,7 +14,9 @@
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { undo, closeHistory } from "prosemirror-history";
 import { schema } from "./schema.js";
-import { INFO_KEYS, infoOf, infoJSON, authorsInText, authorBlocks, findBlock, blockPlace, typedToMigrate, mergeTyped, migrationNote,
+import { withAuthorIds, followAuthors } from "./credit.js";
+import { creditBlocks } from "./creditblock.js";
+import { INFO_KEYS, infoOf, infoJSON, authorsInText, authorBlockShown, authorBlocks, findBlock, blockPlace, typedToMigrate, mergeTyped, migrationNote,
   takeCoauthorRows, takenNote, showNote, fullName, blockStyle, blockMisplaced, moveBlockUp } from "./authorblock.js";
 
 const N = schema.nodes;
@@ -22,6 +24,8 @@ const N = schema.nodes;
 // Document Info's fields set to `next` (only INFO_KEYS; a key missing is cleared), with `extra`
 // (tr => tr) in the same step: the typed lines replaced by the block
 export function commitInfo(app, next, extra = null) {
+  // (every author with an id of their own, which the CRediT ticks follow: credit.js)
+  if (Array.isArray(next.authors)) next = { ...next, authors: withAuthorIds(next.authors) };
   const now = infoJSON(app.meta);
   // (the history's step from what Document Info is now, whatever changed it last)
   if (app.view.state.doc.attrs.info !== now) {
@@ -43,16 +47,14 @@ export function syncInfo(app, state) {
   if (info === infoJSON(app.meta)) return;
   let next = {};
   try { next = JSON.parse(info); } catch { return; }
-  // (an author's ticked roles follow the author: Layout ▸ Statements keeps them by place in the list)
-  const was = (Array.isArray(app.meta.authors) ? app.meta.authors : []).map((a) => `${a.given || ""}|${a.family || ""}`);
+  // (an author's ticked CRediT roles follow the author, by the author's id, through moves, renames,
+  // removals and their undo: credit.js followAuthors)
+  const was = Array.isArray(app.meta.authors) ? app.meta.authors.slice() : [];
   for (const k of INFO_KEYS) { if (next[k] !== undefined) app.meta[k] = next[k]; else delete app.meta[k]; }
-  const roles = ((app.meta.statements || {}).contributions || {}).roles;
-  if (roles && Object.keys(roles).length) {
-    const now = (app.meta.authors || []).map((a) => `${a.given || ""}|${a.family || ""}`), moved = {};
-    for (const [i, l] of Object.entries(roles)) { const k = now.indexOf(was[Number(i)]); if (k >= 0) moved[String(k)] = l; }
-    app.meta.statements.contributions.roles = moved;
-  }
+  const roles = followAuthors(app.meta, was);
+  if (roles) app.meta.statements = { ...(app.meta.statements || {}), contributions: roles };
   authorBlocks.refresh();
+  creditBlocks.refresh();   // (the CRediT grid's columns follow the authors)
   app.scheduleRender(0);
 }
 
@@ -73,9 +75,19 @@ export function offerInfo(app) {
 // "any" (a switch's or Check's: typed lines, else the block put in). True when it did something.
 export function liveAuthors(app, how = "any") {
   const j = app.journal();
-  if (!authorsInText(j)) return false;
+  if (!authorBlockShown(j)) return false;
   const doc = app.view.state.doc;
   if (findBlock(doc)) return placeBlock(app);
+  // (a journal that prints the authors in its own title block: the block, showing what it prints,
+  // put in under the title; author lines typed there stay as they are, greyed where they aren't
+  // printed: typedauthors.js. On opening, out of the history and not a change to save)
+  if (!authorsInText(j)) {
+    if (!doc.firstChild || doc.firstChild.type !== N.title) return false;
+    const tr = app.view.state.tr.insert(blockPlace(doc), N.author_block.create()).setMeta(suggestChangesKey, { skip: true });
+    if (how === "open") tr.setMeta("addToHistory", false).setMeta("noDirty", true);
+    app.view.dispatch(tr);
+    return true;
+  }
   const typed = typedToMigrate(doc);
   if (typed) {
     const res = mergeTyped(typed, app.meta);

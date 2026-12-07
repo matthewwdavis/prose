@@ -24,7 +24,7 @@ const LO = schema.marks.leftout;
 
 // Blocks left out whole (the mark on the block): those that aren't text
 export const WHOLE = new Set(["figure", "table_figure", "math_display", "toc", "page_break", "data_file", "supplement_link",
-  "author_block", "paper_chapter"]);
+  "author_block", "credit_block", "paper_chapter"]);
 // The legend or caption of these: ⌘/ in it leaves out the whole figure, table or data file
 const CAPTIONED = new Set(["figure", "table_figure", "data_file"]);
 // What doesn't keep a paragraph in an export once the rest of it is left out

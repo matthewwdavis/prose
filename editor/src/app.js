@@ -102,7 +102,10 @@ import { parIndentPlugin } from "./parindent.js";
 import { longWordsPlugin } from "./longwords.js";
 import { sectionUse, sectionMarks, sectionKinds, planSections, renameSections, orderSections, addSections, structurePlugin, structureLimits } from "./structure.js";
 import { typedAuthorsPlugin } from "./typedauthors.js";
-import { authorBlockPlugin, authorBlocks, authorsInText, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL } from "./authorblock.js";
+import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL } from "./authorblock.js";
+import * as creditApp from "./creditblock.js";
+import { setNativeCopy } from "./copymenu.js";
+import { withAuthorIds, followAuthors, creditByDefault } from "./credit.js";
 import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
@@ -408,7 +411,13 @@ export class App {
       showDataFile: (pos) => this.dataFileAction("finder", pos),
       // (the author block under the title, made from Document Info: authorblock.js)
       authorInfo: () => authorApp.authorInfo(this), openAuthorInfo: (focus) => this.documentInfo({ focus }), layoutSoon: () => this.layoutSoon(),
+      flash: (text, ms) => this.flash(text, ms),
+      // (the CRediT block in the Author contributions, made from the ticked roles: creditblock.js)
+      creditInfo: () => creditApp.creditInfo(this), setCredit: (next) => creditApp.commitCredit(this, next),
+      creditToText: (pos) => creditApp.creditToText(this, pos),
     };
+    // (the blocks' Copy menus put HTML and text on the clipboard by prose itself where it can: copymenu.js)
+    setNativeCopy((text, html) => call("copy_text", text, html));
     // (⌘ pressed for a click, or still down from ⌘C: cmdchord.js)
     this.chord = installChord(IS_MAC);
     this.view = new EditorView(this.el.editor, {
@@ -616,6 +625,7 @@ export class App {
     const state = this.view.state.apply(tr);
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
+    if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
     keepPlace(this.view, this.scroller);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
     // (a style changed, or the change undone or redone: the document's styles follow: docstyles.js)
     const styles = stylesOf(tr, this.settings.styles);
@@ -1026,6 +1036,7 @@ export class App {
       zoomDialog: () => this.zoomDialog(),
       find: () => this.openFind(), replace: () => this.openFind(true), findNext: () => this.findAgain(false), findPrevious: () => this.findAgain(true),
       statements: () => resubmit.statementsDialog(this), writeStatements: () => resubmit.writeStatementsNow(this),
+      insertCredit: () => creditApp.insertCredit(this),
       submissionForm: () => resubmit.submissionForm(this), compareJournals: () => resubmit.compareJournalsDialog(this),
       coauthorEmails: () => coauthorEmails(this), copyLatex: () => copyAsLatex(this),
       commandSearch: () => commandSearch(this, (p) => call("prefs_set", p)),
@@ -1124,6 +1135,7 @@ export class App {
     }
     this.load({ docId, path: null, name: "Untitled", doc: start.doc, meta: start.meta, settings: { journal: journalKey, submission: false, styles: {} },
       references: [], review: { comments: {} }, imported: {} });
+    this.ensureBlocks();
     this.dirty = false;
     this.updateTitle();
   }
@@ -1173,6 +1185,7 @@ export class App {
     const authors = inText ? null : this.readImportedAuthors();
     if (authors) res.tidied = { ...(res.tidied || {}), authors };
     if (inText && (typedAuthors(this.view.state.doc) || (Array.isArray(this.meta.authors) && this.meta.authors.length))) authorApp.liveAuthors(this);
+    this.ensureBlocks();
     if (Array.isArray(rows) && rows.length) {
       const note = authorApp.takeRows(this, rows, "the co-author table");
       if (note) res.tidied = { ...(res.tidied || {}), coauthors: note };
@@ -1436,8 +1449,24 @@ export class App {
     this.dirty = dirty;
     // (author lines typed under the title, in a template that has them made from Document Info: read
     // in once, the block in their place, said with Undo: authorapp.js)
-    if (!this.importing) authorApp.liveAuthors(this, "open");
+    // (a journal that prints them from Document Info in its own title block: ensureBlocks, once)
+    if (!this.importing && authorsInText(this.journal())) authorApp.liveAuthors(this, "open");
+    if (!this.importing) this.ensureBlocks();
     this.updateTitle();
+  }
+
+  // On opening: the author block under the title where the journal shows one (every journal but a
+  // thesis or letter: authorblock.js), and the CRediT block in an empty Author contributions section
+  // where the journal has it by default (creditblock.js). Out of the history; nothing to save. Once
+  // for a document (settings.blocksPlaced, saved with it): a block taken out stays out when the
+  // document is opened again (a switch of journal, Check and Insert put one back)
+  ensureBlocks() {
+    if (this.settings.role === "supplement" || this.comparison) return;
+    if (this.settings.blocksPlaced) return;
+    this.settings.blocksPlaced = true;
+    const j = this.journal();
+    if (authorBlockShown(j) && !authorsInText(j) && !findBlock(this.view.state.doc)) authorApp.liveAuthors(this, "open");
+    creditApp.ensureCredit(this, "open");
   }
 
   load({ docId, path, name, doc, meta, settings, references, review, imported }) {
@@ -1483,6 +1512,8 @@ export class App {
       docTheme: settings.docTheme || null, look: settings.look || null,
       // (Word copies with the author details for co-authors to fill in: Export as Word's choice)
       coauthorDetails: settings.coauthorDetails === true,
+      // (the author and CRediT blocks put in on its first opening: a block taken out stays out, ensureBlocks)
+      blocksPlaced: settings.blocksPlaced === true,
       // (its versions, each with its journal, and the one shown: versions.js)
       versions: settings.versions || null };
     versions.loadVersions(this);
@@ -1505,6 +1536,14 @@ export class App {
     this.references = references || [];
     this.comments.load(review, imported);
     this.infoSeen = null;
+    this.creditSeen = null;
+    // (every author with an id of their own, which their ticked CRediT roles follow: credit.js; ticks
+    // kept by place only, from before, read against the list as it is)
+    if (Array.isArray(this.meta.authors)) {
+      this.meta.authors = withAuthorIds(this.meta.authors);
+      const roles = followAuthors(this.meta, []);
+      if (roles) this.meta.statements = { ...(this.meta.statements || {}), contributions: roles };
+    }
     this.view.updateState(this.createState(doc));
     this.comments.restore();
     // (an older document's panel letters after its figure references taken into them: nothing to save)
@@ -1631,7 +1670,7 @@ export class App {
     // (the numbers caught up first: a save straight after a deletion keeps what went, numbering.js)
     if (doc === this.view.state.doc) rememberNumbers(computeNumbers(doc));
     return {
-      pandoc: docToPandoc(doc, this.meta),
+      pandoc: docToPandoc(doc, this.meta, { creditForms: this.journal().statements || {} }),
       review: this.comments.data(),
       references: this.citedReferences(doc),
       settings: this.settings,
@@ -3457,7 +3496,7 @@ export class App {
     const spec = this.journal().structure;
     const run = (tr) => { if (tr) this.view.dispatch(tr.scrollIntoView()); };
     switch (fix.key) {
-      case "addSections": run(addSections(this.view.state, spec)); break;
+      case "addSections": run(addSections(this.view.state, spec, { credit: creditByDefault(this.journal()) })); break;
       case "renameSections": run(renameSections(this.view.state, spec)); break;
       case "orderSections": run(orderSections(this.view.state, spec)); break;
       case "docInfo": await this.documentInfo(); break;
@@ -3472,6 +3511,8 @@ export class App {
       case "typeInAuthors": this.typeInAuthors(); break;
       case "liveAuthors": authorApp.liveAuthors(this); break;
       case "removeAuthorBlock": authorApp.removeBlock(this); break;
+      case "insertCredit": creditApp.insertCredit(this); break;
+      case "creditFromTyped": creditApp.creditFromTyped(this); break;
       case "todoDone": this.comments.resolve(fix.id, true); break;   // (a to-do ticked Done: todos.js)
       case "placeAuthorBlock": authorApp.placeBlock(this); break;
       case "insertAbstract": cmd.insertAbstract(this.view.state, this.view.dispatch); break;
@@ -3577,9 +3618,22 @@ export class App {
     // (the author block made from Document Info: out for a journal that prints them itself; in, or
     // made from the typed lines, for one that has them in the text: authorapp.js)
     const block = findBlock(doc);
-    if (block && !authorsInText(after)) {
-      items.push({ text: `Take out the author block under the title: ${name} prints the authors from Document Info itself.`,
+    // (every journal shows the block, since 6 Dec 2026, printing it in the text or in its own title
+    // block: only a thesis or letter has none)
+    if (block && !authorBlockShown(after)) {
+      items.push({ text: `Take out the author block under the title: ${name} has no place for it.`,
         run: () => (authorApp.removeBlock(this) ? "the author block taken out" : null) });
+    }
+    // (offered only coming from a journal without it: one taken out by hand stays out)
+    if (!block && authorBlockShown(after) && !authorsInText(after) && !authorBlockShown(before)) {
+      items.push({ text: `Show the authors under the title, made from Document Info, as ${name}’s title block prints them.`,
+        run: () => (authorApp.liveAuthors(this) ? "the authors under the title" : null) });
+    }
+    // (the CRediT block where the journal has it by default: in an Author contributions section with
+    // nothing typed in it; typed contributions are kept, Check offers the block beside them)
+    if (creditByDefault(after) && !creditByDefault(before) && creditApp.creditPlan(doc, new Set(this.info.placeholders || [])).how === "insert") {
+      items.push({ text: `Put a CRediT block in the Author contributions, to tick each author’s roles: ${name} prints the statement they make.`,
+        run: () => (creditApp.ensureCredit(this, "switch") ? "a CRediT block in the Author contributions" : null) });
     }
     if (!block && authorsInText(after) && !authorsInText(before) && (authors.length || typed)) {
       items.push({ text: typed ? `Make the ${lines(typed.paragraphs.length)} of authors under the title from Document Info: ${name} prints them there. The typed lines are read in once (order, affiliations, e-mails, ORCID iDs).`
@@ -3628,7 +3682,7 @@ export class App {
         items.push({ text: `Put the sections in ${name}’s order (${plan.moved.map((m) => esc(m.trim())).join(", ")} ${plan.moved.length === 1 ? "moves" : "move"}; what’s under a section moves with it).`, run: run(orderSections, "sections in order") });
       }
       if (plan.missing.length) {
-        items.push({ text: `Add what ${name} requires: ${plan.missing.map((m) => esc(m.name)).join(", ")} (each with a placeholder to fill in).`, run: run(addSections, "required sections added") });
+        items.push({ text: `Add what ${name} requires: ${plan.missing.map((m) => esc(m.name)).join(", ")} (each with a placeholder to fill in).`, run: run((st, sp) => addSections(st, sp, { credit: creditByDefault(after) }), "required sections added") });
       }
     }
     // The document's own fonts (Format ▸ Font for Whole Document…, and each style's own from Home ▸
@@ -4553,7 +4607,9 @@ export class App {
     const typedAuthorsOut = this.typedAuthorsOut() !== null;
     // (legendTitles: each legend's title marked, for the filter to print in the journal's way: legends.js)
     // (the author block made from Document Info: in the template's punctuation; left out where the journal prints the authors itself)
-    const authorBlock = { authorStyle: blockStyle(this.journal()), authorBlockOut: !authorsInText(this.journal()) };
+    const authorBlock = { authorStyle: blockStyle(this.journal()), authorBlockOut: !authorsInText(this.journal()),
+      // (the CRediT block's statement in the journal's wording, unless the block's switch says otherwise: credit.js)
+      creditForms: this.journal().statements || {} };
     // (leaveOut: what's left out isn't on the pages or in an export: leaveout.js)
     return { plainAbstract: plain, sections: sectionMarks, kinds: sectionKinds, numbers, supp: labelStyle.supp, cites, abbrevAt: expansionMap(doc, abbrev), abbrevList: abbreviationList(doc, defs), typedAuthorsOut, legendTitles: true, leaveOut: true, ...authorBlock,
       ...(this.settings.role === "supplement" ? { part: "supplement" } : {}), ...(letter ? { meta: letter } : {}), ...extra };
@@ -7708,7 +7764,8 @@ export class App {
           title: "Number headings 1, 1.1, 1.1.1 (the journal's way unless you change it here). References, Acknowledgements and the like aren't numbered; right-click a heading to leave it out",
           active: () => this.numberedHeadings() })] },
         { name: "Document", items: [R("Document Info", "info", "docInfo", { title: "The short title (for the running head), authors, their emails and ORCID iDs, affiliations and keywords" }),
-          R("Statements", "quote", "statements", { title: "Author contributions, funding, competing interests, data and code availability, ethics and AI use: entered once, worded and placed as each journal has them" })] },
+          R("Statements", "quote", "statements", { title: "Author contributions, funding, competing interests, data and code availability, ethics and AI use: entered once, worded and placed as each journal has them" }),
+          R("CRediT Roles", "quote", "insertCredit", { compactHidden: true, title: "A CRediT block in the Author contributions: each author's roles ticked in a grid, printed as the journal words them (by author or by role). The block is selected if the document has one" })] },
         { name: "Resubmission", items: [
           R("Compare Journals", "compare", "compareJournals", { title: "The manuscript against several journals at once: limits passed, sections to write, figures to make again; the least to do first" }),
           R("Main or Supplement", "supplement", "moveItems", { title: "Move figures and tables between the main text and the supplement in one go, for a journal with a different limit; everything is renumbered" }),
@@ -7963,7 +8020,7 @@ export class App {
         { title: "Change Case", items: CASES.map(([k, label]) => ({ title: label, action: `case_${k}` })) },
         { title: "Copy Formatting", action: "copyFormat", keys: "⇧⌘C" }, { title: "Paste Formatting", action: "pasteFormat", keys: "⇧⌘V" }, "-",
         { title: "Crop Picture", action: "cropPicture" }, "-",
-        { title: "Journal…", action: "journal" }, { title: "Find a Journal…", action: "findJournal" }, { title: "Document Information…", action: "docInfo" }, { title: "Statements…", action: "statements" },
+        { title: "Journal…", action: "journal" }, { title: "Find a Journal…", action: "findJournal" }, { title: "Document Information…", action: "docInfo" }, { title: "Statements…", action: "statements" }, { title: "CRediT Roles", action: "insertCredit" },
         { title: "Submission Version", action: "toggleSubmission", check: !!this.settings.submission },
         { title: "Numbered Headings", action: "toggleNumbering", check: this.numberedHeadings() },
         { title: "Figure References Follow the Template", action: "toggleFigrefs", check: this.prefs.figrefs !== false },

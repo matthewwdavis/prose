@@ -40,6 +40,29 @@ the menus).
   as the journal has it). A journal that takes one elsewhere leaves it out of the manuscript and it
   stays with the document. Switching journals offers to put them under the new headings, and
   Check says when the document and the statements differ.
+- **CRediT roles** (a block in the Author contributions; Layout ▸ CRediT Roles puts one in). A grid
+  of the authors (Document Info's, in order) by the 14 CRediT roles, with a tick box for each.
+  Under the grid is the statement as it prints, ordinary text in the section on the pages, in the
+  PDF, LaTeX, Word and Markdown.
+  - **Wording:** as the journal asks where it says (Science and bioRxiv by role, "Conceptualization:
+    M.W.D., A.B."; Nature by author, "M.W.D.: Conceptualization, Formal analysis."), otherwise by
+    author with initials. The block's two menus change it for this document: by author or by role,
+    initials or full names. Two authors with the same initials get more letters of their names
+    ("M.Da.", "M.Do.").
+  - **It follows the authors:** moving, renaming, adding or removing an author in Document Info keeps
+    everyone's ticks (an author removed and put back, or a ⌘Z, gets theirs back). ⌘Z takes back a
+    tick. The ticks are the same ones as in Layout ▸ Statements.
+  - **Which journals have it:** journals that use CRediT, journals with no contribution system of
+    their own, and the bioRxiv template, wherever the Author contributions section has nothing typed
+    in it. A journal with a system of its own (PNAS's categories) doesn't get one, and contributions
+    you've typed are never replaced: Check for Submission offers a block beside them, or makes one
+    from roles typed one a line ("Conceptualization: M.W.D., A.B.").
+  - **Copy ▾** puts the statement on the clipboard, formatted and as plain text. **Make Text** turns
+    the block into ordinary text to edit; Delete takes it out, and it stays out when you open the
+    document again.
+  - **Word copies:** a copy that comes back with the statement as sent has the block again; one a
+    co-author changed keeps their words, as text. A Word file opened as a new document keeps the
+    statement as text.
 - **Submission Form.** Everything a submission system asks you to type in again, each with a
   **Copy** button: title, short title, the abstract as plain text, keywords, each author's name,
   email, ORCID iD and affiliation, the counts, and the statements. Emails and ORCID iDs are in
@@ -539,7 +562,14 @@ Track Changes on doesn't flip tabs.
       typed after the front matter does the same.
   - **The authors under the title** are made from Document Info, so the order, the affiliation
     numbers and the correspondence line can't drift apart. You don't type them: they're one block
-    that follows Document Info.
+    that follows Document Info. (Every journal shows the block, not only this template: where the
+    journal prints the authors in its own title block, the block shows what that title block
+    prints, says so under it, and is printed once.)
+    - **Copy ▾** (top right of the block, when the pointer is on it): **Names Only** ("Ana López,
+      Li Wei and Sam Kerr"), **Names with Affiliation Numbers** (raised in the formatted copy,
+      superscript characters in the plain text: "Ana López¹,²*"), or **Full Author Information**
+      (the author line, the affiliations and the correspondence line). Each goes on the clipboard
+      formatted and as plain text, and the button says Copied.
     - **What it prints:** the names (in bold) in Document Info's order with their affiliation
       numbers raised (an asterisk for each corresponding author; an author can have several
       affiliations, "1,3"), the affiliations, and "\*Correspondence to:" with the corresponding authors'

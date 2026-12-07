@@ -68,6 +68,10 @@ def docx_to_json(path: str, media_dir: str) -> dict:
     plain = _without_run_in(stripped if stripped is not None else _document_xml(path))
     if plain is not None:
         stripped = plain
+    # (the CRediT statement, unchanged: a marker paragraph, the block again after pandoc's reading)
+    marked = credit_in_xml(stripped if stripped is not None else _document_xml(path))
+    if marked is not None:
+        stripped = marked
     with tempfile.TemporaryDirectory(prefix="prose-docx-") as tmp:
         src = path
         if stripped is not None:
@@ -82,6 +86,7 @@ def docx_to_json(path: str, media_dir: str) -> dict:
     if rows:
         doc.setdefault("meta", {})["prose-coauthor-details"] = {"t": "MetaList", "c": [
             {"t": "MetaMap", "c": {k: {"t": "MetaString", "c": r[k]} for k in ("name", "orcid", "email")}} for r in rows]}
+    doc["blocks"] = credit_from_word(doc.get("blocks", []))
     _numbered_equations(doc.get("blocks", []))
     _run_in_punctuation(doc.get("blocks", []))
     _figures_home(doc.get("blocks", []), figure_homes(path))
@@ -277,6 +282,102 @@ def front_matter_of(path: str) -> tuple[dict, str | None]:
     for m in sorted([m for _, m, _ in paras] + labels, key=lambda m: m.start(), reverse=True):
         xml = xml[:m.start()] + xml[m.end():]
     return meta, xml
+
+
+# The CRediT statement in a Word copy (prose.lua credit_block): each of its paragraphs starts with a
+# bookmark, prosecredit_<n>_<hash of its text>. Read back unchanged (the same text, no tracked change
+# in it), the paragraphs are the CRediT block again (a Div.prose-credit, live: the editor makes it
+# from the ticks); a run with a paragraph a co-author changed stays their text, so nothing they
+# wrote is lost (Combine shows it as their change).
+def credit_hash(text: str) -> str:
+    """The paragraph text's hash, as prose.lua's credit_hash (djb2 over its UTF-8 bytes)."""
+    h = 5381
+    for b in " ".join(text.split()).encode("utf-8"):
+        h = (h * 33 + b) % 4294967296
+    return f"{h:08x}"
+
+
+CREDIT_MARKER = "PROSE-CREDIT-BLOCK-7f3a"
+CREDIT_END = "PROSE-CREDIT-END-7f3a"
+
+
+def credit_in_xml(xml: str | None) -> str | None:
+    """A Word file's XML with each run of unchanged CRediT paragraphs (their bookmark's hash the
+    hash of their text, no tracked change in them) made one paragraph of CREDIT_MARKER; None when
+    there are none. pandoc drops the bookmarks, so this is read from the XML itself."""
+    import html as _html
+    if not xml or "prosecredit_" not in xml:
+        return None
+    paras = list(re.finditer(r"<w:p\b(?:(?!<w:p\b).)*?</w:p>", xml, re.S))
+    marks = []
+    for m in paras:
+        b = re.search(r'w:name="_?prosecredit_\d+_([0-9a-f]{8})"', m.group(0))
+        if not b:
+            continue
+        text = _html.unescape("".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", m.group(0))))
+        same = credit_hash(text) == b.group(1) and not re.search(r"<w:(ins|del)\b", m.group(0))
+        marks.append((m, same))
+    if not marks:
+        return None
+    out, at, k = [], 0, 0
+    while k < len(marks):
+        # (a run: paragraphs one after another, all unchanged)
+        j = k
+        while j + 1 < len(marks) and not xml[marks[j][0].end():marks[j + 1][0].start()].strip():
+            j += 1
+        run = marks[k:j + 1]
+        if all(same for _, same in run):
+            # (the paragraphs kept between two markers: the block's text, for a Word file opened as a
+            # new document, which has no ticks to make it from: credit_as_text)
+            out.append(xml[at:run[0][0].start()])
+            out.append(f'<w:p><w:r><w:t>{CREDIT_MARKER}</w:t></w:r></w:p>')
+            out.append(xml[run[0][0].start():run[-1][0].end()])
+            out.append(f'<w:p><w:r><w:t>{CREDIT_END}</w:t></w:r></w:p>')
+            at = run[-1][0].end()
+        k = j + 1
+    out.append(xml[at:])
+    return "".join(out)
+
+
+def credit_from_word(blocks: list) -> list:
+    """The blocks with each run between CRediT markers (credit_in_xml) made the CRediT block again: a
+    Div.prose-credit, live, from="word" (the editor makes it from the ticks; its paragraphs, the
+    statement as the Word file has it, are kept for credit_as_text)."""
+    def marker(b, text):
+        return isinstance(b, dict) and b.get("t") in ("Para", "Plain") and b.get("c") == [{"t": "Str", "c": text}]
+    out: list = []
+    inside = None
+    for b in blocks:
+        if marker(b, CREDIT_MARKER):
+            if inside is not None:
+                out.extend(inside)
+            inside = []
+        elif marker(b, CREDIT_END) and inside is not None:
+            out.append({"t": "Div", "c": [["", ["prose-credit"], [["live", "true"], ["from", "word"]]], inside]})
+            inside = None
+        elif marker(b, CREDIT_END):
+            continue
+        elif inside is not None:
+            inside.append(b)
+        else:
+            out.append(b)
+    if inside is not None:
+        out.extend(inside)
+    return out
+
+
+def credit_as_text(blocks: list) -> list:
+    """The blocks with each CRediT block read from a Word file (credit_from_word) back to its
+    paragraphs: a Word file opened as a new document has no ticks to make the statement from, so
+    its text stays as it is."""
+    out = []
+    for b in blocks:
+        if isinstance(b, dict) and b.get("t") == "Div" and "prose-credit" in (b["c"][0][1] or []) \
+                and ["from", "word"] in (b["c"][0][2] or []):
+            out.extend(b["c"][1])
+        else:
+            out.append(b)
+    return out
 
 
 # The author details for co-authors to fill in (prose.lua coauthor_details: a "Coauthor Details"

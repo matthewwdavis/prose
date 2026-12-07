@@ -12,9 +12,10 @@
 // The numbering, the block's lines (pandoc's and the editor's), reading typed lines into Document Info
 // and taking in a co-author's filled-in table are browser-free: the tests import them.
 
-import { Plugin, PluginKey, NodeSelection } from "prosemirror-state";
+import { Plugin, PluginKey, NodeSelection, Selection, TextSelection, AllSelection } from "prosemirror-state";
 import { schema } from "./schema.js";
 import { parseAuthors, matchAuthor, typedAuthors } from "./switching.js";
+import { copyButtonHTML, openCopyMenu } from "./copymenu.js";
 
 const N = schema.nodes, M = schema.marks;
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -44,6 +45,13 @@ export function blockStyle(journal) {
 // Whether a journal has the author block in the text (made from Document Info) rather than printing
 // the authors from Document Info itself
 export const authorsInText = (journal) => !!journal && !journal.thesis && !journal.letter && !!(journal.look || {})["authors-in-text"];
+
+// Whether the editor shows the block under the title: for every journal (and General), since 6 Dec
+// 2026; not a thesis (its title page is its own) or a letter. Where the journal prints the authors in
+// its own title block from Document Info (every template but bioRxiv's), the block shows what that
+// title block prints and is left out of the pages and exports, so they print once (pandoc.js
+// authorBlockOut, pandoc_io.authors_once)
+export const authorBlockShown = (journal) => !!journal && !journal.thesis && !journal.letter;
 
 // ---------------------------------------------------------------------------------------------
 // 1. The numbering: affiliations by first appearance, in the authors' order, as journals number
@@ -125,6 +133,51 @@ export function blockLines(meta, style = STYLE) {
     lines.push({ role: "correspondence", runs: [{ text: lead }, ...joined(mails, [{ text: ", " }], [{ text: style.correspondenceLast }]).flat()] });
   }
   return lines;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The block's Copy menu: the authors as text to paste elsewhere (a submission system, a cover
+// letter, an email), each as HTML (superscripts kept) and as plain text. kind:
+//   "names"   the names in order on one line, as the block prints them: "Ana López, Li Wei and
+//             Matthew Davis" (a template that joins the last with its own, bioRxiv's ", &", keeps it)
+//   "marked"  the same with each name's affiliation numbers and * (corresponding), raised in the
+//             HTML, as superscript characters in the plain text ("Ana López¹,²*")
+//   "full"    the whole block: the author line, the affiliations numbered, the correspondence line
+// {text, html} ("" with no authors)
+const SUP_DIGIT = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
+export const supText = (s) => String(s).replace(/[0-9]/g, (d) => SUP_DIGIT[d]);
+export const COPY_KINDS = [
+  ["names", "Names Only", "The authors’ names in order, on one line"],
+  ["marked", "Names with Affiliation Numbers", "The names with their affiliation numbers and * for corresponding authors, raised"],
+  ["full", "Full Author Information", "The author line, the affiliations and the correspondence line, as the block shows them"],
+];
+export function authorCopy(meta, style = STYLE, kind = "names") {
+  const escH = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const nb = numbering(meta);
+  if (!nb.authors.length) return { text: "", html: "" };
+  const last = style.last && style.last !== ", " ? style.last : " and ";
+  const mark = (p) => `${p.sup.join(",")}${p.corresponding ? "*" : ""}`;
+  const names = (marked) => {
+    const t = [], h = [];
+    nb.authors.forEach((p, i) => {
+      if (i) { const sep = i === nb.authors.length - 1 ? last : ", "; t.push(sep); h.push(escH(sep)); }
+      const m = marked ? mark(p) : "";
+      t.push(p.name + supText(m));
+      h.push(escH(p.name) + (m ? `<sup>${escH(m)}</sup>` : ""));
+    });
+    return { text: t.join(""), html: h.join("") };
+  };
+  if (kind === "names") { const n = names(false); return { text: n.text, html: `<p>${n.html}</p>` }; }
+  if (kind === "marked") { const n = names(true); return { text: n.text, html: `<p>${n.html}</p>` }; }
+  // (the whole block, line by line, as blockLines has it)
+  const lines = blockLines(meta, style);
+  const text = lines.map((l) => l.runs.map((r) => (r.sup ? supText(r.text) : r.text)).join("")).join("\n");
+  const html = lines.map((l) => `<p>${l.runs.map((r) => {
+    const t = escH(r.text);
+    const inner = r.sup ? `<sup>${t}</sup>` : r.href ? `<a href="${escH(r.href)}">${t}</a>` : t;
+    return r.bold ? `<b>${inner}</b>` : inner;
+  }).join("")}</p>`).join("");
+  return { text, html };
 }
 
 // The ORCID list for you, one line per author: [{index, name, orcid}] (orcid "" when blank)
@@ -355,9 +408,29 @@ const touches = (state, from, to) => {
   return hit;
 };
 
+// Select All kept whole: WebKit moves a whole-document selection's ends into the first and last
+// text once the page has an uneditable block in it (the author block), and the editor, reading that
+// back, would lose what's before the first text or after the last (an equation or figure ending the
+// document, from ⌘C and Copy as LaTeX). Such a read straight after Select All is Select All again
+// (a few times at most in a moment: never a tug of war with the page)
+export function keptAll(before, tr) {
+  if (!(before instanceof AllSelection) || tr.docChanged || !(tr.selection instanceof TextSelection)) return false;
+  const doc = tr.doc, first = Selection.findFrom(doc.resolve(0), 1, true), last = Selection.findFrom(doc.resolve(doc.content.size), -1, true);
+  return !!first && !!last && tr.selection.from === first.from && tr.selection.to === last.to && !tr.selection.empty;
+}
+
 export function authorBlockPlugin(offer) {
+  let kept = [];
   return new Plugin({
     key: authorBlockKey,
+    appendTransaction(trs, oldState, newState) {
+      if (trs.length !== 1 || !findBlock(newState.doc) || !keptAll(oldState.selection, trs[0])) return null;
+      const now = Date.now();
+      kept = kept.filter((t) => now - t < 1000);
+      if (kept.length >= 3) return null;
+      kept.push(now);
+      return newState.tr.setSelection(new AllSelection(newState.doc));
+    },
     props: {
       handleTextInput(view, from, to) {
         if (!touches(view.state, from, to)) return false;
@@ -413,6 +486,13 @@ export class AuthorBlockView {
     this.dom.addEventListener("mousedown", (e) => e.preventDefault());
     this.dom.addEventListener("click", (e) => {
       e.preventDefault();
+      // (Copy ▾: the names, the names with their numbers, or the whole block, onto the clipboard)
+      const copy = e.target.closest(".block-copy");
+      if (copy) {
+        const info = ctx.authorInfo();
+        openCopyMenu(copy, COPY_KINDS.map(([key, label, desc]) => ({ key, label, desc })), (kind) => authorCopy(info.meta, info.style, kind), { flash: ctx.flash });
+        return;
+      }
       const at = e.target.closest("[data-author], [data-aff]");
       const focus = !at ? {} : at.dataset.author !== undefined ? { author: Number(at.dataset.author), field: at.dataset.field || "given" } : { affiliation: Number(at.dataset.aff) };
       ctx.openAuthorInfo(focus);
@@ -423,12 +503,14 @@ export class AuthorBlockView {
 
   render() {
     const info = this.ctx.authorInfo();
-    const html = blockHTML(info);
-    const note = info.printed ? "" : `Not printed: ${info.journal} prints the authors from Document Info`;
+    const lines = blockLines(info.meta, info.style).length;
+    const html = (lines ? copyButtonHTML("The authors as text to paste elsewhere: the names only, the names with their affiliation numbers, or the whole block") : "") + blockHTML(info);
+    // (a journal that prints the authors in its own title block: the block shows what it prints there)
+    const note = info.printed || !lines ? "" : `Printed in ${info.journal}’s title block, from Document Info`;
     if (html === this.last && note === this.lastNote) return;
     this.dom.innerHTML = html;
-    this.dom.classList.toggle("prose-unused", !info.printed);
-    this.dom.classList.toggle("prose-unused-head", !info.printed);
+    this.dom.classList.remove("prose-unused", "prose-unused-head");
+    this.dom.classList.toggle("ab-title-block", !!note);
     if (note) this.dom.setAttribute("data-note", note); else this.dom.removeAttribute("data-note");
     this.last = html; this.lastNote = note;
     if (this.ctx.layoutSoon) this.ctx.layoutSoon();
@@ -445,7 +527,7 @@ export class AuthorBlockView {
   deselectNode() { this.dom.classList.remove("selected"); }
   stopEvent(e) { return e.type === "mousedown" || e.type === "click"; }
   ignoreMutation() { return true; }
-  destroy() { authorBlocks.views.delete(this); }
+  destroy() { authorBlocks.views.delete(this); document.querySelectorAll(".block-copy-menu").forEach((m) => m.remove()); }
 }
 
 // A short note at the top of the document, with buttons ([{label, run}]): the block made from the

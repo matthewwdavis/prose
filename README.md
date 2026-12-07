@@ -84,6 +84,12 @@
 - **Your co-authors one step away.** **File ▸ Copy Co-author Emails** lists every author in
   Document Info with their email: copy the addresses into your mail app, or start a new email to
   them there with the manuscript's title as the subject.
+- **Authors and CRediT roles from one list.** Every journal shows the author block under the title,
+  made from Document Info as that journal prints it; its **Copy** menu puts the names, the names
+  with their affiliation numbers, or the whole block on the clipboard, formatted and as plain text.
+  The Author contributions get a **CRediT block**: tick each author's roles in a grid, and the
+  statement prints in the journal's wording (by author or by role, initials or full names), follows
+  the author list as it changes, and copies like the authors.
 - **To-dos on your comments.** Tick **To-do** on a comment's card (or Review ▸ New To-do) for
   something still to do. **Review ▸ To-do List** shows the open ones beside the page, in the order
   they come in the document: click one to go there, tick **Done** when it's done. Check for Submission

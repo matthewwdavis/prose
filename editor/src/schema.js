@@ -32,7 +32,7 @@ const nodes = {
   // The Supplementary Information, where there is one, comes last: in the document (supplement), or
   // in a file of its own the document links to (supplement_link). A supplement's own file holds only it.
   // (info: Document Info as it stands, for the editor's history: app.commitInfo, authorblock.js)
-  doc: { content: "title? abstract? (block+ (supplement | supplement_link)? | supplement)", marks: BLOCK_MARKS, attrs: { info: { default: null } } },
+  doc: { content: "title? abstract? (block+ (supplement | supplement_link)? | supplement)", marks: BLOCK_MARKS, attrs: { info: { default: null }, credit: { default: null } } },
 
   // The title and abstract sit at the top of the document but are written into its metadata
   title: {
@@ -258,6 +258,13 @@ const nodes = {
     group: "block", atom: true, selectable: true, draggable: false,
     parseDOM: [{ tag: "div.prose-author-block" }],
     toDOM: () => ["div", { class: "prose-author-block" }],
+  },
+  // The CRediT statement in the Author contributions section, made from the authors' ticked roles
+  // (credit.js); read-only text, drawn by its node view as the grid of tick boxes
+  credit_block: {
+    group: "block", atom: true, selectable: true, draggable: false,
+    parseDOM: [{ tag: "div.prose-credit-block" }],
+    toDOM: () => ["div", { class: "prose-credit-block" }],
   },
   page_break: {
     group: "block", atom: true, selectable: true,

@@ -1,0 +1,178 @@
+{
+ "_about": "Each journal's author-contribution policy, for the CRediT block (editor/src/credit.js): system \"credit\" (the journal uses, requires, recommends or encourages CRediT roles), \"none\" (a statement is asked for, or allowed, with no system named; or nothing is said) or \"other\" (the journal asks for a different system of its own: the CRediT block isn't put in by default). by/names: the wording the journal states or shows (\"author\" | \"role\", \"initials\" | \"full\"), null where it gives none (then a journal file's statements.contributions \"credit_list\" means by role, else by author with initials). Read from each journal's author guidelines on the date given; \"snippet\": the page refused automated reading and the value is from a search excerpt of it, to confirm. A journal not listed here (one of your own, or from the library) is read from its file's statements.contributions: \"credit_list\" is \"credit\", else \"none\".",
+ "biorxiv_monroe": {
+  "system": "credit",
+  "by": "role",
+  "names": "initials",
+  "where": "Author contributions (before Figures)",
+  "quote": "Conceptualization: (authors' initials, e.g. M.W.D.)",
+  "url": "prose/templates/biorxiv_monroe/starter.md",
+  "read": "the template's own starter, 2026-12-06",
+  "note": "The lab's bioRxiv template lists the 14 CRediT roles, each followed by initials (Matthew's decision: CRediT by default)."
+ },
+ "general": {
+  "system": "none",
+  "by": null,
+  "names": null,
+  "where": null,
+  "quote": null,
+  "url": null,
+  "read": null,
+  "note": "No journal: no rule, so by author with initials."
+ },
+ "cell": {
+  "system": "credit",
+  "by": "role",
+  "names": "initials",
+  "where": "Author contributions, after Acknowledgments",
+  "quote": "Cell Press encourages the use of the CRediT taxonomy of contributor roles",
+  "url": "https://crosstalk.cell.com/blog/how-we-deal-with-authorship-and-author-disputes",
+  "read": "fetched 2026-12-06; cell.com refuses automated reading, so the wording is from Cell Press's guide (snippet, Cell Reports: \"Conceptualization, A.B.; methodology, C.D.\")",
+  "note": "CRediT encouraged, not required; a traditional sentence form by initials is also accepted."
+ },
+ "g3": {
+  "system": "none",
+  "by": null,
+  "names": null,
+  "where": null,
+  "quote": "Authorship is limited to those who have made a significant contribution",
+  "url": "https://academic.oup.com/g3journal/pages/general-instructions",
+  "read": "fetched 2026-12-06",
+  "note": "No contribution statement or CRediT in the guidelines; prose's structure for G3 has no Author contributions section."
+ },
+ "genetics": {
+  "system": "none",
+  "by": null,
+  "names": null,
+  "where": null,
+  "quote": null,
+  "url": "https://academic.oup.com/genetics/pages/author-guidelines",
+  "read": "fetched 2026-12-06",
+  "note": "No contribution statement or CRediT in the guidelines (Data availability, then Acknowledgments, Study funding, Conflict of interest)."
+ },
+ "genome_biology": {
+  "system": "none",
+  "by": "author",
+  "names": "initials",
+  "where": "Declarations: Authors' contributions",
+  "quote": "The individual contributions of authors to the manuscript should be specified in this section. Please use initials to refer to each author's contribution",
+  "url": "https://link.springer.com/journal/13059/submission-guidelines/research",
+  "read": "fetched 2026-12-06",
+  "note": "Its example writes initials without full stops (\"FC analyzed ...\"); prose writes them with."
+ },
+ "genome_research": {
+  "system": "none",
+  "by": null,
+  "names": null,
+  "where": "end of Acknowledgments",
+  "quote": "Author Contributions should appear at the end of ACKNOWLEDGMENTS.",
+  "url": "https://genome.cshlp.org/site/misc/ifora_mspreparation.xhtml",
+  "read": "snippet 2026-12-06"
+ },
+ "heredity": {
+  "system": "none",
+  "by": "author",
+  "names": "initials",
+  "where": "Author contribution statement, after Acknowledgements",
+  "quote": "The statement can be up to several sentences long, describing the tasks of individual authors referred to by their initials.",
+  "url": "https://www.nature.com/hdy/authors-and-referees/gta",
+  "read": "fetched 2026-12-06"
+ },
+ "horticulture_research": {
+  "system": "none",
+  "by": null,
+  "names": null,
+  "where": "Contributions, after Acknowledgments",
+  "quote": "Acknowledgments, Contributions, Data availability statement, Conflict of interests",
+  "url": "https://academic.oup.com/hr/pages/general-instructions",
+  "read": "fetched 2026-12-06"
+ },
+ "mbe": {
+  "system": "none",
+  "by": null,
+  "names": null,
+  "where": null,
+  "quote": null,
+  "url": "https://academic.oup.com/mbe/pages/author-guidelines",
+  "read": "fetched 2026-12-06",
+  "note": "The guidelines name no statement; its papers carry a free-text Author contributions section by initials."
+ },
+ "molecular_plant": {
+  "system": "credit",
+  "by": null,
+  "names": null,
+  "where": "Author contributions, before Acknowledgments",
+  "quote": "We are happy for you to use a traditional format ... but we would also encourage you to use the CRediT taxonomy instead.",
+  "url": "https://www.cell.com/molecular-plant/authors",
+  "read": "read 2026-11-16 (browser); snippet 2026-12-06"
+ },
+ "nature": {
+  "system": "none",
+  "by": "author",
+  "names": "initials",
+  "where": "after the funding statement, before Competing interests",
+  "quote": "Authors are required to include a statement to specify the contributions of each co-author ... describing the tasks of individual authors referred to by their initials.",
+  "url": "https://www.nature.com/nature/for-authors/formatting-guide",
+  "read": "fetched 2026-12-06",
+  "note": "The Nature Portfolio authorship policy (nature.com/nature-portfolio/editorial-policies/authorship) doesn't name CRediT either."
+ },
+ "new_phytologist": {
+  "system": "none",
+  "by": null,
+  "names": null,
+  "where": "Author contributions, after Acknowledgements",
+  "quote": "Each article should include an Author contributions section detailing the contribution of each author ... design of the research, performance of the research, data analysis, collection or interpretation, and writing the manuscript.",
+  "url": "https://nph.onlinelibrary.wiley.com/hub/journal/14698137/author-guidelines",
+  "read": "snippet 2026-12-06",
+  "note": "Lists aspects to cover, no taxonomy (borderline; treated as no system)."
+ },
+ "plant_cell": {
+  "system": "credit",
+  "by": null,
+  "names": null,
+  "where": "Author Contributions, after Acknowledgments; CRediT roles also supplied at submission",
+  "quote": "The Journal uses the contributor roles taxonomy (CRediT) ... supply this information upon submission.",
+  "url": "https://academic.oup.com/plcell/pages/general-instructions",
+  "read": "fetched 2026-12-06",
+  "note": "The same page still lists its older task list for the manuscript section (designed the research; performed research; ...)."
+ },
+ "plant_journal": {
+  "system": "none",
+  "by": null,
+  "names": null,
+  "where": "Author Contributions (optional)",
+  "quote": "TPJ encourages the inclusion of an 'Author Contributions' section in manuscripts to outline how each author contributed",
+  "url": "https://onlinelibrary.wiley.com/page/journal/1365313x/homepage/forauthors.html",
+  "read": "snippet 2026-12-06"
+ },
+ "plos_genetics": {
+  "system": "credit",
+  "by": null,
+  "names": null,
+  "where": "submission system only (published with the article)",
+  "quote": "Provide at minimum one contribution for each author in the submission system. Use the CRediT taxonomy to describe each contribution.",
+  "url": "https://journals.plos.org/plosgenetics/s/submission-guidelines",
+  "read": "fetched 2026-12-06",
+  "note": "The Author contributions section is left out of PLOS Genetics' pages (structure.omit); a block in it is kept and not printed."
+ },
+ "pnas": {
+  "system": "other",
+  "by": "role",
+  "names": "initials",
+  "where": "submission system; printed as a footnote",
+  "quote": "contributions are taken from the submission system, not from the manuscript file (designed research; performed research; contributed new reagents/analytic tools; analyzed data; wrote the paper)",
+  "url": "https://www.pnas.org/author-center/editorial-and-journal-policies",
+  "read": "snippet 2026-12-06, and a December 2026 PNAS paper (PMC13825091)",
+  "note": "PNAS's own categories, not CRediT: the CRediT block isn't put in by default."
+ },
+ "science": {
+  "system": "credit",
+  "by": "role",
+  "names": "initials",
+  "where": "in Acknowledgments, after funding",
+  "quote": "Authors should be identified by their initials in an itemized list of their contributions to the paper. We encourage you to follow the CRediT taxonomy.",
+  "url": "https://www.science.org/content/page/instructions-preparing-initial-manuscript",
+  "read": "snippet 2026-12-06; its Word template (December 2025): \"Conceptualization: SBB, DLA, MPW\", one role a line, no punctuation in the initials",
+  "note": "prose writes the roles on one line, separated by semicolons, with full stops in the initials."
+ }
+}

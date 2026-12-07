@@ -232,7 +232,9 @@ def test_a_journal_of_your_own_holds_everything_a_built_in_one_can(home, tmp_pat
     key = myjournals.import_(str(path))["key"]
     pub = journals.refresh_user()[key]
     assert pub["legends"]["sep"] == "" and pub["legends"]["scale"] == 0.8 and pub["figure_refs"]["main"] == ["Fig.", "Figs."]
-    assert pub["house_style"]["p"]["letter"] == "P" and pub["statements"] == {"contributions": "credit_list", "ai": "methods"}
+    assert pub["house_style"]["p"]["letter"] == "P" and pub["statements"] == {"contributions": "credit_list", "ai": "methods",
+                                                                                   # (its CRediT policy, from its own form)
+                                                                                   "credit": {"system": "credit", "by": "role", "names": None}}
     assert pub["cover_letter"]["type"] == "Original Article" and pub["word_limits"]["limits"]["main_text_words"] == 8000
     assert pub["structure"]["back"][0] == ["data_availability", "Data archiving", {"required": True, "hint": "Where the data are."}]
     # The form changes the margin; the rest of the file stays

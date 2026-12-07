@@ -11,9 +11,9 @@ import { execFileSync } from "node:child_process";
 import { schema } from "../src/schema.js";
 import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
 import { numbering, blockLines, blockPandoc, blockStyle, printedMeta, orcidLines, mergeTyped, typedToMigrate, migrationNote,
-  takeCoauthorRows, takenNote, moved, findBlock, blockPlace, authorsInText, infoOf, blockHTML, blockMisplaced, moveBlockUp } from "../src/authorblock.js";
+  takeCoauthorRows, takenNote, moved, findBlock, blockPlace, authorsInText, infoOf, blockHTML, blockMisplaced, moveBlockUp, keptAll, authorBlockPlugin } from "../src/authorblock.js";
 import { typedAuthors, authorParagraphs, abstractIntoSection } from "../src/switching.js";
-import { EditorState } from "prosemirror-state";
+import { EditorState, AllSelection, TextSelection, Selection } from "prosemirror-state";
 import { combineOne } from "../src/combine.js";
 import { blinded } from "../src/submission.js";
 import { formFields } from "../src/formfields.js";
@@ -282,4 +282,21 @@ test("Combine: with the block in yours, author lines typed in theirs aren't comp
   assert.equal(res.doc.child(1).type, N.author_block, "your block kept under the title");
   assert.ok(!res.doc.textContent.includes("Department of Roots"));
   assert.equal(typedAuthors(res.doc), null);
+});
+
+test("Select All stays whole when WebKit moves its ends into the first and last text (an author block on the page): an equation ending the document is still in it", () => {
+  const N = schema.nodes, t = (x) => schema.text(x);
+  const doc = N.doc.create(null, [N.title.create(null, t("Roots")), N.author_block.create(), N.paragraph.create(null, t("Text.")), N.math_display.create({ tex: "a" })]);
+  let state = EditorState.create({ doc, plugins: [authorBlockPlugin(() => {})] });
+  state = state.apply(state.tr.setSelection(new AllSelection(state.doc)));
+  // (the read-back: from the title's text to the paragraph's end)
+  const first = Selection.findFrom(state.doc.resolve(0), 1, true).from, last = Selection.findFrom(state.doc.resolve(state.doc.content.size), -1, true).to;
+  const read = state.tr.setSelection(TextSelection.create(state.doc, first, last));
+  assert.equal(keptAll(state.selection, read), true);
+  const after = state.applyTransaction(read).state;
+  assert.ok(after.selection instanceof AllSelection);
+  // (any other selection is the person's own)
+  assert.equal(keptAll(state.selection, state.tr.setSelection(TextSelection.create(state.doc, first, last - 1))), false);
+  const typed = state.tr.insertText("x", first);
+  assert.equal(keptAll(state.selection, typed), false);
 });

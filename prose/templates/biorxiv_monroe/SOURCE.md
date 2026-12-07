@@ -23,9 +23,11 @@ files here are made from it.
   in the text are bold, as in "(**Figure 1**)" (one of the template's comments).
 - **Sections:** the starter document (`starter.md`, File ▸ New with this template) has the
   template's title block and headings, from Abstract, Short summary and Graphical abstract
-  through References. It also has the Author contributions roles and the template's boilerplate
-  (acknowledgments, data and code availability). Short hints replace the lorem ipsum. All of it is
-  ordinary text, to edit or delete. (Until 2026-11-16 it had a page break after the front matter;
+  through References. It also has the template's boilerplate (acknowledgments, data and code
+  availability). Short hints replace the lorem ipsum. All of it is ordinary text, to edit or
+  delete. The Author contributions are a CRediT block (since 2026-12-06): the template's 14 roles
+  as tick boxes for each author, printed as the template lists them, by role with initials
+  ("Conceptualization: M.W.D., A.B."); until then they were the roles typed one a line. (Until 2026-11-16 it had a page break after the front matter;
   the template's Word file has none, its two columns start on the first page.)
 - **Columns (Layout ▸ Columns in Word):** the Word file has four sections:
   1. One column: the title, authors, affiliations, Abstract, Short summary, Graphical abstract

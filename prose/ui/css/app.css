@@ -1461,6 +1461,45 @@ body.show-grammar #grammar { display: block; }
 .ProseMirror .prose-author-block .ab-orcids-title { font-weight: 600; margin-bottom: 2px; }
 .ProseMirror .prose-author-block .ab-orcid b { font-weight: 500; color: var(--ink-2); }
 .ProseMirror .prose-author-block .ab-orcid:hover { color: var(--accent); }
+/* The blocks' Copy button and its menu (copymenu.js): the button shows on hover or focus */
+.ProseMirror .prose-author-block { position: relative; }
+.ProseMirror .block-copy { position: absolute; top: -2px; right: 0; font: 11px var(--ui); padding: 1px 7px; border: 1px solid var(--line-color);
+  border-radius: 4px; background: var(--surface); color: var(--ink-2); cursor: pointer; opacity: 0; transition: opacity .12s; z-index: 1; }
+.ProseMirror .prose-author-block:hover .block-copy, .ProseMirror .prose-author-block .block-copy:focus, .ProseMirror .block-copy.said { opacity: 1; }
+.ProseMirror .block-copy:hover { color: var(--accent); border-color: var(--accent-line); }
+.ProseMirror .block-copy.said { color: var(--accent-ink); background: var(--accent-soft); }
+.block-copy-menu { position: fixed; z-index: 80; display: flex; flex-direction: column; min-width: 220px; padding: 4px; background: var(--menu);
+  border: 1px solid var(--menu-border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); font: 13px var(--ui); }
+.block-copy-menu button { text-align: left; padding: 4px 10px; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.block-copy-menu button:hover, .block-copy-menu button:focus { background: var(--accent); color: var(--on-accent); outline: none; }
+/* (a journal that prints the authors in its own title block: the block shows it, said under it) */
+.ProseMirror .prose-author-block.ab-title-block::after { content: attr(data-note); display: block; font: 11px var(--ui); color: var(--ink-3);
+  margin-top: 2px; user-select: none; pointer-events: none; }
+/* The CRediT block (creditblock.js): the grid of the authors by the roles, the statement as printed */
+.ProseMirror .prose-credit-block { margin: 0 0 var(--para, 1.1em); padding: 6px 8px 4px; border: 1px solid var(--line-soft); border-radius: 4px;
+  background: var(--surface-2); user-select: none; -webkit-user-select: none; font-size: .92em; }
+.ProseMirror .prose-credit-block.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ProseMirror .prose-credit-block .cr-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 12px var(--ui); color: var(--ink-2); margin-bottom: 4px; }
+.ProseMirror .prose-credit-block .cr-title { font-weight: 600; flex: 1; }
+.ProseMirror .prose-credit-block .cr-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ProseMirror .prose-credit-block .cr-switch { display: inline-flex; gap: 4px; }
+.ProseMirror .prose-credit-block select { font: 11px var(--ui); }
+.ProseMirror .prose-credit-block .block-copy, .ProseMirror .prose-credit-block .cr-text { position: static; opacity: 1; font: 11px var(--ui); padding: 1px 7px;
+  border: 1px solid var(--line-color); border-radius: 4px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.ProseMirror .prose-credit-block .cr-text:hover { color: var(--accent); border-color: var(--accent-line); }
+.ProseMirror .prose-credit-block .cr-grid-wrap { overflow-x: auto; }
+.ProseMirror .prose-credit-block .cr-grid { border-collapse: collapse; font: 12px var(--ui); margin: 0; }
+.ProseMirror .prose-credit-block .cr-grid th, .ProseMirror .prose-credit-block .cr-grid td { padding: 0 6px; text-align: center; border: 0; line-height: 1.5; }
+.ProseMirror .prose-credit-block .cr-grid td.cr-role { text-align: left; white-space: nowrap; color: var(--ink-2); }
+.ProseMirror .prose-credit-block .cr-grid th.cr-author { cursor: pointer; font-weight: 600; white-space: nowrap; }
+.ProseMirror .prose-credit-block .cr-grid th.cr-author:hover { color: var(--accent); }
+.ProseMirror .prose-credit-block .cr-grid tr:hover td { background: var(--hover); }
+.ProseMirror .prose-credit-block .cr-grid input { margin: 1px 0; }
+.ProseMirror .prose-credit-block .cr-out { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line-soft); }
+.ProseMirror .prose-credit-block .cr-printed { margin: 0 0 .3em; }
+.ProseMirror .prose-credit-block .cr-none, .ProseMirror .prose-credit-block .cr-empty { color: var(--ink-3); font-style: italic; }
+.ProseMirror .prose-credit-block .cr-note { font: 11px var(--ui); color: var(--warn); margin: 2px 0 0; }
+.ProseMirror .prose-credit-block .cr-info { color: var(--accent); text-decoration: underline; cursor: pointer; }
 .author-note { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); z-index: 60; max-width: 560px; padding: 10px 14px;
   background: var(--chrome); color: var(--ink); border: 1px solid var(--line-color); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); font: 13px/1.4 var(--ui); }
 .author-note .an-text { margin: 0 0 6px; }

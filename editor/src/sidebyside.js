@@ -21,7 +21,7 @@ const wordCount = (n) => { const t = norm(textOf(n)); return t ? t.split(" ").le
 
 // 1. What differs
 // ---------------------------------------------------------------------------------------------
-const NEVER_MOVED = new Set(["table_row", "table_cell", "table_header", "page_break", "toc"]);
+const NEVER_MOVED = new Set(["table_row", "table_cell", "table_header", "page_break", "toc", "credit_block"]);
 const OBJECTS = new Set(["figure", "table_figure", "math_display"]);
 const MOVE_WORDS = 4;        // a block this long (or a figure, table, equation) can be "moved"
 const MOVE_ALIKE = 0.6;      // moved and edited: at least this alike
