@@ -866,10 +866,38 @@ STATEMENTS: dict = _T["STATEMENTS"]
 STATEMENT_SOURCES: dict = _T["STATEMENT_SOURCES"]
 
 
+# Each journal's author-contribution policy, for the CRediT block (editor/src/credit.js): which
+# system it uses ("credit", "none" or "other") and the wording it asks for, with the guidelines'
+# words and where they were read (data/contributions.json). A journal not listed there (one of your
+# own, or from the library) is read from its file: statements.contributions "credit_list" is CRediT.
+def _contribution_policies() -> dict:
+    try:
+        with open(os.path.join(HERE, "data", "contributions.json"), encoding="utf-8") as fh:
+            got = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in got.items() if not k.startswith("_") and isinstance(v, dict)}
+
+
+CONTRIBUTIONS: dict = _contribution_policies()
+
+
+def credit_policy(key: str, forms: dict | None = None) -> dict:
+    """{"system", "by", "names"} for a journal's CRediT block (see CONTRIBUTIONS)."""
+    known = CONTRIBUTIONS.get(key)
+    if known:
+        return {"system": known.get("system") or "none", "by": known.get("by"), "names": known.get("names")}
+    credit = (forms or {}).get("contributions") == "credit_list"
+    return {"system": "credit" if credit else "none", "by": "role" if credit else None, "names": None}
+
+
 def statement_forms(key: str) -> dict:
-    """How a journal takes the statements: its file's "statements" (a journal of your own's too)."""
+    """How a journal takes the statements: its file's "statements" (a journal of your own's too),
+    with its CRediT policy ("credit")."""
     own = (HOUSE.get(key) or {}).get("statements")
-    return dict(own if own is not None else STATEMENTS.get(key, {}))
+    forms = dict(own if own is not None else STATEMENTS.get(key, {}))
+    forms["credit"] = credit_policy(key, forms)
+    return forms
 
 
 def public() -> dict:
