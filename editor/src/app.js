@@ -46,6 +46,7 @@ import { Navigation, Preview } from "./panes.js";
 import { PagesBeside, paced } from "./beside.js";
 import { Ribbon } from "./ribbon.js";
 import { openDialog, message, askSave, ask, esc } from "./dialogs.js";
+import { comboField, fontChoices, sameFont } from "./combofield.js";   // (a field to type in with ▾ for every choice: labapp's combo box)
 import { fontStack, setFallbacks } from "./fonts.js";
 import { altRequests, withAlts } from "./figalt.js";
 import { citationPicker } from "./cite.js";
@@ -3345,7 +3346,6 @@ export class App {
     const types = (from && from.types && from.types.length) ? from.types : [{ name: "Single column", width_mm: "" }, { name: "Double column", width_mm: "" }];
     const sel = (name, options, cur) => `<select name="${name}">${options.map(([val, text]) => `<option value="${val}" ${String(cur) === String(val) ? "selected" : ""}>${text}</option>`).join("")}</select>`;
     const limit = (k, text) => `<label>${text} <input type="number" min="1" name="limit-${k}" value="${v((m.limits || {})[k])}" style="width:6em"></label>`;
-    const fonts = (this.info.fonts || []).map((f) => `<option value="${esc(f)}">`).join("");
     const body = document.createElement("div");
     body.className = "my-journal-form";
     body.innerHTML = `
@@ -3360,7 +3360,7 @@ export class App {
       <fieldset><legend>Page and text</legend>
         <label>Paper ${sel("paper", [["a4", "A4"], ["letter", "US Letter"]], m.paper || "a4")}</label>
         <label>Margins <input type="number" name="margin_mm" min="5" max="60" step="any" value="${v(m.margin_mm, 25)}" style="width:5em"> mm</label>
-        <label>Font <input type="text" name="font" list="my-journal-fonts" value="${v(m.font, "Times New Roman")}" style="width:12em"></label><datalist id="my-journal-fonts">${fonts}</datalist>
+        <label>Font <span class="mj-font"></span></label>
         <label>Size <input type="number" name="size_pt" min="6" max="24" step="any" value="${v(m.size_pt, 12)}" style="width:5em"> pt</label>
         <label>Line spacing ${sel("line_spacing", [[1, "Single"], [1.15, "1.15"], [1.5, "1.5"], [2, "Double"]], m.line_spacing || 1)}</label>
         <label>Columns ${sel("columns", [[1, "One"], [2, "Two (the LaTeX export)"]], m.columns || 1)}</label>
@@ -3383,6 +3383,15 @@ export class App {
         <div class="my-journal-limits">${limit("abstract_words", "Abstract words")} ${limit("main_text_words", "Main text words")} ${limit("title_chars", "Title characters")}
           ${limit("references", "References")} ${limit("figures", "Figures")} ${limit("tables", "Tables")}</div>
       </fieldset>`;
+    // (the font: type one, or ▾ for every font, typing narrowing the list; a <datalist> listed only
+    // the fonts matching what the field held. Every font: this computer's, the form's default, the
+    // font now and the fonts this document uses, so one not on this computer is still there, ticked)
+    const usedFonts = [this.settings.font?.font, ...Object.values(this.settings.styles || {}).map((st) => st && st.font)];
+    const font = comboField({ value: m.font || "Times New Roman", filter: true, same: sameFont, name: "font",
+      choices: () => fontChoices(this.info.fonts, ["Times New Roman", m.font, font?.value(), ...usedFonts]),
+      label: "Font", title: "Font: type a font's name, or ▾ for every font", choicesTip: "Every font to choose from" });
+    font.el.style.width = "12em";
+    body.querySelector(".mj-font").replaceWith(font.el);
     let cslFile = null, latexSource = null, answer = null;
     const widths = body.querySelector(".my-journal-widths");
     body.addEventListener("click", async (ev) => {

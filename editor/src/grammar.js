@@ -745,7 +745,7 @@ export class GrammarPane {
     const counts = { grammar: 0, style: 0, spelling: 0 };
     for (const i of issues) counts[i.category]++;
     const live = g.prefs().live;
-    this.el.innerHTML = `<header><h2>Grammar</h2><button class="gp-close" title="Close" aria-label="Close">×</button></header>
+    this.el.innerHTML = `<header class="labapp-pane-head"><h2>Grammar</h2><button class="gp-close" title="Close" aria-label="Close">×</button></header>
       <div class="gp-top"><button class="gp-thorough primary">Check Thoroughly</button><span class="note">${live ? "Harper checks as you type" : "Checking as you type is off"}; Check Thoroughly adds LanguageTool's.</span></div>
       <p class="gp-summary">${issues.length ? `${counts.grammar} grammar · ${counts.style} style${counts.spelling ? ` · ${counts.spelling} spelling` : ""}` : "No issues found."}</p>
       <ol class="gp-list">${issues.slice(0, 400).map((i) => `<li class="gp-${i.category}" data-id="${i.id}">

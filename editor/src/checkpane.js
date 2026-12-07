@@ -11,7 +11,7 @@ export class CheckPane {
     this.app = app;
     this.el = el;
     this.timer = null;
-    el.innerHTML = `<div class="ck-head"><div class="ck-title">Check for Submission</div>
+    el.innerHTML = `<div class="ck-head labapp-pane-head"><div class="ck-title">Check for Submission</div>
         <button class="ck-close" title="Close">✕</button></div>
       <div class="ck-summary"></div><div class="ck-body"></div>`;
     this.summary = el.querySelector(".ck-summary");

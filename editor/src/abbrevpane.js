@@ -24,7 +24,7 @@ export class AbbrevPane {
     this.el = el;
     this.timer = null;
     // (two tabs: the abbreviations, and the defined terms, termspane.js)
-    el.innerHTML = `<div class="ab-head"><div class="ab-title ab-tabs" role="tablist"><button class="ab-tab on" data-tab="abbrev" role="tab">Abbreviations</button><button class="ab-tab" data-tab="terms" role="tab">Defined Terms</button></div>
+    el.innerHTML = `<div class="ab-head labapp-pane-head"><div class="ab-title ab-tabs" role="tablist"><button class="ab-tab on" data-tab="abbrev" role="tab">Abbreviations</button><button class="ab-tab" data-tab="terms" role="tab">Defined Terms</button></div>
         <button class="ab-edit" title="Add, change or take out abbreviations; keep one for all your documents">Edit List…</button>
         <button class="ab-close" title="Close">✕</button></div>
       <div class="ab-page" data-tab="abbrev"><p class="ab-note">Type the short form. Where it's first used, the page prints it spelled out, “long form (SNP)”, shown with a faint tint; one used too few times prints as its long form alone.</p>

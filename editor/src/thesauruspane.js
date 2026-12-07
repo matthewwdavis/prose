@@ -23,7 +23,7 @@ export class ThesaurusPane {
     this.result = null;
     this.field = "";
     this.seq = 0;
-    el.innerHTML = `<div class="th-head"><input class="th-word" type="search" placeholder="Look up a word" aria-label="Word">
+    el.innerHTML = `<div class="th-head labapp-pane-head"><input class="th-word" type="search" placeholder="Look up a word" aria-label="Word">
         <button class="th-close" title="Close (⇧F7)">✕</button></div>
       <div class="th-body"><p class="th-hint">Put the cursor in a word (or select a term) and press ⇧F7.</p></div>`;
     this.input = el.querySelector(".th-word");

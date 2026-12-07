@@ -35,6 +35,7 @@ import { browserLean } from "./breakcaret.js";
 import { findJournal, documentJournal } from "./journalsearch.js";
 import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
 import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
+import { panesChecks, panesScene } from "./selftest-panes.js";   // (the panes over the glass, the combo boxes)
 import * as versionsUI from "./versions.js";
 import { shownVersion } from "./versionmarks.js";
 const N = schema.nodes;
@@ -268,6 +269,8 @@ export async function scene(app, which) {
   if (which === "pages") {
     const pdf = await call("selftest_pdf_pages", 4);
     app.insertPicture(pdf);   // (the dialog stays open for the picture)
+  } else if (which.startsWith("panes-")) {
+    await panesScene(app, which);   // (the panes over the glass: selftest-panes.js)
   } else if (which === "terms" || which === "terms-dialog") {
     await termScene(app, which);   // (defined terms: the pane's tab, the box to change one: selftest-terms.js)
   } else if (which === "grammar") {
@@ -2331,8 +2334,9 @@ export async function runSelfTest(app) {
     // (its arrow at the top of the strip, at the same height as with the pages shown)
     const a1 = arrow.getBoundingClientRect();
     r.stripArrow = (Math.abs(a1.top - a0.top) <= 1 && a1.left >= d.left - 1 && a1.right <= d.right + 1) || JSON.stringify({ a0, a1, d });
-    // (the text has the window: as wide as it less the strip, its dotted page marks, nothing to scroll sideways)
-    r.fills = app.scroller.offsetWidth >= main.clientWidth - d.width - 1 && document.querySelectorAll(".pb-draft").length === app.pageCount - 1
+    // (the text has the window: as wide as it less the strip (and, over the glass, the glass left of
+    // it), its dotted page marks, nothing to scroll sideways)
+    r.fills = app.scroller.offsetWidth >= main.clientWidth - d.width - (parseFloat(getComputedStyle(main).paddingLeft) || 0) - 1 && document.querySelectorAll(".pb-draft").length === app.pageCount - 1
       && !document.querySelector(".pb-print") && app.scroller.scrollWidth <= app.scroller.clientWidth + 1 && v.dom.offsetWidth >= col0;
     // (and in the window's middle: hidden pages leave the column centred on screen, comments or not)
     const mid = () => { const m = main.getBoundingClientRect(); return m.left + m.width / 2; };
@@ -9687,6 +9691,9 @@ export async function runSelfTest(app) {
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
+
+  // The panes over the glass (labapp panes.css), the combo boxes (selftest-panes.js)
+  await panesChecks({ check, app });
 
   await check("A code box from ``` (house style keeps out of it); Find with Word's wildcards, Replace with a group; Name This Version, in Browse Versions by its name", async () => {
     app.prefs.last_journal = "nature";

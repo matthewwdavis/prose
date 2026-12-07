@@ -24,6 +24,8 @@
 //   gently. Once the pages are scrolled by hand, they're left where they are until the text is
 //   typed in or clicked again.
 
+import { glassPanes, rowSpacing, splitterInset } from "../../prose/_labapp/web/panes.js";   // (the panes over the glass: labapp's, shared with mosaic)
+
 export const BESIDE_DEFAULT = 0.45;     // the pages' share of the window to start, and on a double-click
 export const MIN_TEXT_PX = 420;         // the typing column, at least
 export const MIN_PANE_PX = 240;         // the pages pane, at least (in a wide enough window)
@@ -270,6 +272,7 @@ export class PagesBeside {
     this.fitted = new Set();   // figures shown smaller (their .figure-art)
     this.divider = document.createElement("div");
     this.divider.id = "pages-divider";
+    this.divider.className = "labapp-pane-splitter";   // (over the glass: in the gap between the panes, labapp panes.css)
     this.divider.setAttribute("role", "separator");
     this.divider.setAttribute("aria-orientation", "vertical");
     this.divider.setAttribute("aria-label", "Typeset Pages width");
@@ -376,6 +379,9 @@ export class PagesBeside {
     // over the page: without it the column and its comments ran past the edge, to scroll sideways)
     const sc = this.app.scroller;
     if (sc) w += Math.max(0, sc.offsetWidth - sc.clientWidth);
+    // (over the glass the panes stand apart: the glass round and between them, less what the divider
+    // takes back to stand in its gap; none with Glass Off)
+    if (glassPanes()) w += rowSpacing(this.main);
     return w;
   }
 
@@ -558,7 +564,11 @@ export class PagesBeside {
     // (held: the text's pane at the width it has, the pages and the divider at the row's right;
     // hidden to start: the pane there, at no width, until dragged out)
     scroller.style.width = `${scroller.offsetWidth}px`;
-    this.divider.style.right = `${start.w}px`;
+    // (over the glass: the divider in the middle of the gap left of the pages, which stand in from the
+    // row's edge by its padding: labapp splitterInset; with Glass Off, just left of them)
+    const shift = glassPanes() ? splitterInset(this.main, "right") - DIVIDER_PX / 2 : 0;
+    this.divider.style.right = `${start.w + shift}px`;
+    this.divider.classList.add("dragging");
     const shield = document.createElement("div");
     shield.className = "beside-shield";
     document.body.append(shield);
@@ -573,7 +583,7 @@ export class PagesBeside {
       if (s.hidden !== collapsed) { collapsed = s.hidden; document.body.classList.toggle("beside-collapsing", collapsed); this.showArrow(collapsed); }
       if (this.pane.style.width === px) return;
       this.pane.style.width = px;
-      this.divider.style.right = px;
+      this.divider.style.right = `${s.width + shift}px`;
       this.divider.setAttribute("aria-valuenow", String(Math.round((s.width / room.total) * 100)));
       this.width = s.width;
       if (!s.hidden) app.preview.scaleTo(s.width);
@@ -597,6 +607,7 @@ export class PagesBeside {
       shield.remove();
       scroller.style.width = "";
       this.divider.style.right = "";
+      this.divider.classList.remove("dragging");
       if (!r.change) {   // (a click, or back where it began: nothing changed)
         this.pane.style.width = start.style;
         this.width = start.w;
