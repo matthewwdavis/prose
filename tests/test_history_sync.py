@@ -423,3 +423,16 @@ def test_restore_from_backup_on_another_computer(home, github, monkeypatch):
     # (brought in again: its file is there now, nothing asked)
     again = other.backup_restore(listed[0]["owner"], listed[0]["name"])
     assert again["existing"] is True and again["status"] == "unchanged"
+
+
+def test_open_as_copy_says_whether_a_sent_copy_was_kept_whole(home):
+    """(the editor warns, as for a Restore, when a copy kept when sending 2-7 Dec 2026 isn't whole)"""
+    api = api_()
+    turn_on(api)
+    ws = api.new_document()["docId"]
+    path = str(home / "paper.pwf")
+    uid = save(api, ws, "Text.", path)["id"]
+    whole = api.keep_version(ws, uid, payload("Text.", {"journal": "nature", "id": uid, "sentVersion": None}), "Sent as Word", path, "paper")
+    older = api.keep_version(ws, uid, payload("Text, then.", {"journal": "nature", "id": uid}), "Sent as Word", path, "paper")
+    assert api.history_open_copy(uid, whole, "a", str(home / "a.pwf"))["whole"] is True
+    assert api.history_open_copy(uid, older, "b", str(home / "b.pwf"))["whole"] is False

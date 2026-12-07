@@ -1278,8 +1278,9 @@ class Api:
 
     def history_open_copy(self, doc_uid: str, cid: str, suggested: str, path: str | None = None) -> dict | None:
         """History ▸ Open as Copy…: a checkpoint saved as a document of its own (asking where), with
-        a new id and the original's history up to that checkpoint. {"path", "name", "id"}, or None
-        when cancelled."""
+        a new id and the original's history up to that checkpoint. {"path", "name", "id", "whole"
+        (a copy kept when sending, kept with the Layout version sent: nothing left out of it)}, or
+        None when cancelled."""
         path = path or self._dialog_save(doc_stem(suggested or "Copy") + DOC_EXT, SAVE_TYPES)
         if not path:
             return None
@@ -1287,16 +1288,17 @@ class Api:
         name = os.path.splitext(os.path.basename(path))[0]
         hist = self.history_service
         new = doc_history.new_id()
-        self._write_checkpoint(doc_uid, cid, path, new)
+        kept = self._write_checkpoint(doc_uid, cid, path, new)
         try:
             hist.store.fork(doc_uid, new, at=cid, path=path, name=name)
         except doc_history.HistoryError as exc:   # (the copy is saved all the same; its history starts with it)
             hist.note(f"a copy's history not carried ({type(exc).__name__})")
         self._remember(path)
-        return {"path": path, "name": name, "id": new}
+        # (whole: kept with the Layout version sent, so nothing left out is missing from it)
+        return {"path": path, "name": name, "id": new, "whole": "sentVersion" in kept}
 
-    def _write_checkpoint(self, doc_uid: str, cid: str, path: str, file_id: str) -> None:
-        """A checkpoint written out as a document file, with that id in it."""
+    def _write_checkpoint(self, doc_uid: str, cid: str, path: str, file_id: str) -> dict:
+        """A checkpoint written out as a document file, with that id in it; its settings."""
         tmp = Workspace()
         try:
             got = doc_history.parts(self.history_service, doc_uid, cid, tmp.assets)
@@ -1305,6 +1307,7 @@ class Api:
                          got.get("references") or [], settings, tmp.assets, got["assets"], got["pandoc"])
         finally:
             tmp.close()
+        return settings
 
     # Combine (phase 5): another draft of the document (File ▸ History… ▸ Combine…), or a copy of it
     # made with Save As, Open as Copy or in the Finder (File ▸ Combine with a Copy…), into the draft
@@ -2950,6 +2953,31 @@ docfile.save(doc, out)
         session = "selftest-" + uuid.uuid4().hex[:8]
         shutil.copytree(src, recovery.folder(session), ignore=shutil.ignore_patterns("owner.lock"))
         return session
+
+    def selftest_github(self, on: bool = True) -> dict:
+        """The self-test's GitHub for History's backups: labapp's stand-in (fakegithub.py) in this
+        process, in the self-test's own folder, its sign-in kept in a file there; off: stopped, signed
+        out, and GitHub itself again. Only inside the self-test (PROSE_SMOKE)."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise RuntimeError("only for the self-test")
+        gh = getattr(self, "_selftest_gh", None)
+        if not on:
+            self.backups.account.signout()
+            if gh is not None:
+                gh.stop()
+                self._selftest_gh = None
+            for k in ("PROSE_GITHUB_API", "PROSE_GITHUB_WEB", "PROSE_BACKUP_CLIENT_ID", "PROSE_KEYSTORE"):
+                os.environ.pop(k, None)
+            return {"on": False}
+        if gh is None:
+            from .._labapp.fakegithub import FakeGitHubSync
+            folder = os.path.join(self.selftest_dir(), "github")
+            shutil.rmtree(folder, ignore_errors=True)
+            gh = FakeGitHubSync(folder, client_id="Iv1.selftest", signin_login="selftest").start()
+            self._selftest_gh = gh
+            os.environ.update(PROSE_GITHUB_API=gh.api, PROSE_GITHUB_WEB=gh.web, PROSE_BACKUP_CLIENT_ID="Iv1.selftest", PROSE_KEYSTORE="file")
+            self.backups.account.signout()   # (started signed out; asked again, it only says what's there)
+        return {"on": True, "repos": [f"{o}/{n}" for o, n in gh.repos()]}
 
     def selftest_next_save(self, answer: str) -> bool:
         """The next save box stood in for: it answers `answer` (a folder: the name it offered, in
