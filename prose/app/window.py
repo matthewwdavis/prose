@@ -85,6 +85,10 @@ def run_app(document: str | None = None) -> int:
         downloaded update starts installing (updates.py)."""
         if not left.acquire(blocking=False):
             return
+        try:   # (AI agents still working, if Settings ▸ AI agents is on: stopped, with whatever they started)
+            api._stop_agents()
+        except Exception as exc:   # noqa: BLE001 (the update still starts)
+            print(f"The AI agents couldn't all be stopped: {exc}", file=sys.stderr, flush=True)
         try:
             api.updater.stop()
             api.updater.on_quit()

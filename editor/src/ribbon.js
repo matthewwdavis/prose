@@ -96,6 +96,8 @@ export const ICONS = {
   track: '<svg viewBox="0 0 24 24"><path d="M4 18l4-1 10-10-3-3L5 14z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 21h18" stroke="currentColor" stroke-width="1.5"/></svg>',
   accept: '✓', reject: '✕', acceptAll: '✓✓', rejectAll: '✕✕', prev: '↑', next: '↓',
   comment: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+  // (View ▸ AI Agents, only while Settings ▸ AI agents is on: agentspane.js)
+  agents: '<svg viewBox="0 0 24 24"><path d="M3.5 6h11v9H8l-4.5 3.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M18 3.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9zM18 12l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="currentColor"/></svg>',
   beside: '<svg viewBox="0 0 24 24"><path d="M3 6h8M3 9.5h8M3 13h8M3 16.5h6" stroke="currentColor" stroke-width="1.4"/><rect x="14" y="3" width="7.5" height="10" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="14" y="15" width="7.5" height="6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 1.4"/></svg>',
   print: '<svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="8" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="6" y="13.5" width="12" height="8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
   pages: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="9" height="12" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="12" y="8" width="9" height="12" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',

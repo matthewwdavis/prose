@@ -61,6 +61,8 @@ import { compareDocs } from "./compare.js";
 import { SideBySide } from "./sidebyside.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
+// (the AI agents pane and Settings ▸ AI agents, only while that's on: agentspane.js, on labapp's shared chat)
+import { AgentsPane, agentsOn, agentSettings, menuItems as agentsMenuItems, ribbonItems as agentsRibbonItems, ACTION as AGENTS_ACTION } from "./agentspane.js";
 import { CheckPane } from "./checkpane.js";
 // (to-dos on comments and the To-do List; the index and its entries: todos.js, indexentries.js)
 import { TodoPane } from "./todopane.js";
@@ -354,6 +356,9 @@ export class App {
     this.todoPane = new TodoPane(this);
     this.abbrevPane = new AbbrevPane(this, document.getElementById("abbrevpane"));
     this.refPane = new RefPane(this, document.getElementById("refpane"));
+    // (AI agents: nothing of it in the page, no call made, until it's switched on and opened)
+    this.agentsPane = new AgentsPane(this, { call, confirm: confirmBox });
+    this.agentsShown = agentsOn(this.prefs);
     // (a citation's references in full on pointing at it, their DOIs to click: citepeek.js)
     this.citePeek = new CitePeek(this, this.scroller);
     this.printPreview = new PrintPreview(this);
@@ -864,6 +869,7 @@ export class App {
   updateTitle() {
     document.title = `${this.name}${this.dirty ? " (edited)" : ""} — prose`;
     call("set_window", this.name, this.dirty, this.path || null, this.docId || null).catch(() => {});
+    this.agentsPane?.follow();   // (the AI agents pane, if it's open: the document's folder, or "save it first")
   }
 
   // ---------------------------------------------------------------------------------------
@@ -899,6 +905,8 @@ export class App {
       "Shift-F3": run("cycleCase"), "Mod-Shift-c": run("copyFormat"), "Mod-Shift-v": run("pasteFormat"),
       "Mod-l": chainCommands(insertPanelLabel(false), run("alignLeft")), "Mod-Alt-l": (state, dispatch) => insertPanelLabel(true)(state, dispatch) || this.panelKeyHint(state), "Mod-e": run("alignCenter"), "Mod-r": run("alignRight"), "Mod-j": run("alignJustify"),
       "Shift-F7": run("thesaurus"),
+      // (the AI agents pane, only while Settings ▸ AI agents is on; off, the keys are as they were)
+      "Mod-Alt-i": () => (agentsOn(this.prefs) ? run(AGENTS_ACTION)() : false),
       // Straight after AutoCorrect, a smart quote or a figure reference, Backspace puts back what was typed
       "Backspace": chainCommands(undoPanels, undoFigref, undoHouse, undoCapital, undoLegend, undoAbbrev, undoItalics, undoInputRule, undoMove, tableNoteBackspace, peelPanels),
       "Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(1)(state, dispatch) : sinkListItem(N.list_item)(state, dispatch) || true),
@@ -1027,6 +1035,7 @@ export class App {
       markupNone: () => this.setView({ markup: "none" }), markupOriginal: () => this.setView({ markup: "original" }),
       reviewers: () => this.reviewersDialog(), compare: () => this.compareWith(), sideBySide: () => this.toggleSideBySide(), responseToReviewers: () => this.responseToReviewers(),
       thesaurus: () => this.thesaurus.toggle(),
+      [AGENTS_ACTION]: () => this.agentsPane.toggle(),   // (does nothing while Settings ▸ AI agents is off)
       checkSubmission: () => { if (this.refPane.visible) this.refPane.close(); if (this.grammarPane.visible) this.grammarPane.close(); this.checkPane.toggle(); }, submissionPackage: () => this.submissionPackage(),
       viewPrint: () => this.setView({ layout: "print" }), viewBeside: () => this.setView({ layout: "beside" }),
       togglePages: () => this.togglePages(), toggleNav: () => this.setView({ navigation: !this.prefs.view.navigation }),
@@ -1852,6 +1861,30 @@ export class App {
     const was = this.historyOn();
     this.prefs = { ...this.prefs, history: got.history };
     if (was !== this.historyOn()) this.buildMenus();
+    this.agentsFollow(got);   // (and Settings ▸ AI agents, switched in another window)
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // AI agents (View ▸ AI Agents, ⌥⌘I: agentspane.js), only while Settings ▸ AI agents is on. Switched
+  // on: the View menu and ribbon have it; off: they're as they were, the pane and its chat are gone,
+  // and Python has stopped any agent at work
+  async agentsChanged() {
+    let got;
+    try { got = await call("prefs_get"); } catch { return; }
+    this.agentsFollow(got);
+  }
+
+  agentsFollow(prefs) {
+    if (!prefs) return;
+    this.prefs = { ...this.prefs, agents: prefs.agents };
+    const on = agentsOn(this.prefs);
+    if (on === this.agentsShown) return;
+    this.agentsShown = on;
+    if (!on) this.agentsPane.destroy();
+    this.ribbon.tabs = this.ribbonTabs();
+    this.ribbon.render();
+    this.buildMenus();
+    this.refreshUI();
   }
 
   // (a window coming to the front: History may have been switched in another)
@@ -7050,6 +7083,7 @@ export class App {
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
       <h3>History</h3><div class="history-slot"></div>
+      <h3>AI agents</h3><div class="agents-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
       ${this.updates.settingsHTML(this.prefs)}
       <h3>BibTeX files</h3><div class="bibs">${status.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>'}</div><button class="add-bib">Add a .bib File…</button>`;
@@ -7082,6 +7116,10 @@ export class App {
     // changed, as the libraries above are)
     const historyBox = historySettings(document, { call: (action, p) => call("history", action, p), appName: "prose", confirm: confirmBox, message });
     body.querySelector(".history-slot").appendChild(historyBox.el);
+    // (Settings ▸ AI agents: the switch, off by default, kept at once as History's; while it's on, the
+    // agent programs and the custom command, labapp's: agentspane.js)
+    const agentsBox = agentSettings(document, { call, on: agentsOn(this.prefs), switched: () => this.agentsChanged() });
+    body.querySelector(".agents-slot").appendChild(agentsBox.el);
     const ok = await openDialog({ title: "Settings", body, width: 560, buttons: [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] });
     await this.historyChanged();   // (switched on or off there: the File menu follows)
     if (!ok) { this.updates.view = null; return; }
@@ -7847,7 +7885,8 @@ export class App {
           R("Print Layout", "print", "viewPrint", { active: () => this.layoutNow() === "print", title: "Pages as sheets of paper" })] },
         { name: "Show", items: [R("Typeset Pages", "pages", "togglePages", { active: () => this.typesetPagesShown(), title: "Show or hide the typeset pages (in Pages Beside: hidden, the text has the window to itself)" }), R("Navigation Pane", "nav", "toggleNav", { active: () => this.prefs.view.navigation }),
           R("References", "reflist", "refsPane", { title: "The references cited, as the journal lists them", active: () => this.refPane.visible }),
-          R("Print Preview", "printPreview", "printPreview", { keys: "⌥⌘P", title: "The pages as they'll print, filling the window" })] },
+          R("Print Preview", "printPreview", "printPreview", { keys: "⌥⌘P", title: "The pages as they'll print, filling the window" }),
+          ...agentsRibbonItems(agentsOn(this.prefs), R, () => this.agentsPane.visible)] },   // (only while Settings ▸ AI agents is on)
         { name: "Ribbon", items: [R("Compact Ribbon", "compactRibbon", "toggleRibbonCompact", { active: () => this.prefs.ribbonCompact !== false,
           title: "Buttons with their names beside them, in two rows (off: the full ribbon, big buttons with their names under them)" }),
           R("Auto-Switch Tabs", "autoTabs", "toggleRibbonAuto", { active: () => this.prefs.ribbonAuto !== false,
@@ -7968,6 +8007,7 @@ export class App {
         { title: "Print Layout", action: "viewPrint", check: this.layoutNow() === "print" }, "-",
         { title: "Typeset Pages", action: "togglePages", check: this.typesetPagesShown() }, { title: "Navigation Pane", action: "toggleNav", check: !!v.navigation },
         { title: "Comments", action: "toggleComments", check: !!v.comments }, { title: "References Pane", action: "refsPane", check: !!this.refPane && this.refPane.visible },
+        ...agentsMenuItems(agentsOn(this.prefs), !!this.agentsPane && this.agentsPane.visible),   // (only while Settings ▸ AI agents is on)
         versions.viewMenu(this),   // (Version: all, or one: versions.js)
         { title: "Citations While Writing", items: [{ title: "As the Journal Prints Them", action: "citeViewJournal", check: this.prefs.citeView !== "author-year" },
           { title: "Author–Year", action: "citeViewAuthorYear", check: this.prefs.citeView === "author-year" }] },
@@ -8116,6 +8156,7 @@ export class App {
       toggleGrammarLive: !!this.grammar && this.grammar.prefs().live, grammarPane: !!this.grammarPane && this.grammarPane.visible, toggleSpelling: this.prefs.spelling !== false, toggleCompletion: this.prefs.completion !== false,
       insertToc: cmd.hasToc(this.view.state, "contents"), insertListFigures: cmd.hasToc(this.view.state, "figures"), insertListTables: cmd.hasToc(this.view.state, "tables"),
       insertIndex: cmd.hasToc(this.view.state, "index"), todoList: !!this.todoPane && this.todoPane.visible,
+      ...(agentsOn(this.prefs) ? { [AGENTS_ACTION]: !!this.agentsPane && this.agentsPane.visible } : {}),
     };
     const key = JSON.stringify(checks);
     if (key !== this.lastChecks) { this.lastChecks = key; call("set_menu_checks", checks).catch(() => {}); }

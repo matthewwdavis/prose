@@ -1143,6 +1143,34 @@ body.show-todos #todopane { display: flex; flex-direction: column; }
 #todopane .td-words:hover .td-text { color: var(--accent); }
 #todopane .td-text { margin: 0 0 2px; line-height: 1.35; overflow-wrap: anywhere; }
 #todopane .td-on { margin: 0; font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+/* The AI agents pane (View ▸ AI Agents: agentspane.js), beside the page as the To-do List is; made
+   only while Settings ▸ AI agents is on. The chat inside is labapp's (agentchat.css), in prose's colours */
+#agents { width: 360px; flex: none; min-height: 0; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink);
+  --agentchat-panel: var(--chrome); --agentchat-line: var(--line-color); --agentchat-field-bg: var(--surface); --agentchat-user-bg: var(--accent-strong); --agentchat-user-ink: var(--on-accent); }
+body.show-agents #agents { display: flex; flex-direction: column; }
+#agents .ag-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); }
+#agents .ag-title { flex: 1; font-weight: 600; }
+#agents .ag-close { border: 0; background: none; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+#agents .ag-notice { padding: 8px 12px; border-bottom: 1px solid var(--line-color); color: var(--warn); background: var(--warn-soft); line-height: 1.4; }
+#agents .ag-notice[hidden] { display: none; }
+#agents .ag-notice p { margin: 0 0 6px; }
+#agents .ag-notice-buttons { display: flex; gap: 6px; justify-content: flex-end; }
+#agents .ag-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#agents .ag-unsaved-note { padding: 8px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); line-height: 1.4; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+#agents .ag-unsaved-note[hidden] { display: none; }
+#agents .ag-unsaved-note p { margin: 0; }
+/* (a document never saved: no message box or Send until it is) */
+#agents.ag-unsaved .agentchat-input, #agents.ag-unsaved .agentchat-send { display: none; }
+/* Settings ▸ AI agents */
+.agents-settings .agents-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.agents-settings .agents-row p, .agents-settings .agents-custom p { margin: 2px 0; }
+.agents-settings .agents-path, .agents-settings .agents-custom input { width: 100%; box-sizing: border-box; margin: 2px 0; }
+.agents-settings .agents-custom { margin-top: 10px; }
+.agents-settings .agents-custom-title { font-weight: 600; }
+.agents-settings .agents-contract { font-size: 11.5px; margin: 4px 0; padding-left: 18px; }
+.agents-settings .agents-contract li { margin: 2px 0; }
+.agents-settings .agents-activity { margin-top: 8px; }
+.agents-settings .agents-entry { margin: 2px 0; font-size: 12px; }
 #todopane .td-show-done { font: 12px var(--ui); margin: 4px 0 10px; padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); cursor: pointer; }
 #todopane .td-clear { color: var(--ink-2); line-height: 1.4; }
 /* A comment ticked as To-do: tagged, its Resolve reads Done (todos.js) */

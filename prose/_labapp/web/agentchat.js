@@ -15,6 +15,7 @@
 //     openSettings: () => …,                                          // optional (Settings ▸ AI agents)
 //   });
 //   chat.refresh()   look for the agents again;   chat.focus()   the message box;   chat.destroy()
+//   chat.update()    the open document changed (saved somewhere, another opened): "In <folder>" follows
 //
 // The words are plain ones: what the agent may do, not the programs' own names for their modes.
 
@@ -231,11 +232,18 @@ export function mountAgentChat(container, opts = {}) {
     slider.max = String(st.levels.length - 1);
     slider.value = String(levelIndex(st.levels, st.level));
     slider.setAttribute("aria-valuetext", lv.name);
+    showFill();
     levelName.textContent = lv.name;
     levelDesc.textContent = lv.desc;
     note.textContent = st.note || "";
     note.hidden = !st.note;
     if (!ticks.childNodes || !ticks.childNodes.length) for (const l of st.levels) ticks.appendChild(h(doc, "span", { text: l.short || l.name }));
+  }
+
+  // How far along the slider is, for agentchat.css to fill the bar up to the knob (0 to 1)
+  function showFill() {
+    const top = Number(slider.max) || 1;
+    if (slider.style && slider.style.setProperty) slider.style.setProperty("--agentchat-fill", String(Math.min(1, Math.max(0, Number(slider.value) / top))));
   }
 
   function drawSettings() {
@@ -258,9 +266,13 @@ export function mountAgentChat(container, opts = {}) {
     agentSel.value = st.agent;
     const name = (found.find((a) => a.id === st.agent) || found[0]).name;
     input.setAttribute("placeholder", `Message ${name}…`);
-    const ctx = safeContext();
-    where.textContent = ctx.folder || ctx.path ? `In ${shortFolder(ctx.folder || dirname(ctx.path))}` : "";
+    drawWhere();
     drawLevel();
+  }
+
+  // Where the next message's agent works: the open document's folder (the home folder when none)
+  function drawWhere(ctx = safeContext()) {
+    where.textContent = ctx.folder || ctx.path ? `In ${shortFolder(ctx.folder || dirname(ctx.path))}` : "";
   }
 
   function safeContext() {
@@ -307,8 +319,10 @@ export function mountAgentChat(container, opts = {}) {
     if (!text || busy || ["running", "asking", "stopping"].includes(state)) return;
     busy = true;
     drawState();
+    const ctx = safeContext();
+    drawWhere(ctx);
     try {
-      const got = await call("send", { conversation: conv, text, context: safeContext(), after: model.seq });
+      const got = await call("send", { conversation: conv, text, context: ctx, after: model.seq });
       if (got && !got.error) input.value = "";
       if (got && got.conversation && got.conversation !== conv) { conv = got.conversation; }
       take(got);
@@ -357,8 +371,10 @@ export function mountAgentChat(container, opts = {}) {
   slider.addEventListener("input", () => {
     const lv = st && st.levels[Number(slider.value)];
     if (lv) { levelName.textContent = lv.name; levelDesc.textContent = lv.desc; slider.setAttribute("aria-valuetext", lv.name); }
+    showFill();
   });
   slider.addEventListener("change", () => setLevel(Number(slider.value)));
+  showFill();
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     else if (e.key === "Escape" && ["running", "asking"].includes(state)) { e.preventDefault(); stop(); }
@@ -372,6 +388,7 @@ export function mountAgentChat(container, opts = {}) {
   return {
     el: root,
     refresh,
+    update: () => { if (st && !gone) drawWhere(); },
     focus: () => input.focus(),
     conversation: () => conv,
     state: () => ({ state, conversation: conv, seq: model.seq, settings: st }),

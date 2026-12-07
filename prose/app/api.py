@@ -17,6 +17,9 @@ import uuid
 from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
 from .. import latexin, latexout
 from .. import history as doc_history
+# (the AI agents pane's switch, Settings ▸ AI agents, off by default: _labapp/agentchat.py imports no
+# agent code; the chat itself, _labapp/agents/cli, is imported on the first call made while it's on)
+from .._labapp import agentchat
 from .. import pictures as picture_files
 from ..citations import Citations
 from ..constants import APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
@@ -24,13 +27,17 @@ from ..render import Renderer
 from ..workspace import Workspace
 
 PREFS_FILE = os.path.join(SETTINGS_DIR, "prefs.json")
+KEY_AGENTS = agentchat.KEY   # ("agents": Settings ▸ AI agents)
+AGENTS_SAVE_FIRST = "Save the document first: the agent works in the document’s folder, and this one isn’t saved yet."
 # The view: "beside" (Pages Beside, the default: a clean column to type in, the typeset pages large
 # beside it, pagesFraction of the window, or hidden: pagesHidden) or "print" (Print Layout).
 # layoutVersion 2: prefs written since Pages Beside came; older ones are moved to it once
 # (_view_moved). Draft is no more: a view saved as "draft" is Pages Beside with the pages hidden.
 DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent": [],
                  "view": {"layout": "beside", "layoutVersion": 2, "pagesFraction": 0.45, "pagesHidden": False, "pages": True,
-                          "navigation": True, "comments": True, "zoom": 1.0, "markup": "all"}}
+                          "navigation": True, "comments": True, "zoom": 1.0, "markup": "all"},
+                 # (AI agents: the switch, "agents", False, and the pane's own settings; read only by it)
+                 **agentchat.PREFS}
 
 
 def _view_moved(view: dict, saved: dict) -> dict:
@@ -94,7 +101,7 @@ def double_click_time() -> float:
     return t if 0.05 <= t <= 10 else 0.5
 
 
-class Api:
+class Api(agentchat.AgentChatApi):
     def __init__(self):
         # The app's windows, a document in each, by number (pywebview's Window objects), and what
         # each has open: {path, dirty, doc_id, title}. Each editor sends its window's number with
@@ -127,6 +134,13 @@ class Api:
         self._updater = None                   # updates.Updater, made when first needed
         self.restart_asked = False             # Restart Now: closing keeps the recovery copies
         self._recovered_at: dict[str, float] = {}   # (when each document's recovery copy was last kept)
+        # AI agents (View ▸ AI Agents, only while Settings ▸ AI agents is on): the one method the page
+        # calls is agentchat(action, payload), labapp's; off, it answers only that it's off. The
+        # self-test never looks for the agent programs on this computer: only a stand-in it names
+        smoke = bool(os.environ.get("PROSE_SMOKE"))
+        self._agentchat_gate = agentchat.Gate(self.prefs_get, self.prefs_set, app="prose", folder=SETTINGS_DIR,
+                                              **({"search": False, "shell": False} if smoke else {}))
+        self._agentchat_convs: dict[str, set] = {}   # (each window's conversations: closing it stops them)
 
     # 0. Windows: one per document
     @property
@@ -170,6 +184,7 @@ class Api:
         self._windows.pop(win, None)
         state = self._win_state.pop(win, {})
         self._ready.discard(win)
+        self._stop_agents(win)
         if state.get("doc_id"):
             self.close_document(state["doc_id"])
 
@@ -309,6 +324,8 @@ class Api:
                 macwriting.apply(self)
             except Exception as exc:   # noqa: BLE001 (the next start has it)
                 print(f"Couldn't change the Mac's writing help: {exc}", file=sys.stderr, flush=True)
+        if KEY_AGENTS in changes and not changes[KEY_AGENTS] and getattr(self, "_agentchat_gate", None) is not None:
+            self._agentchat_gate.switched(False)   # (Settings ▸ AI agents off: every agent stopped now)
         return prefs
 
     def mac_accent_menu(self) -> bool | None:
@@ -2288,6 +2305,35 @@ class Api:
         os.makedirs(path, exist_ok=True)
         return path
 
+    def selftest_agent(self, edits: bool = False) -> dict:
+        """A stand-in agent program for the AI agents pane's self-check, in the scratch folder, as its
+        custom command: labapp's fake agent (tests/data/fake_agent.py, run as "myagent": it says the
+        message back in capitals), or (edits) one that changes the open document's file, named at the
+        top of the message, as an agent editing it would (its time only: the content stays). No real
+        agent is ever run. {"command", "imported"}: imported, whether any agent code is imported yet."""
+        folder = self.selftest_dir()
+        shebang = f"#!{sys.executable}\n"
+        if edits:
+            path = os.path.join(folder, "editagent")
+            body = ("import os, re, sys, time\ntext = sys.stdin.read()\n"
+                    "m = re.search(r'the open document is (.+?\\.(?:pwf|prose))\\.', text)\n"
+                    "if m and os.path.isfile(m.group(1)):\n    t = time.time() + 5\n    os.utime(m.group(1), (t, t))\n"
+                    "    print('CHANGED ' + os.path.basename(m.group(1)))\nelse:\n    print('NO DOCUMENT')\n")
+        else:
+            path = os.path.join(folder, "myagent")
+            src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests", "data", "fake_agent.py")
+            with open(src, encoding="utf-8") as fh:
+                body = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(shebang + body)
+        os.chmod(path, 0o755)
+        import shlex
+        return {"command": shlex.quote(path), "imported": self.selftest_agents_imported()}
+
+    def selftest_agents_imported(self) -> bool:
+        """Whether any of the AI agents' code is imported (none until the pane is used while it's on)."""
+        return any(m.endswith("_labapp.agents") or "_labapp.agents." in m for m in sys.modules)
+
     def selftest_guidelines_page(self, html: str) -> str:
         """An author-guidelines page (its HTML) saved in the scratch folder, as one saved from a browser."""
         path = os.path.join(self.selftest_dir(), "guidelines.html")
@@ -3123,6 +3169,40 @@ docfile.save(doc, out)
             w.confirm_close = False
             w.destroy()
         return True
+
+    # AI agents (editor/src/agentspane.js; only while Settings ▸ AI agents is on): the chat is labapp's
+    # (_labapp/agentchat.py and agents/cli); prose keeps which window started which conversation, so
+    # closing a window stops its agent, and quitting stops them all (window.py's leaving())
+    def agentchat(self, action: str, payload: dict | None = None) -> dict:
+        # (prose's agent works in the open document's folder: a document never saved has none, and
+        # the chat's own default, the home folder, isn't used: the pane says to save it first)
+        context = (payload or {}).get("context") if isinstance(payload, dict) else None
+        if action == "send" and self._agentchat_gate.on() and not (isinstance(context, dict) and context.get("path")):
+            return {"error": AGENTS_SAVE_FIRST}
+        got = agentchat.AgentChatApi.agentchat(self, action, payload)
+        if action == "send" and isinstance(got, dict) and got.get("conversation"):
+            win = self._caller_win()
+            if win is not None:
+                self._agentchat_convs.setdefault(win, set()).add(got["conversation"])
+        return got
+
+    def _stop_agents(self, win: str | None = None) -> None:
+        """This window's agents stopped (it closed); None: every agent (prose quitting). Nothing is
+        imported or started when none ran."""
+        if win is None:
+            self._agentchat_convs.clear()
+            self._agentchat_gate.shutdown()
+            return
+        for conv in self._agentchat_convs.pop(win, ()):
+            if self._agentchat_gate.on():
+                self._agentchat_gate.handle("new", {"conversation": conv})
+            else:
+                self._agentchat_gate.shutdown()
+
+    def document_stamp(self, path: str) -> str | None:
+        """The open document's file as a stamp (its time and size, as open and save give it): the AI
+        agents pane compares it with the one the editor has, to say when an agent changed the file."""
+        return datalinks.stamp(path) if path else None
 
     # 9. Updates (updates.py): looked for in the background; the editor asks how it's going
     # (editor/src/updates.js)
