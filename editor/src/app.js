@@ -1926,8 +1926,10 @@ export class App {
   // the file is the same (its figures come back into the working copy; the document keeps its id)
   async historyLoad(entry) {
     const got = await call("history_load", this.docId, this.settings.id, entry.id);
+    const tracking = isSuggestChangesEnabled(this.view.state);   // (the editor's state is new: Track Changes, on, stays on)
     this.loadResult({ docId: this.docId, path: this.path, name: this.name, pandoc: got.pandoc, review: got.review,
       references: got.references, settings: got.settings, stamp: this.fileStamp }, true);
+    if (tracking && !isSuggestChangesEnabled(this.view.state)) toggleSuggestChanges(this.view.state, (tr) => this.view.dispatch(tr));
     if (this.path) await this.save(false);
     this.scheduleRender(0);
     return true;

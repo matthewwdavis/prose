@@ -3079,7 +3079,8 @@ export async function runSelfTest(app) {
       r.newestStays = !!said && said !== dlg && /so it stays/.test(said.textContent);
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
-      // Restore the named one: asked first, then in the editor and saved
+      // Restore the named one: asked first, then in the editor and saved (Track Changes, on, stays on)
+      if (!isSuggestChangesEnabled(v.state)) app.run("trackToggle");
       rows().find((x) => x.dataset.id === named.id).click();
       panel().querySelector('[data-act="restore"]').click();
       let ask = null;
@@ -3091,6 +3092,8 @@ export async function runSelfTest(app) {
       r.restored = textOf().includes("History base.") && !textOf().includes("Big edit.") && !app.dirty && afterRestore[0].kind === "restore"
         && /^Restored from/.test(afterRestore[0].note || "") && afterRestore.some((e) => e.id === named.id);
       r.nothingLost = afterRestore.length === n + 1 || JSON.stringify(afterRestore.map((e) => e.kind));   // (the save after it the same: no checkpoint of its own)
+      r.trackingStays = isSuggestChangesEnabled(v.state);
+      if (r.trackingStays) app.run("trackToggle");
       // A new alternate version from the save with "Big edit." in it
       const bigEdit = afterRestore[1];
       await untilTrue(() => rows().some((x) => x.dataset.id === bigEdit.id) && rows().length === afterRestore.length);
