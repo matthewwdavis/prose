@@ -1617,7 +1617,7 @@ Track Changes on doesn't flip tabs.
     write, in order.
   - **Customise…** shows every choice: the manuscript's formats, line numbers and double spacing,
     figures in it or as files of their own (PDF or TIFF, resolution, file names such as Fig1 or
-    Smith_Fig1), tables in the text or at the end, the Supplementary Information (one file or each
+    Smith_Fig1: type a pattern, or ▾ beside it for the usual ones), tables in the text or at the end, the Supplementary Information (one file or each
     item its own, PDF or Word, long tables as spreadsheets), Extended Data figures, the marked-up
     copies, the blinded manuscript, the cover letter and the data files. Each starts as the journal
     asks, with what it asks written beside it. A choice that differs is marked **(changed)**, here
