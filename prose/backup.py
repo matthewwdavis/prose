@@ -7,8 +7,9 @@ sign-in), kept in the Mac's Keychain (Windows' Credential Manager; elsewhere, an
 PROSE_KEYSTORE=file as the tests set, a private file in the settings folder). It needs prose's GitHub
 app: its client ID goes in data/backup.json (PROSE_BACKUP_CLIENT_ID overrides it, for the stand-in).
 Until there is one, Settings ▸ History says backing up isn't set up, and nothing is sent. What the
-app must be allowed (labapp's private docs/history-backup-github-app.md): Contents and Administration,
-read and write; when GitHub refuses for want of one, the backup's line in File ▸ History… says which.
+app must be allowed: Contents and Administration, read and write (or, for an OAuth app, the "repo"
+scope in data/backup.json); when GitHub refuses for want of one, the backup's line in File ▸
+History… says which.
 
 Each document's backup on GitHub is made the first time it's backed up: private and empty (GitHub
 adds no README), named from the document ("prose-<its name>-<6 characters of its id>", kept when
