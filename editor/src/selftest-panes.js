@@ -1,0 +1,241 @@
+// Self-test checks and snapshot scenes for the panes over the glass (labapp panes.css, shared with
+// mosaic): bubbles with glass between them with Glass on, prose's solid panes as they were with
+// Glass Off, headings that stay put all but solid, the divider beside the typeset pages in the
+// middle of its gap and under the pointer as it's dragged, and the combo boxes (combofield.js)
+// listing every choice whatever is typed.
+
+import { schema } from "./schema.js";
+import { rgba } from "./glass.js";
+import { rowSpacing } from "../../prose/_labapp/web/panes.js";
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const px = (v) => parseFloat(v) || 0;
+const alpha = (c) => (rgba(c) || [0, 0, 0, 1])[3];
+
+// A document with enough in it for the panes to show something: a title, headings and paragraphs
+function sample(app) {
+  const N = schema.nodes, t = (x) => schema.text(x), v = app.view;
+  const p = (x) => N.paragraph.create(null, t(x)), h = (x, level = 1) => N.heading.create({ level }, t(x));
+  const words = "Shoots of the bushy-top trees branched again and again below the apex, and their leaves were smaller and paler than those of the trees beside them in the row. ";
+  v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Bushy top in pistachio")),
+    h("Introduction"), p(words.repeat(3)), h("Materials and Methods"), h("Trees and sites", 2), p(words.repeat(2)), h("Imaging", 2), p(words.repeat(2)),
+    h("Results"), h("Branching", 2), p(words.repeat(4)), h("Leaves", 2), p(words.repeat(3)), h("Discussion"), p(words.repeat(4))]));
+}
+
+// The scenes (PROSE_SNAPSHOT_ONLY=panes-light-standard,...): panes-<light|dark>-<off|subtle|standard|clear>[-print][-zoom][-hidden][-combo]
+//   (Pages Beside, Navigation on, the Check pane open; -print: Print Layout; -zoom: the text at 150%;
+//   -hidden: the typeset pages hidden; -combo: My Journal's form with its Font box's ▾ list open)
+export async function panesScene(app, which) {
+  const [, theme, glass, ...more] = which.split("-");
+  await app.setTheme({ theme, glass, pageWhite: false, accent: "blue" });
+  sample(app);
+  await app.setView({ layout: more.includes("print") ? "print" : "beside", pagesFraction: 0.4, pagesHidden: more.includes("hidden"), navigation: true, comments: false });
+  app.checkPane.open();
+  app.zoomTo(more.includes("zoom") ? 1.5 : 1);
+  await app.render();
+  await wait(600);
+  const body = document.querySelector("#check");
+  if (body) body.scrollTop = 60;   // (the list scrolled under its heading)
+  if (more.includes("combo")) {
+    app.myJournalForm({ name: "Panes Test", manuscript: { font: "Times New Roman" } });
+    await wait(300);
+    const field = document.querySelector("dialog.prose-dialog[open] input[name=font]");
+    field?.focus();
+    field?.closest(".labapp-zoombox")?.querySelector(".labapp-zoombox-arrow")?.click();
+    await wait(200);
+  }
+}
+
+export async function panesChecks({ check, app }) {
+  const root = document.documentElement, main = document.getElementById("main");
+  const nav = app.el.nav, scroller = app.scroller, ribbon = app.el.ribbon, status = app.el.status;
+  const glassWas = app.prefs.glass, themeWas = app.prefs.theme;
+  // (the view as each check found it, put back after it: the checks after these build on it)
+  const viewNow = () => { const w = app.prefs.view || {}; return { layout: w.layout || "beside", navigation: !!w.navigation, comments: !!w.comments, pagesHidden: !!w.pagesHidden, pagesFraction: w.pagesFraction || 0.45 }; };
+
+  await check("Over the glass the panes are raised bubbles with glass between them (6 px, rounded, a rim of light top and left, a shadow bottom and right, a brighter rim in Light than in Dark), the ribbon has a shadow under it and the status bar a rim over it; with Glass Off the panes are prose's solid ones, as they were", async () => {
+    const r = {}, viewWas = viewNow();
+    try {
+      sample(app);
+      await app.setView({ layout: "print", navigation: true, comments: false });
+      app.checkPane.open();
+      await wait(300);
+      const check = document.getElementById("check");
+      const look = () => {
+        const m = getComputedStyle(main), n = getComputedStyle(nav), s = getComputedStyle(scroller), c = getComputedStyle(check);
+        const nr = nav.getBoundingClientRect(), sr = scroller.getBoundingClientRect(), cr = check.getBoundingClientRect(), mr = main.getBoundingClientRect();
+        return { pad: px(m.paddingLeft), gap: px(m.columnGap), navGap: Math.round(sr.left - nr.right), checkGap: Math.round(cr.left - sr.right),
+          edge: Math.round(nr.left - mr.left), radius: [n, s, c].map((x) => px(x.borderTopLeftRadius)),
+          borders: [n, s, c].map((x) => [x.borderTopWidth, x.borderRightWidth, x.borderBottomWidth, x.borderLeftWidth].map(px).join(" ")),
+          rimTop: alpha(n.borderTopColor), rimLeft: rgba(n.borderLeftColor), edgeRight: rgba(n.borderRightColor), shadow: n.boxShadow,
+          ribbonShadow: getComputedStyle(ribbon).boxShadow, ribbonLine: getComputedStyle(ribbon).borderBottomColor,
+          statusRim: rgba(getComputedStyle(status).borderTopColor), spacing: rowSpacing(main) };
+      };
+      await app.setTheme({ theme: "light", glass: "standard" });
+      const on = look();
+      r.gaps = on.pad === 6 && on.gap === 6 && on.navGap === 6 && on.checkGap === 6 && on.edge === 6;
+      r.round = on.radius.every((x) => x === 10) && on.borders.every((b) => b === "1 1 1 1");
+      // (light: a white rim top and left, a dark edge right; the shadow below)
+      r.rim = on.rimLeft[0] === 255 && on.rimLeft[3] > 0.5 && on.edgeRight[0] === 0 && /rgba\(0, 0, 0/.test(on.shadow);
+      r.ribbon = /rgba\(0, 0, 0/.test(on.ribbonShadow) && on.statusRim[0] === 255;
+      await app.setTheme({ theme: "dark", glass: "standard" });
+      const dark = look();
+      r.dark = dark.gap === 6 && dark.rimTop < on.rimTop && dark.rimTop > 0;
+      await app.setTheme({ theme: "light", glass: "off" });
+      const off = look();
+      // (Off: no gaps, square corners, the panes' own lines: Navigation's on its right, the Check pane's on its left)
+      r.off = off.pad === 0 && off.gap === 0 && off.navGap === 0 && off.checkGap === 0 && off.edge === 0 && off.radius.every((x) => x === 0)
+        && off.borders.join() === "0 1 0 0,0 0 0 0,0 0 0 1" && off.ribbonShadow === "none" && off.ribbonLine === "rgb(212, 212, 217)" && off.spacing === 0;
+      if (!Object.values(r).every(Boolean)) r.why = { on, dark, off };
+    } finally {
+      app.checkPane.close();
+      await app.setTheme({ theme: themeWas || "light", glass: glassWas || "standard" });
+      await app.setView(viewWas);
+    }
+    return (!r.why && Object.values(r).every(Boolean)) || JSON.stringify(r);
+  });
+
+  await check("Over the glass a pane's heading (Check for Submission, the Thesaurus, References, Grammar, To-do List, Abbreviations) is all but solid and blurs what scrolls under it, so nothing shows through; History's day headings are solid; with Glass Off the headings are as they were", async () => {
+    const r = {};
+    const heads = ["#check .ck-head", "#thesaurus .th-head", "#refpane header", "#grammar header", "#todopane .td-head", "#abbrevpane .ab-head"];
+    // (the heads there are: References and Grammar write theirs when first opened)
+    const read = () => heads.filter((sel) => document.querySelector(sel)).map((sel) => { const el = document.querySelector(sel); if (!el) return null; const cs = getComputedStyle(el); return { a: alpha(cs.backgroundColor), blur: /blur/.test(cs.webkitBackdropFilter || cs.backdropFilter || ""), sticky: cs.position }; });
+    try {
+      await app.setTheme({ theme: "light", glass: "clear" });
+      const on = read();
+      r.on = on.length >= 4 && on.every((h) => h && h.a >= 0.95 && h.blur && h.sticky === "sticky");
+      // (the pane itself is see-through: the heading isn't)
+      r.pane = alpha(getComputedStyle(document.getElementById("check")).backgroundColor) < 0.9;
+      // (History's day headings, in its dialog: solid)
+      const dlg = document.createElement("dialog");
+      dlg.className = "prose-dialog";
+      dlg.innerHTML = '<div class="history-dialog"><div class="labapp-history-list"><div class="labapp-history-day">Today</div></div></div>';
+      document.body.append(dlg);
+      r.history = alpha(getComputedStyle(dlg.querySelector(".labapp-history-day")).backgroundColor) === 1;
+      dlg.remove();
+      await app.setTheme({ theme: "dark", glass: "clear" });
+      r.dark = read().every((h) => h && h.a >= 0.95 && h.blur);
+      await app.setTheme({ theme: "light", glass: "off" });
+      const off = read();
+      r.off = off.every((h) => h && h.a === 1 && !h.blur);
+      if (!(r.on && r.dark && r.off)) r.why = { on, off };
+    } finally {
+      await app.setTheme({ theme: themeWas || "light", glass: glassWas || "standard" });
+    }
+    return (r.on && r.pane && r.history && r.dark && r.off) || JSON.stringify(r);
+  });
+
+  await check("Pages Beside over the glass: the divider sits in the middle of the gap between the text and the pages, and dragged it stays under the pointer (the pages' edge half a gap from it), as it does with Glass Off beside them; at 150% too", async () => {
+    const r = {};
+    const pane = app.el.preview, div = document.getElementById("pages-divider");
+    const raf = window.requestAnimationFrame, caf = window.cancelAnimationFrame;
+    const frames = (on) => {   // (the hidden window draws no frames: the drag's run as tasks)
+      window.requestAnimationFrame = on ? (f) => setTimeout(() => f(performance.now()), 0) : raf;
+      window.cancelAnimationFrame = on ? (id) => clearTimeout(id) : caf;
+    };
+    const mid = () => { const d = div.getBoundingClientRect(); return d.left + d.width / 2; };
+    // (dragged dx: where the divider's middle is, and the pages' left edge, while dragging and once let go)
+    const drag = async (dx) => {
+      const d = div.getBoundingClientRect(), x = d.left + d.width / 2, y = d.top + d.height / 2;
+      const out = {};
+      frames(true);
+      try {
+        div.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 9 }));
+        window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x + dx, clientY: y, pointerId: 9 }));
+        await wait(60);
+        out.during = mid() - (x + dx);
+        out.paneDuring = pane.getBoundingClientRect().left - mid();
+      } finally { frames(false); }
+      window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: x + dx, clientY: y, pointerId: 9 }));
+      await wait(500);
+      out.after = mid() - (x + dx);
+      out.paneAfter = pane.getBoundingClientRect().left - mid();
+      out.gapMid = mid() - (scroller.getBoundingClientRect().right + pane.getBoundingClientRect().left) / 2;
+      return out;
+    };
+    const viewWas = viewNow();
+    try {
+      app.dirty = false;
+      await app.newDocument(true);
+      sample(app);
+      await app.setView({ layout: "beside", pagesFraction: 0.45, pagesHidden: false, navigation: false, comments: false });
+      await app.setTheme({ theme: "light", glass: "standard" });
+      await wait(400);
+      const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol;
+      const on = await drag(-60);
+      // (over the glass: the divider's middle under the pointer, the pages half a gap right of it, the divider in the gap's middle)
+      r.on = near(on.during, 0) && near(on.after, 0) && near(on.paneDuring, 3) && near(on.paneAfter, 3) && near(on.gapMid, 0);
+      const back = await drag(40);
+      r.back = near(back.during, 0) && near(back.after, 0);
+      app.zoomTo(1.5);
+      await wait(400);
+      const zoomed = await drag(-30);
+      r.zoom = near(zoomed.during, 0) && near(zoomed.after, 0) && near(zoomed.gapMid, 0);
+      app.zoomTo(1);
+      await app.setTheme({ theme: "light", glass: "off" });
+      await wait(400);
+      // (Glass Off: the divider beside the pages, its right edge at their left: its middle 4.5 px left of them)
+      const off = await drag(-50);
+      r.off = near(off.during, 0) && near(off.after, 0) && near(off.paneDuring, 4.5) && near(off.paneAfter, 4.5);
+      if (!(r.on && r.back && r.zoom && r.off)) r.why = { on, back, zoomed, off };
+    } finally {
+      app.zoomTo(1);
+      await app.setTheme({ theme: themeWas || "light", glass: glassWas || "standard" });
+      await app.setView(viewWas);
+    }
+    return (r.on && r.back && r.zoom && r.off) || JSON.stringify(r);
+  });
+
+  await check("A font box (My Journal's Font) lists every font, whatever is typed: ▾ shows them all with the font now ticked, one not on this computer too; typing narrows the list; its list is in the dialog; Enter on a line chooses it and the dialog stays; Escape with nothing changed closes the dialog", async () => {
+    const r = {};
+    const odd = "Imaginary Serif Selftest";
+    const form = app.myJournalForm({ name: "Panes Test", manuscript: { font: odd } });
+    await wait(300);
+    const dlg = document.querySelector("dialog.prose-dialog[open]");
+    try {
+      const field = dlg?.querySelector("input[name=font]"), box = field?.closest(".labapp-zoombox");
+      const arrow = box?.querySelector(".labapp-zoombox-arrow");
+      const lines = () => [...(document.querySelectorAll(".labapp-zoombox-list .labapp-zoombox-name") || [])].map((n) => n.textContent);
+      r.field = !!field && field.value === odd && !dlg.querySelector("datalist");
+      const fonts = app.info.fonts || [];
+      // (the whole list from ▾, with something typed in the field first)
+      field.focus();
+      field.value = "Ti";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(50);
+      const typed = lines();
+      r.narrow = typed.length > 0 && typed.every((n) => /ti/i.test(n)) && (fonts.length < 2 || typed.length < fonts.length);
+      arrow.click(); arrow.click();   // (shut, then open whole)
+      await wait(50);
+      const all = lines();
+      r.all = all.length >= fonts.length + 1 && all.includes(odd) && all.includes("Times New Roman");
+      const list = document.querySelector(".labapp-zoombox-list");
+      r.inDialog = !!list && list.parentElement === dlg && list.getBoundingClientRect().height > 20;
+      r.ticked = list?.querySelector('[aria-selected="true"]')?.textContent === odd;
+      // (Enter on a lit line: chosen, the dialog still open)
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+      const lit = list.querySelector(".lit .labapp-zoombox-name")?.textContent;
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await wait(50);
+      r.chose = !!lit && field.value === lit && dlg.open && !document.querySelector(".labapp-zoombox-list");
+      // (Escape with something typed: put back, the dialog stays; then with nothing changed and no list:
+      // left to the dialog, which closes, as with any field: a key made up here has no default, so
+      // it's only seen to be left alone)
+      field.blur();
+      field.focus();   // (typing again)
+      field.value = "Typed";
+      const esc1 = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      field.dispatchEvent(esc1);
+      r.putBack = esc1.defaultPrevented && field.value === lit && dlg.open;
+      const esc2 = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+      field.dispatchEvent(esc2);
+      r.escape = !esc2.defaultPrevented;
+      dlg.querySelector(".dialog-buttons button:not(.primary)")?.click();
+      r.answer = (await Promise.race([form, wait(1500).then(() => "open")])) === null;
+    } finally {
+      if (dlg?.isConnected) dlg.querySelector(".dialog-buttons button:not(.primary)")?.click();
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+}
