@@ -123,6 +123,12 @@ def test_word_round_trip_unchanged_is_the_block_edited_stays_text(tmp_path):
     back = pandoc_io.docx_to_json(str(docx), str(tmp_path / "media"))
     divs = [b for b in back["blocks"] if b["t"] == "Div" and "prose-credit" in b["c"][0][1]]
     assert len(divs) == 1 and ["live", "true"] in divs[0]["c"][0][2]
+    # (the statement's text kept in it; File > Open of the Word file, with no ticks to make it from,
+    # keeps it as text: nothing lost, review 2026-12-07)
+    assert "Supervision" in json.dumps(divs[0]["c"][1]) and ["from", "word"] in divs[0]["c"][0][2]
+    plain = pandoc_io.credit_as_text(back["blocks"])
+    assert not [b for b in plain if b["t"] == "Div" and "prose-credit" in b["c"][0][1]]
+    assert "Supervision" in json.dumps(plain) and "PROSE-CREDIT" not in json.dumps(plain)
     # (a co-author's edit, Track Changes off: their words kept as text, no block)
     edited = tmp_path / "edited.docx"
     _edit_docx(docx, edited, "Supervision", "Supervision and mentoring")
@@ -141,3 +147,20 @@ def test_hash_matches_the_filters():
 def test_the_biorxiv_starter_has_the_credit_block():
     pd = pandoc_io.md_to_json(open(journals.journal("biorxiv_monroe")["starter"], encoding="utf-8").read())
     assert any(b["t"] == "Div" and "prose-credit" in b["c"][0][1] and ["live", "true"] in b["c"][0][2] for b in pd["blocks"])
+
+
+def test_import_word_keeps_the_statement_as_text(tmp_path):
+    # (a Word file prose wrote, opened as a new document: the CRediT statement stays, as text)
+    from prose.app import api as api_mod
+    key = "nature"
+    pd = pandoc_of(tmp_path, key)
+    docx = tmp_path / "n.docx"
+    exporting.export_docx(WS(tmp_path), pd, {"journal": key}, [], str(docx))
+    app = api_mod.Api.__new__(api_mod.Api)
+    ws = WS(tmp_path / "ws")
+    ws.id = "ws"
+    app._new_workspace = lambda: ws
+    app.prefs_get = lambda: {}
+    got = app.import_word(str(docx))
+    flat = json.dumps(got["pandoc"]["blocks"])
+    assert "Supervision" in flat and "prose-credit" not in flat and "PROSE-CREDIT" not in flat

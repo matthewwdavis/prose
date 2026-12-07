@@ -37,8 +37,9 @@ export const contributionsSection = (doc) => sectionsOf(doc).find((s) => s.kind 
 
 // The section's typed paragraphs (not empty ones), and whether all of them are placeholders: prose's
 // hints (placeholders), or bioRxiv's starter lines left unfilled ("Methodology:", "Conceptualization:
-// (authors' initials, e.g. M.W.D.)")
-const UNFILLED = /^[A-Z][A-Za-z &–—-]+:\s*(\([^)]*\))?\s*$/;
+// (authors' initials, e.g. M.W.D.)"). Initials typed in brackets ("Methodology: (M.W.D.)") are
+// filled in: only the starter's own "e.g." hint in brackets counts as unfilled
+const UNFILLED = /^[A-Z][A-Za-z &–—-]+:\s*(\([^)]*\be\.g\.[^)]*\))?\s*$/;
 export function sectionText(doc, sec, placeholders = new Set()) {
   const typed = [];
   let other = false;

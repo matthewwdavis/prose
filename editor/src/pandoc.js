@@ -38,7 +38,7 @@ import { HIGHLIGHT_HEX, hexOf } from "./colors.js";
 import { plainAbstract } from "./frontmatter.js";
 import { typedAuthors } from "./switching.js";
 import { blockPandoc, coauthorPandoc } from "./authorblock.js";
-import { creditPandoc, wordingOf } from "./credit.js";
+import { creditPandoc, wordingOf, creditParagraphs, DEFAULT_WORDING } from "./credit.js";
 import { Mark } from "prosemirror-model";
 import { TableMap } from "prosemirror-tables";
 import { legendTitleEnd, panelStarts } from "./legends.js";
@@ -1084,8 +1084,15 @@ function blockNodes(el, ctx) {
       if (classes.includes("pagebreak")) return [schema.nodes.page_break.create()];
       // (the author block, made from Document Info again; a co-author table that came back is read by pandoc_io.py)
       if (classes.includes("prose-authors") && kvGet(kv || [], "live") === "true") return [schema.nodes.author_block.create()];
-      // (the CRediT block, made from the ticks again: its text was the statement as last written)
-      if (classes.includes("prose-credit") && kvGet(kv || [], "live") === "true") return [schema.nodes.credit_block.create()];
+      // (the CRediT block, made from the ticks again: its text was the statement as last written. A
+      // block whose document came without the ticks (its information lost or edited by hand) keeps
+      // that text, as ordinary paragraphs, rather than printing nothing; a Word copy's is the block
+      // whatever its information, for Combine to compare with the document's own: pandoc_io.py)
+      if (classes.includes("prose-credit") && kvGet(kv || [], "live") === "true") {
+        const text = blocks.filter((b) => (b.t === "Para" || b.t === "Plain") && stringify(b.c).trim());
+        if (text.length && !ctx.creditPrints && kvGet(kv || [], "from") !== "word") return text.flatMap((b) => blockNodes(b, ctx));
+        return [schema.nodes.credit_block.create()];
+      }
       if (classes.includes("prose-coauthor-details")) return [];
       if (classes.includes("code-box")) {
         // (a code box with tracked changes or comments in it: its text, the marks kept)
@@ -1141,6 +1148,8 @@ function blockNodes(el, ctx) {
 export function pandocToDoc(pd) {
   const ctx = { open: new Set(), comments: {}, nextSuggestion: 1 };
   const m = pd.meta || {};
+  // (whether the document's information makes a CRediT statement: a block without it keeps its text)
+  ctx.creditPrints = creditParagraphs({ authors: fromMetaValue(m.authors) || [], statements: fromMetaValue(m.statements) || {} }, DEFAULT_WORDING).length > 0;
   const content = [];
   if (m.title) {
     const inl = m.title.t === "MetaInlines" ? m.title.c : textToInlines(String(fromMetaValue(m.title) || ""));

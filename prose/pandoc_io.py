@@ -298,6 +298,7 @@ def credit_hash(text: str) -> str:
 
 
 CREDIT_MARKER = "PROSE-CREDIT-BLOCK-7f3a"
+CREDIT_END = "PROSE-CREDIT-END-7f3a"
 
 
 def credit_in_xml(xml: str | None) -> str | None:
@@ -326,8 +327,12 @@ def credit_in_xml(xml: str | None) -> str | None:
             j += 1
         run = marks[k:j + 1]
         if all(same for _, same in run):
+            # (the paragraphs kept between two markers: the block's text, for a Word file opened as a
+            # new document, which has no ticks to make it from: credit_as_text)
             out.append(xml[at:run[0][0].start()])
             out.append(f'<w:p><w:r><w:t>{CREDIT_MARKER}</w:t></w:r></w:p>')
+            out.append(xml[run[0][0].start():run[-1][0].end()])
+            out.append(f'<w:p><w:r><w:t>{CREDIT_END}</w:t></w:r></w:p>')
             at = run[-1][0].end()
         k = j + 1
     out.append(xml[at:])
@@ -335,12 +340,41 @@ def credit_in_xml(xml: str | None) -> str | None:
 
 
 def credit_from_word(blocks: list) -> list:
-    """The blocks with each CRediT marker paragraph (credit_in_xml) made the CRediT block again: a
-    Div.prose-credit, live, which the editor makes from the ticks."""
+    """The blocks with each run between CRediT markers (credit_in_xml) made the CRediT block again: a
+    Div.prose-credit, live, from="word" (the editor makes it from the ticks; its paragraphs, the
+    statement as the Word file has it, are kept for credit_as_text)."""
+    def marker(b, text):
+        return isinstance(b, dict) and b.get("t") in ("Para", "Plain") and b.get("c") == [{"t": "Str", "c": text}]
+    out: list = []
+    inside = None
+    for b in blocks:
+        if marker(b, CREDIT_MARKER):
+            if inside is not None:
+                out.extend(inside)
+            inside = []
+        elif marker(b, CREDIT_END) and inside is not None:
+            out.append({"t": "Div", "c": [["", ["prose-credit"], [["live", "true"], ["from", "word"]]], inside]})
+            inside = None
+        elif marker(b, CREDIT_END):
+            continue
+        elif inside is not None:
+            inside.append(b)
+        else:
+            out.append(b)
+    if inside is not None:
+        out.extend(inside)
+    return out
+
+
+def credit_as_text(blocks: list) -> list:
+    """The blocks with each CRediT block read from a Word file (credit_from_word) back to its
+    paragraphs: a Word file opened as a new document has no ticks to make the statement from, so
+    its text stays as it is."""
     out = []
     for b in blocks:
-        if isinstance(b, dict) and b.get("t") in ("Para", "Plain") and b.get("c") == [{"t": "Str", "c": CREDIT_MARKER}]:
-            out.append({"t": "Div", "c": [["", ["prose-credit"], [["live", "true"]]], []]})
+        if isinstance(b, dict) and b.get("t") == "Div" and "prose-credit" in (b["c"][0][1] or []) \
+                and ["from", "word"] in (b["c"][0][2] or []):
+            out.extend(b["c"][1])
         else:
             out.append(b)
     return out

@@ -552,7 +552,10 @@ class Api:
         if not path:
             return None
         ws = self._new_workspace()
-        return self._word_into(path, ws)
+        got = self._word_into(path, ws)
+        # (a CRediT statement prose wrote stays text: a new document has no ticks to make it from)
+        got["pandoc"]["blocks"] = pandoc_io.credit_as_text(got["pandoc"].get("blocks", []))
+        return got
 
     def _word_into(self, path: str, ws) -> dict:
         """A Word file converted into this workspace: the document as import_word gives it."""

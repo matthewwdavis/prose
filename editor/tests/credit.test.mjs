@@ -187,6 +187,20 @@ test("the block in the pages, the exports and the saved file: the statement as t
   const asText = pandocToDoc(plain);
   assert.equal(findCredit(asText.doc).length, 0);
   assert.ok(asText.doc.textContent.includes("Conceptualization: M.W.D."));
+  // A live block whose document came without its ticks (information lost or edited by hand): the
+  // statement as last written kept as text, not dropped (review 2026-12-07)
+  const lost = JSON.parse(JSON.stringify(pd));
+  delete lost.meta.statements;
+  const kept = pandocToDoc(lost);
+  assert.equal(findCredit(kept.doc).length, 0);
+  assert.ok(kept.doc.textContent.includes("Conceptualization: M.W.D., A.M.L.-R."));
+  // (a Word copy's block, from="word": the block whatever the information, for Combine to compare)
+  const word = JSON.parse(JSON.stringify(lost));
+  word.blocks.find((b) => b.t === "Div" && b.c[0][1].includes("prose-credit")).c[0][2] = [["live", "true"], ["from", "word"]];
+  assert.equal(findCredit(pandocToDoc(word).doc).length, 1);
+  // (nothing ticked and nothing written: the block)
+  const empty = JSON.parse(JSON.stringify(docToPandoc(doc, META)));
+  assert.equal(findCredit(pandocToDoc(empty).doc).length, 1);
 });
 
 test("an older document opened: the block goes only into an empty section; typed contributions are kept", () => {
@@ -205,6 +219,10 @@ test("an older document opened: the block goes only into an empty section; typed
   const typed = EditorState.create({ schema, doc: make(p("M.D. did the work. A.B. wrote it.")) });
   assert.equal(creditPlan(typed.doc, ph).how, "typed");
   assert.equal(insertCreditTr(typed, ph), null);
+  // (bioRxiv's starter lines filled in with initials in brackets: typed, kept; review 2026-12-07)
+  const bracketed = EditorState.create({ schema, doc: make(p("Conceptualization: (M.W.D., A.B.)"), p("Methodology:")) });
+  assert.equal(creditPlan(bracketed.doc, ph).how, "typed");
+  assert.equal(insertCreditTr(bracketed, ph), null);
   // (a block already: nothing; no section: nothing)
   assert.equal(creditPlan(make(N.credit_block.create()), ph).how, "has");
   assert.equal(creditPlan(N.doc.create(null, [N.title.create(), p("x")]), ph).how, "none");
