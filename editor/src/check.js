@@ -23,6 +23,8 @@ import { PARTS, countWords } from "./wordcount.js";
 import { headFromTitle, runningTitle, shortLength } from "./shorttitle.js";
 import { baseName, dirName, isAbsolute, joinPath } from "./paths.js";
 import { planStatements } from "./statements.js";
+import { creditByDefault, rolesOf, fullName as creditName } from "./credit.js";
+import { creditPlan, findCredit, typedCredit } from "./creditblock.js";
 import { planAbstract, partIssues } from "./frontmatter.js";
 import { lostReferences } from "./lostrefs.js";
 import { todoIssues } from "./todos.js";
@@ -112,6 +114,29 @@ export function checkDocument(c) {
   for (const s of sectionsOf(doc)) {
     if (s.end === s.pos + s.node.nodeSize && !["references", "declarations"].includes(s.kind)) add("warning", `${quote(s.name.trim())} has nothing under it.`, { pos: s.pos + 1 });
   }
+  // (the CRediT block: roles ticked for every author; offered beside contributions typed as text,
+  // or made from roles typed one a line, where the journal has it by default: creditblock.js)
+  if (!journal.thesis && !journal.letter) {
+    const credit = findCredit(doc);
+    const authors = Array.isArray(meta.authors) ? meta.authors : [];
+    const sys = ((journal.statements || {}).credit || {}).system;
+    if (credit.length && authors.length) {
+      const roles = rolesOf(meta);
+      const none = authors.filter((_, i) => !roles[i].length);
+      if (none.length === authors.length) add("warning", "No CRediT roles are ticked: the Author contributions print nothing.", { pos: credit[0].pos });
+      else if (none.length) add("warning", `No CRediT role ticked for ${none.map((a) => creditName(a)).join(", ")}.`, { pos: credit[0].pos });
+      if (sys === "other") add("note", `${name} asks for its own contribution categories, not CRediT roles: the CRediT statement prints as it is.`, { pos: credit[0].pos });
+    }
+    if (!credit.length && creditByDefault(journal)) {
+      const plan = creditPlan(doc, placeholders);
+      if (plan.how === "typed") {
+        const typed = typedCredit(doc, meta);
+        add("note", typed ? "The Author contributions are CRediT roles typed as text: a CRediT block can keep them as ticks, worded for each journal."
+          : `The Author contributions are typed. A CRediT block beside them makes the statement from ticked roles, worded as ${name} asks (the typed text stays).`,
+        { pos: plan.sec.pos + 1, fix: typed ? { key: "creditFromTyped", label: "Make a CRediT Block" } : { key: "insertCredit", label: "Add a CRediT Block" } });
+      } else if (plan.how === "insert") add("note", "The Author contributions are empty: a CRediT block makes them from each author’s ticked roles.", { pos: plan.sec.pos + 1, fix: { key: "insertCredit", label: "Add a CRediT Block" } });
+    }
+  }
 
   // 4. Document Info: the authors (where the journal prints them from there), the corresponding
   // author, keywords and running head
@@ -133,7 +158,6 @@ export function checkDocument(c) {
     }
     if (authorsInText(journal) && block && blockMisplaced(doc)) add("warning", "The authors are under the abstract; they print straight under the title.", { pos: block.pos, fix: { key: "placeAuthorBlock", label: "Move Them Up" } });
     if (inText && block && !authors.length) add("error", "No authors in Document Info: the author block under the title is empty.", { pos: block.pos, fix: { key: "docInfo", label: "Document Info…" } });
-    if (!inText && block && authors.length) add("note", `The author block under the title isn’t printed: ${name} prints the authors from Document Info itself.`, { pos: block.pos, fix: { key: "removeAuthorBlock", label: "Take It Out" } });
     if (authors.length && !authors.some((a) => a.corresponding === true || a.corresponding === "true")) add("warning", "No corresponding author marked in Document Info.", { fix: { key: "docInfo", label: "Document Info…" } });
     // (an affiliation no author has isn't printed)
     const nb = numbering(meta), affs = Array.isArray(meta.affiliations) ? meta.affiliations : [];

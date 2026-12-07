@@ -15,6 +15,8 @@ import { openDialog, message, esc } from "./dialogs.js";
 import { call } from "./rpc.js";
 import { schema } from "./schema.js";
 import { CREDIT, STATEMENTS, initials, fullName, statementText, planStatements, writeStatements } from "./statements.js";
+import { rolesOf, withRoles, distinctInitials, authorKey } from "./credit.js";
+import { creditBlocks } from "./creditblock.js";
 import { formFields } from "./formfields.js";
 import { compareJournals as fitAll, figureSizes } from "./journalfit.js";
 import { sectionsOf } from "./structure.js";
@@ -76,8 +78,10 @@ export async function statementsDialog(app) {
   const grantRow = (g = {}) => `<div class="st-grant"><input class="funder" placeholder="Funder (as it should read: the National Science Foundation)" value="${esc(g.funder || "")}">
     <input class="number" placeholder="Grant number" value="${esc(g.number || "")}"><input class="recipient" placeholder="To (initials)" value="${esc(g.recipient || "")}">
     <button type="button" data-do="less" title="Take this grant out">×</button></div>`;
-  const grid = authors.length ? `<div class="st-grid-wrap"><table class="st-grid"><tr><th></th>${authors.map((a) => `<th title="${esc(fullName(a))}">${esc(initials(a))}</th>`).join("")}</tr>
-    ${CREDIT.map(([id, name]) => `<tr><td>${esc(name)}</td>${authors.map((_, i) => `<td><input type="checkbox" data-role="${id}" data-author="${i}" ${((c.roles || {})[String(i)] || []).includes(id) ? "checked" : ""} aria-label="${esc(name)}: ${esc(fullName(authors[i]))}"></td>`).join("")}</tr>`).join("")}</table></div>`
+  // (the ticks by author id, as the CRediT block keeps them: credit.js)
+  const ticked = rolesOf(app.meta), labels = distinctInitials(authors);
+  const grid = authors.length ? `<div class="st-grid-wrap"><table class="st-grid"><tr><th></th>${authors.map((a, i) => `<th title="${esc(fullName(a))}">${esc(labels[i] || initials(a))}</th>`).join("")}</tr>
+    ${CREDIT.map(([id, name]) => `<tr><td>${esc(name)}</td>${authors.map((a, i) => `<td><input type="checkbox" data-role="${id}" data-author="${esc(authorKey(a, i))}" ${ticked[i].includes(id) ? "checked" : ""} aria-label="${esc(name)}: ${esc(fullName(authors[i]))}"></td>`).join("")}</tr>`).join("")}</table></div>`
     : `<p class="note">Add the authors in Document Information to tick their roles.</p>`;
   const area = (key, label, hint, rows = 3) => `<label class="st-area">${label}<textarea name="${key}" rows="${rows}" placeholder="${esc(hint)}">${esc(text(key))}</textarea></label>`;
   const body = document.createElement("div");
@@ -118,10 +122,12 @@ export async function statementsDialog(app) {
   });
   const read = () => {
     const val = (name) => body.querySelector(`[name=${name}]`).value.trim();
-    const roles = {};
-    for (const box of body.querySelectorAll("input[data-role]:checked")) (roles[box.dataset.author] ||= []).push(box.dataset.role);
+    const byId = {};
+    for (const box of body.querySelectorAll("input[data-role]:checked")) (byId[box.dataset.author] ||= []).push(box.dataset.role);
+    // (written both ways, by author id and by place, the block's wording switch kept: credit.js withRoles)
+    const ticks = withRoles(app.meta, byId);
     const out = {
-      contributions: { mode: body.querySelector("[name=mode]:checked").value, roles, text: val("contributions") },
+      contributions: { ...ticks, mode: body.querySelector("[name=mode]:checked").value, text: val("contributions") },
       funding: { grants: [...body.querySelectorAll(".st-grant")].map((r) => ({ funder: r.querySelector(".funder").value.trim(),
         number: r.querySelector(".number").value.trim(), recipient: r.querySelector(".recipient").value.trim() })).filter((g) => g.funder), text: val("funding") },
       competing: { none: body.querySelector("[name=none]").checked, text: val("competing") },
@@ -134,6 +140,8 @@ export async function statementsDialog(app) {
       { label: "Save and Put in the Document", value: () => ({ write: true, data: read() }), primary: true }] });
   if (!choice) return false;
   app.meta.statements = choice.data;
+  creditBlocks.refresh();   // (the CRediT block shows the ticks as they are now: creditblock.js)
+  app.scheduleRender(0);
   app.markDirty();
   if (choice.write) writeStatementsNow(app);
   else app.flash("Statements saved with the document's information");

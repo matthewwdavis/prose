@@ -15,6 +15,7 @@ import { baseName } from "./paths.js";
 import { SHOW_IN } from "./keys.js";
 import { resized } from "./awayfigs.js";
 import { AuthorBlockView } from "./authorblock.js";
+import { CreditBlockView } from "./creditblock.js";
 import { paintCitation, textKey } from "./citeforms.js";
 import { indexHtml, entryUses } from "./indexentries.js";
 
@@ -749,6 +750,7 @@ export function nodeViews(ctx) {
     data_file: (n, v, p) => new DataFileView(n, v, p, ctx),
     paper_chapter: (n, v, p) => new PaperChapterView(n, v, p, ctx),
     author_block: (n, v, p) => new AuthorBlockView(n, v, p, ctx),
+    credit_block: (n, v, p) => new CreditBlockView(n, v, p, ctx),
   };
 }
 

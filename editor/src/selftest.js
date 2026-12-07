@@ -18,7 +18,7 @@ import { WORD_HTML, GDOCS_HTML, WORD_FIGREF_HTML } from "./selftest-paste.js";
 import { tidyPastedHTML } from "./paste.js";
 import { insertDataFile, supplementOf } from "./supplement.js";
 import { Slice, Fragment } from "prosemirror-model";
-import { undo } from "prosemirror-history";
+import { undo, redo } from "prosemirror-history";
 import { searchKey } from "./search.js";
 import { rgba } from "./glass.js";
 import { paperChapters } from "./chapters.js";
@@ -27,6 +27,8 @@ import { SHOW_IN, IS_MAC, keyLabel } from "./keys.js";
 import { symbolShortcutsDialog } from "./symbolkeys.js";
 import { zoomToSlider } from "./zoom.js";
 import { findBlock, authorBlocks, blockMisplaced } from "./authorblock.js";
+import { withAuthorIds, rolesOf } from "./credit.js";
+import { creditBlocks, findCredit } from "./creditblock.js";
 import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
@@ -4884,6 +4886,69 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const r = { grid, written, kept, fields, compared, sized, moved, returned };
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, heads, labels: labels.slice(0, 12), copied, rows, inSupp, mainFigs });
+  });
+
+  await check("Authors and CRediT (6 Dec 2026): a new Nature document has the author block under the title, as Nature's title block prints it; its Copy ▾ puts the names, the names with their numbers, or the whole block on the clipboard as HTML and text, and says Copied; the CRediT block ticks a role (⌘Z takes it back, ⇧⌘Z puts it back), its switch words the statement by role, and the pages print the statement once in the Author contributions and the authors once", async () => {
+    const until = async (cond, ms = 4000) => { for (let i = 0; i < ms / 50 && !cond(); i += 1) await wait(50); return !!cond(); };
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (text) => schema.text(text);
+    const r = { fresh: !!findBlock(v.state.doc) };
+    app.meta.authors = withAuthorIds([{ given: "Ana", family: "Lopez", affiliation: "1", corresponding: true, email: "ana@x.edu" }, { given: "Li", family: "Wei", affiliation: "1,2" }]);
+    app.meta.affiliations = [{ id: "1", name: "Department of Roots" }, { id: "2", name: "Department of Shoots" }];
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Roots in shade")), N.author_block.create(),
+      N.heading.create({ level: 1 }, t("Introduction")), N.paragraph.create(null, t("Bodyword roots grew.")),
+      N.heading.create({ level: 1 }, t("Author contributions")), N.credit_block.create(), N.heading.create({ level: 1 }, t("References"))]));
+    authorBlocks.refresh();
+    creditBlocks.refresh();
+    await wait(30);
+    const block = document.querySelector(".ProseMirror .prose-author-block");
+    r.shown = !!block && /Ana Lopez/.test(block.textContent) && /Nature’s title block/.test(block.getAttribute("data-note") || "");
+    // Copy ▾ ▸ Names with Affiliation Numbers
+    block.querySelector(".block-copy").click();
+    await until(() => document.querySelector(".block-copy-menu"));
+    const menu = document.querySelector(".block-copy-menu");
+    r.menu = !!menu && [...menu.querySelectorAll("button")].map((b) => b.textContent).join("|") === "Names Only|Names with Affiliation Numbers|Full Author Information";
+    menu.querySelector('[data-key="marked"]').click();
+    await until(() => block.querySelector(".block-copy.said"));
+    const copied = (await call("copied_text")) || {};
+    r.copied = copied.text === "Ana Lopez¹* and Li Wei¹,²" && /Ana Lopez<sup>1\*<\/sup> and Li Wei<sup>1,2<\/sup>/.test(copied.html || "") || JSON.stringify(copied);
+    r.said = !!block.querySelector(".block-copy.said");
+    block.querySelector(".block-copy").click();
+    await until(() => document.querySelector(".block-copy-menu"));
+    document.querySelector('.block-copy-menu [data-key="full"]').click();
+    await wait(100);
+    const full = (await call("copied_text")) || {};
+    r.full = /Department of Roots/.test(full.text || "") && /Corresponding author/.test(full.text || "") || JSON.stringify(full);
+    // The CRediT block: a tick, undone, redone; the wording by role
+    const credit = document.querySelector(".ProseMirror .prose-credit-block");
+    const box = credit && credit.querySelector(`input[data-role="conceptualization"][data-key="${app.meta.authors[0].id}"]`);
+    r.grid = !!credit && credit.querySelectorAll("input[type=checkbox]").length === 28;
+    box.click();
+    await wait(30);
+    r.ticked = rolesOf(app.meta)[0].includes("conceptualization") && /A\.L\.: Conceptualization\./.test(credit.querySelector(".cr-out").textContent) || credit.querySelector(".cr-out").textContent;
+    undo(v.state, v.dispatch);
+    await wait(30);
+    r.undone = !rolesOf(app.meta)[0].length;
+    redo(v.state, v.dispatch);
+    await wait(30);
+    r.redone = rolesOf(app.meta)[0].includes("conceptualization");
+    const by = document.querySelector(".ProseMirror .prose-credit-block .cr-by");
+    by.value = "role";
+    by.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(30);
+    r.reworded = /Conceptualization: A\.L\./.test(document.querySelector(".ProseMirror .prose-credit-block .cr-out").textContent);
+    // The pages: the statement in the Author contributions, the authors once
+    await app.render();
+    const lines = [];
+    for (let p = 0; p < 3; p++) { try { lines.push(...(await call("selftest_page_lines", app.docId, app.lastRender.rev, p)).lines.map((l) => l.text)); } catch { break; } }
+    const text = lines.join(" ");
+    r.printed = /Conceptualization: A\.L\./.test(text) || text.slice(0, 400);
+    r.once = (text.match(/Li Wei/g) || []).length === 1 || text.slice(0, 400);
+    r.inDoc = findCredit(v.state.doc).length === 1;
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
   await check("File ▸ Copy Co-author Emails: each author in order, ticked, with their address (none: greyed, and Add in Document Info opens it at their email box; you: unticked; an address twice: once); Copy puts “Name <address>, …” on the clipboard; New Email asks for an email to them with the title as its subject; Document Info's Copy Emails… lists the authors as typed there; no authors: Document Info offered", async () => {
