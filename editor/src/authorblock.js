@@ -12,7 +12,7 @@
 // The numbering, the block's lines (pandoc's and the editor's), reading typed lines into Document Info
 // and taking in a co-author's filled-in table are browser-free: the tests import them.
 
-import { Plugin, PluginKey, NodeSelection } from "prosemirror-state";
+import { Plugin, PluginKey, NodeSelection, Selection, TextSelection, AllSelection } from "prosemirror-state";
 import { schema } from "./schema.js";
 import { parseAuthors, matchAuthor, typedAuthors } from "./switching.js";
 import { copyButtonHTML, openCopyMenu } from "./copymenu.js";
@@ -408,9 +408,29 @@ const touches = (state, from, to) => {
   return hit;
 };
 
+// Select All kept whole: WebKit moves a whole-document selection's ends into the first and last
+// text once the page has an uneditable block in it (the author block), and the editor, reading that
+// back, would lose what's before the first text or after the last (an equation or figure ending the
+// document, from ⌘C and Copy as LaTeX). Such a read straight after Select All is Select All again
+// (a few times at most in a moment: never a tug of war with the page)
+export function keptAll(before, tr) {
+  if (!(before instanceof AllSelection) || tr.docChanged || !(tr.selection instanceof TextSelection)) return false;
+  const doc = tr.doc, first = Selection.findFrom(doc.resolve(0), 1, true), last = Selection.findFrom(doc.resolve(doc.content.size), -1, true);
+  return !!first && !!last && tr.selection.from === first.from && tr.selection.to === last.to && !tr.selection.empty;
+}
+
 export function authorBlockPlugin(offer) {
+  let kept = [];
   return new Plugin({
     key: authorBlockKey,
+    appendTransaction(trs, oldState, newState) {
+      if (trs.length !== 1 || !findBlock(newState.doc) || !keptAll(oldState.selection, trs[0])) return null;
+      const now = Date.now();
+      kept = kept.filter((t) => now - t < 1000);
+      if (kept.length >= 3) return null;
+      kept.push(now);
+      return newState.tr.setSelection(new AllSelection(newState.doc));
+    },
     props: {
       handleTextInput(view, from, to) {
         if (!touches(view.state, from, to)) return false;
