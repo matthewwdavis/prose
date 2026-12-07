@@ -826,7 +826,15 @@ def placeholders() -> list[str]:
             if p.startswith(("* ", "- ", "*")) or "^" in p or len(p.split()) < 2:
                 continue
             out.add(p)
+    # (lines the starters had before: still placeholders in a document made from the earlier starter)
+    out.update(EARLIER_STARTER_LINES)
     return sorted(out)
+
+
+# The bioRxiv starter's Author contributions lines before the CRediT block took their place (2026-12)
+EARLIER_STARTER_LINES = ("Conceptualization: (authors' initials, e.g. M.W.D.)", "Data Curation:", "Formal Analysis:",
+                         "Funding Acquisition:", "Project Administration:", "Writing - Original Draft:",
+                         "Writing - Review & Editing:")
 
 
 APA_CSL = os.path.join(HERE, "templates", "csl", "apa.csl")   # (author–year while writing: View ▸ Citations While Writing)
