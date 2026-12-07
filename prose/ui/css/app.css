@@ -300,7 +300,7 @@ body.beside-dragging #scroller, body.beside-resizing #scroller { overflow-x: hid
 body.beside-dragging #scroller { flex: none; }
 body.beside-dragging #main { background: var(--page); }
 body.beside-dragging #pages-divider { position: absolute; top: 0; bottom: 0; z-index: 6; }
-body.layout-beside.beside-dragging #preview { position: absolute; top: 0; bottom: 0; right: 0; z-index: 6; overflow-x: hidden; }
+body.layout-beside.beside-dragging #preview { position: absolute; top: var(--pane-gap, 0px); bottom: var(--pane-gap, 0px); right: var(--pane-gap, 0px); z-index: 6; overflow-x: hidden; }   /* (inside the row's padding over the glass: labapp panes.css) */
 .beside-shield { position: fixed; inset: 0; z-index: 10000; cursor: col-resize; -webkit-user-select: none; user-select: none; }
 body.layout-beside #preview { width: 45%; border-left: none; padding: 0 16px 16px; overflow: auto; }
 body.layout-beside.beside-narrow #preview { padding: 10px; }

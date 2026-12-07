@@ -43,7 +43,7 @@
 
 /* The chrome: prose's colours made see-through, and its grey text a little darker (lighter in Dark)
    so it reads over the glass */
-:root[data-glass]:not([data-glass="off"]) :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #pages-divider) {
+:root[data-glass]:not([data-glass="off"]) :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #todopane, #abbrevpane, #pages-divider) {
   --chrome: color-mix(in srgb, var(--glass-chrome) var(--glass-a), transparent);
   --chrome-2: color-mix(in srgb, var(--glass-chrome-2) var(--glass-a), transparent);
   --surface: color-mix(in srgb, var(--glass-surface) var(--glass-a), transparent);
@@ -51,12 +51,24 @@
   --ink-2: color-mix(in srgb, var(--glass-ink-2) 45%, var(--glass-ink));
   --ink-3: color-mix(in srgb, var(--glass-ink-3) 35%, var(--glass-ink));
 }
-/* (a pane's heading stays put over its list as it scrolls: what passes under it is blurred) */
-:root[data-glass]:not([data-glass="off"]) :is(#thesaurus .th-head, #check .ck-head, #refpane header, #grammar header) {
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+/* The panes as raised bubbles over the glass, with a little glass between them; the ribbon a
+   shadow under it, the status bar a rim over it; the divider beside the typeset pages in the middle
+   of the gap; a pane's heading, which stays put over its list as it scrolls, all but solid (the
+   pane's own colour) and blurring what passes under it, so nothing scrolled shows through it.
+   labapp's panes.css does it (shared with mosaic): index.html, todopane.js, beside.js and the
+   panes' heads opt their parts in with its classes. These are prose's own parts of it */
+:root[data-glass]:not([data-glass="off"]) { --pane-solid: var(--glass-chrome); }
+#pages-divider { --pane-splitter-w: 9px; }   /* (beside.js DIVIDER_PX) */
+/* (the pages hidden: the divider a strip at the window's edge, in the row's padding and the gap
+   beside the text's pane; dragged: lying over the row, placed by beside.js, the pages inside its
+   padding (app.css); nothing of the page painted round the panes meanwhile) */
+:root[data-glass]:not([data-glass="off"]) body.layout-beside.beside-hidden #pages-divider {
+  margin-left: calc(-1 * var(--pane-gap)); margin-right: calc(-1 * var(--pane-gap)); }
+:root[data-glass]:not([data-glass="off"]) body.beside-dragging #pages-divider { margin: 0; }
+:root[data-glass]:not([data-glass="off"]) body.beside-dragging #main { background: transparent; }
 
 /* Windows and Linux: frosted, a sheen on top and a fine light edge, as glass catches the light */
-:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar) {
+:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #todopane, #abbrevpane) {
   /* (no blur on these: nothing moves behind them, and a blur would hold what's fixed inside them,
      a menu or palette, to them instead of the window) */
   background-image: linear-gradient(rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%);

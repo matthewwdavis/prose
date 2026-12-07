@@ -1160,7 +1160,11 @@ Track Changes on doesn't flip tabs.
 - **Glass** (View ▸ Glass; the View tab's Appearance): the ribbon, the side panes, the status bar
   and the title bar are see-through, like frosted glass, so whatever is behind the window shows
   through them, blurred, as in the Mac's own apps. The page you type on and the typeset pages stay
-  solid. Menus, pop-ups and dialogs are frosted over the page under them. **Standard** is the usual;
+  solid. Each pane (Navigation, the page, the typeset pages, Check for Submission and the other tool
+  panes) stands apart as a rounded panel with a little glass between them, lit along its top and left
+  edges and shadowed along its bottom and right; a pane's heading stays solid as its list scrolls
+  under it, and the divider beside the typeset pages sits in the gap. Menus, pop-ups and dialogs
+  are frosted over the page under them. **Standard** is the usual;
   **Subtle** shows less of what's behind, **Clear** the most, and **Off** makes everything solid as
   before. However much shows through, prose keeps enough of its own colour that the ribbon's words
   stay easy to read over anything, light or dark. If you've turned on Reduce Transparency in System
