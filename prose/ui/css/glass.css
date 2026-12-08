@@ -71,8 +71,14 @@
 :root[data-glass]:not([data-glass="off"])[data-glass-material="css"] :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #todopane, #abbrevpane) {
   /* (no blur on these: nothing moves behind them, and a blur would hold what's fixed inside them,
      a menu or palette, to them instead of the window) */
-  background-image: linear-gradient(rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%);
+  background-image: linear-gradient(rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%); }
+/* (the sheen: the menu bar and status bar have no shared shadow, so theirs is the whole shadow; the
+   ribbon and the panes, which have labapp's (panes.css), hand theirs to it as --pane-sheen, laid
+   with the shared shadow rather than in place of it) */
+:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] :is(#menubar, #status) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28); }
+:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] :is(#ribbon, #nav, #thesaurus, #check, #refpane, #grammar, #todopane, #abbrevpane) {
+  --pane-sheen: inset 0 1px 0 rgba(255, 255, 255, .28); }
 
 /* Pop-ups, menus and dialogs: frosted over what's under them, on every system */
 :root[data-glass]:not([data-glass="off"]) :is(.context-menu, .minibar, .color-palette, .mb-styles, .cite-peek, .author-note) {
