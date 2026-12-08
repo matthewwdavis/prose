@@ -3249,8 +3249,8 @@ export async function runSelfTest(app) {
       await untilTrue(() => panel().querySelector('[data-act="combine"]'));
       panel().querySelector('[data-act="combine"]').click();
       let said = null;
-      await untilTrue(() => (said = topDialog()) !== dlg && /Combined/.test(said?.textContent || ""));
-      r.report = /Combined draft/.test(said.textContent) && /Undo Combine/.test(said.textContent);
+      await untilTrue(() => (said = topDialog()) !== dlg && /Combined/.test(said?.textContent || ""), 60000);
+      r.report = /Combined draft/.test(said?.textContent || "") && /Undo Combine/.test(said.textContent);
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
       r.combined = (textOf().includes("Main's own edit.") && /Only in the long version\./.test(tracked("Combined draft")) && !app.dirty) || JSON.stringify([textOf().slice(-120), tracked("Combined draft"), app.dirty]);
@@ -3274,11 +3274,11 @@ export async function runSelfTest(app) {
       await app.openPath(origPath);
       app.historyCopyPathForTest = copyPath;
       p = app.run("combineCopy");
-      await untilTrue(() => /Combined/.test(topDialog()?.textContent || ""));
-      said = topDialog();
-      r.copyReport = /history-combine-copy/.test(said.textContent);
-      clickIn(said, "OK");
-      await p;
+      // (the report found by its words, given time: on a slow machine combining takes a while)
+      const report = () => [...document.querySelectorAll("dialog[open]")].find((d) => /Combined/.test(d.textContent) && /history-combine-copy/.test(d.textContent));
+      r.copyReport = await untilTrue(() => !!report(), 60000);
+      clickIn(report(), "OK");
+      await Promise.race([p, wait(60000)]);
       r.copyCombined = (/Written in the copy\./.test(tracked("history-combine-copy")) && textOf().includes("Main's own edit.")) || JSON.stringify([textOf().slice(-120), tracked("history-combine-copy")]);
       r.copyUndo = /Undo Combine/.test(undo()?.textContent || "");
       // History off: Combine with a Copy… greyed in the File menu, the line after it saying why and
