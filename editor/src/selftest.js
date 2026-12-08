@@ -37,8 +37,8 @@ import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from
 import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
 import { panesChecks, panesScene } from "./selftest-panes.js";   // (the panes over the glass, the combo boxes)
 import * as versionsUI from "./versions.js";
-import { shownVersion } from "./versionmarks.js";
 import { searchItems } from "./commandsearch.js";
+import { shownVersion } from "./versionmarks.js";
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -3234,7 +3234,7 @@ export async function runSelfTest(app) {
   });
 
   await check("File ▸ History…: Save Checkpoint… keeps the document with a note; the panel lists it under its day; Restore brings it back as the newest checkpoint and saves the file (what came after stays); a new draft starts from an older checkpoint, switching back opens the other's newest; Open as Copy… writes a checkpoint as a new document with its history", async () => {
-    const r = {};
+    const r = {}, why = {};
     await ensureSaved("history-panel-alone");
     try {
       if (!app.historyOn()) await historySwitch(true);
@@ -3296,11 +3296,16 @@ export async function runSelfTest(app) {
       r.alternate = listed.versions.length === 2 && listed.versions.find((x) => x.current)?.name === "Long version" && textOf().includes("Big edit.");
       await untilTrue(() => panel().querySelector(".labapp-history-version")?.selectedOptions[0]?.textContent.startsWith("Long version"));
       // A name already taken: History's words, in prose's message
+      why.shown = panel().querySelector(".labapp-history-version")?.selectedOptions[0]?.textContent;
       panel().querySelector('[data-act="renameversion"]').click();
       await untilTrue(() => (ask = topDialog()) !== dlg);
+      why.ask = ask?.querySelector("input")?.value;
       ask.querySelector("input").value = "Main";
+      const t0 = Date.now();
       clickIn(ask, "OK");
       await untilTrue(() => (said = topDialog()) !== dlg && said !== ask && /already a draft/.test(said.textContent));
+      why.ms = Date.now() - t0;
+      why.said = (said?.textContent || "").slice(0, 120);
       r.nameTaken = !!said && /already a draft called/.test(said.textContent);
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
@@ -3340,7 +3345,7 @@ export async function runSelfTest(app) {
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
       await historySwitch(false);
     }
-    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+    return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, why });
   });
 
   await check("History: after a Restore, Undo Restore stays in the status bar once the panel is closed and brings the document back; with History off the panel still looks back and restores, but drafts wait for it to be on; the size notice shows in the status bar with its Settings button", async () => {
@@ -3393,6 +3398,202 @@ export async function runSelfTest(app) {
     } finally {
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
       if (app.el.historyNotices) app.el.historyNotices.replaceChildren();
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("History ▸ Combine…: another draft's changes come into the open one, tracked under the draft's name, from the checkpoint both came from; Undo Combine in the panel and then the status bar brings it back; File ▸ Combine with a Copy… does the same for a Save As copy; refused while History is off", async () => {
+    const r = {};
+    await ensureSaved("history-combine-alone");
+    // (what's tracked as inserted by one name: words, or whole paragraphs, marked on the paragraph)
+    const tracked = (author) => { const out = []; v.state.doc.descendants((n) => { if (n.marks.some((m) => m.type.name === "insertion" && m.attrs.author === author)) { out.push(n.isText ? n.text : n.textContent); return false; } return true; }); return out.join(""); };
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      endText("Combine base.");
+      await app.save(false);
+      const uid = app.settings.id, origPath = app.path;
+      // (a draft "Long version" with a paragraph of its own; Main changed on its own since)
+      await call("history", "new_version", { doc: uid, name: "Combined draft" });
+      endText("Only in the long version.");
+      await app.save(false);
+      const vid = (await call("history", "list", { doc: uid })).current;
+      await app.historyLoad(await call("history", "switch_version", { doc: uid, version: "v1" }));
+      endText("Main's own edit.");
+      await app.save(false);
+      // Combine… on the long version, in the panel
+      let p = app.openHistory();
+      let dlg = await settleDialog();
+      const panel = () => dlg.querySelector(".labapp-history");
+      await untilTrue(() => panel()?.querySelector(".labapp-history-version"));
+      r.noButtonOnMain = !panel().querySelector('[data-act="combine"]');
+      const sel = panel().querySelector(".labapp-history-version");
+      sel.value = vid;
+      sel.dispatchEvent(new Event("change"));
+      await untilTrue(() => panel().querySelector('[data-act="combine"]'));
+      panel().querySelector('[data-act="combine"]').click();
+      let said = null;
+      await untilTrue(() => (said = topDialog()) !== dlg && /Combined/.test(said?.textContent || ""));
+      r.report = /Combined draft/.test(said.textContent) && /Undo Combine/.test(said.textContent);
+      clickIn(said, "OK");
+      await untilTrue(() => topDialog() === dlg);
+      r.combined = (textOf().includes("Main's own edit.") && /Only in the long version\./.test(tracked("Combined draft")) && !app.dirty) || JSON.stringify([textOf().slice(-120), tracked("Combined draft"), app.dirty]);
+      const listed = await call("history", "list", { doc: uid });
+      r.kept = listed.entries[0].kind === "combine" && /Combined with the draft “Combined draft”/.test(listed.entries[0].note || "") && listed.current === "v1";
+      r.undoInPanel = await untilTrue(() => /Undo Combine/.test(panel().querySelector('[data-act="undorestore"]')?.textContent || ""));
+      clickIn(dlg, "Close");
+      await p;
+      const undo = () => document.querySelector('#status .status-history [data-act="go"]');
+      r.undoInStatus = await untilTrue(() => /Undo Combine/.test(undo()?.textContent || ""));
+      undo()?.click();
+      r.undone = await untilTrue(() => !textOf().includes("Only in the long version.") && textOf().includes("Main's own edit.") && !app.dirty);
+      // File ▸ Combine with a Copy…: a Save As copy, changed, combined back into the original
+      r.menu = fileItems().some((x) => x.title === "Combine with a Copy…") && fileItems().some((x) => x.title === "Export with History…");
+      const copyPath = `${dir}/history-combine-copy.pwf`;
+      await call("selftest_next_save", copyPath);
+      await app.save(true);
+      r.copySaved = samePath(app.path, copyPath) && app.settings.id !== uid;
+      endText("Written in the copy.");
+      await app.save(false);
+      await app.openPath(origPath);
+      app.historyCopyPathForTest = copyPath;
+      p = app.run("combineCopy");
+      await untilTrue(() => /Combined/.test(topDialog()?.textContent || ""));
+      said = topDialog();
+      r.copyReport = /history-combine-copy/.test(said.textContent);
+      clickIn(said, "OK");
+      await p;
+      r.copyCombined = (/Written in the copy\./.test(tracked("history-combine-copy")) && textOf().includes("Main's own edit.")) || JSON.stringify([textOf().slice(-120), tracked("history-combine-copy")]);
+      r.copyUndo = /Undo Combine/.test(undo()?.textContent || "");
+      // History off: Combine with a Copy… greyed in the File menu, the line after it saying why and
+      // opening Settings ▸ History (Export with History… works either way); run anyway, it offers to turn it on first
+      r.onEnabled = fileItems().find((x) => x.title === "Combine with a Copy…")?.enabled !== false && !fileItems().some((x) => /^History Is Off/.test(x.title));
+      await historySwitch(false);
+      const offItems = fileItems();
+      r.offGreyed = offItems.find((x) => x.title === "Combine with a Copy…")?.enabled === false && offItems.find((x) => x.title === "Export with History…")?.enabled !== false
+        && !searchItems(app.menuSpec()).some((x) => x.id === "combineCopy");
+      const why = offItems.find((x) => x.title === "History Is Off: Settings ▸ History…");
+      r.offWhy = !!why && offItems.indexOf(why) > offItems.findIndex((x) => x.title === "Combine with a Copy…");
+      if (why) {
+        app.run(why.action);
+        r.offSettings = await untilTrue(() => !!document.querySelector("dialog[open] .history-slot"));
+        const sdlg = document.querySelector("dialog[open] .history-slot")?.closest("dialog");
+        clickIn(sdlg, "Cancel");
+        await untilTrue(() => !document.querySelector("dialog[open] .history-slot"));
+      }
+      p = app.historyCombineCopy();
+      said = await settleDialog();
+      r.offAsked = /Turn On History/.test(said?.textContent || "");
+      clickIn(said, "Cancel");
+      r.offRefused = (await p) === null && !app.historyOn();
+    } finally {
+      app.historyCopyPathForTest = null;
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "OK");
+      if (app.el.historyNotices) app.el.historyNotices.replaceChildren();
+      app.dirty = false;
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("File ▸ Export with History…: the document saved, then a copy of its file with its whole history inside; opened with History off, prose offers to turn it on and brings the history in (its named checkpoint and drafts there); opened again, nothing more", async () => {
+    const r = {};
+    await ensureSaved("history-export-alone");
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      endText("Exported text.");
+      await app.save(false);
+      const uid = app.settings.id;
+      await call("history_checkpoint", app.docId, app.payload(v.state.doc), "Sent to Sam", app.path, app.name);
+      await call("history", "new_version", { doc: uid, name: "Short version", switch: false });
+      const out = `${dir}/history-exported.pwf`;
+      app.historyExportPathForTest = out;
+      const got = await app.exportWithHistory();
+      r.exported = !!got && samePath(got.path, out) && (await call("file_stamp", out)) !== null;
+      // (as on another computer: this one forgets the document's history, History off)
+      await call("history", "forget", { doc: uid });
+      await historySwitch(false);
+      const p = app.openPath(out);
+      const dlg = await settleDialog();
+      r.offered = /carries its history/.test(dlg?.textContent || "") && /Turn On History/.test(dlg.textContent);
+      clickIn(dlg, "Turn On History");
+      await p;
+      r.on = app.historyOn() && app.settings.id === uid && textOf().includes("Exported text.");
+      const listed = await call("history", "list", { doc: uid });
+      r.cameIn = listed.entries.some((e) => e.note === "Sent to Sam") && listed.versions.some((x) => x.name === "Short version");
+      r.said = /history came in/i.test(app.statusParts?.flash?.text || "");
+      // (opened again: nothing new, nothing asked)
+      const again = await call("history_import", out);
+      r.again = again && again.status === "unchanged";
+    } finally {
+      app.historyExportPathForTest = null;
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "Not Now");
+      app.dirty = false;
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("History's GitHub backup (a stand-in for GitHub): nothing shown with no account; Settings ▸ History signs in with a code, then shows the switches for backing up; the panel's foot says when it was backed up, with Back Up Now; File ▸ Restore from Backup… only while signed in; Sign Out takes it all away again", async () => {
+    const r = {};
+    await ensureSaved("history-backup-alone");
+    app.selftestNoBrowser = true;
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      await app.save(false);
+      const uid = app.settings.id;
+      await call("selftest_github", true);
+      await app.backupFollow();
+      r.noMenu = !fileItems().some((x) => x.title === "Restore from Backup…");
+      let listed = await call("history", "list", { doc: uid });
+      r.noLine = !listed.backup.available;
+      // Settings ▸ History: Sign In to GitHub…, a code, then signed in
+      let p = app.citationSources();
+      let dlg = null;
+      await untilTrue(() => (dlg = document.querySelector("dialog[open] .backup-slot")?.closest("dialog")));
+      const slot = () => dlg && dlg.querySelector(".backup-slot");
+      await untilTrue(() => slot()?.querySelector('[data-act="signin"]'));
+      r.noSwitch = !dlg.querySelector('.history-slot [data-key="backup"]');
+      slot().querySelector('[data-act="signin"]').click();
+      r.code = await untilTrue(() => /WDJB-MJHT/.test(slot()?.textContent || "") || /Backing up to GitHub as/.test(slot()?.textContent || ""));
+      r.signedIn = await untilTrue(() => /Backing up to GitHub as selftest/.test(slot()?.textContent || ""), 8000);
+      r.switch = await untilTrue(() => !!dlg.querySelector('.history-slot [data-key="backup"]'));
+      r.menu = fileItems().some((x) => x.title === "Restore from Backup…");
+      clickIn(dlg, "Cancel");
+      await p;
+      // Backing up on, only when asked: the panel's foot and Back Up Now
+      await call("history", "set_settings", { changes: { backup: true, backup_when: "manual" } });
+      p = app.openHistory();
+      dlg = await settleDialog();
+      const panel = () => dlg.querySelector(".labapp-history");
+      await untilTrue(() => panel()?.querySelector('[data-act="backup"]'));
+      r.line = /Not backed up yet/.test(panel().querySelector(".labapp-history-backup")?.textContent || "");
+      panel().querySelector('[data-act="backup"]').click();
+      r.backedUp = await untilTrue(async () => (await call("history", "backup_state", { doc: uid })).last_ok, 15000);
+      const repos = (await call("selftest_github", true)).repos;
+      r.private = repos.length === 1 && repos[0].startsWith("selftest/prose-");
+      clickIn(dlg, "Close");
+      await p;
+      // Sign Out: nothing offered any more
+      p = app.citationSources();
+      await untilTrue(() => (dlg = document.querySelector("dialog[open] .backup-slot")?.closest("dialog")));
+      r.out = await untilTrue(() => slot()?.querySelector('[data-act="signout"]')) || (dlg ? slot()?.textContent : [...document.querySelectorAll("dialog[open]")].map((d) => d.textContent.slice(0, 80)).join(" | ") || "no dialog");
+      slot()?.querySelector('[data-act="signout"]')?.click();
+      const asking = () => [...document.querySelectorAll("dialog[open]")].find((d) => d !== dlg && /backups already there stay/.test(d.textContent));
+      r.outAsked = await untilTrue(() => !!asking());
+      clickIn(asking(), "Sign Out");
+      r.signedOut = await untilTrue(() => !!slot()?.querySelector('[data-act="signin"]')) && await untilTrue(() => !dlg.querySelector('.history-slot [data-key="backup"]'));
+      r.menuGone = !fileItems().some((x) => x.title === "Restore from Backup…");
+      clickIn(dlg, "Cancel");
+      await p;
+      listed = await call("history", "list", { doc: uid });
+      r.lineGone = !listed.backup.available;
+    } finally {
+      app.selftestNoBrowser = false;
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
+      await call("history", "set_settings", { changes: { backup: false, backup_when: "named" } }).catch(() => {});
+      await call("selftest_github", false).catch(() => {});
+      await app.backupFollow();
       await historySwitch(false);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
