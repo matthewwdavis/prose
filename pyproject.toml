@@ -32,7 +32,7 @@ version = {attr = "prose.__version__"}
 include = ["prose*"]
 
 [tool.setuptools.package-data]
-prose = ["_labapp/*.json", "_labapp/*.json.gz", "_labapp/dictionaries/*", "_labapp/builtin_journals/*.json", "_labapp/web/*", "_labapp/mac/launcher", "_labapp/mac/launcher.c", "ui/**/*", "data/*", "templates/**/*", "samples/*", "filters/*", "*.json"]
+prose = ["_labapp/*.json", "_labapp/*.json.gz", "_labapp/builtin_journals/*.json", "_labapp/dictionaries/*", "_labapp/web/*", "_labapp/mac/launcher", "_labapp/mac/launcher.c", "ui/**/*", "data/*", "templates/**/*", "samples/*", "filters/*", "*.json"]
 
 [tool.setuptools.exclude-package-data]
 prose = ["**/claude-commands.log", "**/.DS_Store", "ui/js/editor-selftest.js"]

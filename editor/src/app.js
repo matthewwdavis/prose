@@ -90,7 +90,7 @@ import { applyNotes } from "./pdfnotes.js";
 import { IS_MAC, keyLabel, SHOW_IN, FILES_APP } from "./keys.js";
 import { installTips } from "../../prose/_labapp/web/tips.js";   // (labapp's, shared with mosaic)
 import { makeZoomBox } from "../../prose/_labapp/web/zoombox.js";   // (the zoom percentage to type into: labapp's, shared with mosaic)
-import { historyPanel, historySettings, historyNotice, restoreNotice } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
+import { historyPanel, historySettings, historyAccount, historyNotice, restoreNotice } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
 import { abbrevPlugin, abbrevKey, undoAbbrev, definitions as abbrevDefinitions, expansions as abbrevExpansions, expansionMap,
   abbreviationList, undefinedAbbreviations, takeInDefinitions, definitionsIn, typedDefinitions } from "./abbrev.js";
 import { AbbrevPane, offerTyped, offerFollows, takeInTyped } from "./abbrevpane.js";
@@ -2003,47 +2003,23 @@ export class App {
   // Backup… only then
   async backupFollow() {
     let st;
-    try { st = await call("backup_account"); } catch { return; }
+    try { st = await call("history_backup", "status", {}); } catch { return; }
     if (!!st.signed_in !== !!this.backupSignedIn) { this.backupSignedIn = !!st.signed_in; this.buildMenus(); }
   }
 
-  // Settings ▸ History's GitHub backup (backup.py): signing in to GitHub with a code entered there;
-  // signed in, History's own switches for backing up show above (labapp's historySettings). With no
-  // account nothing is sent, and nothing but this line says so
+  // Settings ▸ History's GitHub backup: labapp's sign-in line (historyAccount, shared with mosaic),
+  // signing in to GitHub with a code entered there; signed in, History's own switches for backing up
+  // show above (labapp's historySettings). Until the suite's GitHub App is set up, nothing shows
   backupSettings(el, historyBox) {
-    let was = null, timer = null;
-    const paint = async () => {
-      let st;
-      try { st = await call("backup_account"); } catch { st = { configured: false }; }
-      if (!el.isConnected && was !== null) return;
-      const s = st.signin;
-      if (st.signed_in) {
-        el.innerHTML = `<p class="backup-line">Backing up to GitHub as <b>${esc(st.login || "you")}</b>: each document's history in a private backup of its own there, while backing up is on above. <button type="button" data-act="signout">Sign Out of GitHub</button></p>`;
-      } else if (s && s.state === "waiting") {
-        el.innerHTML = `<p class="backup-line">On GitHub, enter the code <b class="backup-code">${esc(s.user_code)}</b>, then come back here. <button type="button" data-act="open">Open GitHub</button> <button type="button" data-act="cancel">Cancel</button></p>`;
-      } else if (!st.configured) {
-        el.innerHTML = "";   // (not set up in this copy of prose yet: nothing shown, nothing offered)
-      } else {
-        const why = s && s.state !== "done" ? { expired: "The code ran out before it was entered.", denied: "GitHub was told not to let prose in." }[s.state] || (s.error ? `GitHub didn't sign prose in (${s.error}).` : "") : "";
-        el.innerHTML = `<p class="backup-line">Back up to GitHub: signed in, prose can keep each document's history in a private backup of its own there (nothing is sent until you turn it on).${why ? ` <span class="muted">${esc(why)}</span>` : ""} <button type="button" data-act="signin">Sign In to GitHub…</button></p>`;
-      }
-      const on = (act, fn) => { const b = el.querySelector(`[data-act=${act}]`); if (b) b.onclick = fn; };
+    const app = this;
+    const row = historyAccount(document, {
+      call: (action, p) => call("history_backup", action, p || {}), openUrl: (u) => call("open_url", u).catch(() => {}),
+      confirm: confirmBox, message,
+      changed: (st) => { historyBox.refresh(); app.backupSignedIn = !!(st && st.signed_in); app.buildMenus(); },
       // (GitHub's page opened for the code; not by the self-test, which stands in for GitHub)
-      const browse = (uri) => { if (!this.selftestNoBrowser) call("open_url", uri).catch(() => {}); };
-      on("signin", async () => { try { const got = await call("backup_sign_in"); browse(got.uri); } catch (e) { await message("Sign In to GitHub", e.message); } paint(); });
-      on("open", () => { if (s) browse(s.uri); });
-      on("cancel", async () => { await call("backup_sign_in_cancel").catch(() => {}); paint(); });
-      on("signout", async () => {
-        if (!(await confirmBox("Sign Out of GitHub", "prose stops backing up to GitHub on this computer. The backups already there stay on GitHub.", "Sign Out"))) return;
-        await call("backup_sign_out").catch(() => {}); paint();
-      });
-      clearTimeout(timer);
-      if (s && s.state === "waiting") timer = setTimeout(() => { if (el.isConnected) paint(); }, 1000);
-      if (was !== null && was !== !!st.signed_in) historyBox.refresh();   // (its switches for backing up show, or go)
-      if (was !== !!st.signed_in) { this.backupSignedIn = !!st.signed_in; if (was !== null) this.buildMenus(); }
-      was = !!st.signed_in;
-    };
-    paint();
+      get noBrowser() { return !!app.selftestNoBrowser; },
+    });
+    el.replaceChildren(row.el);
   }
 
   // A quiet notice from History in the status bar (the size notice; a restore's Undo Restore once the
