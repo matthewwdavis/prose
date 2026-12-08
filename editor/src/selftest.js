@@ -3350,7 +3350,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
-  await check("History's GitHub backup (a stand-in for GitHub): nothing shown with no account; Settings ▸ History signs in with a code, then shows the switches for backing up; the panel's foot says when it was backed up, with Back Up Now; File ▸ Restore from Backup… only while signed in; Sign Out takes it all away again", async () => {
+  await check("History's GitHub backup (a stand-in for GitHub): nothing shown while this copy isn't set up or with no account; Settings ▸ History signs in with a code, then shows the switches for backing up; the panel's foot says when it was backed up, with Back Up Now; File ▸ Restore from Backup… only while signed in; Sign Out takes it all away again", async () => {
     const r = {};
     await ensureSaved("history-backup-alone");
     app.selftestNoBrowser = true;
@@ -3358,23 +3358,31 @@ export async function runSelfTest(app) {
       if (!app.historyOn()) await historySwitch(true);
       await app.save(false);
       const uid = app.settings.id;
+      // Not set up (this copy has no GitHub App: githubapp.json empty): Settings ▸ History says nothing about GitHub
+      let p = app.citationSources();
+      let dlg = null;
+      await untilTrue(() => (dlg = document.querySelector("dialog[open] .backup-slot")?.closest("dialog")));
+      await wait(400);
+      const row = () => dlg && dlg.querySelector(".backup-slot .labapp-history-account");
+      r.notSetUp = !!row() && !row().textContent.trim() && !dlg.querySelector(".backup-slot button") && !dlg.querySelector('.history-slot [data-key="backup"]');
+      clickIn(dlg, "Cancel");
+      await p;
       await call("selftest_github", true);
       await app.backupFollow();
       r.noMenu = !fileItems().some((x) => x.title === "Restore from Backup…");
       let listed = await call("history", "list", { doc: uid });
       r.noLine = !listed.backup.available;
-      // Settings ▸ History: Sign In to GitHub…, a code, then signed in
-      let p = app.citationSources();
-      let dlg = null;
+      // Settings ▸ History: Sign In to GitHub…, a code, then signed in (labapp's sign-in line)
+      p = app.citationSources();
       await untilTrue(() => (dlg = document.querySelector("dialog[open] .backup-slot")?.closest("dialog")));
       const slot = () => dlg && dlg.querySelector(".backup-slot");
-      await untilTrue(() => slot()?.querySelector('[data-act="signin"]'));
+      r.signInOffered = await untilTrue(() => slot()?.querySelector('[data-act="signin"]')?.textContent.trim() === "Sign In to GitHub…");
       r.noSwitch = !dlg.querySelector('.history-slot [data-key="backup"]');
       slot().querySelector('[data-act="signin"]').click();
-      r.code = await untilTrue(() => /WDJB-MJHT/.test(slot()?.textContent || "") || /Backing up to GitHub as/.test(slot()?.textContent || ""));
-      r.signedIn = await untilTrue(() => /Backing up to GitHub as selftest/.test(slot()?.textContent || ""), 8000);
+      r.code = await untilTrue(() => /WDJB-MJHT/.test(slot()?.textContent || "") || /Signed in to GitHub as/.test(slot()?.textContent || ""));
+      r.signedIn = await untilTrue(() => /Signed in to GitHub as selftest/.test(slot()?.textContent || ""), 8000) || slot()?.textContent || "";
       r.switch = await untilTrue(() => !!dlg.querySelector('.history-slot [data-key="backup"]'));
-      r.menu = fileItems().some((x) => x.title === "Restore from Backup…");
+      r.menu = await untilTrue(() => fileItems().some((x) => x.title === "Restore from Backup…"));
       clickIn(dlg, "Cancel");
       await p;
       // Backing up on, only when asked: the panel's foot and Back Up Now
@@ -3399,7 +3407,7 @@ export async function runSelfTest(app) {
       r.outAsked = await untilTrue(() => !!asking());
       clickIn(asking(), "Sign Out");
       r.signedOut = await untilTrue(() => !!slot()?.querySelector('[data-act="signin"]')) && await untilTrue(() => !dlg.querySelector('.history-slot [data-key="backup"]'));
-      r.menuGone = !fileItems().some((x) => x.title === "Restore from Backup…");
+      r.menuGone = await untilTrue(() => !fileItems().some((x) => x.title === "Restore from Backup…"));
       clickIn(dlg, "Cancel");
       await p;
       listed = await call("history", "list", { doc: uid });
