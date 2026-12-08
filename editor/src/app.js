@@ -950,6 +950,7 @@ export class App {
       rename: () => this.rename(), browseVersions: () => this.browseVersions(), recover: () => this.offerRecovery(null, true),
       history: () => this.openHistory(), saveCheckpoint: () => this.saveCheckpoint(),
       combineCopy: () => this.historyCombineCopy(), exportWithHistory: () => this.exportWithHistory(), restoreBackup: () => this.restoreFromBackup(),
+      historySettings: () => this.openHistorySettings(),
       importWord: () => this.importWord(), exportPdf: () => this.exportAs("pdf"), exportWord: () => this.exportAs("docx"),
       exportLatex: () => this.exportAs("latex"), exportReferenceFile: () => this.exportReferenceFile(), undo: () => this.comments.undoLast() || d(undo), redo: () => this.comments.redoLast() || d(redo),
       bold: () => d(cmd.format.bold), italic: () => d(cmd.format.italic), underline: () => d(cmd.format.underline),
@@ -8318,9 +8319,12 @@ export class App {
         { title: "New…", action: "new", keys: "⌘N" }, { title: "Open…", action: "open", keys: "⌘O" }, { title: "Open Recent", recent: true }, "-",
         { title: "Save", action: "save", keys: "⌘S" }, { title: "Save As…", action: "saveAs", keys: "⇧⌘S" },
         { title: "Save Checkpoint…", action: "saveCheckpoint", keys: "⌥⌘S" }, { title: "Rename…", action: "rename" }, { title: "History…", action: "history", keys: "⇧⌘H" },
-        { title: "Combine with a Copy…", action: "combineCopy" }, { title: "Export with History…", action: "exportWithHistory" },
+        // (History's own: greyed while it's off, the line after them saying why and opening Settings ▸ History;
+        // Export with History… works either way)
+        { title: "Combine with a Copy…", action: "combineCopy", enabled: this.historyOn() }, { title: "Export with History…", action: "exportWithHistory" },
         // (only once prose is signed in to GitHub for backups: Settings ▸ History)
-        ...(this.backupSignedIn ? [{ title: "Restore from Backup…", action: "restoreBackup" }] : []),
+        ...(this.backupSignedIn ? [{ title: "Restore from Backup…", action: "restoreBackup", enabled: this.historyOn() }] : []),
+        ...(this.historyOn() ? [] : [{ title: "History Is Off: Settings ▸ History…", action: "historySettings" }]),
         // (the versions kept before History: only while it's off)
         ...(this.historyOn() ? [] : [{ title: "Name This Version…", action: "nameThisVersion" }, { title: "Browse Versions…", action: "browseVersions" }]), "-",
         { title: "Cover Letter…", action: "coverLetter" }, { title: "Your Details…", action: "yourDetails" },

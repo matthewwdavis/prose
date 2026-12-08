@@ -1796,7 +1796,9 @@ Track Changes on doesn't flip tabs.
     from the other side where only it changed them, and stay as yours where both did (the report says
     which). Text the other side only left out, put back, or moved between Layout versions, its words
     the same, stays as it is here. **Undo Combine** (in the panel, then the status bar) brings back
-    the document as it was. Combining needs History on.
+    the document as it was. Combining needs History on: while it's off, Combine with a Copy… (and
+    Restore from Backup…) are greyed in the File menu, and the line after them, **History Is Off:
+    Settings ▸ History…**, opens the setting.
   - **Export with History…** (File menu) saves the document, then a copy of its file with its whole
     history inside: every draft, the named checkpoints, deleted drafts still kept. It opens like any
     document. Opened on another computer, its history comes into History there (with History off,

@@ -37,6 +37,7 @@ import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from
 import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
 import { panesChecks, panesScene } from "./selftest-panes.js";   // (the panes over the glass, the combo boxes)
 import * as versionsUI from "./versions.js";
+import { searchItems } from "./commandsearch.js";
 import { shownVersion } from "./versionmarks.js";
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3280,8 +3281,22 @@ export async function runSelfTest(app) {
       await p;
       r.copyCombined = (/Written in the copy\./.test(tracked("history-combine-copy")) && textOf().includes("Main's own edit.")) || JSON.stringify([textOf().slice(-120), tracked("history-combine-copy")]);
       r.copyUndo = /Undo Combine/.test(undo()?.textContent || "");
-      // History off: Combine with a Copy… offers to turn it on first
+      // History off: Combine with a Copy… greyed in the File menu, the line after it saying why and
+      // opening Settings ▸ History (Export with History… works either way); run anyway, it offers to turn it on first
+      r.onEnabled = fileItems().find((x) => x.title === "Combine with a Copy…")?.enabled !== false && !fileItems().some((x) => /^History Is Off/.test(x.title));
       await historySwitch(false);
+      const offItems = fileItems();
+      r.offGreyed = offItems.find((x) => x.title === "Combine with a Copy…")?.enabled === false && offItems.find((x) => x.title === "Export with History…")?.enabled !== false
+        && !searchItems(app.menuSpec()).some((x) => x.id === "combineCopy");
+      const why = offItems.find((x) => x.title === "History Is Off: Settings ▸ History…");
+      r.offWhy = !!why && offItems.indexOf(why) > offItems.findIndex((x) => x.title === "Combine with a Copy…");
+      if (why) {
+        app.run(why.action);
+        r.offSettings = await untilTrue(() => !!document.querySelector("dialog[open] .history-slot"));
+        const sdlg = document.querySelector("dialog[open] .history-slot")?.closest("dialog");
+        clickIn(sdlg, "Cancel");
+        await untilTrue(() => !document.querySelector("dialog[open] .history-slot"));
+      }
       p = app.historyCombineCopy();
       said = await settleDialog();
       r.offAsked = /Turn On History/.test(said?.textContent || "");
