@@ -1,0 +1,5 @@
+{
+ "note": "History's GitHub backup (prose/backup.py): the client ID of prose's GitHub app, with Device Flow on and Contents and Administration: read and write. Empty: prose can't sign in to GitHub, and Settings ▸ History says backing up isn't set up. scope: only for an OAuth app ('repo'); a GitHub app takes none.",
+ "client_id": "",
+ "scope": ""
+}

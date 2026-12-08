@@ -16,6 +16,7 @@ import uuid
 
 from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
 from .. import latexin, latexout
+from .. import backup as doc_backup
 from .. import history as doc_history
 from .. import pictures as picture_files
 from ..citations import Citations
@@ -123,8 +124,11 @@ class Api:
         self.citations = Citations(self.prefs_get)
         # History (File ▸ History…): each document's checkpoints, kept on this computer once it's switched
         # on in Settings (prose/history.py); off, prose keeps its versions as before (versions.py)
+        # and backed up to GitHub once you sign in there and turn it on (backup.py)
+        self.backups = doc_backup.Backups(doc_backup.Account(), self.prefs_get, self.prefs_set,
+                                          doc_name=self._history_doc_name, last_ok=self._history_backed_up)
         self.history_service = doc_history.make_service(self.prefs_get, self.prefs_set, author=self._history_author,
-                                                        notify=self._history_notify)
+                                                        notify=self._history_notify, backup_target=self.backups.target)
         self._updater = None                   # updates.Updater, made when first needed
         self.restart_asked = False             # Restart Now: closing keeps the recovery copies
         self._recovered_at: dict[str, float] = {}   # (when each document's recovery copy was last kept)
@@ -543,9 +547,12 @@ class Api:
             self.close_document(ws.id)
             raise
         self._remember(os.path.abspath(path))
+        # (an Export with History: the history it carries taken in, or with History off, offered: history_import)
+        history = self._history_on_open(path)
         return {"docId": ws.id, "path": os.path.abspath(path), "name": os.path.splitext(os.path.basename(path))[0],
                 "pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "review": got["review"],
-                "references": got["references"], "settings": got["settings"], "stamp": datalinks.stamp(path)}
+                "references": got["references"], "settings": got["settings"], "stamp": datalinks.stamp(path),
+                **({"history": history} if history else {})}
 
     def import_word(self, path: str | None = None) -> dict | None:
         """A Word file as a new prose document: its text, comments, tracked changes and pictures."""
@@ -943,7 +950,11 @@ class Api:
             return {"error": f"There's already a file called “{name}{ext}” there."}
         if new != os.path.abspath(path):
             os.rename(path, new)
-        recent = [new if p == os.path.abspath(path) else p for p in self.prefs_get().get("recent", [])]
+            try:   # (its History follows it, with History on or off: HistoryService.moved)
+                self.history_service.moved(os.path.abspath(path), new)
+            except Exception as exc:   # noqa: BLE001 (the file is renamed all the same; the next save finds it)
+                self.history_service.note(f"a renamed file's history not moved ({type(exc).__name__})")
+        recent =[new if p == os.path.abspath(path) else p for p in self.prefs_get().get("recent", [])]
         self.prefs_set({"recent": recent})
         self._remember(new)
         win = self._caller_win()
@@ -1157,8 +1168,31 @@ class Api:
     # History (prose/history.py): File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History. The
     # panel and its settings are labapp's (web/history.js), shared with mosaic; its calls come here
     def history(self, action: str, payload: dict | None = None):
-        """The History panel's and Settings' calls (_labapp/historyservice.py's handle)."""
-        return self.history_service.handle(action, payload or {})
+        """The History panel's and Settings' calls (_labapp/historyservice.py's handle). Backing up
+        is offered (Settings' switches, the panel's line and Back Up Now) only once prose is signed in
+        to GitHub (backup.py): with no account, nothing about it shows."""
+        got = self.history_service.handle(action, payload or {})
+        if action == "settings" and isinstance(got, dict):
+            got["backup_available"] = bool(got.get("backup_available")) and self.backups.connected()
+        elif action in ("list", "backup_state") and isinstance(got, dict):
+            b = got.get("backup") if action == "list" else got
+            if isinstance(b, dict):
+                b["available"] = bool(b.get("available")) and self.backups.connected()
+        return got
+
+    def _history_doc_name(self, doc_uid: str) -> str | None:
+        """A document's name as its history has it (for its backup's name on GitHub)."""
+        try:
+            return (self.history_service.store.record(doc_uid) or {}).get("name")
+        except Exception:   # noqa: BLE001
+            return None
+
+    def _history_backed_up(self, doc_uid: str) -> float | None:
+        """When the document was last backed up (None: never)."""
+        try:
+            return self.history_service.backup_state(doc_uid).get("last_ok")
+        except Exception:   # noqa: BLE001
+            return None
 
     def _history_notify(self, notice: dict) -> None:
         """A notice from History (it passed the size set in Settings), from a background thread: a
@@ -1244,29 +1278,223 @@ class Api:
 
     def history_open_copy(self, doc_uid: str, cid: str, suggested: str, path: str | None = None) -> dict | None:
         """History ▸ Open as Copy…: a checkpoint saved as a document of its own (asking where), with
-        a new id and the original's history up to that checkpoint. {"path", "name", "id"}, or None
-        when cancelled."""
+        a new id and the original's history up to that checkpoint. {"path", "name", "id", "whole"
+        (a copy kept when sending, kept with the Layout version sent: nothing left out of it)}, or
+        None when cancelled."""
         path = path or self._dialog_save(doc_stem(suggested or "Copy") + DOC_EXT, SAVE_TYPES)
         if not path:
             return None
         path = os.path.abspath(with_doc_ext(path))
         name = os.path.splitext(os.path.basename(path))[0]
         hist = self.history_service
-        tmp = Workspace()
-        try:
-            got = doc_history.parts(hist, doc_uid, cid, tmp.assets)
-            new = doc_history.new_id()
-            settings = {**(got.get("settings") or {}), "id": new}
-            docfile.save(path, pandoc_io.json_to_md(got["pandoc"]), got.get("review") or {"comments": {}},
-                         got.get("references") or [], settings, tmp.assets, got["assets"], got["pandoc"])
-        finally:
-            tmp.close()
+        new = doc_history.new_id()
+        kept = self._write_checkpoint(doc_uid, cid, path, new)
         try:
             hist.store.fork(doc_uid, new, at=cid, path=path, name=name)
         except doc_history.HistoryError as exc:   # (the copy is saved all the same; its history starts with it)
             hist.note(f"a copy's history not carried ({type(exc).__name__})")
         self._remember(path)
-        return {"path": path, "name": name, "id": new}
+        # (whole: kept with the Layout version sent, so nothing left out is missing from it)
+        return {"path": path, "name": name, "id": new, "whole": "sentVersion" in kept}
+
+    def _write_checkpoint(self, doc_uid: str, cid: str, path: str, file_id: str) -> dict:
+        """A checkpoint written out as a document file, with that id in it; its settings."""
+        tmp = Workspace()
+        try:
+            got = doc_history.parts(self.history_service, doc_uid, cid, tmp.assets)
+            settings = {**(got.get("settings") or {}), "id": file_id}
+            docfile.save(path, pandoc_io.json_to_md(got["pandoc"]), got.get("review") or {"comments": {}},
+                         got.get("references") or [], settings, tmp.assets, got["assets"], got["pandoc"])
+        finally:
+            tmp.close()
+        return settings
+
+    # Combine (phase 5): another draft of the document (File ▸ History… ▸ Combine…), or a copy of it
+    # made with Save As, Open as Copy or in the Finder (File ▸ Combine with a Copy…), into the draft
+    # that's open, three ways from the checkpoint both came from (editor/src/combine.js)
+    def history_combine(self, doc_id: str, doc_uid: str, theirs: str | None = None, other: str | None = None,
+                        version: str | None = None) -> dict:
+        """What the editor combines: {"base", "theirs"}, each a checkpoint's {"pandoc", "review",
+        "references", "settings", "entry"} (base None when the two share no checkpoint), their figures
+        put into the open document's working copy; "mine": the open draft's newest checkpoint's entry;
+        "name": the other draft's or the copy's name, its changes are tracked under. theirs: a
+        checkpoint (of `other`, the copy's document id, when given); version: the other draft (its
+        newest when theirs isn't given). History must be on."""
+        hist = self.history_service
+        if not hist.enabled():
+            raise doc_history.HistoryError("History is off, so a combine can't be kept. Turn it on in Settings ▸ History.")
+        sides = hist.combine_base(doc_uid, theirs=theirs, other=other, version=version)
+        ws = self.workspace(doc_id)
+        out = {"mine": sides["mine"]}
+        for k in ("base", "theirs"):
+            e = sides[k]
+            if e is None:
+                out[k] = None
+                continue
+            got = doc_history.parts(hist, e["doc"], e["id"], ws.assets)
+            out[k] = {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}},
+                      "references": got.get("references") or [], "settings": got.get("settings") or {}, "entry": e}
+        rec = hist.store.record(doc_uid) or {}
+        if other and other != doc_uid:
+            out["name"] = (hist.store.record(other) or {}).get("name") or "Copy"
+        else:
+            v = version or (sides["theirs"] or {}).get("version")
+            out["name"] = ((rec.get("versions") or {}).get(v) or {}).get("name") or "Draft"
+        return out
+
+    def history_combined(self, doc_id: str, payload: dict, theirs: str, other: str | None = None,
+                         path: str | None = None, name: str = "") -> dict:
+        """The combined document (as the editor has it now) kept as a "combine" checkpoint on the open
+        draft, joined to both sides, so Undo Combine brings back the document as it was before (kept
+        first: history_keep_unsaved). Its entry; the editor saves after it."""
+        uid, files = self._history_files(doc_id, payload)
+        if not uid:
+            raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        return self.history_service.combined(uid, files, theirs, other=other or None, words=payload.get("words"),
+                                             name=name or None, path=path)
+
+    def history_combine_copy(self, doc_uid: str | None, path: str | None = None) -> dict | None:
+        """File ▸ Combine with a Copy…: the copy chosen (a document file asked for): {"other" (its id),
+        "theirs" (its newest checkpoint), "name", "path"}; None when cancelled. HistoryError, in words to
+        show, when it isn't a copy of this document History knows."""
+        hist = self.history_service
+        if not hist.enabled():
+            raise doc_history.HistoryError("History is off, so a combine can't be kept. Turn it on in Settings ▸ History.")
+        if not doc_uid:
+            raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        path = path or self._dialog_open(OPEN_TYPES, "Combine with a Copy")
+        if not path:
+            return None
+        path = os.path.abspath(path)
+        shown = os.path.basename(path)
+        other = docfile.read_id(path)
+        if other == doc_uid:
+            raise doc_history.HistoryError(f"“{shown}” is this document, or a copy of it made outside prose and never saved "
+                                           "(it has the same history until it's saved). Open it and save it first, then combine.")
+        rec = hist.store.record(other) if other and hist.exists() else None
+        if not rec:
+            raise doc_history.HistoryError(f"prose keeps no history of “{shown}”, so it can't tell what changed in it. "
+                                           "Review ▸ Combine… compares it with a checkpoint you choose instead.")
+        sides = hist.combine_base(doc_uid, other=other)
+        if sides["base"] is None:
+            raise doc_history.HistoryError(f"“{shown}” and this document share no checkpoint: it wasn't copied from this one. "
+                                           "Review ▸ Combine… compares it with a checkpoint you choose instead.")
+        return {"other": other, "theirs": sides["theirs"]["id"], "name": rec.get("name") or os.path.splitext(shown)[0], "path": path}
+
+    # Export with History (phase 6): the document's file with its whole history inside; opening one
+    # takes the history in (open_document)
+    def history_export(self, doc_uid: str, path: str, suggested: str = "", dest: str | None = None) -> dict | None:
+        """File ▸ Export with History…: (the editor saved the document first) a copy of its file at a
+        place asked for, its whole history inside (all drafts and names). {"path", "name", "bytes"},
+        None when cancelled; HistoryError ("This document has no history yet.")."""
+        hist = self.history_service
+        if not doc_uid or not path or not os.path.isfile(path):
+            raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        if not hist.exists() or hist.store.record(doc_uid) is None:
+            raise doc_history.HistoryError("This document has no history yet.")
+        dest = dest or self._dialog_save(doc_stem(f"{suggested or 'Document'} with history") + DOC_EXT, SAVE_TYPES)
+        if not dest:
+            return None
+        dest = os.path.abspath(with_doc_ext(dest))
+        if os.path.exists(dest) and os.path.samefile(dest, path):
+            raise doc_history.HistoryError("Choose another name: that's the document itself.")
+        got = hist.export_history(doc_uid, os.path.abspath(path), dest)
+        return {"path": dest, "name": os.path.splitext(os.path.basename(dest))[0], "bytes": got.get("bytes")}
+
+    def history_import(self, path: str) -> dict | None:
+        """The history a document file carries (an Export with History), taken in: None when it carries
+        none; {"status": "off"} with History off (nothing written); else the store's answer ({"doc",
+        "status", "added", "moved", "reload"}), with "drafts": the names of drafts that came in, and
+        "latest": the newest checkpoint of the open draft, to put in the editor when "reload"."""
+        hist = self.history_service
+        got = hist.import_history(os.path.abspath(path))
+        if not got or got.get("status") == "off":
+            return got
+        try:
+            names = (hist.store.record(got["doc"]) or {}).get("versions") or {}
+            added = [v for v in got.get("added") or [] if not (got.get("status") == "new" and v == doc_history.MAIN)]
+            got["drafts"] = [(names.get(v) or {}).get("name") or "Draft" for v in added]
+            if got.get("reload"):
+                got["latest"] = (hist.store.latest(got["doc"]) or {}).get("id")
+        except Exception:   # noqa: BLE001 (taken in: only the words about it are missing)
+            pass
+        return got
+
+    def _history_on_open(self, path: str) -> dict | None:
+        """open_document: the history the file carries taken in (history_import), or what went wrong."""
+        try:
+            return self.history_import(path)
+        except Exception as exc:   # noqa: BLE001 (the document opens all the same)
+            self.history_service.note(f"a file's history not taken in ({type(exc).__name__})")
+            return {"status": "error", "error": str(exc) or type(exc).__name__}
+
+    # GitHub backup (phase 6, backup.py): signing in (Settings ▸ History), and File ▸ Restore from Backup…
+    def backup_account(self) -> dict:
+        return self.backups.account.status()
+
+    def backup_sign_in(self) -> dict:
+        try:
+            return self.backups.account.signin_start()
+        except doc_backup.BackupError as exc:
+            raise RuntimeError(str(exc)) from None
+
+    def backup_sign_in_cancel(self) -> dict:
+        self.backups.account.signin_cancel()
+        return self.backups.account.status()
+
+    def backup_sign_out(self) -> dict:
+        self.backups.account.signout()
+        return self.backups.account.status()
+
+    def backup_list(self) -> list:
+        """Restore from Backup…: the backups prose made on the GitHub account signed in, newest first."""
+        if not self.backups.connected():
+            raise RuntimeError("Sign in to GitHub first, in Settings ▸ History.")
+        try:
+            return self.backups.list()
+        except doc_backup.BackupError as exc:
+            raise RuntimeError(str(exc)) from None
+
+    def backup_restore(self, owner: str, name: str, repo_id=None, dest: str | None = None) -> dict | None:
+        """A document's backup brought in from GitHub (History must be on): its history joined with what's
+        here (HistoryService.restore_backup). The document's file: where it's kept already, else written
+        where you choose (asked; None when cancelled), keeping its id. {"path", "doc", "status", "drafts",
+        "reload", "latest", "existing"}."""
+        hist = self.history_service
+        if not hist.enabled():
+            raise doc_history.HistoryError("History is off. Turn it on in Settings ▸ History to bring a backup in.")
+        token = self.backups.account.token()
+        if not token:
+            raise doc_history.HistoryError("Sign in to GitHub first, in Settings ▸ History.")
+        entry = {"owner": owner, "name": name}
+        try:
+            got = hist.restore_backup(self.backups.url(entry), token)
+        except doc_backup.BackupError as exc:
+            raise doc_history.HistoryError(str(exc)) from None
+        doc = got["doc"]
+        self.backups.remember(doc, {"owner": {"login": owner}, "name": name, **({"id": repo_id} if repo_id is not None else {})})
+        rec = hist.store.record(doc) or {}
+        latest = (hist.store.latest(doc) or {}).get("id")
+        names = rec.get("versions") or {}
+        out = {"doc": doc, "status": got.get("status"), "reload": bool(got.get("reload")), "latest": latest,
+               "drafts": [(names.get(v) or {}).get("name") or "Draft" for v in got.get("added") or [] if got.get("status") != "new"]}
+        old = rec.get("path") or (self.backups.mapping().get(doc) or {}).get("path")   # (written by an earlier restore, not saved since)
+        if old and os.path.isfile(old) and docfile.read_id(old) == doc:
+            return {**out, "path": old, "existing": True}
+        dest = dest or self._dialog_save(doc_stem(rec.get("name") or name) + DOC_EXT, SAVE_TYPES)
+        if not dest:
+            return {**out, "path": None, "existing": False}
+        dest = os.path.abspath(with_doc_ext(dest))
+        self._write_checkpoint(doc, latest, dest, doc)
+        try:
+            if old:
+                hist.moved(old, dest)
+        except Exception:   # noqa: BLE001 (its first save finds it)
+            pass
+        self.backups.remember(doc, {"owner": {"login": owner}, "name": name, "path": dest,
+                                    **({"id": repo_id} if repo_id is not None else {})})
+        self._remember(dest)
+        return {**out, "path": dest, "existing": False, "reload": False}
 
     def history_offer(self) -> dict:
         """The one-time offer to switch History on, for someone whose prose kept versions before it
@@ -2725,6 +2953,31 @@ docfile.save(doc, out)
         session = "selftest-" + uuid.uuid4().hex[:8]
         shutil.copytree(src, recovery.folder(session), ignore=shutil.ignore_patterns("owner.lock"))
         return session
+
+    def selftest_github(self, on: bool = True) -> dict:
+        """The self-test's GitHub for History's backups: labapp's stand-in (fakegithub.py) in this
+        process, in the self-test's own folder, its sign-in kept in a file there; off: stopped, signed
+        out, and GitHub itself again. Only inside the self-test (PROSE_SMOKE)."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise RuntimeError("only for the self-test")
+        gh = getattr(self, "_selftest_gh", None)
+        if not on:
+            self.backups.account.signout()
+            if gh is not None:
+                gh.stop()
+                self._selftest_gh = None
+            for k in ("PROSE_GITHUB_API", "PROSE_GITHUB_WEB", "PROSE_BACKUP_CLIENT_ID", "PROSE_KEYSTORE"):
+                os.environ.pop(k, None)
+            return {"on": False}
+        if gh is None:
+            from .._labapp.fakegithub import FakeGitHubSync
+            folder = os.path.join(self.selftest_dir(), "github")
+            shutil.rmtree(folder, ignore_errors=True)
+            gh = FakeGitHubSync(folder, client_id="Iv1.selftest", signin_login="selftest").start()
+            self._selftest_gh = gh
+            os.environ.update(PROSE_GITHUB_API=gh.api, PROSE_GITHUB_WEB=gh.web, PROSE_BACKUP_CLIENT_ID="Iv1.selftest", PROSE_KEYSTORE="file")
+            self.backups.account.signout()   # (started signed out; asked again, it only says what's there)
+        return {"on": True, "repos": [f"{o}/{n}" for o, n in gh.repos()]}
 
     def selftest_next_save(self, answer: str) -> bool:
         """The next save box stood in for: it answers `answer` (a folder: the name it offered, in

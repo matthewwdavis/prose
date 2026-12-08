@@ -95,7 +95,7 @@ export async function panesChecks({ check, app }) {
     return (!r.why && Object.values(r).every(Boolean)) || JSON.stringify(r);
   });
 
-  await check("Over the glass a pane's heading (Check for Submission, the Thesaurus, References, Grammar, To-do List, Abbreviations) is all but solid and blurs what scrolls under it, so nothing shows through; History's day headings are solid; with Glass Off the headings are as they were", async () => {
+  await check("Over the glass a pane's heading (Check for Submission, the Thesaurus, References, Grammar, To-do List, Abbreviations) is all but solid and blurs what scrolls under it, so nothing shows through, as are History's day headings; with Glass Off the headings are as they were", async () => {
     const r = {};
     const heads = ["#check .ck-head", "#thesaurus .th-head", "#refpane header", "#grammar header", "#todopane .td-head", "#abbrevpane .ab-head"];
     // (the heads there are: References and Grammar write theirs when first opened)
@@ -106,23 +106,31 @@ export async function panesChecks({ check, app }) {
       r.on = on.length >= 4 && on.every((h) => h && h.a >= 0.95 && h.blur && h.sticky === "sticky");
       // (the pane itself is see-through: the heading isn't)
       r.pane = alpha(getComputedStyle(document.getElementById("check")).backgroundColor) < 0.9;
-      // (History's day headings, in its dialog: solid)
-      const dlg = document.createElement("dialog");
-      dlg.className = "prose-dialog";
-      dlg.innerHTML = '<div class="history-dialog"><div class="labapp-history-list"><div class="labapp-history-day">Today</div></div></div>';
-      document.body.append(dlg);
-      r.history = alpha(getComputedStyle(dlg.querySelector(".labapp-history-day")).backgroundColor) === 1;
-      dlg.remove();
+      // (History's day headings, in its dialog, as history.js writes them (a labapp-pane-sticky): all
+      // but solid and blurring with glass on, solid with Glass Off)
+      const day = () => {
+        const dlg = document.createElement("dialog");
+        dlg.className = "prose-dialog";
+        dlg.innerHTML = '<div class="history-dialog"><div class="labapp-history-list"><div class="labapp-history-day labapp-pane-sticky">Today</div></div></div>';
+        document.body.append(dlg);
+        const cs = getComputedStyle(dlg.querySelector(".labapp-history-day"));
+        const out = { a: alpha(cs.backgroundColor), blur: /blur/.test(cs.webkitBackdropFilter || cs.backdropFilter || "") };
+        dlg.remove();
+        return out;
+      };
+      const dayOn = day();
+      r.history = dayOn.a >= 0.95 && dayOn.blur;
       await app.setTheme({ theme: "dark", glass: "clear" });
       r.dark = read().every((h) => h && h.a >= 0.95 && h.blur);
       await app.setTheme({ theme: "light", glass: "off" });
-      const off = read();
+      const off = read(), dayOff = day();
       r.off = off.every((h) => h && h.a === 1 && !h.blur);
-      if (!(r.on && r.dark && r.off)) r.why = { on, off };
+      r.historyOff = dayOff.a === 1 && !dayOff.blur;
+      if (!(r.on && r.dark && r.off && r.history && r.historyOff)) r.why = { on, off, dayOn, dayOff };
     } finally {
       await app.setTheme({ theme: themeWas || "light", glass: glassWas || "standard" });
     }
-    return (r.on && r.pane && r.history && r.dark && r.off) || JSON.stringify(r);
+    return (r.on && r.pane && r.history && r.historyOff && r.dark && r.off) || JSON.stringify(r);
   });
 
   await check("Pages Beside over the glass: the divider sits in the middle of the gap between the text and the pages, and dragged it stays under the pointer (the pages' edge half a gap from it), as it does with Glass Off beside them; at 150% too", async () => {
