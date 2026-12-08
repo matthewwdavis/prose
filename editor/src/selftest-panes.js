@@ -22,12 +22,15 @@ function sample(app) {
     h("Results"), h("Branching", 2), p(words.repeat(4)), h("Leaves", 2), p(words.repeat(3)), h("Discussion"), p(words.repeat(4))]));
 }
 
-// The scenes (PROSE_SNAPSHOT_ONLY=panes-light-standard,...): panes-<light|dark>-<off|subtle|standard|clear>[-print][-zoom][-hidden][-combo]
+// The scenes (PROSE_SNAPSHOT_ONLY=panes-light-standard,...): panes-<light|dark>-<off|subtle|standard|clear>[-print][-zoom][-hidden][-combo][-css]
 //   (Pages Beside, Navigation on, the Check pane open; -print: Print Layout; -zoom: the text at 150%;
-//   -hidden: the typeset pages hidden; -combo: My Journal's form with its Font box's ▾ list open)
+//   -hidden: the typeset pages hidden; -combo: My Journal's form with its Font box's ▾ list open;
+//   -css: the imitated glass of Windows and Linux in place of the Mac's)
 export async function panesScene(app, which) {
   const [, theme, glass, ...more] = which.split("-");
   await app.setTheme({ theme, glass, pageWhite: false, accent: "blue" });
+  // (-css: the imitated glass of Windows and Linux, forced on here for a picture of it on a Mac)
+  if (more.includes("css")) document.documentElement.dataset.glassMaterial = "css";
   sample(app);
   await app.setView({ layout: more.includes("print") ? "print" : "beside", pagesFraction: 0.4, pagesHidden: more.includes("hidden"), navigation: true, comments: false });
   app.checkPane.open();
@@ -95,7 +98,7 @@ export async function panesChecks({ check, app }) {
     return (!r.why && Object.values(r).every(Boolean)) || JSON.stringify(r);
   });
 
-  await check("Over the glass a pane's heading (Check for Submission, the Thesaurus, References, Grammar, To-do List, Abbreviations) is all but solid and blurs what scrolls under it, so nothing shows through; History's day headings are solid; with Glass Off the headings are as they were", async () => {
+  await check("Over the glass a pane's heading (Check for Submission, the Thesaurus, References, Grammar, To-do List, Abbreviations) is all but solid and blurs what scrolls under it, so nothing shows through, as are History's day headings; with Glass Off the headings are as they were", async () => {
     const r = {};
     const heads = ["#check .ck-head", "#thesaurus .th-head", "#refpane header", "#grammar header", "#todopane .td-head", "#abbrevpane .ab-head"];
     // (the heads there are: References and Grammar write theirs when first opened)
@@ -106,23 +109,66 @@ export async function panesChecks({ check, app }) {
       r.on = on.length >= 4 && on.every((h) => h && h.a >= 0.95 && h.blur && h.sticky === "sticky");
       // (the pane itself is see-through: the heading isn't)
       r.pane = alpha(getComputedStyle(document.getElementById("check")).backgroundColor) < 0.9;
-      // (History's day headings, in its dialog: solid)
-      const dlg = document.createElement("dialog");
-      dlg.className = "prose-dialog";
-      dlg.innerHTML = '<div class="history-dialog"><div class="labapp-history-list"><div class="labapp-history-day">Today</div></div></div>';
-      document.body.append(dlg);
-      r.history = alpha(getComputedStyle(dlg.querySelector(".labapp-history-day")).backgroundColor) === 1;
-      dlg.remove();
+      // (History's day headings, in its dialog, as history.js writes them (a labapp-pane-sticky): all
+      // but solid and blurring with glass on, solid with Glass Off)
+      const day = () => {
+        const dlg = document.createElement("dialog");
+        dlg.className = "prose-dialog";
+        dlg.innerHTML = '<div class="history-dialog"><div class="labapp-history-list"><div class="labapp-history-day labapp-pane-sticky">Today</div></div></div>';
+        document.body.append(dlg);
+        const cs = getComputedStyle(dlg.querySelector(".labapp-history-day"));
+        const out = { a: alpha(cs.backgroundColor), blur: /blur/.test(cs.webkitBackdropFilter || cs.backdropFilter || "") };
+        dlg.remove();
+        return out;
+      };
+      const dayOn = day();
+      r.history = dayOn.a >= 0.95 && dayOn.blur;
       await app.setTheme({ theme: "dark", glass: "clear" });
       r.dark = read().every((h) => h && h.a >= 0.95 && h.blur);
       await app.setTheme({ theme: "light", glass: "off" });
-      const off = read();
+      const off = read(), dayOff = day();
       r.off = off.every((h) => h && h.a === 1 && !h.blur);
-      if (!(r.on && r.dark && r.off)) r.why = { on, off };
+      r.historyOff = dayOff.a === 1 && !dayOff.blur;
+      if (!(r.on && r.dark && r.off && r.history && r.historyOff)) r.why = { on, off, dayOn, dayOff };
     } finally {
       await app.setTheme({ theme: themeWas || "light", glass: glassWas || "standard" });
     }
-    return (r.on && r.pane && r.history && r.dark && r.off) || JSON.stringify(r);
+    return (r.on && r.pane && r.history && r.historyOff && r.dark && r.off) || JSON.stringify(r);
+  });
+
+  await check("Under the imitated glass (Windows and Linux) the ribbon and the panes have both their frosted sheen and labapp's shared shadow; the menu bar and status bar keep the sheen; the Mac's glass and Glass Off as they were", async () => {
+    const r = {}, root = document.documentElement, viewWas = viewNow();
+    const materialWas = root.dataset.glassMaterial;
+    const sheen = /rgba\(255, 255, 255, 0\.28\) 0px 1px 0px 0px inset/;
+    const shadow = /rgba\(0, 0, 0/;
+    const shadows = () => Object.fromEntries([["ribbon", ribbon], ["nav", nav], ["check", document.getElementById("check")], ["status", status],
+      ["menubar", document.getElementById("menubar")]].map(([k, el]) => [k, el ? getComputedStyle(el).boxShadow : null]));
+    try {
+      sample(app);
+      await app.setView({ layout: "print", navigation: true, comments: false });
+      app.checkPane.open();
+      await app.setTheme({ theme: "light", glass: "standard" });
+      await wait(300);
+      const mac = (root.dataset.glassMaterial = "glass", shadows());
+      root.dataset.glassMaterial = "css";
+      const css = shadows();
+      r.ribbon = sheen.test(css.ribbon) && shadow.test(css.ribbon);
+      r.panes = ["nav", "check"].every((k) => sheen.test(css[k]) && shadow.test(css[k]));
+      r.bars = sheen.test(css.status) && (css.menubar === null || sheen.test(css.menubar));
+      // (the Mac's glass: the shared shadow alone, no sheen)
+      r.mac = ["ribbon", "nav", "check"].every((k) => shadow.test(mac[k]) && !sheen.test(mac[k]));
+      await app.setTheme({ theme: "light", glass: "off" });
+      root.dataset.glassMaterial = "css";
+      const off = shadows();
+      r.off = ["ribbon", "nav", "check"].every((k) => off[k] === "none");
+      if (!Object.values(r).every(Boolean)) r.why = { css, mac, off };
+    } finally {
+      if (materialWas === undefined) delete root.dataset.glassMaterial; else root.dataset.glassMaterial = materialWas;
+      app.checkPane.close();
+      await app.setTheme({ theme: themeWas || "light", glass: glassWas || "standard" });
+      await app.setView(viewWas);
+    }
+    return (!r.why && Object.values(r).every(Boolean)) || JSON.stringify(r);
   });
 
   await check("Pages Beside over the glass: the divider sits in the middle of the gap between the text and the pages, and dragged it stays under the pointer (the pages' edge half a gap from it), as it does with Glass Off beside them; at 150% too", async () => {
