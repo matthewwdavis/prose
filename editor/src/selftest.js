@@ -3314,7 +3314,10 @@ export async function runSelfTest(app) {
 
   await check("File ▸ Export with History…: the document saved, then a copy of its file with its whole history inside; opened with History off, prose offers to turn it on and brings the history in (its named checkpoint and drafts there); opened again, nothing more", async () => {
     const r = {};
-    await ensureSaved("history-export-alone");
+    // (a document of its own: not one the checks before left open, whose last save may still be landing)
+    await app.newDocument(true);
+    app.path = `${dir}/history-export-source.pwf`;
+    app.name = "history-export-source";
     try {
       if (!app.historyOn()) await historySwitch(true);
       endText("Exported text.");
