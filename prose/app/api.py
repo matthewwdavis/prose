@@ -570,13 +570,20 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
     def _word_into(self, path: str, ws) -> dict:
         """A Word file converted into this workspace: the document as import_word gives it."""
         media = os.path.join(ws.dir, "media")
+        # (the reference list archive or prose wrote out of a copy: prose makes the list; wordimport.py)
+        src = path
+        unlisted = os.path.join(ws.dir, "import-carrier.docx")
+        if wordimport.strip_carrier_bibliography(path, unlisted):
+            src = unlisted
         # (highlights, font colours and capitals marked for pandoc in a copy: wordimport.py)
         marked = os.path.join(ws.dir, "import-marked.docx")
-        looks = wordimport.mark_looks(path, marked)
-        pd = pandoc_io.docx_to_json(marked if looks else path, media)
+        looks = wordimport.mark_looks(src, marked)
+        pd = pandoc_io.docx_to_json(marked if looks else src, media)
         if looks:
             wordimport.looks_from_marks(pd)
             os.remove(marked)
+        if src != path:
+            os.remove(src)
         # Pictures become the document's figures, at the size Word showed them
         images: list = []
         exporting._images(pd, images)
@@ -600,8 +607,20 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         refs, report = [], None
         if paperpile.find(pd):
             pd, refs, report = self._link_paperpile(pd, {})
+        # Citations linked to their papers (archive's Word add-in, prose's own Word files: the citation
+        # carrier): citations again, of the libraries' papers or as the file describes them
+        carried = None
+        if wordimport.has_carrier_links(pd):
+            from .._labapp.references import carrier
+            try:
+                data = carrier.read_docx(path).get("data")
+            except Exception:   # noqa: BLE001 (an unreadable part: the links alone)
+                data = None
+            more, carried = wordimport.carrier_citations(pd, data, self.citations.library())
+            have = {r.get("id") for r in refs}
+            refs = refs + [r for r in more if r.get("id") not in have]
         return {"docId": ws.id, "path": None, "name": os.path.splitext(os.path.basename(path))[0], "pandoc": pd,
-                "review": {"comments": threads}, "references": refs, "paperpile": report,
+                "review": {"comments": threads}, "references": refs, "paperpile": report, "carrier": carried,
                 "tidied": {"emptyHeadings": dropped, "replies": sum(len(t["thread"]) - 1 for t in threads.values())},
                 "settings": {"journal": self.prefs_get().get("last_journal") or journals.DEFAULT}}
 

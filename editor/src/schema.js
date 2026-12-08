@@ -280,12 +280,15 @@ const nodes = {
     parseDOM: [{ tag: "span.math-inline", getAttrs: (dom) => ({ tex: dom.dataset.tex || "" }) }],
     toDOM: (node) => ["span", { class: "math-inline", "data-tex": node.attrs.tex }],
   },
-  // A citation of one or more references (citation keys in the document's reference list)
+  // A citation of one or more references (citation keys in the document's reference list).
+  // suffixes: words after a paper, by its key (", p. 4": a quotation dragged from archive with its
+  // page, or a Word file's citation with its page), pandoc's citation suffix
   citation: {
     group: "inline", inline: true, atom: true,
-    attrs: { keys: { default: [] } },
-    parseDOM: [{ tag: "span.citation", getAttrs: (dom) => ({ keys: JSON.parse(dom.dataset.keys || "[]") }) }],
-    toDOM: (node) => ["span", { class: "citation", "data-keys": JSON.stringify(node.attrs.keys) }],
+    attrs: { keys: { default: [] }, suffixes: { default: {} } },
+    parseDOM: [{ tag: "span.citation", getAttrs: (dom) => ({ keys: JSON.parse(dom.dataset.keys || "[]"), suffixes: JSON.parse(dom.dataset.suffixes || "{}") }) }],
+    toDOM: (node) => ["span", { class: "citation", "data-keys": JSON.stringify(node.attrs.keys),
+      ...(Object.keys(node.attrs.suffixes || {}).length ? { "data-suffixes": JSON.stringify(node.attrs.suffixes) } : {}) }],
   },
   // A cross-reference to a figure, table, equation, supplementary item or heading ("Fig. 2",
   // "Supplementary Table 3", "Section 2.3"), numbered as the document changes. form: "label" (Fig. 2),

@@ -12,6 +12,10 @@ Search: words match the title, authors, year, journal, abstract, notes, labels, 
 start of a word is enough: "polyp" finds polyploidy; accents don't matter); "quoted phrases";
 author:name; year:2019 or year:2019-2022; label:name; in:pdf (the PDFs' text only); key:name.
 Each result says where its words were found ("found": ["title", "notes", "pdf"…]).
+The whole search language (OR, NOT / -, brackets, title:, journal:, folder:, type:, doi:, note:,
+added:, year: ranges, has:, is:, cited:) is in query.py; list() reads it, counts_for() counts saved
+searches, check_query() says what a search has that couldn't be read. Facts only the app knows
+(is:retracted, is:published, cited:) come from Index.facts.
 
 Full text (schema 4): a PDF's text is kept by the file's SHA-256, so a PDF attached to several
 references (or to several libraries' copies) is read once. archive's text reader (archive/fulltext.py)
@@ -33,6 +37,16 @@ fills it; prose only searches it.
 
 Search looks in the PDFs' text for every word, and only there with in:pdf; rows found there carry
 "pdf_hit": {"sha", "page", "snippet"} (the first page, for the first 200 such rows).
+
+Notes (schema 5, library format 2: one file each in notes/): kept in their own tables, read again
+when their file changes; a reference's row counts the notes on it and its search text has their
+titles and bodies (and any notes an older copy left inside its file, or a format-1 library's).
+
+    notes           (id, refs, title, body, by, created, modified, deleted, stamp)
+    note_refs       (note, ref)                the references each note is on
+    notes_search    (id, title, body)          FTS5
+
+    ix.search_notes("drought", deleted=False)  notes whose title or body has the words, newest first
 """
 from __future__ import annotations
 
@@ -44,8 +58,9 @@ import threading
 import unicodedata
 
 from . import format as fmt
+from . import query
 
-SCHEMA = 4
+SCHEMA = 5
 COLUMNS = ("title", "authors", "year", "journal", "abstract", "notes", "labels", "keys", "other")
 SORTS = {"added": "added", "year": "year", "title": "title COLLATE NOCASE", "authors": "authors COLLATE NOCASE",
          "journal": "journal COLLATE NOCASE", "modified": "modified", "key": "key COLLATE NOCASE"}
@@ -134,7 +149,8 @@ class Index:
             self.db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
             row = self.db.execute("SELECT v FROM meta WHERE k = 'schema'").fetchone()
             if row is None or int(row["v"]) != SCHEMA:
-                for t in ("refs", "ref_folders", "ref_labels", "aliases", "search", "fulltext", "fulltext_keys", "fulltext_files", "ref_files"):
+                for t in ("refs", "ref_folders", "ref_labels", "aliases", "search", "fulltext", "fulltext_keys", "fulltext_files", "ref_files",
+                          "notes", "note_refs", "notes_search"):
                     self.db.execute(f"DROP TABLE IF EXISTS {t}")
                 self.db.execute("DELETE FROM meta")
             self.db.executescript("""
@@ -159,7 +175,14 @@ class Index:
                 CREATE TABLE IF NOT EXISTS ref_files (ref TEXT, sha TEXT, attachment TEXT, name TEXT, role TEXT);
                 CREATE INDEX IF NOT EXISTS ref_files_r ON ref_files(ref);
                 CREATE INDEX IF NOT EXISTS ref_files_s ON ref_files(sha);
+                CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, refs TEXT, title TEXT, body TEXT, by TEXT, created TEXT,
+                    modified TEXT, deleted TEXT, stamp TEXT);
+                CREATE TABLE IF NOT EXISTS note_refs (note TEXT, ref TEXT);
+                CREATE INDEX IF NOT EXISTS note_refs_n ON note_refs(note);
+                CREATE INDEX IF NOT EXISTS note_refs_r ON note_refs(ref);
             """)
+            self.db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS notes_search USING fts5(id UNINDEXED, title, body, "
+                            "tokenize = 'unicode61 remove_diacritics 2')")
             self.db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(id UNINDEXED, title, authors, year, journal, "
                             "abstract, notes, labels, keys, other, tokenize = 'unicode61 remove_diacritics 2')")
             self.db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS fulltext USING fts5(sha UNINDEXED, page UNINDEXED, text, "
@@ -185,12 +208,70 @@ class Index:
                     out[e.name[:-5]] = f"{st.st_mtime_ns}:{st.st_size}"
         return out
 
+    def _note_stamps(self) -> dict:
+        """{note id: "mtime_ns:size"} of every note file (notes/: format 2)."""
+        out = {}
+        root = os.path.join(self.library.path, "notes")
+        try:
+            buckets = list(os.scandir(root))
+        except OSError:
+            return out
+        for b in buckets:
+            if not b.is_dir():
+                continue
+            for e in os.scandir(b.path):
+                if e.name.endswith(".json") and fmt.ID_RE.match(e.name[:-5]) and e.name.startswith("n"):
+                    st = e.stat()
+                    out[e.name[:-5]] = f"{st.st_mtime_ns}:{st.st_size}"
+        return out
+
+    def _refresh_notes(self) -> set:
+        """The notes table brought up to date with the note files; the references whose notes
+        changed (before and after)."""
+        stamps = self._note_stamps()
+        known = {r["id"]: r["stamp"] for r in self.db.execute("SELECT id, stamp FROM notes")}
+        todo = [i for i, st in stamps.items() if known.get(i) != st]
+        gone = [i for i in known if i not in stamps]
+        touched: set = set()
+        for i in gone + todo:
+            touched.update(r[0] for r in self.db.execute("SELECT ref FROM note_refs WHERE note = ?", (i,)))
+            row = self.db.execute("SELECT rowid FROM notes WHERE id = ?", (i,)).fetchone()
+            if row is not None:
+                self.db.execute("DELETE FROM notes_search WHERE rowid = ?", (row[0],))
+            self.db.execute("DELETE FROM notes WHERE id = ?", (i,))
+            self.db.execute("DELETE FROM note_refs WHERE note = ?", (i,))
+        for i in todo:
+            note = fmt.read_json(os.path.join(self.library.path, *fmt.note_path(i).split("/")))
+            if not isinstance(note, dict):
+                continue
+            refs = [r for r in note.get("refs") or [] if isinstance(r, str)]
+            touched.update(refs)
+            cur = self.db.execute("INSERT INTO notes (id, refs, title, body, by, created, modified, deleted, stamp) "
+                                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                  (i, json.dumps(refs), str(note.get("title") or ""), str(note.get("body") or ""), str(note.get("by") or ""),
+                                   note.get("created"), note.get("modified"), note.get("deleted"), stamps[i]))
+            self.db.execute("INSERT INTO notes_search (rowid, id, title, body) VALUES (?, ?, ?, ?)",
+                            (cur.lastrowid, i, str(note.get("title") or ""), str(note.get("body") or "")))
+            self.db.executemany("INSERT INTO note_refs (note, ref) VALUES (?, ?)", [(i, r) for r in refs])
+        return touched
+
+    def _notes_of(self, ref_id: str) -> list[tuple[str, str, str]]:
+        """(id, title, body) of the notes on a reference (not deleted), from the notes table."""
+        return [(r[0], r[1] or "", r[2] or "") for r in self.db.execute(
+            "SELECT n.id, n.title, n.body FROM note_refs x JOIN notes n ON n.id = x.note WHERE x.ref = ? AND n.deleted IS NULL "
+            "ORDER BY n.created, n.id", (ref_id,))]
+
     def _label_names(self) -> dict:
         return {lb["id"]: lb.get("name", "") for lb in self.library.labels()}
 
     def refresh(self, changed_ids=None) -> dict:
         """The index brought up to date with the files: every file whose stamp changed (or only
-        these ids). {"changed", "removed"} counts."""
+        these ids). {"changed", "removed"} counts. A library this version can't read (a newer
+        archive's: Library.access() "refused") lists nothing (clear), so a program that cites from it
+        (prose) finds nothing there and can say why (format.NEWER)."""
+        if self.library.access() == "refused":
+            self.clear()
+            return {"changed": 0, "removed": 0}
         with self._lock:
             labels = self._label_names()
             labels_stamp = json.dumps(labels, sort_keys=True)
@@ -208,6 +289,15 @@ class Index:
                     (todo if os.path.exists(p) else gone).append(i)
                 stamps = None
             with self.db:
+                noted = self._refresh_notes()
+                if noted:
+                    have = set(todo) | set(gone)
+                    for i in sorted(noted - have):
+                        p = os.path.join(self.library.path, *fmt.ref_path(i).split("/"))
+                        if os.path.exists(p):
+                            todo.append(i)
+                            if stamps is not None:
+                                stamps.setdefault(i, "")
                 for i in gone:
                     self._drop(i)
                 # (the files read on several threads: opening each is most of the time, and macOS's
@@ -215,15 +305,15 @@ class Index:
                 if len(todo) > 200:
                     from concurrent.futures import ThreadPoolExecutor
                     with ThreadPoolExecutor(8) as pool:
-                        got = dict(zip(todo, pool.map(self.library.get, todo)))
+                        got = dict(zip(todo, pool.map(lambda i: self.library.get(i, notes=False), todo)))
                 else:
                     got = None
                 for i in todo:
-                    ref = got[i] if got is not None else self.library.get(i)
+                    ref = got[i] if got is not None else self.library.get(i, notes=False)
                     if ref is None:
                         self._drop(i)
                         continue
-                    if stamps is None:
+                    if stamps is None or not stamps.get(i):
                         try:
                             st = os.stat(os.path.join(self.library.path, *fmt.ref_path(i).split("/")))
                             stamp = f"{st.st_mtime_ns}:{st.st_size}"
@@ -241,10 +331,18 @@ class Index:
 
     def rebuild(self) -> dict:
         with self._lock, self.db:
-            for t in ("refs", "ref_folders", "ref_labels", "aliases", "search", "ref_files"):
+            for t in ("refs", "ref_folders", "ref_labels", "aliases", "search", "ref_files", "notes", "note_refs", "notes_search"):
                 self.db.execute(f"DELETE FROM {t}")
             self.db.execute("DELETE FROM meta WHERE k = 'labels'")
         return self.refresh()
+
+    def clear(self) -> None:
+        """Every reference and note taken out of the index (a library this version can't read: a
+        newer archive's). The PDFs' text, kept by file, stays."""
+        with self._lock, self.db:
+            for t in ("refs", "ref_folders", "ref_labels", "aliases", "search", "ref_files", "notes", "note_refs", "notes_search"):
+                self.db.execute(f"DELETE FROM {t}")
+            self.db.execute("DELETE FROM meta WHERE k = 'labels'")
 
     def _drop(self, i: str) -> None:
         # (the search table's row is the refs row's rowid: an FTS table has no index on id, and
@@ -268,12 +366,18 @@ class Index:
         pdf = any(a.get("mime") == "application/pdf" for a in ref.get("attachments") or [])
         title = fmt.plain(csl.get("title"))
         journal = fmt.plain(csl.get("container-title") or csl.get("publisher") or "")
+        # (its notes: their own files (format 2), and any inside its file (format 1, or an older copy's))
+        filed = self._notes_of(i)
+        have = {n[0] for n in filed}
+        note_texts = [f"{t} {b}".strip() for _, t, b in filed]
+        note_texts += [str(n.get("text") or n.get("body") or "") for n in ref.get("notes") or []
+                       if isinstance(n, dict) and n.get("id") not in have]
         cur = self.db.execute("INSERT INTO refs (id, key, title, authors, year, journal, type, doi, added, modified, deleted, pdf, starred, "
                         "read, folders, labels, notes, conflicts, stamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (i, ref.get("key"), title, fmt.authors_short(csl), year, journal, csl.get("type") or "",
                          str(csl.get("DOI") or ""), ref.get("added"), ref.get("modified"), ref.get("deleted"), int(pdf),
                          int(bool((ref.get("flags") or {}).get("starred"))), int(bool((ref.get("flags") or {}).get("read"))),
-                         json.dumps(ref.get("folders") or []), json.dumps(ref.get("labels") or []), len(ref.get("notes") or []),
+                         json.dumps(ref.get("folders") or []), json.dumps(ref.get("labels") or []), len(note_texts),
                          len(ref.get("conflicts") or []), stamp))
         self.db.executemany("INSERT INTO ref_folders (ref, folder) VALUES (?, ?)", [(i, f) for f in ref.get("folders") or []])
         self.db.executemany("INSERT INTO ref_labels (ref, label) VALUES (?, ?)", [(i, lb) for lb in ref.get("labels") or []])
@@ -287,9 +391,31 @@ class Index:
         self.db.execute("INSERT INTO search (rowid, id, title, authors, year, journal, abstract, notes, labels, keys, other) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (cur.lastrowid, i, title, " ".join(authors_all), str(year or ""), journal, fmt.plain(csl.get("abstract")),
-                         " ".join(str(n.get("text") or "") for n in ref.get("notes") or []),
+                         " ".join(note_texts),
                          " ".join(labels.get(x, "") for x in ref.get("labels") or []),
                          " ".join([ref.get("key") or "", *(ref.get("aliases") or [])]), other))
+
+    def search_notes(self, query: str = "", deleted: bool | None = False, limit: int | None = None) -> list[dict]:
+        """Notes (format 2) whose title or body has the search's words (every note with none),
+        newest first: [{"id", "refs", "title", "body", "by", "created", "modified", "deleted"}]."""
+        parsed = parse_query(query)
+        terms = [_fts_term(w) for w in parsed["words"]] + [f'"{" ".join(_tokens(p))}"' for p in parsed["phrases"] if _tokens(p)]
+        terms = [t for t in terms if t and t != '""']
+        where, args = [], []
+        if deleted is not None:
+            where.append("deleted IS NOT NULL" if deleted else "deleted IS NULL")
+        with self._lock:
+            if terms:
+                where.append("rowid IN (SELECT rowid FROM notes_search WHERE notes_search MATCH ?)")
+                args.append(" AND ".join(terms))
+            sql = (f"SELECT * FROM notes{' WHERE ' + ' AND '.join(where) if where else ''} ORDER BY modified DESC, id"
+                   + (f" LIMIT {int(limit)}" if limit else ""))
+            try:
+                rows = self.db.execute(sql, args).fetchall()
+            except sqlite3.OperationalError:
+                return []
+        return [{"id": r["id"], "refs": json.loads(r["refs"] or "[]"), "title": r["title"], "body": r["body"], "by": r["by"],
+                 "created": r["created"], "modified": r["modified"], "deleted": r["deleted"]} for r in rows]
 
     # Full text (archive's text reader fills it) -----------------------------------------------------
 
@@ -490,12 +616,73 @@ class Index:
                 ids = got if ids is None else ids & got
         return ids, in_pdf
 
+    # The search language (query.py): facts only the app knows (is:retracted, is:published, cited:)
+    # come from providers it sets: Index.facts["cited"] = lambda index: {ref id: count}, and "retracted" /
+    # "published" give a set of ref ids. Without one, those words match nothing.
+    facts: dict = {}
+
+    def _fill_facts(self, names: set) -> None:
+        for name in sorted(names):
+            self.db.execute(f"CREATE TEMP TABLE IF NOT EXISTS fact_{name} (id TEXT PRIMARY KEY, n INTEGER)")
+            self.db.execute(f"DELETE FROM fact_{name}")
+            fn = self.facts.get(name)
+            try:
+                got = fn(self) if fn else None
+            except Exception:   # noqa: BLE001 (a fact that can't be had matches nothing)
+                got = None
+            if isinstance(got, dict):
+                rows = [(str(k), int(v)) for k, v in got.items() if v is not None]
+            else:
+                rows = [(str(k), 1) for k in got or ()]
+            self.db.executemany(f"INSERT OR IGNORE INTO fact_{name} (id, n) VALUES (?, ?)", rows)
+
+    def _where_query(self, tree, pdf_only: bool) -> tuple[str, list] | None:
+        """The search's tree as a condition on refs (the facts it needs filled first)."""
+        need = query.needs(tree)
+        if need:
+            self._fill_facts(need)
+        has_text = self.db.execute("SELECT 1 FROM fulltext_files LIMIT 1").fetchone() is not None
+        ctx = {"labels": self.library.labels(), "folders": self.library.folders(), "pdf_only": pdf_only, "fulltext": has_text or pdf_only}
+        return query.Compiler(ctx).compile(tree)
+
+    def check_query(self, q: str) -> list[dict]:
+        """What a search has that couldn't be read, in plain words ([] when nothing)."""
+        return query.problems(q)
+
+    def count_query(self, q: str, folder: str | None = None) -> int:
+        """How many references (not in the Trash) a search finds: a saved search's count."""
+        return self.counts_for({"_": q}, folder)["_"]
+
+    def counts_for(self, queries: dict, folder: str | None = None) -> dict:
+        """{id: how many references each search finds} (saved searches in the left pane)."""
+        out = {}
+        with self._lock:
+            for k, q in queries.items():
+                tree, _p = query.parse(q)
+                pos = query.positive(tree)
+                where, args = ["deleted IS NULL"], []
+                if folder:
+                    where.append("id IN (SELECT ref FROM ref_folders WHERE folder = ?)")
+                    args.append(folder)
+                got = self._where_query(tree, pos["pdf_only"])
+                if got is not None:
+                    where.append(got[0])
+                    args += got[1]
+                try:
+                    out[k] = self.db.execute(f"SELECT COUNT(*) FROM refs WHERE {' AND '.join(where)}", args).fetchone()[0]
+                except sqlite3.OperationalError:
+                    out[k] = 0
+        return out
+
     def list(self, view: str = "all", folder: str | None = None, label: str | None = None, sort: str = "added",
              desc: bool = True, query: str = "", limit: int | None = None) -> list[dict]:
         """The rows the list shows: a view ("all", "recent", "unfiled", "starred", "trash",
-        "conflicts"), optionally one folder's or label's references, matching the search words."""
+        "conflicts"), optionally one folder's or label's references, matching the search (the search
+        language: query.py)."""
         import datetime as dt
-        parsed = parse_query(query)
+        from . import query as qmod
+        tree, _problems = qmod.parse(query)
+        parsed = qmod.positive(tree)
         where, args = ["deleted IS NOT NULL" if view == "trash" else "deleted IS NULL"], []
         if view == "recent":
             where.append("added >= ?")
@@ -512,28 +699,33 @@ class Index:
         if label:
             where.append("id IN (SELECT ref FROM ref_labels WHERE label = ?)")
             args.append(label)
-        if parsed["years"]:
-            where.append("year BETWEEN ? AND ?")
-            args += list(parsed["years"])
-        if parsed["labels"]:
-            names = {fold(n) for n in parsed["labels"]}
-            wanted = [lb["id"] for lb in self.library.labels() if fold(lb.get("name")) in names or any(fold(lb.get("name")).startswith(n) for n in names)]
-            where.append(f"id IN (SELECT ref FROM ref_labels WHERE label IN ({','.join('?' * len(wanted)) or 'NULL'}))")
-            args += wanted
         with self._lock:
-            ids, in_pdf = self._match_ids(parsed)
-            if ids is not None:
-                self.db.execute("CREATE TEMP TABLE IF NOT EXISTS hits (id TEXT PRIMARY KEY)")
-                self.db.execute("DELETE FROM hits")
-                self.db.executemany("INSERT OR IGNORE INTO hits (id) VALUES (?)", [(i,) for i in ids])
-                where.append("id IN (SELECT id FROM hits)")
+            got = self._where_query(tree, parsed["pdf_only"])
+            if got is not None:
+                where.append(got[0])
+                args += got[1]
             order = SORTS.get(sort, "added")
             sql = (f"SELECT * FROM refs WHERE {' AND '.join(where)} ORDER BY {order} {'DESC' if desc else 'ASC'}, id"
                    + (f" LIMIT {int(limit)}" if limit else ""))
-            rows = [self._summary(r) for r in self.db.execute(sql, args)]
-            if ids is not None and rows:
+            try:
+                rows = [self._summary(r) for r in self.db.execute(sql, args)]
+            except sqlite3.OperationalError:
+                rows = []
+            if tree is not None and rows and (parsed["words"] or parsed["phrases"] or parsed["authors"]):
+                in_pdf = self._in_pdf(parsed)
                 self._where_found(rows, parsed, in_pdf)
         return rows
+
+    def _in_pdf(self, parsed: dict) -> set:
+        """The references whose PDFs have the search's words (for "found" and the snippets)."""
+        expr = self._text_expr(" ".join([*parsed["words"], *(f'"{p}"' for p in parsed["phrases"])]))
+        if not expr:
+            return set()
+        try:
+            return {r[0] for r in self.db.execute("SELECT DISTINCT ref FROM ref_files WHERE sha IN "
+                                                  "(SELECT sha FROM fulltext WHERE fulltext MATCH ?)", (expr,))}
+        except sqlite3.OperationalError:
+            return set()
 
     def search(self, query: str, folder: str | None = None, label: str | None = None, limit: int = 50) -> list[dict]:
         """The references matching a search (best-first by when added), as summaries with "found"."""

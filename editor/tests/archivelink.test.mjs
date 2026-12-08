@@ -118,3 +118,16 @@ test("the References pane marks a cited preprint since published, with Replace",
   assert.match(html, /data-arch="replace"/);
   assert.doesNotMatch(html, /Update My Library/);   // (a folded preprint's details are kept, not the paper's to change)
 });
+
+test("a highlight dragged from archive: its words, its paper's key, and the page as the citation's suffix", async () => {
+  const { quoteOf, QUOTE_TYPE } = await import("../src/archivelink.js");
+  assert.equal(QUOTE_TYPE, "application/x-archive-quote");
+  const q = quoteOf(JSON.stringify({ text: " Plants grew\n taller ", key: "Okafor2019-ab", locator: "4", label: "page", ref: "r7k2m9q4x1ab", library: LIB }));
+  assert.deepEqual(q, { text: "Plants grew taller", key: "Okafor2019-ab", suffix: ", p. 4", url: `archive://ref/${LIB}/r7k2m9q4x1ab` });
+  assert.equal(quoteOf(JSON.stringify({ text: "x", key: "k", locator: "4-6" })).suffix, ", pp. 4-6");
+  assert.equal(quoteOf(JSON.stringify({ text: "x", key: "k", locator: "" })).suffix, "");
+  assert.equal(quoteOf(JSON.stringify({ text: "x", key: "k", locator: "2", label: "chapter" })).suffix, ", chap. 2");
+  assert.equal(quoteOf("not json"), null);
+  assert.equal(quoteOf(JSON.stringify({ text: "", key: "k" })), null);
+  assert.equal(quoteOf(JSON.stringify({ text: "x", key: "bad key" })), null);
+});

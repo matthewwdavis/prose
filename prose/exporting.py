@@ -1086,6 +1086,13 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
         numbered, _ = heading_numbering(settings)
         ragged = bool(settings.get("raggedRight"))
         threads = word_comment_ids(doc)
+        # (each citation linked to its papers, for archive's Word add-in and for co-authors: the carrier)
+        carried = None
+        if refs:
+            doc, carried = carrier_links(doc, references)
+            if carried:
+                # (the style by its file's name, as archive's add-in finds it: "nature", "plos_genetics")
+                carried["style"] = os.path.splitext(os.path.basename(j["csl"] or ""))[0] if j.get("csl") else ""
         pandoc_io.json_to_docx(doc, tmp, key, refs, j["csl"], cwd=ws.dir, numbering="on" if numbered else "off", ragged=ragged,
                                hyphenate=bool(settings.get("hyphenate")))
         progress.begin("Setting the journal's styles and fonts", converted, styled)
@@ -1125,6 +1132,8 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
         for n, run in enumerate(steps):
             progress.part(n / len(steps), drift_to=(n + 1) / len(steps))
             run()
+        if carried:
+            word_carrier(tmp, carried)
         if floats:
             # (last, with the pages as they'll be: the figures floating, each where Word has room for it)
             progress.begin("Placing the figures on the pages", styled, floated)
@@ -3353,3 +3362,176 @@ def _package_files(ws, variants: dict, settings: dict, references: list, folder:
         fh.write("\n".join(lines) + "\n")
     progress.check()
     return {"path": folder, "files": [name for name, _ in files] + ["Read me.txt"], "notes": notes}
+
+
+# The citation carrier in a Word file (labapp references/carrier.py, docs in archive's
+# docs/development.md): each citation's text linked to its papers, in a content control tagged
+# "archive-citation"; the reference list in one tagged "archive-bibliography"; and a custom XML part
+# with every cited paper's details. So archive's Word add-in keeps the citations up to date in Word,
+# a co-author without prose or archive still has them (as links, through Google Docs too), and the
+# file comes back into prose with its citations (wordimport.carrier_citations).
+
+_LOCATOR = re.compile(r"^\s*,?\s*(?P<term>pp?|pages?|chaps?|ch|chapters?|secs?|sections?|§|figs?|figures?|tabs?|tables?|paras?|"
+                      r"paragraphs?|ll?|lines?|nn?|notes?|vols?|volumes?|cols?|columns?)\.?\s+(?P<loc>[0-9A-Za-z][0-9A-Za-z\-–]*)(?P<rest>.*)$", re.S)
+_LABELS = {"p": "page", "pp": "page", "page": "page", "pages": "page", "chap": "chapter", "chaps": "chapter", "ch": "chapter",
+           "chapter": "chapter", "chapters": "chapter", "sec": "section", "secs": "section", "section": "section", "sections": "section",
+           "§": "section", "fig": "figure", "figs": "figure", "figure": "figure", "figures": "figure", "tab": "table", "tabs": "table",
+           "table": "table", "tables": "table", "para": "paragraph", "paras": "paragraph", "paragraph": "paragraph",
+           "paragraphs": "paragraph", "l": "line", "ll": "line", "line": "line", "lines": "line", "n": "note", "nn": "note",
+           "note": "note", "notes": "note", "vol": "volume", "vols": "volume", "volume": "volume", "volumes": "volume",
+           "col": "column", "cols": "column", "column": "column", "columns": "column"}
+
+
+def _inline_text(inlines) -> str:
+    from .paperpile import stringify
+    return stringify(inlines or []).strip()
+
+
+def carrier_item(cit: dict, csl: dict) -> dict:
+    """A pandoc citation (one paper of a Cite) as the carrier's item: its key, the paper's
+    identifiers, the locator read from the suffix (", p. 4"), prefix, suffix and form."""
+    it = {"k": cit.get("citationId") or ""}
+    arch = csl.get("_archive") if isinstance(csl.get("_archive"), dict) else {}
+    if arch.get("id"):
+        it["a"] = arch["id"]
+        if arch.get("library"):
+            it["lib"] = arch["library"]
+    for k, name in (("doi", "DOI"), ("pmid", "PMID"), ("pmcid", "PMCID"), ("arxiv", "arxiv")):
+        if csl.get(name):
+            it[k] = str(csl[name])
+    pre = _inline_text(cit.get("citationPrefix"))
+    suf = _inline_text(cit.get("citationSuffix"))
+    m = _LOCATOR.match(suf)
+    if m:
+        it["loc"] = m.group("loc")
+        label = _LABELS.get(m.group("term").lower(), "page")
+        if label != "page":
+            it["lb"] = label
+        suf = m.group("rest")
+    if pre:
+        it["pre"] = pre
+    if suf.strip():
+        it["suf"] = suf
+    mode = (cit.get("citationMode") or {}).get("t")
+    if mode == "AuthorInText":
+        it["f"] = "text"
+    elif mode == "SuppressAuthor":
+        it["f"] = "year"
+    return it
+
+
+def carrier_links(pd: dict, references: list) -> tuple[dict, dict | None]:
+    """The document with each citation of references wrapped in its carrier link, and the custom
+    XML part's data ({"v", "style", "locale", "items", "citations"}); (pd, None) when nothing is cited.
+    Cross-references (figures, tables: keys that aren't references) are left alone."""
+    from ._labapp.references import carrier
+    by_key = {r.get("id"): r for r in references or [] if isinstance(r, dict) and r.get("id")}
+    data_items: dict = {}
+    citations: dict = {}
+
+    def cite_link(x: dict):
+        cits = [c for c in x["c"][0] or [] if isinstance(c, dict)]
+        if not cits or not all(c.get("citationId") in by_key for c in cits):
+            return None
+        c = carrier.clean({"id": str(len(citations) + 1), "i": [carrier_item(c, by_key[c["citationId"]]) for c in cits]})
+        if not c:
+            return None
+        citations[c["id"]] = c
+        for c0 in cits:
+            data_items[c0["citationId"]] = by_key[c0["citationId"]]
+        return {"t": "Link", "c": [["", ["archive-citation"], []], [x], [carrier.link(c), ""]]}
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for i, x in enumerate(node):
+                if isinstance(x, dict) and x.get("t") == "Cite" and isinstance(x.get("c"), list) and len(x["c"]) == 2:
+                    got = cite_link(x)
+                    if got:
+                        node[i] = got
+                else:
+                    walk(x)
+        elif isinstance(node, dict) and node.get("t") != "Link":   # (a citation already inside a link stays as it is)
+            walk(node.get("c"))
+
+    walk(pd.get("blocks") or [])
+    if not citations:
+        return pd, None
+    return pd, carrier.part_data("", "", data_items, citations)
+
+
+def _sdt_wrap_hyperlinks(xml: str, targets: dict) -> tuple[str, int]:
+    """Each w:hyperlink to a carrier link put in its citation control, its runs without Word's
+    Hyperlink style (the citation reads as the text around it)."""
+    from ._labapp.references import carrier
+    n = 0
+    out = []
+    pos = 0
+    for m in re.finditer(r"<w:hyperlink\b([^>]*)>(.*?)</w:hyperlink>", xml, re.S):
+        rid = re.search(r'\br:id="([^"]+)"', m.group(1))
+        if not rid or not carrier.is_link(targets.get(rid.group(1), "")):
+            continue
+        n += 1
+        inner = re.sub(r'<w:rStyle w:val="Hyperlink"\s*/>', "", m.group(0))
+        inner = re.sub(r"<w:rPr>\s*</w:rPr>", "", inner)
+        out.append(xml[pos:m.start()])
+        out.append(carrier.citation_sdt(inner, 900000 + n))
+        pos = m.end()
+    out.append(xml[pos:])
+    return "".join(out), n
+
+
+def _sdt_wrap_bibliography(xml: str) -> str:
+    """The reference list's paragraphs (pandoc's Bibliography style) in the bibliography control."""
+    from ._labapp.references import carrier
+    paras = [m for m in re.finditer(r"<w:p\b(?:(?!</w:p>).)*?</w:p>", xml, re.S) if re.search(r'<w:pStyle w:val="Bibliography"\s*/>', m.group(0))]
+    if not paras:
+        return xml
+    # (consecutive paragraphs only: the first run of them)
+    first, last = paras[0], paras[0]
+    for p in paras[1:]:
+        if xml[last.end():p.start()].strip() and not re.fullmatch(r"(\s|<w:bookmark(Start|End)\b[^>]*/>)*", xml[last.end():p.start()]):
+            break
+        last = p
+    return xml[:first.start()] + carrier.bibliography_sdt(xml[first.start():last.end()], 899999) + xml[last.end():]
+
+
+def word_carrier(path: str, data: dict | None) -> int:
+    """The carrier written into a Word file pandoc made from carrier_links' document: the
+    citations' and the bibliography's controls, and the custom XML part. Returns the citations
+    put in controls."""
+    if not data:
+        return 0
+    from ._labapp.references import carrier
+    infos, items = _zip_items(path)
+    rels = items.get("word/_rels/document.xml.rels", b"").decode("utf-8")
+    targets = carrier.rels_targets(rels)
+    xml, n = _sdt_wrap_hyperlinks(items["word/document.xml"].decode("utf-8"), targets)
+    xml = _sdt_wrap_bibliography(xml)
+    items["word/document.xml"] = xml.encode("utf-8")
+    # The custom XML part, its properties, and the document's relationship to it
+    k = 1
+    while f"customXml/item{k}.xml" in items:
+        k += 1
+    items[f"customXml/item{k}.xml"] = carrier.part_xml(data).encode("utf-8")
+    items[f"customXml/itemProps{k}.xml"] = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>'
+        f'<ds:datastoreItem ds:itemID="{{{str(uuid.uuid4()).upper()}}}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml">'
+        f'<ds:schemaRefs><ds:schemaRef ds:uri="{carrier.NAMESPACE}"/></ds:schemaRefs></ds:datastoreItem>').encode("utf-8")
+    items[f"customXml/_rels/item{k}.xml.rels"] = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" Target="itemProps{k}.xml"/>'
+        '</Relationships>').encode("utf-8")
+    ids = set(re.findall(r'Id="(rId\d+)"', rels))
+    rid = next(f"rId{i}" for i in range(900, 10000) if f"rId{i}" not in ids)
+    rels = rels.replace("</Relationships>", f'<Relationship Id="{rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" '
+                                            f'Target="../customXml/item{k}.xml"/></Relationships>')
+    items["word/_rels/document.xml.rels"] = rels.encode("utf-8")
+    types = items["[Content_Types].xml"].decode("utf-8")
+    if 'Extension="xml"' not in types:
+        types = types.replace("</Types>", '<Default Extension="xml" ContentType="application/xml"/></Types>')
+    types = types.replace("</Types>", f'<Override PartName="/customXml/itemProps{k}.xml" '
+                                      'ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/></Types>')
+    items["[Content_Types].xml"] = types.encode("utf-8")
+    _zip_write(path, infos, items, ".carrier")
+    return n

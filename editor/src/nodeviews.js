@@ -491,6 +491,13 @@ class RefView {
       if (text) this.dom.innerHTML = text;
       else if (ay) this.dom.textContent = this.ctx.citeFallback ? this.ctx.citeFallback(keys) : `(${keys.join("; ")})`;
       else this.dom.textContent = citeLabel(keys, nums, typeof this.getPos === "function" ? this.getPos() : null);
+      // (words after a paper, its page: before the closing parenthesis, or after the number)
+      const suf = keys.map((k) => (this.node.attrs.suffixes || {})[k]).filter(Boolean).join(";");
+      if (suf) {
+        const last = this.dom.lastChild;
+        if (last && last.nodeType === 3 && /[)\]]\s*$/.test(last.textContent)) last.textContent = last.textContent.replace(/([)\]])\s*$/, `${suf}$1`);
+        else this.dom.append(document.createTextNode(suf));
+      }
       // (its references in full on pointing at it, a card with their DOIs to click: citepeek.js, which
       // reads its keys here. No tooltip: it came slowly, one line, and would show with the card)
       this.dom.dataset.keys = JSON.stringify(keys);

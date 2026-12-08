@@ -119,9 +119,29 @@ function buildInlines(leaves) {
   return realize(root);
 }
 
-function citationObject(id, mode = "NormalCitation") {
-  return { citationId: id, citationPrefix: [], citationSuffix: [], citationMode: { t: mode },
+function citationObject(id, mode = "NormalCitation", suffix = "") {
+  return { citationId: id, citationPrefix: [], citationSuffix: suffixInlines(suffix), citationMode: { t: mode },
     citationNoteNum: 0, citationHash: 0 };
+}
+
+// A citation's suffix (", p. 4") as pandoc's inlines, and back
+export function suffixInlines(text) {
+  const out = [];
+  const s = String(text || "");
+  if (!s.trim()) return out;
+  if (/^\s/.test(s)) out.push({ t: "Space" });
+  s.trim().split(/\s+/).forEach((w, i) => { if (i) out.push({ t: "Space" }); out.push({ t: "Str", c: w }); });
+  return out;
+}
+
+export function suffixText(inlines) {
+  let s = "";
+  for (const x of inlines || []) {
+    if (x.t === "Str") s += x.c;
+    else if (x.t === "Space" || x.t === "SoftBreak") s += " ";
+    else if (x.c && Array.isArray(x.c)) s += suffixText(Array.isArray(x.c[1]) ? x.c[1] : x.c.filter((y) => y && y.t));
+  }
+  return s.replace(/\s+$/, "");
 }
 
 // A comment's start or end marker; for Word, the start carries the comment's text and author. With
@@ -250,7 +270,9 @@ function inlinesOf(node, ctx, titleEnd = 0, panels = null) {
         break;
       case "citation": {
         const keys = child.attrs.keys || [];
-        items = [{ t: "Cite", c: [keys.map((k) => citationObject(k)), [Str(`[${keys.map((k) => "@" + k).join("; ")}]`)]] }];
+        const suf = child.attrs.suffixes || {};
+        items = [{ t: "Cite", c: [keys.map((k) => citationObject(k, "NormalCitation", suf[k] || "")),
+          [Str(`[${keys.map((k) => "@" + k + (suf[k] || "")).join("; ")}]`)]] }];
         break;
       }
       case "xref": {
@@ -806,7 +828,9 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
             out.push(schema.nodes.xref.create({ target: id, form: number ? "number" : "label" }, null, withComments(marks)));
           });
         } else if (ids.length) {
-          out.push(schema.nodes.citation.create({ keys: ids }, null, withComments(marks)));
+          const suffixes = {};
+          for (const c of el.c[0]) { const t = suffixText(c.citationSuffix); if (t) suffixes[c.citationId] = t; }
+          out.push(schema.nodes.citation.create({ keys: ids, suffixes }, null, withComments(marks)));
         }
         break;
       }

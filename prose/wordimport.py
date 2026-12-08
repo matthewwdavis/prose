@@ -251,3 +251,153 @@ def looks_from_marks(node) -> None:
         if node and all(isinstance(x, dict) and x.get("t") in _INLINE for x in node) and \
                 any(x.get("t") == "Str" and (LOOK_START in x["c"] or LOOK_END in x["c"]) for x in node):
             node[:] = _looks_in(node)
+
+
+# The citation carrier (labapp references/carrier.py; exporting.word_carrier writes it): a Word file
+# from prose, from archive's Word add-in, or such a file through Google Docs, comes back with its
+# citations. Each carrier link becomes a citation of the same papers, found in the libraries by key,
+# archive id, DOI, PubMed id, PMCID or arXiv id, else of the paper as the file describes it (its
+# custom XML part), added to the document's references. The reference list archive or prose wrote
+# (its control) goes: prose makes the list.
+
+def strip_carrier_bibliography(src: str, dst: str) -> bool:
+    """A copy of a Word file without archive's bibliography control (and its paragraphs). False,
+    and nothing written, when it has none."""
+    with zipfile.ZipFile(src) as z:
+        infos = z.infolist()
+        files = {i.filename: z.read(i.filename) for i in infos}
+    xml = files.get("word/document.xml", b"").decode("utf-8")
+    m = re.search(r'<w:tag w:val="archive-bibliography"\s*/>', xml)
+    if not m:
+        return False
+    start = max(xml.rfind("<w:sdt>", 0, m.start()), xml.rfind("<w:sdt ", 0, m.start()))
+    if start < 0:
+        return False
+    depth, end = 0, -1
+    for t in re.finditer(r"<w:sdt[ >]|</w:sdt>", xml[start:]):
+        depth += -1 if t.group(0) == "</w:sdt>" else 1
+        if depth == 0:
+            end = start + t.end()
+            break
+    if end < 0:
+        return False
+    files["word/document.xml"] = (xml[:start] + xml[end:]).encode("utf-8")
+    with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in infos:
+            z.writestr(i, files[i.filename])
+    return True
+
+
+def _norm_id(v) -> str:
+    s = str(v or "").strip().lower()
+    return re.sub(r"^https?://(dx\.)?doi\.org/", "", s)
+
+
+def _carrier_inlines(text: str) -> list:
+    out: list = []
+    for w in re.split(r"\s+", text.strip()):
+        if not w:
+            continue
+        if out:
+            out.append({"t": "Space"})
+        out.append({"t": "Str", "c": w})
+    return out
+
+
+_TERMS = {"page": "p.", "chapter": "chap.", "section": "sec.", "figure": "fig.", "table": "tab.", "paragraph": "para.",
+          "line": "l.", "note": "n.", "volume": "vol.", "column": "col."}
+
+
+def carrier_citations(pandoc: dict, data: dict | None, library: list) -> tuple[list, dict]:
+    """The carrier's links in pandoc's reading of a Word file made into citations (in place).
+    library: the libraries' CSL items (prose's citations.library()). Returns (the references the
+    document now cites that it must carry, {"citations", "found", "added"})."""
+    from ._labapp.references import carrier
+    data = data or {}
+    items = data.get("items") or {}
+    by = {"id": {}, "archive": {}, "doi": {}, "pmid": {}, "pmcid": {}, "arxiv": {}}
+    for it in library or []:
+        if not isinstance(it, dict) or not it.get("id"):
+            continue
+        by["id"].setdefault(it["id"], it)
+        arch = it.get("_archive") if isinstance(it.get("_archive"), dict) else {}
+        if arch.get("id"):
+            by["archive"].setdefault(arch["id"], it)
+        for k, name in (("doi", "DOI"), ("pmid", "PMID"), ("pmcid", "PMCID"), ("arxiv", "arxiv")):
+            if it.get(name):
+                by[k].setdefault(_norm_id(it[name]), it)
+    report = {"citations": 0, "found": 0, "added": 0}
+    refs: dict = {}
+
+    def paper(item: dict) -> str:
+        for kind, value in (("archive", item.get("a")), ("doi", _norm_id(item.get("doi"))), ("pmid", _norm_id(item.get("pmid"))),
+                            ("pmcid", _norm_id(item.get("pmcid"))), ("arxiv", _norm_id(item.get("arxiv")))):
+            if value and value in by[kind]:
+                report["found"] += 1
+                refs[by[kind][value]["id"]] = by[kind][value]
+                return by[kind][value]["id"]
+        if item.get("k") in by["id"]:
+            report["found"] += 1
+            refs[item["k"]] = by["id"][item["k"]]
+            return item["k"]
+        # (not in the libraries: the paper as the file describes it)
+        csl = carrier.identity_csl(item, items)
+        key = item.get("k") or f"cited{len(refs) + 1}"
+        if key not in refs:
+            report["added"] += 1
+            refs[key] = {**csl, "id": key}
+        return key
+
+    def cite_of(link: dict) -> dict | None:
+        c = carrier.decode(link["c"][2][0])
+        if not c:
+            return None
+        cits = []
+        for it in c["i"]:
+            suffix = ""
+            if it.get("loc"):
+                suffix = f", {_TERMS.get(it.get('lb') or 'page', 'p.')} {it['loc']}"
+            if it.get("suf"):
+                suffix += it["suf"] if re.match(r"^[,;.]", it["suf"]) else f" {it['suf']}"
+            mode = {"text": "AuthorInText", "year": "SuppressAuthor", "author": "AuthorInText"}.get(it.get("f") or "", "NormalCitation")
+            cits.append({"citationId": paper(it), "citationPrefix": _carrier_inlines(it.get("pre") or ""),
+                         "citationSuffix": ([{"t": "Str", "c": ","}, {"t": "Space"}] + _carrier_inlines(suffix.lstrip(", ")) if suffix.startswith(",")
+                                            else _carrier_inlines(suffix)),
+                         "citationMode": {"t": mode}, "citationNoteNum": 0, "citationHash": 0})
+        report["citations"] += 1
+        return {"t": "Cite", "c": [cits, link["c"][1]]}
+
+    def walk(node) -> None:
+        if isinstance(node, list):
+            for i, x in enumerate(node):
+                if isinstance(x, dict) and x.get("t") == "Link" and isinstance(x.get("c"), list) and len(x["c"]) == 3:
+                    got = cite_of(x)
+                    if got:
+                        node[i] = got
+                        continue
+                walk(x)
+        elif isinstance(node, dict):
+            walk(node.get("c"))
+
+    walk(pandoc.get("blocks") or [])
+    return list(refs.values()), report
+
+
+def has_carrier_links(pandoc: dict) -> bool:
+    """Whether pandoc's reading of a Word file has any of the carrier's links."""
+    from ._labapp.references import carrier
+    found = [False]
+
+    def walk(node) -> None:
+        if found[0]:
+            return
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+        elif isinstance(node, dict):
+            if node.get("t") == "Link" and isinstance(node.get("c"), list) and len(node["c"]) == 3 and carrier.is_link(node["c"][2][0]):
+                found[0] = True
+                return
+            walk(node.get("c"))
+    walk(pandoc.get("blocks") or [])
+    return found[0]

@@ -22,7 +22,7 @@
 //   say which citation it stands in for ("replaces": its own Cite the Preprint Instead): that one is
 //   swapped, not a second added.
 //
-// The pure parts (archiveUrls, keysOfCitationText, freeKey, sameArchive, noticeText, swapKeys,
+// The pure parts (archiveUrls, keysOfCitationText, quoteOf, freeKey, sameArchive, noticeText, swapKeys,
 // publishedText, swappedText) are tested in tests/archivelink.test.mjs without a browser.
 
 import { call } from "./rpc.js";
@@ -47,6 +47,22 @@ export function keysOfCitationText(text) {
   const keys = m[1].split(/\s*;\s*/).map((k) => k.trim());
   if (!keys.length || !keys.every((k) => /^@[A-Za-z0-9_][\w:.\-/]*$/.test(k))) return null;
   return keys.map((k) => k.slice(1).replace(/[.,]$/, ""));
+}
+
+// A highlight dragged from archive (application/x-archive-quote: {text, key, locator, label, ref,
+// library…}): the words to put in quotation marks, the paper's key, and the citation's suffix with
+// its page (", p. 4"); null when it isn't one
+export const QUOTE_TYPE = "application/x-archive-quote";
+const LABEL_TERMS = { page: "p.", chapter: "chap.", section: "sec.", figure: "fig.", table: "tab.", paragraph: "para.", line: "l.", note: "n." };
+export function quoteOf(json) {
+  let q;
+  try { q = JSON.parse(String(json || "")); } catch { return null; }
+  if (!q || typeof q !== "object" || typeof q.text !== "string" || !q.text.trim() || !/^[A-Za-z0-9_][\w:.\-/]*$/.test(String(q.key || ""))) return null;
+  const loc = String(q.locator ?? "").trim();
+  const term = LABEL_TERMS[q.label || "page"] || "p.";
+  const pages = /[-–,]/.test(loc) && term === "p." ? "pp." : term;
+  return { text: q.text.replace(/\s+/g, " ").trim(), key: q.key, suffix: loc ? `, ${pages} ${loc}` : "",
+    url: q.ref && q.library ? `archive://ref/${q.library}/${q.ref}` : "" };
 }
 
 // A key not taken by another paper in the document: the key, else key-2, key-3 … (4.7 rule 6)
@@ -367,11 +383,11 @@ export class ArchiveLink {
     return entries.map((e) => (e.csl ? e : { key: e.id, csl: e, archive: e._archive || null }));
   }
 
-  insertAt(items, pos = null) {
+  insertAt(items, pos = null, suffix = "") {
     const app = this.app, view = app.view;
     const keys = app.addReferences(ArchiveLink.items(items));
     if (!keys.length) return [];
-    const node = schema.nodes.citation.create({ keys });
+    const node = schema.nodes.citation.create({ keys, suffixes: suffix ? { [keys[0]]: suffix } : {} });
     const tr = pos == null ? view.state.tr.replaceSelectionWith(node, false) : view.state.tr.insert(pos, node);
     const at = tr.mapping.map(pos == null ? view.state.selection.from : pos, -1);
     view.dispatch(tr.scrollIntoView());
@@ -582,6 +598,15 @@ export class ArchiveLink {
     const view = this.app.view;
     if (!view || !e.dataTransfer || !view.dom.contains(e.target)) return;
     const dt = e.dataTransfer;
+    // (a highlight from archive: the quotation, then its citation with the page)
+    const quote = [...(dt.types || [])].includes(QUOTE_TYPE) ? quoteOf(dt.getData(QUOTE_TYPE)) : null;
+    if (quote) {
+      e.preventDefault();
+      e.stopPropagation();
+      const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+      this.dropQuote(quote, at ? at.pos : null, dt.getData("text/plain"));
+      return;
+    }
     const urls = archiveUrls(dt.getData("text/uri-list"));
     const keys = urls.length ? null : keysOfCitationText(dt.getData("text/plain"));
     if (!urls.length && !keys) return;
@@ -589,6 +614,30 @@ export class ArchiveLink {
     e.stopPropagation();
     const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
     this.dropCite(urls, keys || [], at ? at.pos : null, dt.getData("text/plain"));
+  }
+
+  // The quotation's words at the drop, then its paper cited with the page (the paper found as a
+  // dropped citation's is: in the document, else from archive by its key or link)
+  async dropQuote(quote, pos, text = "") {
+    const app = this.app, view = app.view;
+    const inDoc = app.references.some((r) => r.id === quote.key);
+    let items = inDoc ? [app.summary(app.references.find((r) => r.id === quote.key), "This document")] : [];
+    if (!items.length) {
+      try {
+        const got = await call("archive_entries_for", quote.url ? [] : [quote.key], quote.url ? [quote.url] : []);
+        items = got.entries || [];
+      } catch { items = []; }
+    }
+    if (!items.length) {   // (the paper isn't found: the quotation goes in as archive wrote it, "…" [@key, p. 4])
+      if (text) view.dispatch(pos == null ? view.state.tr.insertText(text) : view.state.tr.insertText(text, pos));
+      return [];
+    }
+    const words = `“${quote.text}” `;
+    const tr = pos == null ? view.state.tr.insertText(words) : view.state.tr.insertText(words, pos);
+    view.dispatch(tr);
+    const after = pos == null ? null : pos + words.length;
+    const keys = this.insertAt(items.slice(0, 1), after, quote.suffix);
+    return keys;
   }
 
   async dropCite(urls, keys, pos, text = "") {
