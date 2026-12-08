@@ -19,6 +19,8 @@
 //                          into the open one: the app asks HistoryService.combine_sides for the
 //                          three sides, merges, opens the result and keeps it with
 //                          HistoryService.combined; then panel.combined(result) offers Undo Combine
+// The panel returned: {el, refresh(), combined(entry), clearRestored()} (clearRestored takes the
+// Undo Restore / Undo Combine line away, for an app that has moved on)
 //   thumbnail(entry)       optional: a small picture of that checkpoint → Promise<url|null> (asked
 //                          for rows as they scroll into view, once per checkpoint)
 //   openSettings()         optional: open Settings ▸ History (the line shown while History is off)
@@ -335,8 +337,15 @@ export function historyPanel(doc = document, o) {
     await refresh();
   }
 
+  // The Undo Restore / Undo Combine line taken away (the app has moved on: another document, a save)
+  function clearRestored() {
+    if (!state.restored) return;
+    state.restored = null;
+    if (state.data) draw();
+  }
+
   refresh();
-  return { el, refresh, combined };
+  return { el, refresh, combined, clearRestored };
 }
 
 // A document's backup, in a line (handle("list").backup): when it was last made, or why not
@@ -425,7 +434,7 @@ export function historySettings(doc = document, o) {
       + `<label><input type="checkbox" data-key="thin_imported"${r.thin_imported ? " checked" : ""}> Thin out versions brought in from before History too</label>`
       + `<label>A document copied outside ${esc(o.appName || "the app")}: ${pick("duplicates", r.duplicates, [["own", "its own history, starting with the original's"], ["share", "shares the original's history"], ["empty", "its own history, starting empty"], ["ask", "ask me"]])}</label>`
       + `<label>Tell me when all history passes ${num("warn_gb", r.warn_gb)} GB (0: never)</label>`
-      + (got.backup_available ? `<label><input type="checkbox" data-key="backup"${r.backup ? " checked" : ""}> Back up each document to GitHub (each its own private repository)</label>`
+      + (got.backup_available ? `<label><input type="checkbox" data-key="backup"${r.backup ? " checked" : ""}> Back up each document to a private backup on GitHub (each document its own)</label>`
         + `<label>Back up: ${pick("backup_when", r.backup_when, [["named", "after each named checkpoint"], ["daily", "once a day"], ["manual", "only when I ask"]])}</label>` : "")
       + `</fieldset>`
       + `<p class="labapp-history-room labapp-history-note"></p>`

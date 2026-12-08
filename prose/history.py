@@ -37,15 +37,17 @@ def versions_root() -> str:
     return os.path.join(constants.SETTINGS_DIR, "versions")
 
 
-def make_service(prefs_get, prefs_set, author=None, notify=None) -> HistoryService:
+def make_service(prefs_get, prefs_set, author=None, notify=None, backup_target=None) -> HistoryService:
     """prose's one History service: its settings in prefs["history"], its log prose's. notify(notice):
-    a quiet notice for the person (history passed the size set in Settings), from a background thread."""
+    a quiet notice for the person (history passed the size set in Settings), from a background thread.
+    backup_target(doc): where a document's history is backed up on GitHub, or None while prose isn't
+    signed in (backup.py's Backups.target)."""
     from . import diagnostics
     return HistoryService(
         root(), "prose",
         prefs_get=lambda: prefs_get().get("history"),
         prefs_set=lambda rules: prefs_set({"history": rules}),
-        author=author, log=diagnostics.note, notify=notify,
+        author=author, log=diagnostics.note, notify=notify, backup_target=backup_target,
         importer=lambda store, progress: historyimport.import_prose(store, versions_root(), progress))
 
 

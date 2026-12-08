@@ -1774,8 +1774,9 @@ Track Changes on doesn't flip tabs.
   - **Undo Restore:** after a restore, **Undo Restore** (in the panel, and in the status bar once the
     panel is closed) brings back the document as it was just before, as a new checkpoint again.
     Restoring clears ⌘Z's steps: Undo Restore is how a restore is taken back. Restoring a “Sent as
-    Word” or “Sent to Google Docs” copy kept between 2 and 7 December 2026 says so when it may be
-    missing text you had left out (prose kept only what was sent then).
+    Word” or “Sent to Google Docs” copy kept between 2 and 7 December 2026, or opening one with Open
+    as Copy…, says so when it may be missing text you had left out (prose kept only what was sent
+    then).
   - **Drafts:** **New Draft…** starts another line of the document from the checkpoint you choose (a
     shorter abstract, a draft for another journal) and opens it; the draft open before stays as it
     was. Choose a draft in the History panel to see its checkpoints, and **Switch to This Draft** to
@@ -1784,10 +1785,39 @@ Track Changes on doesn't flip tabs.
     the first (Main); click it for History. Before Restore or a switch, the document as it is
     (unsaved changes too) is kept as a checkpoint. (Drafts are History's; Layout's Versions, text
     in some versions of a document only, are something else.)
+  - **Combine:** **Combine…** in the History panel, with another draft chosen, brings that draft's
+    changes into the draft that's open; **File ▸ Combine with a Copy…** does the same for a copy of
+    this document (made with Save As, Open as Copy, or in the Finder and saved since): choose its
+    file. prose finds the checkpoint both came from, so only what changed on the other side since
+    comes in, tracked under the draft's or copy's name (Review ▸ Accept or Reject), as Review ▸
+    Combine does with a co-author's copy: where both changed the same words, both are tracked side by
+    side with a note to keep one. Comments, figures, tables and references come in with their text;
+    Document Info (authors, affiliations, keywords) and settings (the journal, Layout versions) come
+    from the other side where only it changed them, and stay as yours where both did (the report says
+    which). Text the other side only left out, put back, or moved between Layout versions, its words
+    the same, stays as it is here. **Undo Combine** (in the panel, then the status bar) brings back
+    the document as it was. Combining needs History on: while it's off, Combine with a Copy… (and
+    Restore from Backup…) are greyed in the File menu, and the line after them, **History Is Off:
+    Settings ▸ History…**, opens the setting.
+  - **Export with History…** (File menu) saves the document, then a copy of its file with its whole
+    history inside: every draft, the named checkpoints, deleted drafts still kept. It opens like any
+    document. Opened on another computer, its history comes into History there (with History off,
+    prose offers to turn it on first): a draft that went another way here comes in as a draft of its
+    own (“… (imported)”), and opening it twice adds nothing. Saved there, it's an ordinary file again.
+  - **Backing up to GitHub** (Settings ▸ History, once prose's GitHub sign-in is ready there; off,
+    and nothing is sent, until you sign in and turn it on): sign in to GitHub with a code, and each document's history is kept in a private
+    backup of its own on your GitHub account, after each named checkpoint, once a day, or only when
+    you ask (**Back Up Now** in the History panel, whose foot says when it was last backed up, or
+    why not). The backup is named after the document when it's first made (prose-leaf-paper-…) and
+    stays that if you rename the document or the backup; one deleted on GitHub is made again. Figures
+    over 99 MB go to GitHub's large-file storage (1 GB free, then GitHub charges). **File ▸ Restore
+    from Backup…** (once signed in) brings a document's backup in, on a new computer, or another
+    computer's checkpoints before this one backs up again, and opens it. Sign Out of GitHub stops it;
+    the backups stay on GitHub.
   - **History off:** what History kept stays, and File ▸ History… still shows it: you can look back,
     Restore (and Undo Restore) and Open as Copy, but nothing new is kept, and naming, deleting and
     drafts wait until it's on again.
-  - **Renamed, moved or copied:** a renamed or moved file keeps its History. **Save As** gives the
+  - **Renamed, moved or copied:** a renamed or moved file (File ▸ Rename… too) keeps its History. **Save As** gives the
     new document a History that starts with the original's. A copy made in the Finder, the first
     time it's saved, gets a History of its own that starts with the original's, or shares the
     original's, or starts empty, or prose asks (Settings ▸ History).
