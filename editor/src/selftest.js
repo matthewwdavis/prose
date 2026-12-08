@@ -36,6 +36,7 @@ import { findJournal, documentJournal } from "./journalsearch.js";
 import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
 import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
 import { panesChecks, panesScene } from "./selftest-panes.js";   // (the panes over the glass, the combo boxes)
+import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
 import * as versionsUI from "./versions.js";
 import { searchItems } from "./commandsearch.js";
 import { shownVersion } from "./versionmarks.js";
@@ -272,6 +273,8 @@ export async function scene(app, which) {
     app.insertPicture(pdf);   // (the dialog stays open for the picture)
   } else if (which.startsWith("panes-")) {
     await panesScene(app, which);   // (the panes over the glass: selftest-panes.js)
+  } else if (which.startsWith("saveicons-")) {
+    await saveIconsScene(app, which);   // (Home ▸ File's buttons: selftest-saveicons.js)
   } else if (which === "terms" || which === "terms-dialog") {
     await termScene(app, which);   // (defined terms: the pane's tab, the box to change one: selftest-terms.js)
   } else if (which === "grammar") {
@@ -3699,6 +3702,9 @@ export async function runSelfTest(app) {
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
+
+  // Home ▸ File: Save, Save As and (History on) Checkpoint (selftest-saveicons.js)
+  await saveIconsChecks({ check, app });
 
   await check("a Word file from Google Docs: Paperpile's citations become citations, look-alikes are chosen, replies threaded", async () => {
     const files = await call("selftest_paperpile_docx");
