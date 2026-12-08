@@ -252,13 +252,13 @@ def github(home, monkeypatch):
         def rename(self, owner, name, new):
             self.repo_id(owner, name)
             self.save_meta(owner, name)
-            os.rename(self._repo_dir(owner, name), self._repo_dir(owner, new))
+            with self.git_lock:   # (what git requests opened closed first: Windows won't move an open pack)
+                self._close_opened()
+                os.rename(self._repo_dir(owner, name), self._repo_dir(owner, new))
             self._metas.pop((owner, name), None)
 
         def delete(self, owner, name):
-            import shutil
-            shutil.rmtree(self._repo_dir(owner, name))
-            self._metas.pop((owner, name), None)
+            assert self.delete_repository(owner, name)   # (the stand-in's own: closes what's open, retries on Windows)
 
         def start(self):
             os.makedirs(os.path.join(self.folder, "repos"), exist_ok=True)
