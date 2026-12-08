@@ -317,7 +317,7 @@ def test_backup_made_private_and_empty_then_followed_when_renamed_or_deleted(hom
     api = api_()
     turn_on(api, backup=True, backup_when="manual")
     ws = api.new_document()["docId"]
-    path = str(home / "Leaf paper: draft.pwf")
+    path = str(home / "Leaf paper, draft (1).pwf")   # (no colon: Windows refuses one in a file name)
     uid = save(api, ws, "Text.", path)["id"]
     assert api.history("settings")["backup_available"] is False, "not signed in: not offered"
     sign_in(api)
@@ -326,7 +326,7 @@ def test_backup_made_private_and_empty_then_followed_when_renamed_or_deleted(hom
     api.history("backup_now", {"doc": uid})
     st = backed_up(api, uid)
     assert st["last_ok"] and not st.get("last_error"), st
-    name = f"prose-leaf-paper-draft-{uid[:6]}"
+    name = f"prose-leaf-paper-draft-1-{uid[:6]}"
     assert github.exists("alice", name)
     meta = github.meta("alice", name)
     assert meta["private"] is True and "backed up by prose" in meta["description"]
