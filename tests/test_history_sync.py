@@ -403,3 +403,16 @@ def test_backup_entries_saved_before_the_shared_sign_in_still_work(home, github)
     assert target["url"].endswith(f"/{entry['owner']}/{entry['name']}.git")
     assert len(github.repos()) == 1
     assert api.prefs_get()["historyBackup"][uid]["id"] == entry["id"]
+
+
+def test_history_closes_on_quit_after_a_save(home):
+    """Quitting (window.py) closes History after the windows: its background work after a save
+    stopped or finished, the store closed within about 5 s; opened again when next asked."""
+    api = api_()
+    turn_on(api)
+    ws = api.new_document()["docId"]
+    uid = save(api, ws, "Text.", str(home / "quit.pwf"))["id"]
+    t0 = time.monotonic()
+    assert api.history_service.close() is True
+    assert time.monotonic() - t0 < 6
+    assert api.history("list", {"doc": uid})["entries"], "opened again when asked"

@@ -672,6 +672,12 @@ def run_app(document: str | None = None) -> int:
     from .. import recovery
     leaving()
     api.close_all()
+    # (History's background work, a save's checkpoint upkeep or a backup, stopped where it safely can
+    # and its store closed, at most about 5 s; False, something still going, ends with prose)
+    try:
+        api.history_service.close()
+    except Exception:   # noqa: BLE001 (quitting goes on)
+        pass
     if not api.restart_asked:
         recovery.discard_all_mine()
     if instance is not None:
