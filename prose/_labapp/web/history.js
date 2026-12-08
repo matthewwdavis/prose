@@ -143,7 +143,7 @@ export function historyPanel(doc = document, o) {
     const pic = o.thumbnail ? `<span class="labapp-history-thumb" aria-hidden="true"></span>` : "";
     let rows = "";
     for (const g of byDay(entries)) {
-      rows += `<div class="labapp-history-day" role="presentation">${esc(g.day)}</div>`;
+      rows += `<div class="labapp-history-day labapp-pane-sticky" role="presentation">${esc(g.day)}</div>`;
       for (const e of g.entries) {
         const sel = e.id === state.selected;
         rows += `<div class="labapp-history-row${e.named ? " named" : ""}${e.kind === "editing" ? " editing" : ""}${sel ? " selected" : ""}" role="option" aria-selected="${sel}" data-id="${esc(e.id)}" tabindex="${sel ? 0 : -1}">`
