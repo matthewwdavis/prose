@@ -15,11 +15,12 @@ export class TodoPane {
     // (its place beside the page, after Check for Submission's: made here, not in index.html)
     const el = document.createElement("aside");
     el.id = "todopane";
+    el.className = "labapp-pane";   // (a bubble over the glass, as the other panes: labapp panes.css)
     el.setAttribute("aria-label", "To-do List");
     const main = document.getElementById("main"), before = document.getElementById("refpane");
     if (main) main.insertBefore(el, before && before.parentElement === main ? before : null);
     this.el = el;
-    el.innerHTML = `<div class="td-head"><div class="td-title">To-do List</div>
+    el.innerHTML = `<div class="td-head labapp-pane-head"><div class="td-title">To-do List</div>
         <button class="td-new" title="A comment on the words selected, ticked as a to-do">New To-do</button>
         <button class="td-close" title="Close">✕</button></div>
       <div class="td-summary"></div><div class="td-body"></div>`;

@@ -17,6 +17,7 @@ import { updateValues } from "./datalinks.js";
 import { withoutLeftOut } from "./leaveout.js";
 import { fieldValues, placeholdersLeft, MANUSCRIPT } from "./letter.js";
 import { openDialog, message, esc } from "./dialogs.js";
+import { comboField } from "./combofield.js";
 import {
   STAGE_NAME, LABELS, journalOptions, withKept, applies, changedKeys, keptFor, keptAfter, withKeptChoices, asksText, changedLines,
   askSentences, variantFlags, inventoryFor, planOf, fileRows, namesLike,
@@ -183,11 +184,22 @@ function controlHTML(key, j, ctx) {
     return `<span class="pk-label">${LABELS[key]}</span><select class="pk-dpi">${[300, 600, 1200].map((d) => `<option value="${d}">${d} dpi</option>`).join("")}</select>`;
   }
   if (key in PATTERN_KEYS) {
-    return `<span class="pk-label">${LABELS[key]}</span><input type="text" class="pk-pattern" list="${name}-list" spellcheck="false">
-      <datalist id="${name}-list">${PATTERN_KEYS[key].map((p) => `<option value="${esc(p)}">`).join("")}</datalist><span class="pk-example"></span>`;
+    // (a field to type a pattern in, with ▾ for the usual ones: patternBox, once the row is made)
+    return `<span class="pk-label">${LABELS[key]}</span><span class="pk-pattern-box" data-for="${name}"></span><span class="pk-example"></span>`;
   }
   if (key in CHOICES) return `<span class="pk-label">${LABELS[key]}</span><span class="pk-choices">${radios(CHOICES[key])}</span>`;
   return `<label class="check"><input type="checkbox" class="pk-bool"> ${esc(LABELS[key])}</label>`;
+}
+
+// A file-name pattern's field: type one, or ▾ for the usual ones (all of them, whatever the field
+// holds: a <datalist> listed only those matching it). A pattern chosen or typed is read as a change
+// of the row; typing is read as it goes, as before
+function patternBox(row, key) {
+  const holder = row.querySelector(".pk-pattern-box");
+  const c = comboField({ choices: PATTERN_KEYS[key], className: "pk-pattern", label: LABELS[key], title: `${LABELS[key]}: type a pattern, or ▾ for the usual ones`,
+    choicesTip: "The usual patterns to choose from", onSet: () => row.dispatchEvent(new Event("change")) });
+  c.field.combo = c;
+  holder.replaceWith(c.el);
 }
 
 // A choice's control set from the choices
@@ -203,7 +215,7 @@ function fill(row, key, opts) {
     const sel = row.querySelector("select");
     if (![...sel.options].some((o) => Number(o.value) === v)) sel.insertAdjacentHTML("beforeend", `<option value="${v}">${v} dpi</option>`);
     sel.value = String(v);
-  } else if (key in PATTERN_KEYS) row.querySelector(".pk-pattern").value = v;
+  } else if (key in PATTERN_KEYS) row.querySelector(".pk-pattern").combo.setValue(v);
   else if (key in CHOICES) for (const r of row.querySelectorAll("input[type=radio]")) r.checked = r.value === v;
   else row.querySelector(".pk-bool").checked = !!v;
 }
@@ -264,6 +276,7 @@ export async function submissionPackage(app) {
       <p class="pk-reset-line"><button type="button" class="pk-reset">Back to ${esc(j.name)}’s rules</button></p>
     </div>`;
   const rows = new Map([...body.querySelectorAll(".pk-row")].map((r) => [r.dataset.key, r]));
+  for (const [key, row] of rows) if (key in PATTERN_KEYS) patternBox(row, key);
   const stageBox = (v) => body.querySelector(`input[name=pk-stage][value=${v}]`);
   stageBox(stage).checked = true;
   let toggle = null;

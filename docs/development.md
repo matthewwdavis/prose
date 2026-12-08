@@ -19,7 +19,9 @@ environment.yml` makes it on macOS, Windows or Linux (the file says what Linux n
   - `PROSE_SMOKE=1 PROSE_HOME=<scratch> PROSE_CACHE=<scratch> bin/prose`: the self-test, in a hidden
     window (70 checks, then 8 for the title bar: its name, and a double-click beside it zooming the
     window; and 9 for windows). Add `PROSE_SNAPSHOT=1` for pictures of the window
-    (`PROSE_SNAPSHOT_ONLY=linked-table,supplement-nature` for just those). The whole self-test takes
+    (`PROSE_SNAPSHOT_ONLY=linked-table,supplement-nature` for just those; the panes over the glass:
+    `panes-<light|dark>-<off|subtle|standard|clear>` with `-print`, `-zoom`, `-hidden` or `-combo`,
+    editor/src/selftest-panes.js). The whole self-test takes
     longer than its default limit of 120 s: add `PROSE_SMOKE_LIMIT=900`. `PROSE_SMOKE_SHOW=1`
     shows the window (a hidden one's timers are slowed off the Mac), and `PROSE_SMOKE_PROGRESS=1`
     prints each check as it starts.
