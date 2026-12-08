@@ -98,7 +98,10 @@ function inlineNodes(list) {
 function compareText(a, b, ch) {
   const spellA = ch.spell && ch.wordSide === "revised" ? ch.spell : null;
   const spellB = ch.spell && ch.wordSide === "original" ? ch.spell : null;
-  const ta = tokens(a, spellA), tb = tokens(b, spellB);
+  // (the Word file's own citations, when they came back as citations (archive's carrier, Paperpile),
+  // spelled the same way, so the same citation matches)
+  const spellWord = ch.spell && ch.wordSide ? ch.spell : null;
+  const ta = tokens(a, spellWord), tb = tokens(b, spellWord);
   const pairs = lcs(ta, tb, (x, y) => x.key === y.key);
   if (!pairs) return [a.mark(ch.mark("deletion", ch.id()).addToSet(a.marks)), b.mark(ch.mark("insertion", ch.id()).addToSet(b.marks))];
   // Spelled-out objects whose every word matched
@@ -124,9 +127,11 @@ function compareText(a, b, ch) {
     while (j < pj) { if (spellB && spaceBeforeAtom(tb[j], tb, j)) { out.push(tb[j]); j++; continue; } change(tb[j++], "insertion"); }
     if (pi < ta.length) {
       const x = ta[pi], y = tb[pj];
-      const atom = x.atom || y.atom;
+      const atom = y.atom && whole.has(y.atom) ? y.atom : x.atom || y.atom;
       if (atom && whole.has(atom)) {
-        if (!emitted.has(atom)) { emitted.add(atom); out.push(asNode({ atom }, atom.marks)); }
+        if (!emitted.has(atom)) { emitted.add(atom); out.push(asNode({ atom }, atom.marks)); }      } else if (x.atom && y.atom) {   // (a citation on both sides that changed: the old one deleted, the new one inserted)
+        change(x, "deletion");
+        change(y, "insertion");
       } else if (x.atom) {   // (part of an object that changed: the object deleted, Word's words kept)
         change(x, "deletion");
         out.push(y);
