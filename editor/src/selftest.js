@@ -3049,7 +3049,7 @@ export async function runSelfTest(app) {
   });
 
   await check("File ▸ History…: Save Checkpoint… keeps the document with a note; the panel lists it under its day; Restore brings it back as the newest checkpoint and saves the file (what came after stays); a new draft starts from an older checkpoint, switching back opens the other's newest; Open as Copy… writes a checkpoint as a new document with its history", async () => {
-    const r = {};
+    const r = {}, why = {};
     await ensureSaved("history-panel-alone");
     try {
       if (!app.historyOn()) await historySwitch(true);
@@ -3111,11 +3111,16 @@ export async function runSelfTest(app) {
       r.alternate = listed.versions.length === 2 && listed.versions.find((x) => x.current)?.name === "Long version" && textOf().includes("Big edit.");
       await untilTrue(() => panel().querySelector(".labapp-history-version")?.selectedOptions[0]?.textContent.startsWith("Long version"));
       // A name already taken: History's words, in prose's message
+      why.shown = panel().querySelector(".labapp-history-version")?.selectedOptions[0]?.textContent;
       panel().querySelector('[data-act="renameversion"]').click();
       await untilTrue(() => (ask = topDialog()) !== dlg);
+      why.ask = ask?.querySelector("input")?.value;
       ask.querySelector("input").value = "Main";
+      const t0 = Date.now();
       clickIn(ask, "OK");
       await untilTrue(() => (said = topDialog()) !== dlg && said !== ask && /already a draft/.test(said.textContent));
+      why.ms = Date.now() - t0;
+      why.said = (said?.textContent || "").slice(0, 120);
       r.nameTaken = !!said && /already a draft called/.test(said.textContent);
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
@@ -3155,7 +3160,7 @@ export async function runSelfTest(app) {
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
       await historySwitch(false);
     }
-    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+    return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, why });
   });
 
   await check("History: after a Restore, Undo Restore stays in the status bar once the panel is closed and brings the document back; with History off the panel still looks back and restores, but drafts wait for it to be on; the size notice shows in the status bar with its Settings button", async () => {
