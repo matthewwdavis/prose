@@ -3150,6 +3150,64 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  await check("AI agents: the open document's file changed by the agent, the pane's Reopen from Disk opens the file's version here; with unsaved changes it asks first (Cancel keeps them; Discard My Changes is said so), and nothing is reopened unasked", async () => {
+    const r = {};
+    const pane = () => document.getElementById("agents");
+    const until = async (cond, ms = 10000) => { for (let i = 0; i < ms / 50; i++) { try { if (await cond()) return true; } catch { /* not yet */ } await wait(50); } return false; };
+    const reopenBtn = () => [...(pane()?.querySelectorAll(".ag-notice button") || [])].find((b) => b.textContent === "Reopen from Disk");
+    const text = () => v.state.doc.textContent;
+    const tabWas = app.ribbon.current;
+    try {
+      // On, with the stand-in that changes the open document's file (its time: the content as saved)
+      await call("prefs_set", { agents: true });
+      await app.agentsChanged();
+      const editor = await call("selftest_agent", true);
+      await call("agentchat", "settings", { agent: "custom", custom: { name: "Stand-in", command: editor.command } });
+      await ensureSaved("agents-reopen-alone");
+      endText("Saved before the agent.");
+      await app.save(false);
+      const changed = async () => {
+        if (!app.agentsPane.visible) app.run("agentsPane");
+        await until(() => pane()?.querySelector(".agentchat-new"));
+        pane().querySelector(".agentchat-new").click();
+        await wait(150);
+        pane().querySelector(".agentchat-input").value = "change it";
+        pane().querySelector(".agentchat-send").click();
+        return until(() => !pane().querySelector(".ag-notice").hidden && !!reopenBtn());
+      };
+      // Unsaved changes: asked first; Cancel keeps them and reopens nothing
+      r.notice = await changed();
+      endText("Typed after the agent.");
+      const stampWas = app.fileStamp;
+      reopenBtn().click();
+      let dlg = await settleDialog();
+      const labels = [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].map((b) => b.textContent.trim());
+      r.asks = !!dlg && /Reopen “.*” from disk\?/.test(dlg.textContent) && /aren't saved/.test(dlg.textContent)
+        && ["Cancel", "Compare…", "Discard My Changes", "Save My Version as a Copy…"].every((l) => labels.includes(l));
+      clickIn(dlg, "Cancel");
+      await wait(300);
+      r.cancelKeeps = app.dirty && /Typed after the agent\./.test(text()) && app.fileStamp === stampWas && !pane().querySelector(".ag-notice").hidden;
+      // Discard My Changes: the file's version in, nothing unsaved, the editor's stamp the file's
+      reopenBtn().click();
+      dlg = await settleDialog();
+      clickIn(dlg, "Discard My Changes");
+      r.discarded = await until(() => !app.dirty && !/Typed after the agent\./.test(text()) && /Saved before the agent\./.test(text()));
+      const disk = await call("document_stamp", app.path);
+      r.stamp = !!disk && app.fileStamp === disk && pane().querySelector(".ag-notice").hidden;
+      // Nothing unsaved: reopened at once, no question
+      r.notice2 = await changed();
+      reopenBtn().click();
+      await wait(200);
+      r.noQuestion = !dialogOpen();
+      r.reopened = await until(async () => app.fileStamp === (await call("document_stamp", app.path)) && !app.dirty && /Saved before the agent\./.test(text()));
+    } finally {
+      for (const d of document.querySelectorAll("dialog[open]")) clickIn(d, "Cancel");
+      if (app.prefs.agents) { await call("prefs_set", { agents: false }); await app.agentsChanged(); }
+      app.ribbon.select(tabWas);
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
   await check("History: offered once to someone with versions kept before it (never set); turned on, it brings them in with their ids and dates, and the File menu has Save Checkpoint… (⌥⌘S) and History… (⇧⌘H) in place of Name This Version and Browse Versions", async () => {
     const r = {};
     await ensureSaved("history-offer-alone");   // (run alone: a document with a version)

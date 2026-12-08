@@ -4,7 +4,7 @@
 // file on disk. On a small stand-in for the page (no browser); the real window: selftest.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AgentsPane, agentSettings, agentsOn, menuItems, ribbonItems, contextOf, diskChange, noticeWords, worthChecking, contractPoints, KEYS, ACTION } from "../src/agentspane.js";
+import { AgentsPane, agentSettings, agentsOn, menuItems, ribbonItems, contextOf, diskChange, noticeWords, worthChecking, contractPoints, reopenQuestion, KEYS, ACTION } from "../src/agentspane.js";
 import { searchItems } from "../src/commandsearch.js";
 
 // A stand-in page: what the pane, its settings and labapp's chat use ------------------------------------------------
@@ -298,4 +298,93 @@ test("only agentspane.js reaches the chat; the page itself has nothing of it; no
   const app = readFileSync(new URL("app.js", src), "utf8");
   for (const used of ["agentsMenuItems(agentsOn(this.prefs)", "agentsRibbonItems(agentsOn(this.prefs)", "\"Mod-Alt-i\": () => (agentsOn(this.prefs)",
     "...(agentsOn(this.prefs) ? { [AGENTS_ACTION]"]) assert.ok(app.includes(used), used);
+});
+
+// Reopen from Disk -------------------------------------------------------------------------------------------------
+
+function reopenSetup({ dirty = false, answer = null, saved = { path: "/Users/me/Papers/Draft/paper (my version).pwf" } } = {}) {
+  const t = setup();
+  const asked = [], reopened = [], saves = [];
+  t.app.dirty = dirty;
+  t.app.text = "mine";
+  t.app.save = async (saveAs, suggested) => { saves.push([saveAs, suggested]); if (!saved) return null; t.app.path = saved.path; t.app.dirty = false; return saved; };
+  t.app.reopenFromDisk = async (path) => { reopened.push(path); t.app.path = path; t.app.dirty = false; t.app.text = "the agent's"; t.app.fileStamp = "200:9"; return true; };
+  t.pane.choose = async (q) => { asked.push(q); return answer; };
+  return { ...t, asked, reopened, saves };
+}
+
+async function showChanged(t) {
+  t.pane.open();
+  await settle();
+  t.setDisk("200:9");
+  await t.pane.ask("progress", { conversation: "c1", after: 2 });
+  await settle();
+  return t.doc.getElementById("agents").byClass("ag-notice")[0];
+}
+
+test("Reopen from Disk: offered beside Compare…; with nothing unsaved it opens the agent's version at once, through prose's open", async () => {
+  const t = reopenSetup();
+  const notice = await showChanged(t);
+  const btn = notice.byTag("button").find((b) => b.textContent === "Reopen from Disk");
+  assert.ok(btn && btn.getAttribute("data-tip-desc").includes("asks first"));
+  assert.deepEqual(notice.byTag("button").map((b) => b.textContent), ["Compare…", "Reopen from Disk", "OK"]);
+  await btn.click();
+  await settle();
+  assert.deepEqual(t.asked, [], "nothing unsaved: no question");
+  assert.deepEqual(t.reopened, ["/Users/me/Papers/Draft/paper.pwf"]);
+  assert.equal(t.app.text, "the agent's");
+  assert.equal(notice.hidden, true);
+  assert.match(noticeWords("changed", "paper"), /Reopen from Disk/);
+  // (moved or deleted: nothing to reopen, no button)
+  t.setDisk(null);
+  await t.pane.checkDisk();
+  assert.ok(!notice.byTag("button").some((b) => b.textContent === "Reopen from Disk"));
+});
+
+test("Reopen from Disk with unsaved changes asks first, and no answer loses them silently", async () => {
+  // The question: Cancel, Compare…, Discard My Changes (named so), Save My Version as a Copy… (the default)
+  const q = reopenQuestion("paper");
+  assert.deepEqual(q.buttons.map((b) => b.value), [null, "compare", "discard", "copy"]);
+  assert.equal(q.buttons.find((b) => b.primary).value, "copy");
+  assert.match(q.body, /aren't saved/);
+  assert.match(q.body, /Discard My Changes reopens without them: they are lost/);
+  // Cancel (or the dialog closed): nothing happens
+  for (const answer of [null, undefined, "nonsense"]) {
+    const t = reopenSetup({ dirty: true, answer });
+    assert.equal(await t.pane.reopen(), false);
+    assert.equal(t.asked.length, 1);
+    assert.deepEqual(t.reopened, []);
+    assert.ok(t.app.dirty && t.app.text === "mine" && t.saves.length === 0);
+  }
+  // Compare…: the comparison, nothing reopened
+  let t = reopenSetup({ dirty: true, answer: "compare" });
+  assert.equal(await t.pane.reopen(), false);
+  assert.deepEqual(t.compared, ["/Users/me/Papers/Draft/paper.pwf"]);
+  assert.deepEqual(t.reopened, []);
+  assert.ok(t.app.dirty && t.app.text === "mine");
+  // Save My Version as a Copy…: saved in a file of its own first, then the agent's file reopened
+  t = reopenSetup({ dirty: true, answer: "copy" });
+  assert.equal(await t.pane.reopen(), true);
+  assert.deepEqual(t.saves, [[true, "paper (my version)"]]);
+  assert.deepEqual(t.reopened, ["/Users/me/Papers/Draft/paper.pwf"], "the original file, not the copy just saved");
+  // ... the Save As cancelled: nothing reopened, the changes still here
+  t = reopenSetup({ dirty: true, answer: "copy", saved: null });
+  assert.equal(await t.pane.reopen(), false);
+  assert.deepEqual(t.reopened, []);
+  assert.ok(t.app.dirty && t.app.text === "mine");
+  // ... saved over the agent's file itself: that's the version now, nothing reopened over it
+  t = reopenSetup({ dirty: true, answer: "copy", saved: { path: "/Users/me/Papers/Draft/paper.pwf" } });
+  assert.equal(await t.pane.reopen(), false);
+  assert.deepEqual(t.reopened, []);
+  // Discard My Changes: only when chosen
+  t = reopenSetup({ dirty: true, answer: "discard" });
+  assert.equal(await t.pane.reopen(), true);
+  assert.deepEqual(t.saves, []);
+  assert.deepEqual(t.reopened, ["/Users/me/Papers/Draft/paper.pwf"]);
+  assert.equal(t.app.text, "the agent's");
+  // No dialog to ask with (never wired): nothing reopened over unsaved changes
+  t = reopenSetup({ dirty: true, answer: "discard" });
+  t.pane.choose = null;
+  assert.equal(await t.pane.reopen(), false);
+  assert.deepEqual(t.reopened, []);
 });

@@ -376,7 +376,7 @@ export class App {
     this.abbrevPane = new AbbrevPane(this, document.getElementById("abbrevpane"));
     this.refPane = new RefPane(this, document.getElementById("refpane"));
     // (AI agents: nothing of it in the page, no call made, until it's switched on and opened)
-    this.agentsPane = new AgentsPane(this, { call, confirm: confirmBox });
+    this.agentsPane = new AgentsPane(this, { call, confirm: confirmBox, choose: (q) => openDialog(q) });
     this.agentsShown = agentsOn(this.prefs);
     // (a citation's references in full on pointing at it, their DOIs to click: citepeek.js)
     this.citePeek = new CitePeek(this, this.scroller);
@@ -1187,6 +1187,21 @@ export class App {
     if (!res) return;
     this.openClock.mark("read");
     this.loadResult(res, false);
+  }
+
+  // The open document's file read again from disk into this window, as File ▸ Open reads it
+  // (open_document, loadResult): the AI agents pane's Reopen from Disk, after an agent changed the
+  // file. Unsaved changes here are the caller's to ask about first (agentspane.js reopen()): this
+  // replaces what the window shows. True once the file's version is in
+  async reopenFromDisk(path = this.path) {
+    if (!path) return false;
+    this.openClock.begin(String(path).split(/[\\/]/).pop().replace(/\.[^.]+$/, ""));
+    let res;
+    try { res = await call("open_document", path); } catch (e) { await message("Couldn't open the document", e.message); return false; }
+    if (!res) return false;
+    this.openClock.mark("read");
+    this.loadResult(res, false);
+    return true;
   }
 
   async importWord(path = null) {

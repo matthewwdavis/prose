@@ -72,7 +72,25 @@ export function noticeWords(kind, name) {
       + "prose still has the document as you see it here; save it to keep it.";
   }
   return `The agent changed “${name}” on disk. prose still shows the version you opened, and nothing has been replaced: `
-    + "when you save, prose asks first (Save a Copy keeps both). Compare… shows what the agent changed.";
+    + "when you save, prose asks first (Save a Copy keeps both). Compare… shows what the agent changed; Reopen from Disk shows its version here.";
+}
+
+// Reopen from Disk with unsaved changes here: what prose asks first. Every way on keeps the changes
+// or says plainly that they go: Cancel (nothing happens), Compare…, Save My Version as a Copy… (kept
+// in a file of its own, then the agent's version opened), Discard My Changes (named so)
+export function reopenQuestion(name) {
+  return {
+    title: `Reopen “${name}” from disk?`,
+    body: `<p>“${escHTML(name)}” has changes here that aren't saved. Reopening shows the file as the agent left it, in place of what you see now.</p>
+      <p class="note">Save My Version as a Copy keeps your changes in a file of their own first. Discard My Changes reopens without them: they are lost.</p>`,
+    width: 540,
+    buttons: [{ label: "Cancel", value: null }, { label: "Compare…", value: "compare" },
+      { label: "Discard My Changes", value: "discard" }, { label: "Save My Version as a Copy…", value: "copy", primary: true }],
+  };
+}
+
+function escHTML(t = "") {
+  return String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
 // A response from the chat that may mean the agent changed files: a turn finished, or anything while it works
@@ -87,10 +105,11 @@ export class AgentsPane {
   // app: prose's App (prefs, path, name, fileStamp, view, compareWith, flash, layoutSoon, refreshUI,
   // run, the panes to close); call: rpc's; confirm(title, text): prose's own question (a promise of
   // true or false); doc: the page (a stand-in in the tests)
-  constructor(app, { call, confirm, doc = typeof document !== "undefined" ? document : null, now = () => Date.now() } = {}) {
+  constructor(app, { call, confirm, choose = null, doc = typeof document !== "undefined" ? document : null, now = () => Date.now() } = {}) {
     this.app = app;
     this.call = call;
     this.confirm = confirm;
+    this.choose = choose;   // (prose's dialog: openDialog({title, body, buttons}) -> the button's value; Reopen from Disk's question)
     this.doc = doc;
     this.now = now;
     this.el = null;
@@ -250,6 +269,30 @@ export class AgentsPane {
     return kind;
   }
 
+  // Reopen from Disk (the notice's button): the file as the agent left it, in this window, through
+  // prose's own open (app.reopenFromDisk). With unsaved changes it asks first (reopenQuestion): kept as
+  // a copy, compared, discarded only when the person says so, or nothing. True once reopened
+  async reopen() {
+    const app = this.app, path = app.path;
+    if (!path) return false;
+    if (app.dirty) {
+      const choice = this.choose ? await this.choose(reopenQuestion(app.name || "the document")) : null;
+      if (choice === "compare") { await app.compareWith(path); return false; }
+      if (choice === "copy") {
+        const res = await app.save(true, `${app.name} (my version)`);   // (Save As: the changes in a file of their own)
+        if (!res || !res.path || app.dirty) return false;
+        if (res.path === path) return false;   // (saved over the agent's file itself: that is the version now)
+      } else if (choice !== "discard") return false;
+    }
+    const done = await app.reopenFromDisk(path);
+    if (done) {
+      this.told = null;
+      if (this.notice) this.notice.hidden = true;
+      app.flash?.(`Reopened “${app.name}” from disk`);
+    }
+    return !!done;
+  }
+
   showNotice(kind) {
     const app = this.app, d = this.doc;
     if (!this.el) return;
@@ -266,6 +309,14 @@ export class AgentsPane {
       cmp.setAttribute("data-tip-desc", "This document as you have it and the file as the agent left it, the differences as tracked changes, in a window of their own");
       cmp.addEventListener("click", () => app.compareWith(app.path));
       buttons.appendChild(cmp);
+      const again = d.createElement("button");
+      again.setAttribute("type", "button");
+      again.className = "ag-reopen";
+      again.textContent = "Reopen from Disk";
+      again.setAttribute("data-tip-name", "Reopen from Disk");
+      again.setAttribute("data-tip-desc", "Open the file as the agent left it, here in place of this version (with unsaved changes, prose asks first)");
+      again.addEventListener("click", () => this.reopen());
+      buttons.appendChild(again);
     }
     const ok = d.createElement("button");
     ok.setAttribute("type", "button");
