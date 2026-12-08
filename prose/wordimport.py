@@ -288,6 +288,44 @@ def strip_carrier_bibliography(src: str, dst: str) -> bool:
     return True
 
 
+def _para_text(p: str) -> str:
+    import html
+    import unicodedata
+    parts = re.findall(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>|<w:tab\s*/>", p)
+    text = "".join(html.unescape(x) if x else " " for x in parts)
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", text)).strip()
+
+
+def strip_paragraphs(src: str, dst: str, texts: list) -> bool:
+    """A copy of a Word file without the paragraphs, one after another, whose text is texts (archive's
+    Google Docs bibliography, which Google's Word file keeps as ordinary paragraphs:
+    gdrive.bibliography_texts). False, and nothing written, when they aren't there together."""
+    import unicodedata
+    want = [re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(t))).strip() for t in texts]
+    want = [w for w in want if w]
+    if not want:
+        return False
+    with zipfile.ZipFile(src) as z:
+        infos = z.infolist()
+        files = {i.filename: z.read(i.filename) for i in infos}
+    xml = files.get("word/document.xml", b"").decode("utf-8")
+    paras = [m for m in re.finditer(r"<w:p(?:\s[^>]*)?/>|<w:p(?:\s[^>]*)?>.*?</w:p>", xml, re.S)]
+    texts_of = [_para_text(m.group(0)) for m in paras]
+    found = -1
+    for i in range(len(paras) - len(want) + 1):
+        if texts_of[i:i + len(want)] == want:
+            found = i
+    if found < 0:
+        return False
+    for m in reversed(paras[found:found + len(want)]):
+        xml = xml[:m.start()] + xml[m.end():]
+    files["word/document.xml"] = xml.encode("utf-8")
+    with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in infos:
+            z.writestr(i, files[i.filename])
+    return True
+
+
 def _norm_id(v) -> str:
     s = str(v or "").strip().lower()
     return re.sub(r"^https?://(dx\.)?doi\.org/", "", s)

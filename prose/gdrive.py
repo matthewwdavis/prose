@@ -35,6 +35,8 @@ SCOPE = "https://www.googleapis.com/auth/drive.file"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com"
+DOCS_API = "https://docs.googleapis.com"
+BIBLIOGRAPHY = "archive-bibliography"   # (archive's Google Docs add-on: the named range around its reference list)
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 GDOC = "application/vnd.google-apps.document"
 UA = {"User-Agent": "prose/1.0"}
@@ -223,3 +225,29 @@ def fetch_docx(file_id: str, out: str, token: str | None = None) -> dict:
     with open(out, "wb") as fh:
         fh.write(data)
     return {"path": out, "modified": info.get("modifiedTime"), "by": (info.get("lastModifyingUser") or {}).get("displayName"), "name": info.get("name")}
+
+
+def bibliography_texts(file_id: str, token: str | None = None) -> list:
+    """The paragraphs of the reference list archive's Google Docs add-on made in the Google Doc (its
+    named range "archive-bibliography", read with the Google Docs API), in order: Google's Word file
+    keeps them as ordinary paragraphs, and prose makes its own list. [] when there is none, or when
+    the Docs API can't be asked (it is switched on in the person's Google Cloud project, beside the
+    Drive API; prose's sign-in for its own files, drive.file, is enough for it)."""
+    try:
+        token = token or _token()
+        fields = "namedRanges,body.content(startIndex,endIndex,paragraph(elements(textRun(content))))"
+        doc = _get_json(f"{DOCS_API}/v1/documents/{urllib.parse.quote(file_id)}?fields={urllib.parse.quote(fields)}", token)
+    except (GoogleError, ValueError):
+        return []
+    named = ((doc.get("namedRanges") or {}).get(BIBLIOGRAPHY) or {}).get("namedRanges") or []
+    spans = [(int(r.get("startIndex") or 0), int(r.get("endIndex") or 0)) for nr in named for r in (nr.get("ranges") or [])
+             if not r.get("segmentId")]
+    out = []
+    for el in ((doc.get("body") or {}).get("content") or []):
+        para = el.get("paragraph")
+        if not para:
+            continue
+        s, e = int(el.get("startIndex") or 0), int(el.get("endIndex") or 0)
+        if any(s < end and start < e for start, end in spans):
+            out.append("".join(((x.get("textRun") or {}).get("content") or "") for x in (para.get("elements") or [])).rstrip("\n"))
+    return out

@@ -1021,7 +1021,15 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         """The Google Doc back, as a Word file in this document's working folder: {"path", "modified", "by"}."""
         from .. import gdrive
         ws = self.workspace(doc_id)
-        return gdrive.fetch_docx(file_id, os.path.join(ws.dir, f"from-google-{int(__import__('time').time())}.docx"))
+        got = gdrive.fetch_docx(file_id, os.path.join(ws.dir, f"from-google-{int(__import__('time').time())}.docx"))
+        # (the reference list archive's Google Docs add-on made: left out, as prose makes its own)
+        texts = gdrive.bibliography_texts(file_id)
+        if texts:
+            from .. import wordimport
+            tmp = got["path"] + ".tmp"
+            if wordimport.strip_paragraphs(got["path"], tmp, texts):
+                os.replace(tmp, got["path"])
+        return got
 
     # Review ▸ Combine (editor/src/combine.js): co-authors' copies, each with the version it was made from
     def choose_combine_files(self) -> list:
