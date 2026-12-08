@@ -206,72 +206,12 @@ def test_renaming_a_file_in_prose_takes_its_history_along(home):
 
 @pytest.fixture()
 def github(home, monkeypatch):
-    """labapp's GitHub stand-in, with what prose's backups also ask of GitHub: a backup's id, finding it
-    by id once renamed, its default branch, and refusing to make backups (a GitHub app without the
-    permission)."""
-    from http.server import ThreadingHTTPServer
-    import threading
+    """labapp's GitHub stand-in as the suite's GitHub App sees it: installed on alice's account (its
+    rules on, as GitHub has them), each backup's id, renaming and deleting as on GitHub."""
+    from prose._labapp.fakegithub import FakeGitHubSync
 
-    from prose._labapp import fakegithub as fg
-
-    class Handler(fg._GitHubSync):
-        def _route(self, method):
-            fake = self.server.fake
-            path = self.path.split("?")[0]
-            token, login = self._login()
-            if login and not fake.offline and not (path.endswith(".git") or ".git/" in path):
-                parts = [p for p in path.split("/") if p]
-                if path == "/user/repos" and method == "POST" and fake.refuse_make:
-                    return self._json(403, {"message": "Resource not accessible by integration"})
-                if parts[:1] == ["repositories"] and len(parts) == 2 and method == "GET":
-                    for o, n in fake.repos():
-                        if fake.repo_id(o, n) == int(parts[1]) and fake.access(o, n, login):
-                            return self._json(200, fake.repo_view(o, n, login))
-                    return self._json(404, {"message": "Not Found"})
-                if len(parts) == 3 and parts[0] == "repos" and method == "PATCH" and fake.exists(parts[1], parts[2]):
-                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-                    if "default_branch" in body:
-                        fake.meta(parts[1], parts[2])["default_branch"] = body["default_branch"]
-                        fake.save_meta(parts[1], parts[2])
-                    return self._json(200, fake.repo_view(parts[1], parts[2], login))
-            return super()._route(method)
-
-    class Fake(fg.FakeGitHubSync):
-        refuse_make = False
-
-        def repo_id(self, owner, name):
-            return self.meta(owner, name).setdefault("id", abs(hash((owner, name))) % 10 ** 8)
-
-        def repo_view(self, owner, name, login):
-            view = super().repo_view(owner, name, login)
-            view["id"] = self.repo_id(owner, name)
-            view["default_branch"] = self.meta(owner, name).get("default_branch", "draft-2")
-            view["pushed_at"] = "2026-12-07T10:00:00Z"
-            return view
-
-        def rename(self, owner, name, new):
-            self.repo_id(owner, name)
-            self.save_meta(owner, name)
-            with self.git_lock:   # (what git requests opened closed first: Windows won't move an open pack)
-                self._close_opened()
-                os.rename(self._repo_dir(owner, name), self._repo_dir(owner, new))
-            self._metas.pop((owner, name), None)
-
-        def delete(self, owner, name):
-            assert self.delete_repository(owner, name)   # (the stand-in's own: closes what's open, retries on Windows)
-
-        def start(self):
-            os.makedirs(os.path.join(self.folder, "repos"), exist_ok=True)
-            self._web = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-            self._obj = ThreadingHTTPServer(("127.0.0.1", 0), fg._ObjectsSync)
-            for srv in (self._web, self._obj):
-                srv.fake = self
-                threading.Thread(target=srv.serve_forever, daemon=True).start()
-            self.api = self.web = f"http://127.0.0.1:{self._web.server_address[1]}"
-            self.objects = f"http://localhost:{self._obj.server_address[1]}"
-            return self
-
-    gh = Fake(str(home / "github"), client_id="Iv1.test").start()
+    gh = FakeGitHubSync(str(home / "github"), client_id="Iv1.test").start()
+    gh.install("alice")
     monkeypatch.setenv("PROSE_GITHUB_API", gh.api)
     monkeypatch.setenv("PROSE_GITHUB_WEB", gh.web)
     monkeypatch.setenv("PROSE_BACKUP_CLIENT_ID", "Iv1.test")
@@ -280,14 +220,15 @@ def github(home, monkeypatch):
 
 
 def sign_in(api):
-    got = api.backup_sign_in()
-    assert got["user_code"] == "WDJB-MJHT"
+    got = api.history_backup("sign_in")
+    assert got["state"] == "waiting" and got["signin"]["user_code"] == "WDJB-MJHT", got
     for _ in range(200):
-        st = api.backup_account()
-        if st["signin"] and st["signin"]["state"] != "waiting":
+        st = api.history_backup("status")
+        if st["state"] != "waiting":
             break
         time.sleep(0.05)
-    assert api.backup_account()["login"] == "alice", api.backup_account()["signin"]
+    st = api.history_backup("status")
+    assert st["state"] == "signed_in" and st["login"] == "alice" and st["signed_in"] is True, st
 
 
 def backed_up(api, uid):
@@ -302,15 +243,18 @@ def backed_up(api, uid):
 def test_no_account_nothing_offered_and_nothing_sent(home):
     api = api_()
     turn_on(api)
-    st = api.backup_account()
-    assert st == {"configured": False, "login": None, "signed_in": False, "signin": None}
+    st = api.history_backup("status")
+    assert st["state"] == "not_set_up" and st["signed_in"] is False and st["login"] is None and not st["set_up"], st
+    assert "isn't set up in this copy of prose" in st["text"]
     assert api.history("settings")["backup_available"] is False
     ws = api.new_document()["docId"]
     uid = save(api, ws, "Text.", str(home / "a.pwf"))["id"]
     assert api.history("list", {"doc": uid})["backup"]["available"] is False
     assert api.backups.target(uid) is None
+    with pytest.raises(RuntimeError, match="isn't set up in this copy of prose yet"):
+        api.history_backup("sign_in")
     with pytest.raises(RuntimeError, match="isn't set up"):
-        api.backup_sign_in()
+        api.backup_list()
 
 
 def test_backup_made_private_and_empty_then_followed_when_renamed_or_deleted(home, github):
@@ -332,9 +276,10 @@ def test_backup_made_private_and_empty_then_followed_when_renamed_or_deleted(hom
     assert meta["private"] is True and "backed up by prose" in meta["description"]
     assert github.head("alice", name) is not None, "Main sent as main"
     assert api.prefs_get()["historyBackup"][uid]["name"] == name
-    # (the next time it's asked, GitHub is told to show Main first)
+    # (the next time it's asked, GitHub is told to show Main first, once: GitHub made another draft the first)
+    github.meta("alice", name)["default_branch"] = "draft-2"
     api.backups.target(uid)
-    assert github.meta("alice", name)["default_branch"] == "main"
+    assert github.meta("alice", name)["default_branch"] == "main" and api.prefs_get()["historyBackup"][uid].get("main") is True
     # (renamed on GitHub: found by its id)
     github.rename("alice", name, "renamed-on-github")
     save(api, ws, "More text.", path, {"journal": "nature", "id": uid})
@@ -342,7 +287,7 @@ def test_backup_made_private_and_empty_then_followed_when_renamed_or_deleted(hom
     assert target["url"].endswith("/alice/renamed-on-github.git")
     assert api.prefs_get()["historyBackup"][uid]["name"] == "renamed-on-github"
     # (deleted on GitHub: made again, and filled)
-    github.delete("alice", "renamed-on-github")
+    assert github.delete_repository("alice", "renamed-on-github")
     api.history("backup_now", {"doc": uid})
     time.sleep(0.2)
     st = backed_up(api, uid)
@@ -356,22 +301,25 @@ def test_backup_signed_out_offline_refused_and_renewed(home, github):
     uid = save(api, ws, "Text.", str(home / "a.pwf"))["id"]
     sign_in(api)
     # (GitHub won't let prose's app make backups: said plainly)
-    github.refuse_make = True
-    with pytest.raises(Exception, match="hasn't been allowed to make private backups"):
+    github.install("alice", permissions={"contents": "write", "metadata": "read"})
+    with pytest.raises(Exception, match="hasn't been allowed to make new private backups"):
         api.backups.target(uid)
     api.history("backup_now", {"doc": uid})
     st = backed_up(api, uid)
-    assert "Administration" in st["last_error"] and not github.repos()
-    github.refuse_make = False
+    assert "“Repository creation” or “Administration”" in st["last_error"] and not github.repos(), st
+    assert api.history_backup("check")["state"] == "missing_permission"
+    github.install("alice")
     # (offline)
     github.offline = True
     with pytest.raises(Exception, match="couldn't be reached"):
         api.backups.target(uid)
     github.offline = False
     # (the token ran out: renewed with the refresh token)
-    creds = api.backups.account._load()
-    creds["expires_at"] = time.time() - 10
+    acc = api.backups.account
+    creds = dict(acc._load(fresh=True))
     before = creds["access_token"]
+    acc.store.set(json.dumps({**creds, "expires_at": time.time() - 10}))
+    acc._load(fresh=True)
     assert api.backups.target(uid)["token"] != before
     # (the token kept only in the sign-in's own place, never in prose's settings)
     secret = os.path.join(os.environ["PROSE_HOME"], "prose-github-sign-in--backups-.secret")
@@ -379,7 +327,7 @@ def test_backup_signed_out_offline_refused_and_renewed(home, github):
     with open(os.path.join(os.environ["PROSE_HOME"], "prefs.json"), encoding="utf-8") as fh:
         assert "ghu_" not in fh.read()
     # (signed out: nothing sent, nothing offered)
-    api.backup_sign_out()
+    api.history_backup("sign_out")
     assert api.backups.target(uid) is None
     assert api.history("settings")["backup_available"] is False
     assert not os.path.exists(secret)
@@ -436,3 +384,35 @@ def test_open_as_copy_says_whether_a_sent_copy_was_kept_whole(home):
     older = api.keep_version(ws, uid, payload("Text, then.", {"journal": "nature", "id": uid}), "Sent as Word", path, "paper")
     assert api.history_open_copy(uid, whole, "a", str(home / "a.pwf"))["whole"] is True
     assert api.history_open_copy(uid, older, "b", str(home / "b.pwf"))["whole"] is False
+
+
+def test_backup_entries_saved_before_the_shared_sign_in_still_work(home, github):
+    """A document's place kept by prose's own backup code (round 3: "main_default", the restore's "path")
+    is found as before, with no second backup made."""
+    api = api_()
+    turn_on(api, backup=True, backup_when="manual")
+    ws = api.new_document()["docId"]
+    uid = save(api, ws, "Text.", str(home / "old.pwf"))["id"]
+    sign_in(api)
+    api.history("backup_now", {"doc": uid})
+    assert backed_up(api, uid)["last_ok"]
+    entry = api.prefs_get()["historyBackup"][uid]
+    old = {"owner": entry["owner"], "name": entry["name"], "id": entry["id"], "main_default": True, "path": str(home / "old.pwf")}
+    api.prefs_set({"historyBackup": {uid: old}})
+    target = api.backups.target(uid)
+    assert target["url"].endswith(f"/{entry['owner']}/{entry['name']}.git")
+    assert len(github.repos()) == 1
+    assert api.prefs_get()["historyBackup"][uid]["id"] == entry["id"]
+
+
+def test_history_closes_on_quit_after_a_save(home):
+    """Quitting (window.py) closes History after the windows: its background work after a save
+    stopped or finished, the store closed within about 5 s; opened again when next asked."""
+    api = api_()
+    turn_on(api)
+    ws = api.new_document()["docId"]
+    uid = save(api, ws, "Text.", str(home / "quit.pwf"))["id"]
+    t0 = time.monotonic()
+    assert api.history_service.close() is True
+    assert time.monotonic() - t0 < 6
+    assert api.history("list", {"doc": uid})["entries"], "opened again when asked"

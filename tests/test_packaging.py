@@ -75,7 +75,7 @@ def test_the_package_holds_what_prose_needs(tmp_path):
     wheel = next(p for p in os.listdir(tmp_path) if p.endswith(".whl"))
     names = zipfile.ZipFile(tmp_path / wheel).namelist()
     for need in ("prose/ui/index.html", "prose/ui/js/editor.js", "prose/ui/harper/harper_wasm_slim_bg.wasm", "prose/templates/screen.typ",
-                 "prose/_labapp/builtin_journals/nature.json", "prose/_labapp/journal.schema.json", "prose/templates/nature/journal.latex", "prose/templates/csl/apa.csl", "prose/samples/welcome.md", "prose/filters/prose.lua",
+                 "prose/_labapp/builtin_journals/nature.json", "prose/_labapp/journal.schema.json", "prose/_labapp/githubapp.json", "prose/templates/nature/journal.latex", "prose/templates/csl/apa.csl", "prose/samples/welcome.md", "prose/filters/prose.lua",
                  "prose/_labapp/journals.py", "prose/_labapp/mac/launcher", "prose/app/singleinstance.py"):
         assert need in names, need
     assert not any(n.endswith("editor-selftest.js") or n.endswith("claude-commands.log") for n in names), "not the self-test's build, no logs"

@@ -56,6 +56,7 @@ def _view_moved(view: dict, saved: dict) -> dict:
 OPEN_PATTERN = ";".join(f"*{ext}" for ext in DOC_EXTS)
 OPEN_TYPES = (f"{DOC_KIND}s ({OPEN_PATTERN})",)
 SAVE_TYPES = (f"{DOC_KIND}s (*{DOC_EXT})",)
+RESTORED_PATHS = "historyRestoredPaths"   # (a document written by Restore from Backup and not saved since: where)
 UNIT_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72, "px": 25.4 / 96}
 
 
@@ -124,11 +125,12 @@ class Api:
         self.citations = Citations(self.prefs_get)
         # History (File ▸ History…): each document's checkpoints, kept on this computer once it's switched
         # on in Settings (prose/history.py); off, prose keeps its versions as before (versions.py)
-        # and backed up to GitHub once you sign in there and turn it on (backup.py)
-        self.backups = doc_backup.Backups(doc_backup.Account(), self.prefs_get, self.prefs_set,
-                                          doc_name=self._history_doc_name, last_ok=self._history_backed_up)
+        # and backed up to GitHub once you sign in there and turn it on (backup.py: labapp's)
+        self.backups = doc_backup.backups(self.prefs_get, self.prefs_set, doc_name=self._history_doc_name,
+                                          last_ok=self._history_backed_up)
         self.history_service = doc_history.make_service(self.prefs_get, self.prefs_set, author=self._history_author,
-                                                        notify=self._history_notify, backup_target=self.backups.target)
+                                                        notify=self._history_notify, backup_target=self.backups.target,
+                                                        backup_ready=self.backups.ready)
         self._updater = None                   # updates.Updater, made when first needed
         self.restart_asked = False             # Restart Now: closing keeps the recovery copies
         self._recovered_at: dict[str, float] = {}   # (when each document's recovery copy was last kept)
@@ -1169,16 +1171,9 @@ class Api:
     # panel and its settings are labapp's (web/history.js), shared with mosaic; its calls come here
     def history(self, action: str, payload: dict | None = None):
         """The History panel's and Settings' calls (_labapp/historyservice.py's handle). Backing up
-        is offered (Settings' switches, the panel's line and Back Up Now) only once prose is signed in
-        to GitHub (backup.py): with no account, nothing about it shows."""
-        got = self.history_service.handle(action, payload or {})
-        if action == "settings" and isinstance(got, dict):
-            got["backup_available"] = bool(got.get("backup_available")) and self.backups.connected()
-        elif action in ("list", "backup_state") and isinstance(got, dict):
-            b = got.get("backup") if action == "list" else got
-            if isinstance(b, dict):
-                b["available"] = bool(b.get("available")) and self.backups.connected()
-        return got
+        is offered (Settings' switches, the panel's line and Back Up Now) only once prose is set up
+        and signed in to GitHub (the service's backup_ready: Backups.ready): else nothing about it shows."""
+        return self.history_service.handle(action, payload or {})
 
     def _history_doc_name(self, doc_uid: str) -> str | None:
         """A document's name as its history has it (for its backup's name on GitHub)."""
@@ -1429,30 +1424,19 @@ class Api:
             return {"status": "error", "error": str(exc) or type(exc).__name__}
 
     # GitHub backup (phase 6, backup.py): signing in (Settings ▸ History), and File ▸ Restore from Backup…
-    def backup_account(self) -> dict:
-        return self.backups.account.status()
-
-    def backup_sign_in(self) -> dict:
+    def history_backup(self, action: str, payload: dict | None = None):
+        """Settings ▸ History's sign-in line (labapp's historyAccount): "status", "check", "sign_in",
+        "sign_in_cancel", "sign_out", "list" (historybackup.Backups.handle)."""
         try:
-            return self.backups.account.signin_start()
-        except doc_backup.BackupError as exc:
+            return self.backups.handle(action, payload or {})
+        except doc_history.HistoryError as exc:
             raise RuntimeError(str(exc)) from None
-
-    def backup_sign_in_cancel(self) -> dict:
-        self.backups.account.signin_cancel()
-        return self.backups.account.status()
-
-    def backup_sign_out(self) -> dict:
-        self.backups.account.signout()
-        return self.backups.account.status()
 
     def backup_list(self) -> list:
         """Restore from Backup…: the backups prose made on the GitHub account signed in, newest first."""
-        if not self.backups.connected():
-            raise RuntimeError("Sign in to GitHub first, in Settings ▸ History.")
         try:
             return self.backups.list()
-        except doc_backup.BackupError as exc:
+        except doc_history.HistoryError as exc:
             raise RuntimeError(str(exc)) from None
 
     def backup_restore(self, owner: str, name: str, repo_id=None, dest: str | None = None) -> dict | None:
@@ -1463,22 +1447,16 @@ class Api:
         hist = self.history_service
         if not hist.enabled():
             raise doc_history.HistoryError("History is off. Turn it on in Settings ▸ History to bring a backup in.")
-        token = self.backups.account.token()
-        if not token:
-            raise doc_history.HistoryError("Sign in to GitHub first, in Settings ▸ History.")
-        entry = {"owner": owner, "name": name}
-        try:
-            got = hist.restore_backup(self.backups.url(entry), token)
-        except doc_backup.BackupError as exc:
-            raise doc_history.HistoryError(str(exc)) from None
+        src = self.backups.source(owner, name)
+        got = hist.restore_backup(src["url"], src["token"], username=src["username"])
         doc = got["doc"]
-        self.backups.remember(doc, {"owner": {"login": owner}, "name": name, **({"id": repo_id} if repo_id is not None else {})})
+        self.backups.restored(doc, owner, name, repo_id)
         rec = hist.store.record(doc) or {}
         latest = (hist.store.latest(doc) or {}).get("id")
         names = rec.get("versions") or {}
         out = {"doc": doc, "status": got.get("status"), "reload": bool(got.get("reload")), "latest": latest,
                "drafts": [(names.get(v) or {}).get("name") or "Draft" for v in got.get("added") or [] if got.get("status") != "new"]}
-        old = rec.get("path") or (self.backups.mapping().get(doc) or {}).get("path")   # (written by an earlier restore, not saved since)
+        old = rec.get("path") or (self.prefs_get().get(RESTORED_PATHS) or {}).get(doc)   # (written by an earlier restore, not saved since)
         if old and os.path.isfile(old) and docfile.read_id(old) == doc:
             return {**out, "path": old, "existing": True}
         dest = dest or self._dialog_save(doc_stem(rec.get("name") or name) + DOC_EXT, SAVE_TYPES)
@@ -1491,8 +1469,7 @@ class Api:
                 hist.moved(old, dest)
         except Exception:   # noqa: BLE001 (its first save finds it)
             pass
-        self.backups.remember(doc, {"owner": {"login": owner}, "name": name, "path": dest,
-                                    **({"id": repo_id} if repo_id is not None else {})})
+        self.prefs_set({RESTORED_PATHS: {**(self.prefs_get().get(RESTORED_PATHS) or {}), doc: dest}})
         self._remember(dest)
         return {**out, "path": dest, "existing": False, "reload": False}
 
@@ -2974,6 +2951,7 @@ docfile.save(doc, out)
             folder = os.path.join(self.selftest_dir(), "github")
             shutil.rmtree(folder, ignore_errors=True)
             gh = FakeGitHubSync(folder, client_id="Iv1.selftest", signin_login="selftest").start()
+            gh.install("selftest")   # (the suite's GitHub App on the account, as GitHub has it)
             self._selftest_gh = gh
             os.environ.update(PROSE_GITHUB_API=gh.api, PROSE_GITHUB_WEB=gh.web, PROSE_BACKUP_CLIENT_ID="Iv1.selftest", PROSE_KEYSTORE="file")
             self.backups.account.signout()   # (started signed out; asked again, it only says what's there)
