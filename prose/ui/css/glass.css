@@ -43,7 +43,7 @@
 
 /* The chrome: prose's colours made see-through, and its grey text a little darker (lighter in Dark)
    so it reads over the glass */
-:root[data-glass]:not([data-glass="off"]) :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #todopane, #abbrevpane, #pages-divider) {
+:root[data-glass]:not([data-glass="off"]) :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #todopane, #abbrevpane, #agents, #pages-divider) {
   --chrome: color-mix(in srgb, var(--glass-chrome) var(--glass-a), transparent);
   --chrome-2: color-mix(in srgb, var(--glass-chrome-2) var(--glass-a), transparent);
   --surface: color-mix(in srgb, var(--glass-surface) var(--glass-a), transparent);
@@ -68,7 +68,7 @@
 :root[data-glass]:not([data-glass="off"]) body.beside-dragging #main { background: transparent; }
 
 /* Windows and Linux: frosted, a sheen on top and a fine light edge, as glass catches the light */
-:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #todopane, #abbrevpane) {
+:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #todopane, #abbrevpane, #agents) {
   /* (no blur on these: nothing moves behind them, and a blur would hold what's fixed inside them,
      a menu or palette, to them instead of the window) */
   background-image: linear-gradient(rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%);

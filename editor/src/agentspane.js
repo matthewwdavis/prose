@@ -119,9 +119,10 @@ export class AgentsPane {
     }
     const el = d.createElement("aside");
     el.id = "agents";
+    el.className = "labapp-pane";   // (a bubble over the glass, as the other panes: labapp panes.css)
     el.setAttribute("aria-label", "AI agents");
     const head = d.createElement("div");
-    head.className = "ag-head";
+    head.className = "ag-head labapp-pane-head";
     const title = d.createElement("span");
     title.className = "ag-title";
     title.textContent = "AI agents";
