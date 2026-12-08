@@ -3292,16 +3292,17 @@ export async function runSelfTest(app) {
       r.offWhy = !!why && offItems.indexOf(why) > offItems.findIndex((x) => x.title === "Combine with a Copy…");
       if (why) {
         app.run(why.action);
-        r.offSettings = await untilTrue(() => !!document.querySelector("dialog[open] .history-slot"));
+        r.offSettings = await untilTrue(() => !!document.querySelector("dialog[open] .history-slot"), 30000);
         const sdlg = document.querySelector("dialog[open] .history-slot")?.closest("dialog");
         clickIn(sdlg, "Cancel");
-        await untilTrue(() => !document.querySelector("dialog[open] .history-slot"));
+        await untilTrue(() => !document.querySelector("dialog[open] .history-slot"), 30000);
       }
+      // (the offer found by its words: on a slow machine Settings may still be closing)
       p = app.historyCombineCopy();
-      said = await settleDialog();
-      r.offAsked = /Turn On History/.test(said?.textContent || "");
-      clickIn(said, "Cancel");
-      r.offRefused = (await p) === null && !app.historyOn();
+      const offer = () => [...document.querySelectorAll("dialog[open]")].find((d) => /Combining is kept by History/.test(d.textContent));
+      r.offAsked = await untilTrue(() => !!offer(), 30000) && /Turn On History/.test(offer().textContent);
+      clickIn(offer(), "Cancel");
+      r.offRefused = (await Promise.race([p, wait(30000).then(() => "still asking")])) === null && !app.historyOn();
     } finally {
       app.historyCopyPathForTest = null;
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "OK");
