@@ -359,3 +359,36 @@ test("Word export: a moved comment on its new words, \"(was: …)\" at the start
   assert.equal(issues[0].pos, a);
   assert.match(issues[0].text, /“very tall”/);
 });
+
+// A Word file's own comment on no words (Word can make one at a place): it came in as a thread with no
+// card; now a detached comment's card where it was, "Not on any words", to attach or delete
+test("Word import: a comment on no words comes in as a detached comment where it was, with its card", async () => {
+  globalThis.document = globalThis.document || { createElement: () => ({ textContent: "" }), head: { appendChild() {} } };
+  globalThis.location = globalThis.location || { pathname: "/ui/index.html", search: "" };
+  const { Comments } = await import("../src/comments.js");
+  const { pandocToDoc } = await import("../src/pandoc.js");
+  const str = (s) => s.split(/( )/).filter(Boolean).map((w) => (w === " " ? { t: "Space" } : { t: "Str", c: w }));
+  const start = (id, text) => ({ t: "Span", c: [[id, ["comment-start"], [["author", "Ann"], ["date", "2026-12-01"]]], str(text)] });
+  const end = (id) => ({ t: "Span", c: [[id, ["comment-end"], []], []] });
+  const pd = { "pandoc-api-version": [1, 23, 1], meta: {}, blocks: [
+    { t: "Para", c: [...str("The trees are "), start("0", "Why here?"), end("0"), ...str("tall in May.")] },
+    { t: "Para", c: [start("1", "Fine."), ...str("Second"), end("1"), ...str(" paragraph.")] }] };
+  const { doc, comments } = pandocToDoc(pd);
+  assert.equal(doc.textContent, "The trees are tall in May.Second paragraph.", "nothing added to the text");
+  assert.ok(comments["0"].at && !comments["1"].at, "only the comment on no words has a place of its own");
+  let state = EditorState.create({ schema, doc, plugins: [history(), commentAnchorsPlugin()] });
+  const app = { view: { get state() { return state; } }, rawDispatch: (tr) => { state = state.apply(tr); } };
+  const c = new Comments(app, null);
+  c.load({ comments: {} }, comments);
+  c.restore();
+  const d = c.detached();
+  assert.deepEqual([...d.keys()], ["0"]);
+  assert.equal(d.get("0").pos, find(state.doc, "tall"), "where it was, before “tall”");
+  assert.equal(commentSpans(state.doc).get("1").text, "Second");
+  assert.equal(c.threads["0"].thread[0].text, "Why here?");
+  // (Check for Submission lists it, in its own words; Word gets it back as a comment with no prefix)
+  const { checkDocument } = await import("../src/check.js");
+  const issues = checkDocument({ doc: state.doc, journal: { name: "Nature" }, detachedComments: c.detachedList() }).filter((i) => /on no words/.test(i.text));
+  assert.equal(issues.length, 1);
+  assert.equal(c.threadFor("0").messages[0].text, "Why here?");
+});

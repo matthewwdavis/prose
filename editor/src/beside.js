@@ -24,6 +24,7 @@
 //   gently. Once the pages are scrolled by hand, they're left where they are until the text is
 //   typed in or clicked again.
 
+import { fitVersionTags } from "./versions.js";
 import { glassPanes, rowSpacing, splitterInset } from "../../prose/_labapp/web/panes.js";   // (the panes over the glass: labapp's, shared with mosaic)
 
 export const BESIDE_DEFAULT = 0.45;     // the pages' share of the window to start, and on a double-click
@@ -456,7 +457,10 @@ export class PagesBeside {
     const k = this.marginK && this.marginK.z === z ? this.marginK.k : 1;
     const set = (f) => {
       const ml = `${columnMargin(x, padL, f)}px`;
-      if (page.style.getPropertyValue("--beside-ml") !== ml) page.style.setProperty("--beside-ml", ml);
+      if (page.style.getPropertyValue("--beside-ml") !== ml) {
+        page.style.setProperty("--beside-ml", ml);
+        fitVersionTags(page);   // (the versions' tags in that margin: in full, or shortened: versions.js)
+      }
     };
     set(k);
     // (the first time at this zoom: the margin's stretch measured, and the margin set again if it isn't k)

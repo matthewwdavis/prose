@@ -73,3 +73,24 @@ test("the manuscript's comments become points, with the text they're on and wher
   assert.ok(text.some((x) => x.startsWith("blockquote:C1.1 On “Leaf area” (page 1, Introduction): Which cultivar?")));
   assert.equal(text.filter((x) => x === "paragraph:Response: ").length, 3 + 4 + 1);
 });
+
+// A comment whose words were deleted (detached, anchors.js) is a point too, where its words were,
+// quoting them as deleted (comment-anchors "Left": they were left out)
+test("a comment whose words were deleted comes in, in its place, quoting the deleted words", () => {
+  const N = schema.nodes;
+  const doc = N.doc.create(null, [N.paragraph.create(null, schema.text("Leaf area affects many trees."))]);
+  const threads = { c1: { thread: [{ author: "Ann", text: "Which cultivar?" }], resolved: false },
+    c2: { thread: [{ author: "Ann", text: "Why so tall?" }], resolved: false },
+    c3: { thread: [{ author: "Ann", text: "Done." }], resolved: true } };
+  const anchors = new Map([["c1", { from: 11, to: 18 }]]);
+  const detached = new Map([["c2", { pos: 3, text: "very tall" }], ["c3", { pos: 5, text: "x" }]]);
+  const cs = commentSections(threads, anchors, doc, (pos) => `at ${pos}`, detached);
+  assert.deepEqual(cs[0].groups[0].points, [
+    { text: "Why so tall?", quote: "very tall", deleted: true, where: "at 3" },
+    { text: "Which cultivar?", quote: "affects", where: "at 11" }]);
+  const r = buildResponse({ manuscript: "Leaf area", sections: cs });
+  const text = [];
+  r.forEach((n) => text.push(`${n.type.name}:${n.textContent}`));
+  assert.ok(text.includes("blockquote:C1.1 On words since deleted, “very tall” (at 3): Why so tall?"), text.join("\n"));
+  assert.ok(text.includes("blockquote:C1.2 On “affects” (at 11): Which cultivar?"));
+});

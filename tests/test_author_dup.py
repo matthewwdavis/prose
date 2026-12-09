@@ -241,6 +241,8 @@ TWO_LINES = {
     "plos_genetics": "* ana_lopez@x.example (Ana Lopez); sam@y.example (Sam Kerr)",
     # article with authblk: a footnote (\thanks) for each
     "general": "Corresponding author. E-mail: ana_lopez@x.example †Corresponding author. E-mail: sam@y.example",
+    # prose's own authblk template, its footnote wording; the link survives an underscore too
+    "genome_research": "Corresponding author: ana_lopez@x.example †Corresponding author: sam@y.example",
 }
 MAILS = ("ana_lopez@x.example", "sam@y.example")
 

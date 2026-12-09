@@ -462,7 +462,7 @@ export function checkDocument(c) {
   if (changes || comments) add("note", `${changes ? "Tracked changes" : ""}${changes && comments ? " and " : ""}${comments ? `${comments} comment${comments === 1 ? "" : "s"}` : ""}: the package’s manuscript accepts the changes and leaves comments out; your document keeps them.`);
   // (comments whose words were deleted, kept beside where they were: comments.js; each with Go To)
   for (const d of c.detachedComments || []) {
-    add("warning", `A comment${d.author ? ` from ${d.author}` : ""} lost its words (${quote(d.text || "")} was deleted): attach it to other words (select them, then Attach to Selection on its card) or delete it.`, { pos: d.pos });
+    add("warning", `A comment${d.author ? ` from ${d.author}` : ""} ${d.text ? `lost its words (${quote(d.text)} was deleted)` : "is on no words"}: attach it to other words (select them, then Attach to Selection on its card) or delete it.`, { pos: d.pos });
   }
   // (to-dos still open, ticked on their comments: todos.js; each with Go To and Done)
   issues.push(...todoIssues(c.openTodos));
