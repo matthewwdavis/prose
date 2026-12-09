@@ -64,3 +64,18 @@ style"), `[right]lineno` and the template's own `\maketitle`. Departures:
   email address per corresponding author"); an author without an e-mail in Document Info is
   named there instead. The template's lead contact footnote isn't made (prose doesn't record
   one).
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: a number continuing the affiliation numbers, with them (before the corresponding author's *).
+- Note: “These authors contributed equally”, with the affiliations, before the correspondence line.
+- Where the journal prints it: Numbered on from the affiliations, the note with them, before the correspondence lines.
+- LaTeX: the number among the author's affiliation numbers (authblk's `\author[1,3]`) and the note as `\affil[3]{…}` after the affiliations, before the correspondence lines.
+- Status: Stated.
+- Words read: The following footnote should be used for authors who have made equal contributions: "6These authors contributed equally."
+- Source: https://www.cell.com/cell/information-for-authors/journal-policies; https://www.cell.com/cell/information-for-authors/revise-manuscript
+- Read: 2026-12-09 (snippet: cell.com refuses automated reading; printed so, without a full stop, in 10.1016/j.cell.2026.06.026 and 10.1016/j.cell.2026.03.004)
+- Note: Cell Press numbers the footnotes on from the affiliations, the lead contact's last (not printed by prose); a senior-author footnote ("Senior author") is offered too. The rule is on the revision pages; whether it applies at first submission couldn't be read.

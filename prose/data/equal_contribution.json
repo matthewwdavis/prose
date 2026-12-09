@@ -1,0 +1,267 @@
+{
+ "_about": "Each journal's way of marking authors who contributed equally (Document Info's \"Contributed equally\": prose/journals.py equal_policy, editor/src/authorblock.js). marks: the marks for the groups in the order they first appear in the author list (symbols, after the affiliation numbers and the corresponding author's *; past the last, doubled), or \"numbers\" (numbered on from the affiliations). text: the note's words ({names}, {initials}: the group's), or a list, each group's in turn. place: \"before\" when the notes come before the correspondence line (else after it). limit: what the journal allows ({\"groups\", \"authors\" (in a group), \"positions\" (\"first\", \"last\"), \"note\"}: Check for Submission warns). status: \"stated\" (the journal's author guidelines or its own LaTeX template say so), \"print\" (read from its typeset articles; the guidelines say nothing or couldn't be read), \"none\" (the journal sets no rule of its own: the General template's convention), \"general\" (not confirmed: the General template's convention). where, quote, url, read: what was read, where and when; \"snippet\": the page refused automated reading and the words are from a search excerpt of it. A journal not listed here (one of your own, or from the library) takes the General template's.",
+ "general": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "general",
+  "where": "Under the affiliations, after the correspondence line",
+  "quote": null,
+  "url": null,
+  "read": null,
+  "note": "No journal: the common convention (the Springer Nature, Science and Oxford University Press templates' dagger, then the footnote symbols in their usual order), the note in the words most journals use."
+ },
+ "biorxiv_monroe": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "none",
+  "where": "Under the affiliations, after the correspondence line (the General template's)",
+  "quote": null,
+  "url": "https://www.biorxiv.org/submit-a-manuscript; https://www.biorxiv.org/about/FAQ",
+  "read": "2026-12-09 (snippet: the pages refuse automated reading; bioRxiv asks for no particular format, and its posting has no equal-contribution field)",
+  "note": "No rule: preprints mark it as the authors choose (eight from 2026: * in six, † and # once each). prose's bioRxiv template marks the corresponding author *, so the General template's dagger."
+ },
+ "cell": {
+  "marks": "numbers",
+  "text": "These authors contributed equally",
+  "status": "stated",
+  "where": "Numbered on from the affiliations, the note with them, before the correspondence lines",
+  "quote": "The following footnote should be used for authors who have made equal contributions: \"6These authors contributed equally.\"",
+  "url": "https://www.cell.com/cell/information-for-authors/journal-policies; https://www.cell.com/cell/information-for-authors/revise-manuscript",
+  "read": "2026-12-09 (snippet: cell.com refuses automated reading; printed so, without a full stop, in 10.1016/j.cell.2026.06.026 and 10.1016/j.cell.2026.03.004)",
+  "note": "Cell Press numbers the footnotes on from the affiliations, the lead contact's last (not printed by prose); a senior-author footnote (\"Senior author\") is offered too. The rule is on the revision pages; whether it applies at first submission couldn't be read."
+ },
+ "g3": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "print",
+  "where": "The title page's notes under the affiliations, after the corresponding author's",
+  "quote": "†These authors contributed equally to this work.",
+  "url": "https://doi.org/10.1093/g3journal/jkaf218; https://doi.org/10.1093/g3journal/jkag245",
+  "read": "2026-12-09 (the general instructions, https://academic.oup.com/g3journal/pages/general-instructions, say nothing on it; G3's Overleaf template has no equal-contribution mark)",
+  "note": "A second group takes ‡ (10.1093/g3journal/jkaf218)."
+ },
+ "genetics": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "stated",
+  "where": "The title page's notes under the affiliations, after the corresponding author's",
+  "quote": "\\author[1,$\\dagger$]{Author One} ... \\affil[$\\dagger$]{These authors contributed equally to this work.}",
+  "url": "https://www.overleaf.com/latex/templates/stmpddtqcxtx (GSA's GENETICS template, updated 3 March 2023)",
+  "read": "2026-12-09 (the author guidelines, https://academic.oup.com/genetics/pages/author-guidelines, say nothing on it; printed so in 10.1093/genetics/iyag209)",
+  "note": null
+ },
+ "genome_biology": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "{names} contributed equally to this work.",
+  "status": "print",
+  "where": "A dagger after the affiliation numbers and the corresponding author's *; the note with the correspondence (Springer Nature LaTeX template: under the correspondence lines)",
+  "quote": "†Pinglu Zhang and Tong Zhou contributed equally to this work.",
+  "url": "https://doi.org/10.1186/s13059-025-03881-3; https://doi.org/10.1186/s13059-025-03847-5",
+  "read": "2026-12-09 (the submission guidelines now redirect to link.springer.com, which refuses automated reading: no stated rule found)",
+  "note": "Genome Biology prints the names in the note; a second group in print is marked with a dagger too, in a note of its own (prose gives it a double dagger, so the two are told apart)."
+ },
+ "genome_research": {
+  "marks": "numbers",
+  "text": "These authors contributed equally to this work.",
+  "status": "print",
+  "where": "Numbered on from the affiliations, a note at the foot of the first column, before the corresponding authors' e-mails",
+  "quote": "7These authors contributed equally to this work.",
+  "url": "https://doi.org/10.1101/gr.281473.125; https://doi.org/10.1101/gr.281732.125",
+  "read": "2026-12-09 (the instructions, https://genome.cshlp.org/site/misc/ifora.xhtml, need a login: no stated rule found)",
+  "note": "A second group takes the next number (10.1101/gr.281888.126)."
+ },
+ "heredity": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "limit": {
+   "groups": 1,
+   "note": "Nature Portfolio journals mark one set of co-authors who contributed equally, and one set who jointly supervised the work"
+  },
+  "status": "stated",
+  "where": "Springer Nature LaTeX template (sn-jnl): a dagger after the affiliation numbers and the corresponding author's *, the note under the correspondence lines",
+  "quote": "Nature Portfolio journals allow one set of co-authors to be specified as having contributed equally to the work and one set of co-authors to be specified as having jointly supervised the work.",
+  "url": "https://www.nature.com/documents/Author_FAQs.pdf; https://www.overleaf.com/latex/templates/springer-nature-latex-template/myxmhdsbzkyd",
+  "read": "2026-12-09 (Heredity's own guide refuses automated reading; its snippet, an older Nature-family wording, says an asterisk \"immediately under the address list\", which isn't what the journal prints)",
+  "note": "Typeset, Heredity numbers the note on from the affiliations and names the authors (\"These authors contributed equally: A, B.\", 10.1038/s41437-025-00793-7)."
+ },
+ "horticulture_research": {
+  "marks": [
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "print",
+  "where": "Under the affiliations, after \"*Corresponding authors. E-mail\"",
+  "quote": "‡These authors contributed equally to this work.",
+  "url": "https://doi.org/10.1093/hr/uhag243; https://doi.org/10.1093/hr/uhag186",
+  "read": "2026-12-09 (the general instructions, https://academic.oup.com/hr/pages/general-instructions, read in full: nothing on it)",
+  "note": "Two papers, both ‡; a second group's mark isn't confirmed."
+ },
+ "mbe": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "print",
+  "where": "After the corresponding authors' e-mails, under the affiliations",
+  "quote": "†These authors contributed equally to this work.",
+  "url": "https://doi.org/10.1093/molbev/msag274; https://doi.org/10.1093/molbev/msag235",
+  "read": "2026-12-09 (the author guidelines, https://academic.oup.com/mbe/pages/author-guidelines, say nothing on it)",
+  "note": "A second group's mark isn't confirmed in print."
+ },
+ "molecular_plant": {
+  "marks": "numbers",
+  "text": "These authors contributed equally to this article.",
+  "status": "print",
+  "where": "Numbered on from the affiliations, the note with them, before the correspondence lines",
+  "quote": "16These authors contributed equally to this article.",
+  "url": "https://doi.org/10.1016/j.molp.2023.08.013; https://doi.org/10.1016/j.molp.2025.05.015",
+  "read": "2026-12-09 (the guide for authors, https://www.cell.com/molecular-plant/authors, refuses automated reading)",
+  "note": "Search summaries of the guide (not its words) say each co-first author's part must be in the Author contributions and up to two co-senior authors may be marked: not confirmed, so Check doesn't hold to them."
+ },
+ "nature": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "limit": {
+   "groups": 1,
+   "note": "Nature Portfolio journals mark one set of co-authors who contributed equally, and one set who jointly supervised the work"
+  },
+  "status": "stated",
+  "where": "Springer Nature LaTeX template (sn-jnl): a dagger after the affiliation numbers and the corresponding author's *, the note under the correspondence lines",
+  "quote": "Nature Portfolio journals allow one set of co-authors to be specified as having contributed equally to the work and one set of co-authors to be specified as having jointly supervised the work. Equally contributing and jointly supervising authors can be in any position in the author list. We do not distinguish between multiple groups of equal contributions or other types of equal contributions.",
+  "url": "https://www.nature.com/documents/Author_FAQs.pdf; https://www.overleaf.com/latex/templates/springer-nature-latex-template/myxmhdsbzkyd",
+  "read": "2026-12-09 (the FAQ read in full; nature.com's author pages refuse automated reading)",
+  "note": "The submission template's \\equalcont gives the dagger and \"These authors contributed equally to this work.\". The typeset journal numbers the note on from the affiliations and names the authors (\"These authors contributed equally: A, B.\", Nature 648, 2025), done by the journal at typesetting."
+ },
+ "new_phytologist": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "print",
+  "where": "A footnote on the first page; the mark straight after the affiliation numbers",
+  "quote": "*These authors contributed equally to this work.",
+  "url": "https://nph.onlinelibrary.wiley.com/pb-assets/hub-assets/nph/SubmissionGuideForAuthors-1507893053137.pdf; https://doi.org/10.1111/nph.71238",
+  "read": "2026-12-09 (the 2013 guide read in full; the current guidelines refuse automated reading and say nothing on it in their snippets)",
+  "note": "New Phytologist marks the first group * and a second † (10.1111/nph.71238), as its corresponding authors have no mark (an \"Author for correspondence\" box). prose marks the corresponding author *, so the groups take † and ‡."
+ },
+ "plant_cell": {
+  "marks": [
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "print",
+  "where": "The notes under the affiliations, after the corresponding author's",
+  "quote": "‡These authors contributed equally to this work.",
+  "url": "https://doi.org/10.1093/plcell/koag284; https://doi.org/10.1093/plcell/koag287",
+  "read": "2026-12-09 (the author guidelines, https://academic.oup.com/plcell/pages/author-guidelines, and ASPB's instructions say nothing on it)",
+  "note": "Two papers, both ‡; a second group's mark isn't confirmed. The guidelines allow several co-corresponding authors, each one's part to be said in the author contributions."
+ },
+ "plant_journal": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "print",
+  "where": "Under the affiliations, after \"*For correspondence\", above the Summary",
+  "quote": "†These authors contributed equally to this work.",
+  "url": "https://onlinelibrary.wiley.com/page/journal/1365313x/homepage/forauthors.html; https://doi.org/10.1111/tpj.71251",
+  "read": "2026-12-09 (snippet: the guidelines refuse automated reading; they ask for a footnote to the author list, e.g. \"X and Y should be considered joint first author\")",
+  "note": "A second group's mark isn't confirmed in print (none in six papers)."
+ },
+ "plos_genetics": {
+  "marks": [
+   "☯",
+   "‡"
+  ],
+  "text": [
+   "These authors contributed equally to this work.",
+   "These authors also contributed equally to this work."
+  ],
+  "place": "before",
+  "status": "stated",
+  "where": "Under the affiliations, before the corresponding author's e-mail",
+  "quote": "\\Yinyang These authors contributed equally to this work. ... \\ddag These authors also contributed equally to this work.",
+  "url": "https://journals.plos.org/plosgenetics/s/file?id=1457/PLOS_latex_template.zip",
+  "read": "2026-12-09 (PLOS LaTeX template version 3.8, April 2026; printed so in 10.1371/journal.pgen.1011562)",
+  "note": "PLOS's older sample title page (April 2021) gives ¶ and & instead; the template and the journal's print use ☯ and ‡."
+ },
+ "pnas": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "{initials} contributed equally to this work.",
+  "place": "before",
+  "status": "stated",
+  "where": "First-page notes, before the correspondence note (the class's \\equalauthors)",
+  "quote": "\\equalauthors{\\textsuperscript{1}A.O.(Author One) contributed equally to this work with A.T. (Author Two) (remove if not applicable).}",
+  "url": "https://www.overleaf.com/latex/templates/template-for-preparing-your-research-report-submission-to-pnas-using-overleaf-2025/whbdryzwztnd",
+  "read": "2026-12-09 (pnas.org refuses automated reading; its \"How to Submit\" snippet: \"Use asterisks (*) to designate co-corresponding authors and numbered footnotes to indicate equal contributions.\")",
+  "note": "PNAS letters its affiliations and numbers these notes (\"1K.S. and D.C.N. contributed equally to this work.\", 10.1073/pnas.2409978122). prose's PNAS template numbers the affiliations and marks the corresponding author *, so the equal-contribution note takes a dagger, which can't be read as either."
+ },
+ "science": {
+  "marks": [
+   "†",
+   "‡",
+   "§",
+   "¶"
+  ],
+  "text": "These authors contributed equally to this work.",
+  "status": "stated",
+  "where": "Author notes at the end of the affiliations, after the corresponding author's",
+  "quote": "First~Author$^{1\\ast\\dagger}$ ... $^\\dagger$These authors contributed equally to this work.",
+  "url": "https://www.overleaf.com/latex/templates/latex-template-for-science-family-journals/kjytmmfyxthd",
+  "read": "2026-12-09 (science.org refuses automated reading; its instructions' snippet: no co-first or co-senior labels, the standard \"These authors contributed equally to this work\" instead; further notes take ‡, §, ¶, #)",
+  "note": null
+ }
+}

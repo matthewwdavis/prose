@@ -164,3 +164,18 @@ The journal's guidelines (https://nph.onlinelibrary.wiley.com/hub/journal/146981
 read through the Internet Archive's copy of 18 Apr 2025 because Wiley Online Library refuses
 automated requests) say LaTeX files can be uploaded but ScholarOne won't convert them: staff and
 reviewers can open them only if they have the software.
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: A footnote on the first page; the mark straight after the affiliation numbers.
+- LaTeX: the mark added to the class's author line after the affiliation numbers; the notes under the Correspondence line (Wiley's `\contributed` first-page note if the class no longer has that line).
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: *These authors contributed equally to this work.
+- Source: https://nph.onlinelibrary.wiley.com/pb-assets/hub-assets/nph/SubmissionGuideForAuthors-1507893053137.pdf; https://doi.org/10.1111/nph.71238
+- Read: 2026-12-09 (the 2013 guide read in full; the current guidelines refuse automated reading and say nothing on it in their snippets)
+- Note: New Phytologist marks the first group * and a second † (10.1111/nph.71238), as its corresponding authors have no mark (an "Author for correspondence" box). prose marks the corresponding author *, so the groups take † and ‡.

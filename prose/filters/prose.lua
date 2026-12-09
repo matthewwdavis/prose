@@ -1212,7 +1212,9 @@ end
 
 -- (the author block made from Document Info, live: each line's role in "roles", so Word gets its
 -- Author, Affiliation and Correspondence styles, which prose reads back into Document Info)
-local ROLE_STYLE = { author = "Author", affiliation = "Affiliation", correspondence = "Correspondence" }
+-- (an equal-contribution note, "†These authors contributed equally to this work.", takes the
+-- Correspondence style, as Word's front matter has it: word_front)
+local ROLE_STYLE = { author = "Author", affiliation = "Affiliation", correspondence = "Correspondence", equal = "Correspondence" }
 local function styled_lines(div, blocks)
   local roles = {}
   for r in (div.attributes.roles or ""):gmatch("%S+") do roles[#roles + 1] = r end
@@ -1980,11 +1982,16 @@ local function word_front(doc)
         if #names > 0 then names:insert(pandoc.Str(",")); names:insert(pandoc.Space()) end
         names:extend(words_of(name))
         local sup = pandoc.utils.stringify(a.affiliation or ""):gsub("%s+", "")
+        -- (an equal-contribution number goes with the affiliations' (Cell Press), a mark after the *:
+        -- pandoc_io.equal_meta)
+        local eqn = pandoc.utils.stringify(a["equal-number"] or "")
+        if eqn ~= "" then sup = sup ~= "" and (sup .. "," .. eqn) or eqn end
         if meta_true(a.corresponding) then
           sup = sup .. "*"
           local email = a.email and pandoc.utils.stringify(a.email) or ""
           if email ~= "" then emails[#emails + 1] = email end
         end
+        sup = sup .. pandoc.utils.stringify(a["equal-mark"] or "")
         if sup ~= "" then names:insert(pandoc.Superscript({ pandoc.Str(sup) })) end
       end
     end
@@ -2000,6 +2007,17 @@ local function word_front(doc)
           front:insert(pandoc.Div({ pandoc.Para(inl) }, pandoc.Attr("", {}, { ["custom-style"] = "Affiliation" })))
         end
       end
+      -- (the equal-contribution notes, "†These authors contributed equally to this work.", in the
+      -- Correspondence style: after the correspondence line, or before it where the journal has
+      -- them there, as numbered ones: pandoc_io.equal_meta)
+      local notes = pandoc.Blocks({})
+      for _, n in ipairs(type(doc.meta["prose-equal-notes"]) == "table" and doc.meta["prose-equal-notes"] or {}) do
+        local inl = pandoc.Inlines({ pandoc.Superscript({ pandoc.Str(pandoc.utils.stringify(n.mark or "")) }) })
+        inl:extend(words_of(pandoc.utils.stringify(n.text or "")))
+        notes:insert(pandoc.Div({ pandoc.Para(inl) }, pandoc.Attr("", {}, { ["custom-style"] = "Correspondence" })))
+      end
+      local before = meta_true(doc.meta["prose-equal-before"])
+      if before then front:extend(notes) end
       if #emails > 0 then
         local line = words_of("*Corresponding author" .. (#emails > 1 and "s" or "") .. ". E-mail: ")
         line:insert(pandoc.Space())
@@ -2009,6 +2027,7 @@ local function word_front(doc)
         end
         front:insert(pandoc.Div({ pandoc.Para(line) }, pandoc.Attr("", {}, { ["custom-style"] = "Correspondence" })))
       end
+      if not before then front:extend(notes) end
     end
   end
   if details then front:insert(details) end

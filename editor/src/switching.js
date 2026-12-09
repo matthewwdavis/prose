@@ -3,7 +3,7 @@
 // (Nature's), and the abstract, a section in some and the abstract box in others.
 
 import { schema } from "./schema.js";
-import { printedMeta } from "./authorblock.js";
+import { printedMeta, numbering, EQUAL } from "./authorblock.js";
 
 const N = schema.nodes, M = schema.marks;
 
@@ -49,7 +49,7 @@ function authorLine(p, inOrcids = false) {
   if (/^\s*[\d*†‡§]/.test(sup) && p.firstChild && p.firstChild.isText && M.superscript.isInSet(p.firstChild.marks)) return true;   // ¹Department of…
   if (/^\d{1,2}\s+\S/.test(text) && INSTITUTION.test(text)) return true;
   if (orcidEntry(text, inOrcids)) return true;
-  return /correspond|e-?mail|@\S+\.\S|ORCID|contributed equally|equal contribution|present address/i.test(text) || /^[*†‡§]/.test(text);
+  return /correspond|e-?mail|@\S+\.\S|ORCID|present address/i.test(text) || EQUAL_LINE.test(text) || /^[*†‡§¶‖#☯]/.test(text);
 }
 
 export function typedAuthors(doc) {
@@ -140,20 +140,80 @@ export function splitName(name) {
   return { given: tokens.slice(0, k).join(" "), family: tokens.slice(k).join(" ") };
 }
 
+// A line saying who contributed equally: "†These authors contributed equally to this work.",
+// "These authors contributed equally: Ana Lopez, Bo Chen.", "A.L. and B.C. contributed equally to
+// this work.", "³Equal contribution"
+export const EQUAL_LINE = /contributed equally|equally contributed|equal(?:ly)? contribut(?:ion|ors?|ed)|contributed equal(?:ly)?\b|joint first author|co-first author/i;
+// The marks a name or note can carry for it: a symbol (doubled too: ††) or, in a numbered style, a number
+const MARK_RUNS = /\d+|\*+|([†‡§¶‖#☯])\1*/g;
+
+// Who contributed equally, from the typed lines: each note line a group, its authors those with its
+// mark, or those it names (full names or initials). Sets authors' "equal" ("1", "2"… in the lines'
+// order) and takes a numbered mark out of their affiliation numbers
+function readEqual(authors, marksOf, lines) {
+  const groups = [];
+  const symbolsUsed = new Set(authors.flatMap((a, i) => marksOf[i].filter((m) => !/^\d+$/.test(m) && !/^\*+$/.test(m))));
+  const explained = new Set();
+  for (const { lead, text } of lines) {
+    const members = new Set();
+    if (lead) authors.forEach((a, i) => { if (marksOf[i].includes(lead)) members.add(i); });
+    // (names or initials in the line: "…: Ana Lopez, Bo Chen." or "A.L. and B.C. contributed…")
+    const said = text.replace(EQUAL_LINE, " | ").split(/\s*(?:,|;|\band\b|&|:|\||\bwith\b|\bthese authors\b|\bthis work\b|\bto\b)\s*/i)
+      .map((x) => x.replace(/^[\s(]+|[\s)]+$/g, "")).filter((x) => x && /\p{Lu}/u.test(x));
+    for (const piece of said) {
+      // ("A.O. (Ana Ortiz)", as PNAS's template words it: the name in brackets, and the initials)
+      for (const w of [piece, ...[...piece.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]), piece.replace(/\([^)]*\)/g, "").trim()]) {
+        const byName = /\p{Ll}/u.test(w) ? matchAuthor(w.replace(/\.$/, ""), authors) : null;
+        if (byName) { members.add(authors.indexOf(byName)); break; }
+        const key = w.replace(/[\s-]+/g, "").toUpperCase();
+        if (/^(?:\p{L}{1,3}\.){2,}$/u.test(key)) {
+          const hit = authors.findIndex((a) => {
+            const ini = `${String(a.given || "")} ${String(a.family || "")}`.split(/[\s-]+/).filter(Boolean).map((x) => `${x[0]}.`).join("").toUpperCase();
+            return ini === key;
+          });
+          if (hit >= 0) { members.add(hit); break; }
+        }
+      }
+    }
+    groups.push({ lead, members });
+    if (lead) explained.add(lead);
+  }
+  // (a note without its mark or names, and one symbol on the names it explains: that one)
+  const left = [...symbolsUsed].filter((m) => !explained.has(m));
+  for (const g of groups) {
+    if (g.members.size || g.lead || left.length !== 1) continue;
+    g.lead = left[0];
+    authors.forEach((a, i) => { if (marksOf[i].includes(g.lead)) g.members.add(i); });
+  }
+  let n = 0;
+  for (const g of groups) {
+    if (g.members.size < 2) continue;
+    n++;
+    for (const i of g.members) {
+      authors[i].equal = String(n);
+      // (a numbered mark isn't an affiliation's)
+      if (g.lead && /^\d+$/.test(g.lead)) authors[i].affiliation = authors[i].affiliation.split(",").filter((x) => x && x !== g.lead).join(",");
+    }
+  }
+}
+
 export function parseAuthors(typed) {
   const [names, ...rest] = typed.paragraphs;
   // (superscripts kept apart, so "1,2" doesn't split a name)
   let s = "";
   names.forEach((c) => { if (c.isText) s += M.superscript.isInSet(c.marks) ? `\u0001${c.text}\u0002` : c.text; });
-  const authors = [];
+  const authors = [], marksOf = [];
   for (const piece of s.split(/\s*(?:,|;|\band\b|&)\s*(?![^\u0001]*\u0002)/)) {
     const sup = [...piece.matchAll(/\u0001([^\u0002]*)\u0002/g)].map((m) => m[1]).join(",");
-    const name = piece.replace(/\u0001[^\u0002]*\u0002/g, "").replace(/[*†‡§¶#]/g, "").trim();
+    const plain = piece.replace(/\u0001[^\u0002]*\u0002/g, "");
+    const name = plain.replace(/[*†‡§¶‖#☯]/g, "").trim();
     if (!name) continue;
     const ids = (sup.match(/\d+/g) || []);
-    authors.push({ ...splitName(name), affiliation: [...new Set(ids)].join(","), corresponding: /\*/.test(sup) || /\*/.test(piece.replace(/\u0001[^\u0002]*\u0002/g, "")) });
+    authors.push({ ...splitName(name), affiliation: [...new Set(ids)].join(","), corresponding: /\*/.test(sup) || /\*/.test(plain) });
+    // (its marks, for who contributed equally: superscript, or symbols typed after the name)
+    marksOf.push([...`${sup},${(plain.match(/[†‡§¶‖#☯]+/g) || []).join(",")}`.matchAll(MARK_RUNS)].map((m) => m[0]));
   }
-  const affiliations = [], orcids = [], emails = [];
+  const affiliations = [], orcids = [], emails = [], equalLines = [];
   let inOrcids = false;
   for (const p of rest) {
     const text = p.textContent.trim();
@@ -163,7 +223,14 @@ export function parseAuthors(typed) {
       orcids.push(...orcidPairs(text));
       continue;
     }
-    if (/correspond|e-?mail|contributed equally|equal contribution/i.test(text)) continue;
+    if (EQUAL_LINE.test(text) && !/correspond/i.test(text)) {
+      // (its mark: raised first, or a symbol it starts with)
+      const first = p.firstChild && p.firstChild.isText && M.superscript.isInSet(p.firstChild.marks) ? p.firstChild.text.trim() : "";
+      const lead = (first.match(MARK_RUNS) || [])[0] || (/^([†‡§¶‖#☯])\1*/.exec(text) || [])[0] || "";
+      equalLines.push({ lead, text: first ? text.slice(p.firstChild.text.length) : text.replace(/^[†‡§¶‖#☯]+/, "") });
+      continue;
+    }
+    if (/correspond|e-?mail/i.test(text)) continue;
     let id = null, nameText = text;
     if (p.firstChild && p.firstChild.isText && M.superscript.isInSet(p.firstChild.marks) && /^\d+$/.test(p.firstChild.text.trim())) {
       id = p.firstChild.text.trim();
@@ -175,6 +242,7 @@ export function parseAuthors(typed) {
     nameText = nameText.replace(/^[\s.,;:)]+/, "").trim();
     if (nameText && (id || INSTITUTION.test(nameText))) affiliations.push({ id: id || String(affiliations.length + 1), name: nameText });
   }
+  if (equalLines.length) readEqual(authors, marksOf, equalLines);
   // The ORCID iDs, each to the author its line names (ORCID's own form: no orcid.org address); one
   // that matches no author, or several, is said (unmatched)
   const unmatched = [];
@@ -188,9 +256,13 @@ export function parseAuthors(typed) {
 }
 
 // Document Info's authors as lines typed under the title, as bioRxiv's template has them: the
-// names in bold with their affiliation numbers (and * for the corresponding author) in superscript,
-// then the affiliations (numbered by first appearance, as printed: authorblock.js)
-export function authorParagraphs(meta) {
+// names in bold with their affiliation numbers (and * for the corresponding author, the mark of
+// those who contributed equally) in superscript, then the affiliations (numbered by first
+// appearance, as printed: authorblock.js), then the equal-contribution notes. policy: the journal's
+// equal-contribution marks (authorblock.js equalPolicy)
+export function authorParagraphs(meta, policy = EQUAL) {
+  const nb = numbering(meta, policy);
+  const people = new Map(nb.authors.map((p) => [p.index, p]));
   meta = printedMeta(meta);
   const authors = Array.isArray(meta.authors) ? meta.authors : [];
   const affs = Array.isArray(meta.affiliations) ? meta.affiliations : [];
@@ -201,10 +273,13 @@ export function authorParagraphs(meta) {
   authors.forEach((a, i) => {
     if (i) names.push(...t(", ", [strong]));
     names.push(...t(`${a.given || ""} ${a.family || ""}`.trim(), [strong]));
-    names.push(...t(`${a.affiliation || ""}${a.corresponding === true || a.corresponding === "true" ? "*" : ""}`, [strong, sup]));
+    const p = people.get(i) || {};
+    const aff = [a.affiliation || "", p.equalNumber ? p.equal : ""].filter(Boolean).join(",");
+    names.push(...t(`${aff}${a.corresponding === true || a.corresponding === "true" ? "*" : ""}${p.equalNumber ? "" : p.equal || ""}`, [strong, sup]));
   });
   const out = [N.paragraph.create(null, names)];
   for (const f of affs) if (f.name) out.push(N.paragraph.create(null, [...t(String(f.id || ""), [sup]), ...t(f.name, [])]));
+  for (const n of nb.notes) out.push(N.paragraph.create(null, [...t(n.mark, [sup]), ...t(n.text, [])]));
   return out;
 }
 

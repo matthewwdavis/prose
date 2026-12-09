@@ -109,3 +109,17 @@ the running heads).
   counted from the heading whatever comes between them, as a typed tab would be.
 - **Authors before the abstract:** the author block always straight under the title, the abstract
   after it, whether the abstract is a section or in the abstract box.
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: Under the affiliations, after the correspondence line (the General template's).
+- LaTeX: the author lines are text (the author block made from Document Info); the marks are set as LaTeX's own symbols (`newunicodechar`).
+- Status: The journal has no rule of its own.
+- Source: https://www.biorxiv.org/submit-a-manuscript; https://www.biorxiv.org/about/FAQ
+- Read: 2026-12-09 (snippet: the pages refuse automated reading; bioRxiv asks for no particular format, and its posting has no equal-contribution field)
+- Note: No rule: preprints mark it as the authors choose (eight from 2026: * in six, † and # once each). prose's bioRxiv template marks the corresponding author *, so the General template's dagger.

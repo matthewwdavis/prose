@@ -1530,6 +1530,10 @@ body.show-grammar #grammar { display: block; }
 .docinfo .aff-pick { margin: 0 0 8px 22px; padding: 6px 8px; border: 1px solid var(--line-color); border-radius: 4px; display: grid; gap: 3px; }
 .docinfo .aff-pick[hidden] { display: none; }
 .docinfo .aff-pick label { white-space: normal; }
+/* (Contributed equally: the author's group, and its mark in the journal beside it) */
+.docinfo .equal-pick { flex: none; display: flex; align-items: center; gap: 4px; color: var(--ink-2); }
+.docinfo .equal-pick select { font-size: 12px; }
+.docinfo .equal-mark { min-width: 1.2em; font-weight: 600; color: var(--ink); text-align: center; }
 .word-choices .hint { color: var(--ink-3); font-size: 12px; }
 
 /* Making a journal of your own (journalcreate.js): how to start, the reference styles, the guidelines read */

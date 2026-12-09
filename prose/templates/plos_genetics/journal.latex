@@ -218,7 +218,7 @@ $endif$
 $if(authors)$
 \\
 $for(authors)$
-$it.given$ $it.family$\textsuperscript{$it.affiliation$$if(it.corresponding)$*$endif$}$sep$,
+$it.given$ $it.family$\textsuperscript{$it.affiliation$$if(it.corresponding)$*$endif$$if(it.equal-mark)$$it.equal-mark$$endif$}$sep$,
 $endfor$
 \\
 $endif$
@@ -228,6 +228,16 @@ $for(affiliations)$
 \\
 $endfor$
 \bigskip
+$if(prose-equal-notes)$
+
+% Who contributed equally (Document Info's "Contributed equally"): PLOS's author notes, between the
+% affiliations and the corresponding author's e-mail
+$for(prose-equal-notes)$
+$it.mark$ $it.text$
+\\
+$endfor$
+\bigskip
+$endif$
 
 $for(authors)$
 $if(it.corresponding)$

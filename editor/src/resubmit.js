@@ -175,7 +175,7 @@ export async function submissionForm(app) {
   const j = app.journal();
   const counts = countParts(doc, app.meta, app.countRules(j.word_limits), app.countHow());
   const nums = computeNumbers(doc);
-  const groups = formFields({ doc, meta: app.meta, counts, forms: formsOf(app), supplementItems: nums.sfig.size + nums.stbl.size + (nums.efig ? nums.efig.size : 0),
+  const groups = formFields({ doc, meta: app.meta, counts, forms: formsOf(app), equal: j.equal, supplementItems: nums.sfig.size + nums.stbl.size + (nums.efig ? nums.efig.size : 0),
     reviewers: app.settings.reviewers || app.letterReviewersForForm || null });
   const body = document.createElement("div");
   body.className = "submit-form";

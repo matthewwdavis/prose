@@ -109,7 +109,7 @@ import { parIndentPlugin } from "./parindent.js";
 import { longWordsPlugin } from "./longwords.js";
 import { sectionUse, sectionMarks, sectionKinds, planSections, renameSections, orderSections, addSections, structurePlugin, structureLimits } from "./structure.js";
 import { typedAuthorsPlugin } from "./typedauthors.js";
-import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL, INFO_KEYS } from "./authorblock.js";
+import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL, INFO_KEYS, equalPolicy } from "./authorblock.js";
 import * as creditApp from "./creditblock.js";
 import { setNativeCopy } from "./copymenu.js";
 import { withAuthorIds, followAuthors, creditByDefault } from "./credit.js";
@@ -3876,7 +3876,7 @@ export class App {
   }
 
   typeInAuthors() {
-    const paras = authorParagraphs(this.meta);
+    const paras = authorParagraphs(this.meta, equalPolicy(this.journal()));
     if (!paras.length) return false;
     const st = this.view.state, first = st.doc.firstChild;
     const box = abstractBox(st.doc);
@@ -7537,7 +7537,7 @@ export class App {
       <h3>Whole running head (optional)</h3><input class="running-head" placeholder="Replaces the authors and short title at the top of each page" value="${esc(m["running-head"] || "")}">
       ${authorsInText(this.journal()) ? `<p class="hint">${esc(this.journal().name)} prints the authors under the title, made from these: the block there follows every change here.</p>` : ""}
       <p class="hint">The title and abstract are typed in the document itself (Home ▸ Title, Insert ▸ Abstract).</p>`;
-    attachAuthors(body);
+    attachAuthors(body, { equal: equalPolicy(this.journal()) });
     emailsButton(this, body);   // (Copy Emails…, beside Add Author: coauthoremails.js)
     // (the Short title's words and characters as it's typed, counted as the title is, against the
     // journal's limit: "6 words · 37 of 50 characters", the part over it red: shorttitle.js)

@@ -69,3 +69,18 @@ The class and .bst are copied unchanged. `journal.latex` uses OUP's options for 
 
 - The layout is OUP's contemporary design, not GSA's Overleaf design.
 - OUP's typesetters re-set accepted papers in the journal's two-column layout.
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: The title page's notes under the affiliations, after the corresponding author's.
+- LaTeX: `\author[1,\ensuremath{\dagger}]` and the class's `\corresp[\ensuremath{\dagger}]{…}`, each note on a line of its own after the corresponding author's.
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: †These authors contributed equally to this work.
+- Source: https://doi.org/10.1093/g3journal/jkaf218; https://doi.org/10.1093/g3journal/jkag245
+- Read: 2026-12-09 (the general instructions, https://academic.oup.com/g3journal/pages/general-instructions, say nothing on it; G3's Overleaf template has no equal-contribution mark)
+- Note: A second group takes ‡ (10.1093/g3journal/jkaf218).

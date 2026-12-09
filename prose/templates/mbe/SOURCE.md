@@ -62,3 +62,18 @@ The class and .bst are copied unchanged. `journal.latex` uses OUP's options for 
 ## Known limits
 
 - OUP's typesetters re-set accepted papers in the journal's two-column layout.
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: After the corresponding authors' e-mails, under the affiliations.
+- LaTeX: `\author[1,\ensuremath{\dagger}]` and the class's `\corresp[\ensuremath{\dagger}]{…}`, each note on a line of its own after the corresponding author's.
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: †These authors contributed equally to this work.
+- Source: https://doi.org/10.1093/molbev/msag274; https://doi.org/10.1093/molbev/msag235
+- Read: 2026-12-09 (the author guidelines, https://academic.oup.com/mbe/pages/author-guidelines, say nothing on it)
+- Note: A second group's mark isn't confirmed in print.
