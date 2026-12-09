@@ -11,7 +11,7 @@ import zipfile
 
 import pytest
 
-from test_word_carrier import CITATION_CARRIER, REFS, api, cites, export, needs_carrier, text_of, word_into  # noqa: F401  (the fixture too)
+from test_word_carrier import REFS, api, cites, export, text_of, word_into  # noqa: F401  (the fixture too)
 
 BIB = ["1.\tSmith, A. Roots in dry soil. J Plants (2020).", "2.\tJones, B. A book on leaves. (P, 2019)."]
 
@@ -100,7 +100,6 @@ def docs_api(text_before, bibliography=BIB):
         "body": {"content": content}}
 
 
-@needs_carrier
 def test_bring_back_leaves_out_the_add_ons_bibliography_and_keeps_live_citations(api, google, tmp_path):  # noqa: F811
     path = export(api, tmp_path)
     back_file = str(tmp_path / "google.docx")
@@ -118,7 +117,6 @@ def test_bring_back_leaves_out_the_add_ons_bibliography_and_keeps_live_citations
     assert not os.path.exists(got["path"] + ".tmp")
 
 
-@needs_carrier
 def test_without_the_docs_api_the_list_stays_and_the_citations_still_come_back(api, google, tmp_path):  # noqa: F811
     path = export(api, tmp_path)
     back_file = str(tmp_path / "google.docx")
@@ -146,18 +144,3 @@ def test_strip_paragraphs_only_takes_the_list_out_when_it_is_all_there(tmp_path)
     assert not wordimport.strip_paragraphs(src, str(tmp_path / "c.docx"), ["C", "A & B"])
     assert not os.path.exists(str(tmp_path / "c.docx"))
     assert not wordimport.strip_paragraphs(src, str(tmp_path / "d.docx"), [])
-
-
-@pytest.mark.skipif(CITATION_CARRIER, reason="the carrier is in: the tests above")
-def test_with_the_carrier_waiting_bring_back_is_as_before(api, google, tmp_path):  # noqa: F811
-    """The carrier off: Bring Back asks the Docs API nothing and leaves every paragraph, the add-on's
-    list too (its citations couldn't come back as citations without the carrier)."""
-    path = export(api, tmp_path)
-    back_file = str(tmp_path / "google.docx")
-    through_google(path, back_file)
-    Google.docx = open(back_file, "rb").read()
-    Google.doc = docs_api("Plants grow (Smith 2020).")
-    got = api.google_fetch(api.new_document()["docId"], "FILE1")
-    assert not any(p.startswith("/v1/documents/") for p in Google.seen)
-    back = word_into(api, got["path"], [REFS[0]])
-    assert "Roots in dry soil. J Plants" in text_of(back["pandoc"])

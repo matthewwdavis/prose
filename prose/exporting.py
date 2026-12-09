@@ -347,7 +347,6 @@ def _with_png_figures(ws, path: str) -> str:
 
 
 from .tools import HIDDEN, tool   # noqa: E402 (a program prose's environment carries: tools.py)
-from .constants import CITATION_CARRIER   # noqa: E402 (the citation carrier waits for labapp main)
 
 
 def export_letter_pdf(ws, pandoc_doc: dict, settings: dict, references: list, out: str, progress: Progress | None = None) -> dict:
@@ -1089,7 +1088,7 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
         threads = word_comment_ids(doc)
         # (each citation linked to its papers, for archive's Word add-in and for co-authors: the carrier)
         carried = None
-        if refs and CITATION_CARRIER:
+        if refs:
             doc, carried = carrier_links(doc, references)
             if carried:
                 # (the style by its file's name, as archive's add-in finds it: "nature", "plos_genetics")
