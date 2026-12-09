@@ -1050,7 +1050,10 @@ Track Changes on doesn't flip tabs.
     Comments whose words were deleted are saved with the document and listed by Check for
     Submission, each with Go To. In a Word file, a moved comment is on its new words with "(was:
     …)" at the start of its first comment, and one whose words were deleted is a comment on the
-    spot where they were. Combine knows a comment of yours that comes back in a co-author's copy,
+    spot where they were. A Word file's own comment on a spot rather than on words comes in the same
+    way: its card where it was, marked "Not on any words", with Attach to Selection and Delete.
+    Response to Reviewers takes in comments whose words were deleted too, quoting the deleted words.
+    Combine knows a comment of yours that comes back in a co-author's copy,
     even moved, so it isn't added twice; their replies to it join its thread.
   - **To-dos:** tick **To-do** on a comment's card (it's under the reply box on the open card) for
     something still to do, or select words and click Review ▸ New To-do (or right-click ▸ New To-do).
