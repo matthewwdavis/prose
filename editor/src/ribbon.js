@@ -473,9 +473,15 @@ export class Ribbon {
   refresh(state) {
     this.lastState = state;
     this.refreshButtons(this.buttons, state);
-    // (a button shown or hidden since: the tab fitted to the window again)
+    // (a button shown or hidden since: the tab fitted to the window again; drawn again only if a group
+    // had given way, which may have its room back now; else fitted as it is, its buttons the same
+    // elements, so one that comes or goes changes nothing else)
     const key = this.visibleKey();
-    if (key !== this.shownKey) { this.shownKey = key; this.drawBody(); }
+    if (key !== this.shownKey) {
+      this.shownKey = key;
+      if (this.drawn && this.drawn.some((d) => d.size !== this.ladder[0] && !d.g.small)) this.drawBody();
+      else { this.fit(); this.shownKey = this.visibleKey(); }
+    }
   }
 
   refreshButtons(buttons, state) {
