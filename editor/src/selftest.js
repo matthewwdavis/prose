@@ -9507,7 +9507,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, compact, over, full });
   });
 
-  await check("Every ribbon tab fits the window, compact and full, at 1280 px, 1480 px and the window's own width: groups from the last give way first, the full ribbon's to the compact layout, then to icons alone, their names in their callouts; a window widened again gives their names back", async () => {
+  await check("Every ribbon tab fits the window, compact and full, at 1280 px, 1480 px and the window's own width, without archive and with an archive library (its buttons shown): groups from the last give way first, the full ribbon's to the compact layout, then to icons alone, their names in their callouts; a window widened again gives their names back", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     await app.newDocument(true);
@@ -9520,17 +9520,24 @@ export async function runSelfTest(app) {
     // (the ribbon as wide as a window of w px: a resize, as the window gives one; the self-test's window
     // is hidden and draws no frames, so nothing here waits on one)
     const settle = async () => { window.dispatchEvent(new Event("resize")); await wait(30); };
-    for (const compact of [true, false]) {
-      if ((app.prefs.ribbonCompact !== false) !== compact) await app.toggleRibbonCompact();
-      for (const w of widths) {
-        ribbon.style.width = `${w}px`;
-        await settle();
-        for (const t of tabs) {
-          app.ribbon.select(t, "auto");
-          const b = body(), past = b.scrollWidth - b.clientWidth;
-          if (past > 0) over[`${compact ? "compact" : "full"} ${w} ${t}`] = past;
-          // (a button with no name showing still has it: its callout and what a screen reader says)
-          for (const x of b.querySelectorAll(".ribbon-btn.bare")) if (!x.getAttribute("aria-label")) bare[t] = (bare[t] || 0) + 1;
+    // (without archive, and with a stand-in archive library as the archive checks make one, its buttons
+    // shown: Archive Folder, Published Versions, Check References' arrow; the self-test's own ARCHIVE_HOME)
+    const archiveWas = app.archive.present;
+    for (const withArchive of [false, true]) {
+      await call(withArchive ? "selftest_archive_setup" : "selftest_archive_clear");
+      if ((await app.archive.look()) !== withArchive) { over[withArchive ? "archive not set up" : "archive not cleared"] = true; continue; }
+      for (const compact of [true, false]) {
+        if ((app.prefs.ribbonCompact !== false) !== compact) await app.toggleRibbonCompact();
+        for (const w of widths) {
+          ribbon.style.width = `${w}px`;
+          await settle();
+          for (const t of tabs) {
+            app.ribbon.select(t, "auto");
+            const b = body(), past = b.scrollWidth - b.clientWidth;
+            if (past > 0) over[`${withArchive ? "archive " : ""}${compact ? "compact" : "full"} ${w} ${t}`] = past;
+            // (a button with no name showing still has it: its callout and what a screen reader says)
+            for (const x of b.querySelectorAll(".ribbon-btn.bare")) if (!x.getAttribute("aria-label")) bare[t] = (bare[t] || 0) + 1;
+          }
         }
       }
     }
@@ -9547,6 +9554,7 @@ export async function runSelfTest(app) {
     const back = !body().querySelector(".ribbon-btn.bare") && body().scrollWidth <= body().clientWidth;
     if ((app.prefs.ribbonCompact !== false) !== (was !== false)) await app.toggleRibbonCompact();
     app.ribbon.select(tabWas, "auto");
+    if (!archiveWas) { await call("selftest_archive_clear"); await app.archive.look(); }
     return (!Object.keys(over).length && !Object.keys(bare).length && order && back) || JSON.stringify({ over, bare, narrow, order, back, widths });
   });
 
