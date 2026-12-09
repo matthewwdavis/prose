@@ -220,10 +220,11 @@ async function clickOn(el, command) {
 // A real click at (x, y) in the window: on a Mac through WebKit's own handling (api selftest_click),
 // elsewhere as events made here. command, shift: held; clicks: the click's count (2: a double-click's
 // second click); to: [x, y], a drag there before the release. "webkit" or "events"
-async function clickAt(x, y, { command = false, shift = false, clicks = 1, to = null } = {}) {
+async function clickAt(x, y, { command = false, shift = false, clicks = 1, to = null, series = false } = {}) {
   const mac = /Mac/.test(navigator.platform || "");
   try {
-    await call("selftest_click", x, y, !!command, clicks, to ? to[0] : null, to ? to[1] : null, !!shift);
+    // (series: a double- or triple-click's clicks all in one go, as a hand makes them: api selftest_click)
+    await call("selftest_click", x, y, !!command, clicks, to ? to[0] : null, to ? to[1] : null, !!shift, false, !!series);
     return "webkit";
   } catch {
     const at = document.elementFromPoint(x, y) || document.body;
@@ -2036,6 +2037,40 @@ export async function runSelfTest(app) {
       got.undone = v.state.doc.textBetween(W - 1, W + 1) !== "q";
     } else got.lineEnd = got.typed = got.undone = "skipped";
     return Object.values(got).every((x) => x === true || x === "skipped") || JSON.stringify({ W, got });
+  }, { after: [STEP.pages] });
+
+  await check("A double-click next to a dotted page line selects the word there, a triple-click the paragraph, as everywhere else: on the line above it, the line below, the dotted line itself and its gap (the nearer line's word)", async () => {
+    if (!(await realKeys([]))) return true;   // (real clicks: on a Mac)
+    const el = await midMark();
+    if (!el) return "no page starts inside a paragraph";
+    el.scrollIntoView({ block: "center" });
+    await wait(250);
+    const W = v.posAtDOM(el, 0), r = el.getBoundingClientRect(), far = Math.max(1, W - 2000);
+    const para = v.state.doc.resolve(W);
+    const pFrom = para.start(), pTo = para.end();
+    // (a click as a person makes it: a press counted 1, then 2, then 3, at the same spot)
+    const multi = async (x, y, n) => {
+      parkAt(far);
+      await wait(30);
+      await clickAt(x, y, { clicks: n, series: true });
+      await wait(150);
+      const s = v.state.selection;
+      return { s, text: v.state.doc.textBetween(s.from, s.to) };
+    };
+    const word = (got) => !got.s.empty && /^[A-Za-z]+\s?$/.test(got.text);
+    const whole = (got) => got.s.from <= pFrom + 1 && got.s.to >= pTo - 1;
+    const middle = (pos, side) => { const c = v.coordsAtPos(pos, side); return [c.left + 1, (c.top + c.bottom) / 2]; };
+    const got = {}, seen = {};
+    // The line above: a word near its end; the line below: its first word
+    const [ax, ay] = middle(W - 3, -1), [bx, by] = middle(W + 2, 1);
+    for (const [name, x, y] of [["above", ax, ay], ["below", bx, by], ["onLine", r.left + 200, (r.top + r.bottom) / 2], ["gapBelow", bx, r.bottom + 1.5]]) {
+      const two = await multi(x, y, 2), three = await multi(x, y, 3);
+      got[`${name}2`] = word(two);
+      got[`${name}3`] = whole(three);
+      seen[name] = [two.text.slice(0, 30), three.s.from, three.s.to];
+    }
+    parkAt(W + 1);
+    return Object.values(got).every(Boolean) || JSON.stringify({ W, para: [pFrom, pTo], got, seen });
   }, { after: [STEP.pages] });
 
   await check("↑ and ↓ next to a dotted page line go to the very next line of text (WebKit's own skipped the line just above it), and → from the end of the line above shows the cursor at that line's end", async () => {

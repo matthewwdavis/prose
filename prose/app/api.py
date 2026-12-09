@@ -2658,14 +2658,18 @@ class Api(agentchat.AgentChatApi):
         return {"source": folder}
 
     def selftest_click(self, x: float, y: float, command: bool = False, clicks: int = 1,
-                       to_x: float | None = None, to_y: float | None = None, shift: bool = False, held: bool = False) -> dict:
+                       to_x: float | None = None, to_y: float | None = None, shift: bool = False, held: bool = False,
+                       series: bool = False) -> dict:
         """The self-test's real click (on a Mac): a press and release at (x, y), CSS pixels from the
         window's page's top left, handed to WebKit as AppKit hands it a click, so WebKit's own
         handling runs (its selection, then the page's mousedown, mouseup and click), not events made
         in JavaScript. command: ⌘ held; shift: ⇧ held; clicks: the click's count (2: a double-click's
         second click). With to_x, to_y: a drag, pressed at (x, y) and moved in steps to (to_x, to_y)
-        before the release. held: ⌘ already down (selftest_keys), not pressed for this click. Nothing
-        reaches the screen's pointer or other apps."""
+        before the release. held: ⌘ already down (selftest_keys), not pressed for this click. series: a
+        double- or triple-click as a hand makes it, each of its clicks (counted 1, 2, 3) one after the
+        other at once, not one call apart (on a busy Mac, calls can come further apart than a
+        double-click's time, and the page counts them apart). Nothing reaches the screen's pointer or
+        other apps."""
         if sys.platform != "darwin":
             raise RuntimeError("a real click is made on a Mac only")
         import AppKit
@@ -2687,12 +2691,16 @@ class Api(agentchat.AgentChatApi):
                 steps.append((up, at(to_x, to_y)))
             else:
                 steps.append((up, p))
+            counts = [int(clicks)] * len(steps)
+            if series and int(clicks) > 1 and to_x is None:
+                steps = [st for _ in range(int(clicks)) for st in ((down, p), (up, p))]
+                counts = [k // 2 + 1 for k in range(len(steps))]
             # (⌘ pressed before the click and let go after it, as a person does: the page sees it go down)
             if command and not held:
                 self._selftest_flags(wv, inst, AppKit.NSEventModifierFlagCommand)
-            for kind, where in steps:
+            for (kind, where), count in zip(steps, counts):
                 ev = AppKit.NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_(
-                    kind, where, flags, AppKit.NSProcessInfo.processInfo().systemUptime(), inst.window.windowNumber(), None, 0, int(clicks),
+                    kind, where, flags, AppKit.NSProcessInfo.processInfo().systemUptime(), inst.window.windowNumber(), None, 0, count,
                     0.0 if kind == up else 1.0)
                 {down: wv.mouseDown_, up: wv.mouseUp_, drag: wv.mouseDragged_}[kind](ev)
             if command and not held:
