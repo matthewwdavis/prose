@@ -1,11 +1,11 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "d72b6ef+changes",
- "branch": "ai-ribbon",
+ "commit": "3b988c9",
+ "branch": "main",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
-  "agentchat.py": "889a152bd2d709155b1cb4c16e6bbd14c3a39faf72a97706115673b33f2d75c7",
+  "agentchat.py": "2247dc94bc83658733d7eaa3405c30f5f1e070cad6118a0eeb426b00d06a87c0",
   "applink.py": "14efc45d5f5ae42ac691a06b1a60336a4e8be8800d919cac726978e285dfa7b6",
   "citation.py": "e5baf5a6ca054f9416c95433599034b6f63af225f962c5faa62a5c58a329916a",
   "closing.py": "c43a3addf2eaa6b6dad4ee88883d4e5a897d0b7f456d154770c93e4047e58752",

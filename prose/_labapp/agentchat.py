@@ -91,6 +91,17 @@ def settle(prefs: dict, saved: dict | None, folder: str | None = None) -> dict:
     return prefs
 
 
+def settled(prefs: dict, saved: dict | None) -> dict:
+    """What to write back to the settings file after settle(), so its reading of an old file holds at
+    every later start (the tab used from now on mustn't turn an old "off" into a choice): the file's
+    "agents": false from before choices were recorded, replaced by what settle() made of it. {} when
+    the file needs nothing (a choice recorded, the switch never saved, or saved on)."""
+    saved = saved if isinstance(saved, dict) else {}
+    if saved.get(KEY) is False and saved.get(CHOSEN) is not True:
+        return {KEY: bool(prefs.get(KEY, PREFS[KEY])), CHOSEN: bool(prefs.get(CHOSEN))}
+    return {}
+
+
 class Gate:
     """The switch in front of the chat: off, it answers only that it's off and imports nothing."""
 

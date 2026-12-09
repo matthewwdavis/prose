@@ -308,7 +308,25 @@ class Api(agentchat.AgentChatApi):
             # other setting while off was the default, so that alone isn't a choice: _labapp/agentchat.py)
             agentchat.settle(prefs, saved, SETTINGS_DIR)
             self._prefs = prefs
+            if agentchat.settled(prefs, saved):
+                # (that old false read once: written back as settled, so the tab used from now on
+                # can't make it a choice at a later start)
+                self._write_prefs_file(prefs)
         return self._prefs
+
+    @staticmethod
+    def _write_prefs_file(prefs: dict) -> None:
+        os.makedirs(SETTINGS_DIR, exist_ok=True)
+        tmp = f"{PREFS_FILE}.{uuid.uuid4().hex[:8]}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(prefs, fh, indent=1)
+            os.replace(tmp, PREFS_FILE)
+        except OSError as exc:   # (read-only settings folder: kept in memory for this run)
+            print(f"Couldn't write the settings: {exc}", file=sys.stderr, flush=True)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
     def prefs_set(self, changes: dict) -> dict:
         # (one change at a time: each window's requests come on threads of their own; and a temporary
@@ -321,15 +339,7 @@ class Api(agentchat.AgentChatApi):
                     prefs["view"].update(v)
                 else:
                     prefs[k] = v
-            os.makedirs(SETTINGS_DIR, exist_ok=True)
-            tmp = f"{PREFS_FILE}.{uuid.uuid4().hex[:8]}.tmp"
-            try:
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    json.dump(prefs, fh, indent=1)
-                os.replace(tmp, PREFS_FILE)
-            finally:
-                if os.path.exists(tmp):
-                    os.remove(tmp)
+            self._write_prefs_file(prefs)
             if "holdMenu" in changes and sys.platform == "darwin":   # (the Mac's accent menu: macpresshold.py)
                 from . import macpresshold
                 macpresshold.apply(changes["holdMenu"] is not False)

@@ -150,13 +150,20 @@ def test_the_off_prose_saved_with_every_setting_isnt_a_choice(home, monkeypatch)
     old = {k: v for k, v in agentchat.PREFS.items() if k != "agentsChosen"}
     _prefs_file(home, {**old, "agents": False, "user_name": "X"})
     assert make_api(monkeypatch).prefs_get()["agents"] is True
+    # read once: written back on, so the tab used from now on (its activity list) can't make it off
+    with open(os.path.join(str(home / "home"), "prefs.json"), encoding="utf-8") as fh:
+        back = json.load(fh)
+    assert back["agents"] is True and back["agentsChosen"] is False and back["user_name"] == "X"
+    os.makedirs(os.path.join(str(home / "home"), "agents"), exist_ok=True)
+    open(os.path.join(str(home / "home"), "agents", "activity.jsonl"), "w").close()
+    assert make_api(monkeypatch).prefs_get()["agents"] is True
+    os.remove(os.path.join(str(home / "home"), "agents", "activity.jsonl"))
     _prefs_file(home, {**old, "agents": False, "agentChatLevel": "look"})
     api = make_api(monkeypatch)
     assert api.prefs_get()["agents"] is False
     assert api.agentchat("state") == {"on": False}
-    api.prefs_set({"user_name": "Y"})   # (and from then on it's a choice on record)
     with open(os.path.join(str(home / "home"), "prefs.json"), encoding="utf-8") as fh:
-        assert json.load(fh)["agentsChosen"] is True
+        assert json.load(fh)["agentsChosen"] is True   # (and from then on it's a choice on record)
 
 
 def test_off_answers_only_that_it_is_off(home, monkeypatch):
