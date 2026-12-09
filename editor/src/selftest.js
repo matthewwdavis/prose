@@ -6690,7 +6690,14 @@ export async function runSelfTest(app) {
     r.allAgain = ![...v.dom.querySelectorAll("ol > li")].some((x) => x.classList.contains("version-out-item") || x.getAttribute("value")) || "numbers left";
     const tag = [...v.dom.querySelectorAll(".version-tag")].find((x) => x.dataset.full === "Thesis");
     const both = [...v.dom.querySelectorAll(".version-tag")].find((x) => x.dataset.full === "Paper · Thesis");
-    r.full = !!tag && tag.textContent === "Thesis" && !!both && both.textContent === "Paper · Thesis";
+    // (in full where the margin has room for it, else shortened: the room is the window's and the
+    // words' width the system's fonts'; with room made below, in full)
+    // (fitted as the app does a frame after the tags are drawn, which a hidden window, the self-test's
+    // on a busy Mac, never draws: the tags were then left in full however narrow the margin)
+    versionsUI.fitVersionTags(v.dom);
+    const fits = (el) => { const was = el.textContent; el.textContent = el.dataset.full; const ok = el.scrollWidth <= el.clientWidth + 0.5; el.textContent = was; return ok; };
+    const asRoom = (el) => (fits(el) ? el.textContent === el.dataset.full : el.textContent !== el.dataset.full && el.textContent.length > 0);
+    r.full = (!!tag && asRoom(tag) && !!both && asRoom(both)) || `${tag?.textContent}|${both?.textContent}|${tag && fits(tag)}|${both && fits(both)}`;
     if (tag && both) {
       tag.style.maxWidth = "18px";
       both.style.maxWidth = "36px";
@@ -9928,10 +9935,10 @@ export async function runSelfTest(app) {
       r.named = entries.some((e) => e.named && e.note === "Sent as Word");
       const on = await call("selftest_coauthor", `${dir}/trip-on.docx`, "are green", "are dark green", "trip-on-nora.docx");
       r.onFound = await combined(on);
-      r.onIn = textOf().includes("dark green") && !textOf().includes("very tall");
+      r.onIn = (textOf().includes("dark green") && !textOf().includes("very tall")) || JSON.stringify(textOf().slice(0, 120));
       app.dirty = false;
     } finally { await historySwitch(false); }
-    return Object.values(r).every(Boolean) || JSON.stringify(r);
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
   await check("Sent as Word with text left out: the named checkpoint keeps the whole document (the left-out paragraph too, so restoring it loses nothing), and Combine still compares the co-author's copy with what was sent, leaving the left-out paragraph as it is", async () => {
@@ -10097,18 +10104,23 @@ export async function runSelfTest(app) {
     await wait(40);
     r.next = showing() === `Italic${keyLabel("⌘I")}` && bold.getAttribute("title") === boldTitle;
     out(italic);
-    // The status bar's Track Changes: above it, with what a click does
-    const track = document.querySelector(".status-track");
-    const on = track.classList.contains("on");
-    over(track);
+    // The status bar's Track Changes: above it, with what a click does. (Looked up again each time:
+    // the status bar is drawn again whenever any of its words change, a new button each time, and on
+    // the CI's machines that came mid-check: a click on the old one, no longer in the window, never
+    // reached the page)
+    const track = () => document.querySelector(".status-track");
+    const on = track().classList.contains("on");
+    const hovered = track();
+    over(hovered);
     await wait(850);
     const trackSaid = showing();
-    r.track = trackSaid === `Track Changes${keyLabel("⇧⌘E")}Turn it ${on ? "off" : "on"}` && box.getBoundingClientRect().bottom <= track.getBoundingClientRect().top + 1;
+    r.track = trackSaid === `Track Changes${keyLabel("⇧⌘E")}Turn it ${on ? "off" : "on"}` && box.getBoundingClientRect().bottom <= track().getBoundingClientRect().top + 1;
+    const redrawn = !hovered.isConnected;
     // A click: gone
-    track.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    track().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     const clickSaid = showing();
     r.click = clickSaid === "";
-    out(track);
+    out(track());
     // A ribbon button's shortcut from the menus (Zoom In: ⌘+)
     document.querySelector('.ribbon-tab[data-tab="view"]')?.click();
     await wait(50);
@@ -10125,7 +10137,7 @@ export async function runSelfTest(app) {
     out(bold2);
     app.prefs.buttonTips = wasOn;
     app.dirty = false;
-    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, now: showing(), boldTitle, trackSaid, clickSaid, trackBox: [Math.round(box.getBoundingClientRect().bottom), Math.round(track.getBoundingClientRect().top)] });
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, now: showing(), boldTitle, trackSaid, clickSaid, redrawn });
   });
 
   await check("Tables and numbers linked to R: a table from a CSV and a number from a values file; R writes them again and, with Track Changes on, the changes show as R's; the table's cells locked; Table ▸ Note letters its note", async () => {
