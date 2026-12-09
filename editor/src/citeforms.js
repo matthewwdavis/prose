@@ -186,8 +186,14 @@ export function numberedView(attrs, labelOf, refOf) {
     const parts = keys.map((k, i) => `${escHTML(pre(i) + names[i])}${raised(labelOf([k]) + post(i))}`);
     return { html: `${prefix ? `${escHTML(prefix)} ` : ""}${joinParts(parts)}`, words: true };
   }
-  // (each paper's number of its own where one has its own page: "1, p. 3, 2, p. 5")
-  const numbers = each ? keys.map((k, i) => `${pre(i)}${labelOf([k])}${i < keys.length - 1 ? post(i) : ""}`).join(", ") : labelOf(keys);
+  // (each paper's number of its own where one has its own page, "; " between it and the papers either
+  // side, as the pages have it: "1, p. 3; 2, p. 5", "1; also 2,3"; citeforms.lua DELIM)
+  const last = keys.length - 1;
+  const ownAfter = (i) => !!(i < last ? inner(i).suffix : suffix);
+  const own = (i) => ownAfter(i) || !!pre(i);
+  const apart = keys.some((k, i) => (i < last && inner(i).suffix) || pre(i));
+  const sep = (i) => (apart && (own(i) || ownAfter(i - 1)) ? "; " : ", ");
+  const numbers = each ? keys.map((k, i) => `${i > 0 ? sep(i) : ""}${pre(i)}${labelOf([k])}${i < last ? post(i) : ""}`).join("") : labelOf(keys);
   return { html: escHTML(`${prefix ? `${prefix} ` : ""}${numbers}${afterText(suffix)}`), words: false };
 }
 
