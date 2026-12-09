@@ -1911,13 +1911,14 @@ export class App {
   historyOn() { return !!(this.prefs && this.prefs.history && this.prefs.history.enabled); }
 
   // History switched on or off (Settings, the panel, Save Checkpoint, the offer): the File menu
-  // follows (Name This Version and Browse Versions only while it's off)
+  // follows (Name This Version and Browse Versions only while it's off), and Home ▸ File's
+  // Checkpoint button (only while it's on)
   async historyChanged() {
     let got;
     try { got = await call("prefs_get"); } catch { return; }
     const was = this.historyOn();
     this.prefs = { ...this.prefs, history: got.history };
-    if (was !== this.historyOn()) this.buildMenus();
+    if (was !== this.historyOn()) { this.buildMenus(); this.ribbon.refresh(this.view.state); }
     this.agentsFollow(got);   // (and Settings ▸ AI agents, switched in another window)
   }
 
@@ -8120,6 +8121,12 @@ export class App {
     const uncropped = (n) => !!n && !n.attrs.autocrop && !(n.attrs.cropTop || n.attrs.cropBottom || n.attrs.cropLeft || n.attrs.cropRight);
     return this.withMenuKeys([
       { id: "home", name: "Home", groups: [
+        // (File ▸ Save, Save As… and Save Checkpoint…, the last only while History is on: historyChanged
+        // shows or hides it as Settings ▸ History is switched)
+        { name: "File", items: [R("Save", "save", "save", { id: "save", title: "Save the document to its file (the first time, choose where)" }),
+          R("Save As", "saveAs", "saveAs", { id: "saveAs", title: "Save a copy under another name or in another folder, and go on in that copy" }),
+          R("Checkpoint", "checkpoint", "saveCheckpoint", { id: "saveCheckpoint", shown: () => this.historyOn(),
+            title: "Save Checkpoint: save, and keep the document as it is now in its History, with a note (File ▸ History…)" })] },
         { name: "Font", small: true, rows: [
           [{ type: "select", title: "Font", width: "150px", options: (s) => this.fontOptions(s), value: (s) => this.currentText(s, "font"), change: (v) => this.chooseFont(v) },
            { type: "select", title: "Font size", width: "58px", options: (s) => this.sizeOptions(s), value: (s) => String(this.currentText(s, "size")), change: (v) => this.chooseSize(v) },

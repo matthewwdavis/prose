@@ -218,7 +218,7 @@ it too. mosaic has the same command search on the same keys.
 
 | Tab | What's on it |
 |---|---|
-| Home | Bold, italic, underline, superscript, subscript; bullets and numbering; alignment and Leave Out; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
+| Home | **File**: Save (⌘S), Save As (⇧⌘S) and, while History is on, Checkpoint (⌥⌘S, Save Checkpoint…); bold, italic, underline, superscript, subscript; bullets and numbering; alignment and Leave Out; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
 | Insert | Picture, Table, Equation, Numbered Equation, Footnote, Link, Abstract, Page Break, Landscape Pages, Chapter from Paper (in a dissertation), Table from File, Value from File, Supplementary Information, Data File |
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Cross-reference, Abbreviations (the pane), List of Abbreviations |
@@ -1756,8 +1756,8 @@ Track Changes on doesn't flip tabs.
   has none of them in it.
   - **Checkpoints:** one each time you save, and one every 10 minutes while you have unsaved
     changes (every 5, 10 or 30 minutes, or never: Settings ▸ History). **File ▸ Save Checkpoint…**
-    (⌥⌘S) saves the document and keeps it with a note ("Sent to Sam for comments"); a checkpoint
-    with a note stays until you delete it. Older ones are thinned out: every one from the last
+    (⌥⌘S, or Checkpoint on the Home tab, there while History is on) saves the document and keeps
+    it with a note ("Sent to Sam for comments"); a checkpoint with a note stays until you delete it. Older ones are thinned out: every one from the last
     hour, then one an hour for a day, one a day for a month, one a week for a year, and one a month
     after that (each step is a setting). If a checkpoint can't be kept (a full disk), the save still
     happens and prose says so.

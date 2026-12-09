@@ -194,6 +194,9 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-group:last-child { border-right: 0; }
 .ribbon-items { display: flex; align-items: flex-start; gap: 2px; }
 .ribbon-items.small { flex-wrap: wrap; max-width: 170px; gap: 3px; }
+/* (in a narrow window three buttons a row at the least, Paragraph's three rows, and the ribbon scrolls
+   sideways after that: squeezed to one a row, the ribbon was some 300 px tall) */
+.ribbon-items.small:not(.rows) { min-width: 90px; }
 .ribbon-group-label { font-size: 11px; color: var(--ink-2); text-align: center; padding-top: 3px; }
 .ribbon-btn { border: 1px solid transparent; background: none; border-radius: 6px; cursor: default; display: flex; align-items: center; justify-content: center; }
 .ribbon-btn.large { flex-direction: column; min-width: 58px; padding: 4px 6px; gap: 3px; height: 62px; }
