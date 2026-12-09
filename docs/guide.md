@@ -1361,10 +1361,12 @@ Track Changes on doesn't flip tabs.
     is in, or exactly what's selected, or a whole figure, table or equation, in that version only.
     **In Every Version** takes it back out of the version; **In No Version** is Leave Out. With
     three versions or more, **In Some Versions…** ticks several.
-  - Text in some versions only has a faint tint, with the versions' names in the margin beside it.
+  - Text in some versions only has a faint tint, with the versions' names in the margin beside it
+    (shortened to their first letters, "P · T", where the margin is too narrow for them).
   - **Show a version** with the status bar's Version button or **View ▸ Version**: the text that
-    isn't in it turns light grey (as left-out text does), takes no number and isn't counted, and
-    the pages beside switch to that version's journal. This is only a view: nothing in your text
+    isn't in it turns light grey (as left-out text does), takes no number and isn't counted (a
+    numbered list counts only the version's items), the reference list under References has only
+    the version's references, and the pages beside switch to that version's journal. This is only a view: nothing in your text
     changes and the document isn't marked as changed. **All Versions** shows everything again.
   - With a version shown, **Format ▸ Journal…** changes that version's journal, with the usual list
     of changes to apply (house style, legends, panel labels). Just showing a version never makes

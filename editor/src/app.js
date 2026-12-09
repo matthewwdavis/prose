@@ -120,7 +120,7 @@ import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceO
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
 import * as versions from "./versions.js";
 import { printedDoc } from "./leaveout.js";
-import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks } from "./versionmarks.js";
+import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks, outOfShown } from "./versionmarks.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
@@ -1703,7 +1703,8 @@ export class App {
 
   async refreshBibliography(force = false) {
     const doc = this.view.state.doc;
-    const { keys } = citedInOrder(doc);
+    // (the version shown's references only, as its pages have them: versionmarks.js)
+    const { keys } = citedInOrder(doc, outOfShown(doc));
     const refs = this.references.filter((r) => keys.includes(r.id));
     const key = JSON.stringify([keys, this.settings.journal, refs.length, this.prefs.citeView || ""]);
     if (!force && key === this.bibKey) return;
@@ -3234,6 +3235,7 @@ export class App {
     const layout = this.layoutNow();
     document.body.classList.toggle("layout-print", layout === "print");
     document.body.classList.toggle("layout-beside", layout === "beside");
+    if (this.el.page) requestAnimationFrame(() => versions.fitVersionTags(this.el.page));   // (the versions' tags, in their margin now)
     document.body.classList.toggle("show-pages", !!v.pages || layout === "beside");
     document.body.classList.toggle("show-nav", !!v.navigation);
     document.body.classList.toggle("show-comments", !!v.comments);

@@ -374,11 +374,13 @@ export function leaveOutLabel(state) {
 
 // 5. How it looks: a % in the margin beside each paragraph with left-out text (the block's own, for
 // a figure, table or equation left out: CSS on its wrapper), and an ordered list numbered as it
-// prints, its left-out items taking no number
+// prints, its left-out items taking no number, nor those outside the version shown (asPrinted:
+// versionmarks.js; greyed there, versions.js)
 export const leaveOutKey = new PluginKey("leaveOut");
 
 export function leaveOutDecorations(doc) {
   const decos = [];
+  const printed = asPrinted(doc);   // (positions the same as doc's)
   const widget = () => {
     const el = document.createElement("span");
     el.className = "leftout-pct";
@@ -398,8 +400,12 @@ export function leaveOutDecorations(doc) {
       let n = node.attrs.start || 1, shifted = false;
       node.forEach((item, off) => {
         const at = pos + 1 + off;
+        const shown = printed === doc ? item : printed.nodeAt(at);
         if (goneNode(item)) {
           decos.push(Decoration.node(at, at + item.nodeSize, { class: "leftout-item" }));
+          shifted = true;
+        } else if (shown && goneNode(shown)) {
+          decos.push(Decoration.node(at, at + item.nodeSize, { class: "version-out-item" }));
           shifted = true;
         } else {
           if (shifted && node.type === N.ordered_list) decos.push(Decoration.node(at, at + item.nodeSize, { value: String(n) }));
@@ -417,7 +423,8 @@ export function leaveOutPlugin() {
     key: leaveOutKey,
     state: {
       init: (_, state) => leaveOutDecorations(state.doc),
-      apply: (tr, old) => (tr.docChanged ? leaveOutDecorations(tr.doc) : old),
+      // (again for another version shown: versions.js redraw)
+      apply: (tr, old) => (tr.docChanged || tr.getMeta(leaveOutKey) ? leaveOutDecorations(tr.doc) : old),
     },
     props: { decorations: (state) => leaveOutKey.getState(state) },
   });

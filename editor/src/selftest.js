@@ -6582,6 +6582,48 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
+  // A version shown, in the window (versions "Not done"): a numbered list counts only its items, and a
+  // tag too long for its margin is shortened to the names' first letters, not cut off with "…"
+  await check("Versions in the window: a numbered list skips the items not in the version shown; a tag in a narrow margin shortened (T), in full again with room", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    app.setJournal("nature");
+    const r = {};
+    const only = (names) => [schema.marks.version.create({ names })];
+    const li = (text, marks = []) => N.list_item.create(null, [N.paragraph.create(null, schema.text(text, marks))]);
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.ordered_list.create(null, [li("Roots"), li("Quokkas", only(["Thesis"])), li("Leaves")]),
+      N.paragraph.create(null, schema.text("Shade trees grow tall.", only(["Paper", "Thesis"])))]));
+    app.settings.versions = { list: [{ name: "Paper", journal: "nature" }, { name: "Thesis", journal: "nature" }], shown: null, all: "nature" };
+    versionsUI.showVersion(app, "Paper", { quiet: true });
+    await wait(300);
+    const items = [...v.dom.querySelectorAll("ol > li")];
+    r.list = items.length === 3 && items[1].classList.contains("version-out-item") && getComputedStyle(items[1]).listStyleType === "none"
+      && items[2].getAttribute("value") === "2" || items.map((x) => `${x.className}|${x.getAttribute("value")}`).join(",");
+    versionsUI.showVersion(app, null, { quiet: true });
+    await wait(300);
+    r.allAgain = ![...v.dom.querySelectorAll("ol > li")].some((x) => x.classList.contains("version-out-item") || x.getAttribute("value")) || "numbers left";
+    const tag = [...v.dom.querySelectorAll(".version-tag")].find((x) => x.dataset.full === "Thesis");
+    const both = [...v.dom.querySelectorAll(".version-tag")].find((x) => x.dataset.full === "Paper · Thesis");
+    r.full = !!tag && tag.textContent === "Thesis" && !!both && both.textContent === "Paper · Thesis";
+    if (tag && both) {
+      tag.style.maxWidth = "18px";
+      both.style.maxWidth = "36px";
+      versionsUI.fitVersionTags(v.dom);
+      r.short = (tag.textContent === "T" && both.textContent === "P · T") || `${tag.textContent}|${both.textContent}`;
+      tag.style.maxWidth = "200px";
+      both.style.maxWidth = "200px";
+      versionsUI.fitVersionTags(v.dom);
+      r.back = (tag.textContent === "Thesis" && both.textContent === "Paper · Thesis") || `${tag.textContent}|${both.textContent}`;
+      tag.style.maxWidth = "";
+      both.style.maxWidth = "";
+      versionsUI.fitVersionTags(v.dom);
+    }
+    app.settings.versions = null;
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
   await check("Under a heading named \"Main text\" the status bar gives one main-text count, the same as Word Count's Main text row (with its characters); bioRxiv doesn't say how it counts its main text, so Methods stay out of it until Word Count's switch puts them in (kept with the document), and then the heading's own words follow", async () => {
     // (Matthew, 22 Nov 2026: his draft's status bar read "Main text: N words · main text M", two different
     // counts; 26 Nov 2026: a real draft read 8,411 words, with Methods, for 3,363 under its heading)

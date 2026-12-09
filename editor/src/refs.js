@@ -12,9 +12,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 export const refsKey = new PluginKey("reference-list");
 
 // The citations' keys in the order they're cited, and where each one is
-export function citedInOrder(doc) {
+export function citedInOrder(doc, skip = null) {
   const keys = [], at = new Map();
   doc.descendants((n, pos) => {
+    if (skip && skip(n, pos)) return false;
     if (n.type !== schema.nodes.citation) return true;
     for (const k of n.attrs.keys || []) {
       if (!at.has(k)) { at.set(k, []); keys.push(k); }
