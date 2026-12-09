@@ -223,6 +223,10 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-btn.medium .icon svg { width: 18px; height: 18px; }
 .ribbon-btn.medium .glyph { font-size: 14px; }
 .ribbon-btn.medium .label { font-size: 12px; line-height: 1; max-width: none; text-align: left; }
+/* A tab too wide for the window (ribbon.js fit): its last groups give way first, the full ribbon's to
+   the compact layout (under their names, as tall as the big buttons), then to icons alone */
+.ribbon-btn.medium.bare { padding: 0 3px; gap: 0; }
+.ribbon-body:not(.compact) .ribbon-group.gave-way .ribbon-items.grid { padding-top: 3px; }
 .ribbon-body.compact .ribbon-select { height: 24px; }
 .ribbon-body.compact .style-gallery { grid-row: span 2; }
 .ribbon-body.compact .style-chip { width: 84px; height: 56px; }

@@ -206,59 +206,119 @@ export class Ribbon {
     if (how === "click") { if (!tab.object) this.own = id; this.hand = !tab.object; }
     this.current = id;
     for (const b of this.el.querySelectorAll(".ribbon-tab")) b.classList.toggle("active", b.dataset.tab === id);
+    this.drawBody();
+  }
+
+  // The tab's groups, each at its own size, then made to fit the window (fit). Compact (the
+  // default): each button its icon and name side by side, in two rows a group, filled a column at a
+  // time, the group's name on hover; Full: big buttons, names under them, a dropdown beside its
+  // button rather than above it (so no tab is taller than Home)
+  drawBody() {
+    const tab = this.tabs.find((t) => t.id === this.current);
     const body = this.el.querySelector(".ribbon-body");
+    if (!tab || !body) return;
     body.innerHTML = "";
-    this.buttons = [];
-    // Compact (the default): each button its icon and name side by side, in two rows a group,
-    // filled a column at a time, the group's name on hover; Full: big buttons, names under them,
-    // a dropdown beside its button rather than above it (so no tab is taller than Home)
     const compact = !!(this.opts.compact && this.opts.compact());
     body.classList.toggle("compact", compact);
-    for (const g of tab.groups) {
-      const group = document.createElement("div");
-      group.className = "ribbon-group";
-      if (compact) group.title = g.name;
-      const items = document.createElement("div");
-      if (g.small) {
-        // (icon-only buttons, Home's font and paragraph, the equation's symbols: as they were)
-        items.className = `ribbon-items small ${g.rows ? "rows" : ""}`;
-        for (const rowItems of g.rows || [g.items]) {
-          const row = g.rows ? document.createElement("div") : items;
-          if (g.rows) { row.className = "ribbon-row"; items.appendChild(row); }
-          for (const it of rowItems) this.addItem(row, it, "small");
-        }
-      } else if (compact) {
-        items.className = "ribbon-items grid";
-        for (const it of (g.rows ? g.rows.flat() : g.items).filter((x) => !x.compactHidden)) this.addItem(items, it, "medium");
-      } else if (g.rows) {
-        items.className = "ribbon-items unstacked";
-        let col = null;
-        for (const it of g.rows.flat().filter((x) => !x.compactOnly)) {
-          if (it.type === "select") {
-            if (!col) { col = document.createElement("div"); col.className = "ribbon-col"; items.appendChild(col); }
-            this.addItem(col, it, "large");
-          } else { col = null; this.addItem(items, it, "large"); }
-        }
-      } else {
-        items.className = "ribbon-items";
-        for (const it of g.items.filter((x) => !x.compactOnly)) this.addItem(items, it, "large");
-      }
-      group.appendChild(items);
-      if (!compact) {
-        const label = document.createElement("div");
-        label.className = "ribbon-group-label";
-        label.textContent = g.name;
-        group.appendChild(label);
-      }
-      body.appendChild(group);
-    }
-    if (this.lastState) this.refresh(this.lastState);
+    this.ladder = compact ? ["medium", "bare"] : ["large", "medium", "bare"];
+    this.drawn = tab.groups.map((g) => this.drawGroup(g, this.ladder[0], compact));
+    for (const d of this.drawn) body.appendChild(d.el);
+    this.buttons = this.drawn.flatMap((d) => d.buttons);
+    if (this.lastState) this.refreshButtons(this.buttons, this.lastState);
+    this.shownKey = this.visibleKey();
+    this.fit();
+    this.watchWidth();
   }
+
+  // One group at a size: "large" (the full ribbon's big buttons), "medium" (the compact ribbon's,
+  // icon and name side by side in two rows) or "bare" (the same, icons alone: the name in the
+  // button's callout). Icon-only groups (Home's font and paragraph, the equation's symbols) are
+  // drawn the one way.
+  drawGroup(g, size, compact) {
+    const kept = this.buttons;
+    this.buttons = [];
+    const group = document.createElement("div");
+    group.className = "ribbon-group";
+    if (compact) group.title = g.name;
+    const items = document.createElement("div");
+    if (g.small) {
+      items.className = `ribbon-items small ${g.rows ? "rows" : ""}`;
+      for (const rowItems of g.rows || [g.items]) {
+        const row = g.rows ? document.createElement("div") : items;
+        if (g.rows) { row.className = "ribbon-row"; items.appendChild(row); }
+        for (const it of rowItems) this.addItem(row, it, "small");
+      }
+    } else if (size !== "large") {
+      items.className = "ribbon-items grid";
+      if (!compact) group.classList.add("gave-way");   // (a full ribbon's group in the compact layout)
+      for (const it of (g.rows ? g.rows.flat() : g.items).filter((x) => !x.compactHidden)) this.addItem(items, it, "medium", size === "bare");
+    } else if (g.rows) {
+      items.className = "ribbon-items unstacked";
+      let col = null;
+      for (const it of g.rows.flat().filter((x) => !x.compactOnly)) {
+        if (it.type === "select") {
+          if (!col) { col = document.createElement("div"); col.className = "ribbon-col"; items.appendChild(col); }
+          this.addItem(col, it, "large");
+        } else { col = null; this.addItem(items, it, "large"); }
+      }
+    } else {
+      items.className = "ribbon-items";
+      for (const it of g.items.filter((x) => !x.compactOnly)) this.addItem(items, it, "large");
+    }
+    group.appendChild(items);
+    if (!compact) {
+      const label = document.createElement("div");
+      label.className = "ribbon-group-label";
+      label.textContent = g.name;
+      group.appendChild(label);
+    }
+    const buttons = this.buttons;
+    this.buttons = kept;
+    return { g, el: group, buttons, size };
+  }
+
+  // Too wide for the window: groups give way a step at a time, the last first (as the ribbon reads,
+  // the first groups are the most used): the full ribbon's to the compact layout, then each to icons
+  // alone, until the tab fits; past that the ribbon scrolls sideways. Any tab, any buttons added
+  // later: nothing here knows which.
+  fit() {
+    const body = this.el.querySelector(".ribbon-body");
+    if (!body || !this.drawn) return;
+    this.fitWidth = body.clientWidth;
+    if (!body.clientWidth) return;   // (not shown: fitted when it is)
+    const over = () => body.scrollWidth > body.clientWidth;
+    const compact = body.classList.contains("compact");
+    for (let step = 1; step < this.ladder.length && over(); step++) {
+      for (let i = this.drawn.length - 1; i >= 0 && over(); i--) {
+        const d = this.drawn[i];
+        if (d.g.small || d.el.hidden || this.ladder.indexOf(d.size) >= step) continue;
+        const next = this.drawGroup(d.g, this.ladder[step], compact);
+        d.el.replaceWith(next.el);
+        this.drawn[i] = next;
+        this.buttons = this.drawn.flatMap((x) => x.buttons);
+        if (this.lastState) this.refreshButtons(next.buttons, this.lastState);
+      }
+    }
+  }
+
+  // The window's width changed (a resize): drawn again at full size and fitted to it
+  watchWidth() {
+    if (this.widthWatched || typeof window === "undefined") return;
+    this.widthWatched = true;
+    window.addEventListener("resize", () => {
+      const body = this.el.querySelector(".ribbon-body");
+      if (body && body.clientWidth !== this.fitWidth) this.drawBody();
+    });
+  }
+
+  // Which buttons show (a button only some documents have, Checkpoint with History on): when that
+  // changes, the tab is fitted again
+  visibleKey() { return this.buttons.map((b) => (b.el.hidden ? 0 : 1)).join(""); }
 
   // One item of a group, in a container: a dropdown, a colour button, the styles gallery, or a button
   // (size: "small", icon only; "medium", icon and name side by side; "large", the name under it). A
   // button with more (Accept: Accept All) has an arrow beside it for those, in the compact ribbon
-  addItem(row, it, size) {
+  addItem(row, it, size, bare = false) {
     // A part the app keeps current itself (the AI Agents tab's picker and slider: agentspane.js): the
     // same element put back each time the tab is drawn; tall, it takes both rows of the compact ribbon
     if (it.type === "element") {
@@ -325,12 +385,13 @@ export class Ribbon {
       return gal;
     }
     const b = document.createElement("button");
-    b.className = `ribbon-btn ${size}`;
+    b.className = `ribbon-btn ${size}${bare ? " bare" : ""}`;
+    if (bare) b.setAttribute("aria-label", it.label);   // (its name not shown: said, and in its callout)
     b.title = (it.title || it.label) + (it.keys ? ` (${keyLabel(it.keys)})` : "");
     tip(b, it.label, it.keys || "", it.title || "");
     if (it.id) b.dataset.id = it.id;
     const icon = it.glyph ? `<span class="glyph">${esc(it.glyph)}</span>` : ICONS[it.icon] || "";   // (a symbol button: its character)
-    b.innerHTML = `<span class="icon">${icon}</span>${size === "small" ? "" : `<span class="label">${esc(it.label)}</span>`}`;
+    b.innerHTML = `<span class="icon">${icon}</span>${size === "small" || bare ? "" : `<span class="label">${esc(it.label)}</span>`}`;
     b.onmousedown = (e) => e.preventDefault();   // keep the editor's selection
     b.onclick = () => it.run();
     if (it.id === "painter") b.ondblclick = () => it.dblclick?.();
@@ -411,8 +472,15 @@ export class Ribbon {
 
   refresh(state) {
     this.lastState = state;
+    this.refreshButtons(this.buttons, state);
+    // (a button shown or hidden since: the tab fitted to the window again)
+    const key = this.visibleKey();
+    if (key !== this.shownKey) { this.shownKey = key; this.drawBody(); }
+  }
+
+  refreshButtons(buttons, state) {
     let looks = null;   // (the styles gallery's, worked out once)
-    for (const b of this.buttons) {
+    for (const b of buttons) {
       if (b.element) continue;   // (it keeps itself current)
       if (b.select) {
         if (b.shown) b.el.hidden = !b.shown(state);
