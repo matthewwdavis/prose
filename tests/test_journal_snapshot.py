@@ -34,6 +34,11 @@ def deliberate(before: dict) -> dict:
         policy = journals.credit_policy(key, t["public"][key]["statements"])
         t["public"][key]["statements"]["credit"] = policy
         t["each"][key]["statements"]["credit"] = dict(policy)
+    # Every journal's public data gains how it marks authors who contributed equally ("equal":
+    # prose/data/equal_contribution.json, 2026-12-09, for Document Info's "Contributed equally");
+    # nothing else in its data, pages, exports or Check changes for a document without such authors
+    for key in t["public"]:
+        t["public"][key]["equal"] = journals.equal_policy(key)
     return before
 
 

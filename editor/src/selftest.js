@@ -35,6 +35,7 @@ import { browserLean } from "./breakcaret.js";
 import { findJournal, documentJournal } from "./journalsearch.js";
 import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
 import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
+import { equalContributionChecks } from "./selftest-equal.js";   // (authors who contributed equally)
 import { panesChecks, panesScene } from "./selftest-panes.js";   // (the panes over the glass, the combo boxes)
 import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
 import * as versionsUI from "./versions.js";
@@ -5489,6 +5490,9 @@ export async function runSelfTest(app) {
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
+
+  // Authors who contributed equally (selftest-equal.js)
+  await equalContributionChecks({ check, app, wait });
 
   await check("File ▸ Copy Co-author Emails: each author in order, ticked, with their address (none: greyed, and Add in Document Info opens it at their email box; you: unticked; an address twice: once); Copy puts “Name <address>, …” on the clipboard; New Email asks for an email to them with the title as its subject; Document Info's Copy Emails… lists the authors as typed there; no authors: Document Info offered", async () => {
     // (Matthew, 2 Dec 2026: coauthoremails.js; the copy and the email stay in prose while testing: api.py copied_text, mailed_url)
