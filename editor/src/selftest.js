@@ -3183,6 +3183,7 @@ export async function runSelfTest(app) {
       r.onAgain = inRibbon() && inMenus() && !!app.agentsPane.ctl;
     } finally {
       if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
+      if (app.agentsPane?.visible) app.run("agentsPane");   // (the pane closed again: the checks after it have the room they had)
       app.ribbon.select(tabWas);
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
@@ -3241,6 +3242,7 @@ export async function runSelfTest(app) {
     } finally {
       for (const d of document.querySelectorAll("dialog[open]")) clickIn(d, "Cancel");
       if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
+      if (app.agentsPane?.visible) app.run("agentsPane");   // (the pane closed again: the checks after it have the room they had)
       app.ribbon.select(tabWas);
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
