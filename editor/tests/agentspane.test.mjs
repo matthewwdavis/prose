@@ -143,7 +143,7 @@ test("Settings ▸ AI agents off: just the switch, unticked, and no call until i
 
 // On ----------------------------------------------------------------------------------------------------------------
 
-test("on: the ribbon's AI Agents tab (Chat Pane ⌥⌘I, agent picker, slider, New Conversation, Stop, Settings); View ▸ AI Agents; found by command search", () => {
+test("on: the ribbon's AI Agents tab (Chat Pane ⌥⌘I, agent picker, model and effort, slider, New Conversation, Stop, Settings); View ▸ AI Agents; found by command search", () => {
   const [menu] = menuItems(true, { visible: true, canNew: false, canStop: true });
   assert.equal(menu.title, "AI Agents");
   assert.deepEqual(menu.items.map((i) => (i === "-" ? "-" : [i.title, i.action])), [["Chat Pane", ACTION], ["New Agent Conversation", ACTIONS.newConversation],
@@ -152,20 +152,23 @@ test("on: the ribbon's AI Agents tab (Chat Pane ⌥⌘I, agent picker, slider, N
   assert.equal(menu.items[0].check, true);
   assert.equal(menu.items[1].enabled, false);
   assert.equal(menu.items[2].enabled, true);
-  const pane = { visible: true, snapshot: () => ({ canNew: true, canStop: false }), picker: () => "PICKER", slider: () => "SLIDER" };
+  const pane = { visible: true, snapshot: () => ({ canNew: true, canStop: false }), picker: () => "PICKER", choice: () => "CHOICE", slider: () => "SLIDER" };
   const tab = ribbonTab(true, (label, icon, action, extra) => ({ label, icon, action, ...extra }), pane);
   assert.equal(tab.id, TAB);
   assert.equal(tab.name, "AI Agents");
   assert.ok(!tab.object, "an ordinary tab, beside the others");
   const items = tab.groups.flatMap((g) => g.items);
-  assert.deepEqual(items.map((i) => i.action || i.id), [ACTION, "agentPicker", "agentLevel", ACTIONS.newConversation, ACTIONS.stop, ACTIONS.settings]);
+  assert.deepEqual(items.map((i) => i.action || i.id), [ACTION, "agentPicker", "agentChoice", "agentLevel", ACTIONS.newConversation, ACTIONS.stop, ACTIONS.settings]);
+  assert.deepEqual(tab.groups.map((g) => g.name), ["Agent", "Model", "What It May Do", "Conversation", "Settings"]);
   assert.equal(items[0].keys, "⌥⌘I");
   assert.ok(items[0].active());
   assert.equal(items[1].el(), "PICKER");
-  assert.equal(items[2].el(), "SLIDER");
-  assert.ok(items[2].tall);
-  assert.equal(items[3].enabled(), true);
-  assert.equal(items[4].enabled(), false);
+  assert.equal(items[2].el(), "CHOICE");
+  assert.ok(items[2].tall, "the model over the effort: both rows of the compact ribbon");
+  assert.equal(items[3].el(), "SLIDER");
+  assert.ok(items[3].tall);
+  assert.equal(items[4].enabled(), true);
+  assert.equal(items[5].enabled(), false);
   for (const it of items.filter((x) => x.action)) assert.ok(it.title && it.title.length > 15, it.label);
   const found = searchItems([{ title: "View", items: menuItems(true, { canNew: true, canStop: true }) }]);
   assert.equal(found.find((i) => i.id === ACTION).keys, "⌥⌘I");

@@ -24,7 +24,7 @@
 // Browser-free apart from AgentsPane's drawing and agentSettings (both given a document, so the
 // tests use a stand-in): tests/agentspane.test.mjs.
 
-import { mountAgentChat, createAgentChat, agentPicker, levelControl } from "../../prose/_labapp/web/agentchat.js";
+import { mountAgentChat, createAgentChat, agentPicker, levelControl, modelPicker, effortPicker } from "../../prose/_labapp/web/agentchat.js";
 
 export const PREF = "agents";
 export const KEYS = "⌥⌘I";
@@ -62,6 +62,8 @@ export function ribbonTab(on, R, pane) {
     { name: "Agent", items: [
       R("Chat Pane", "agents", ACTION, { keys: KEYS, title: "Show or hide the chat beside the document (an agent at work carries on while it’s hidden)", active: () => pane.visible }),
       { type: "element", id: "agentPicker", title: "Agent", el: () => pane.picker() }] },
+    // (the model, and under it the effort where the agent program has one: hidden, not greyed, where it hasn't)
+    { name: "Model", items: [{ type: "element", id: "agentChoice", tall: true, title: "The agent's model and effort", el: () => pane.choice() }] },
     { name: "What It May Do", items: [{ type: "element", id: "agentLevel", tall: true, title: "What the agent may do", el: () => pane.slider() }] },
     { name: "Conversation", items: [
       R("New Conversation", "agentNew", ACTIONS.newConversation, { title: "Start afresh: the agent forgets this conversation", enabled: () => snap().canNew }),
@@ -146,6 +148,7 @@ export class AgentsPane {
     this.ctl = null;        // (the controller: labapp's createAgentChat, made by start() while it's on)
     this.pickerPart = null;
     this.sliderPart = null;
+    this.choiceParts = null;
     this.told = null;       // (the file's stamp the note was last shown for)
     this.checkedAt = 0;
     this.lastMenus = "";
@@ -192,6 +195,20 @@ export class AgentsPane {
   slider() {
     if (!this.sliderPart) this.sliderPart = levelControl(this.start(), { doc: this.doc, variant: "ribbon" });
     return this.sliderPart.el;
+  }
+
+  // The model and effort menus, one over the other (labapp's; Other… swaps the model's menu for a box)
+  choice() {
+    if (!this.choiceParts) {
+      const ctl = this.start();
+      const model = modelPicker(ctl, { doc: this.doc, class: "ribbon-select" });
+      const effort = effortPicker(ctl, { doc: this.doc, class: "ribbon-select" });
+      const el = this.doc.createElement("div");
+      el.className = "agents-ribbon-choice";
+      el.append(model.el, effort.el);
+      this.choiceParts = { el, model, effort };
+    }
+    return this.choiceParts.el;
   }
 
   // The controller changed: the ribbon's buttons now (New Conversation, Stop), the menus when what they grey changed
@@ -276,7 +293,7 @@ export class AgentsPane {
         controller: this.ctl,
         controls: "summary",
         showControls: () => this.app.ribbon?.select(TAB),
-        showControlsDesc: "Choose the agent and what it may do: the ribbon’s AI Agents tab",
+        showControlsDesc: "Choose the agent, its model and what it may do: the ribbon’s AI Agents tab",
         openUrl: (url) => this.call("open_url", url).catch(() => {}),
         // (Settings, at its AI agents section)
         openSettings: () => this.openSettings(),
@@ -312,7 +329,8 @@ export class AgentsPane {
     this.chat = null;
     if (this.pickerPart) this.pickerPart.destroy();
     if (this.sliderPart) this.sliderPart.destroy();
-    this.pickerPart = this.sliderPart = null;
+    if (this.choiceParts) { this.choiceParts.model.destroy(); this.choiceParts.effort.destroy(); this.choiceParts.el.remove(); }
+    this.pickerPart = this.sliderPart = this.choiceParts = null;
     if (this.unsub) this.unsub();
     this.unsub = null;
     if (this.ctl) this.ctl.destroy();

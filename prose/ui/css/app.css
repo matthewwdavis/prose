@@ -185,6 +185,11 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-body.compact .ribbon-element.tall { grid-row: span 2; align-self: center; }
 .ribbon-items > .ribbon-element.tall { align-self: center; }
 .ribbon-element.agentchat-picker { height: 24px; width: 150px; }
+/* The model and, under it, the effort (none for an agent program without one): one tall part */
+.agents-ribbon-choice { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.agents-ribbon-choice .ribbon-select { height: 24px; width: 150px; }
+.agents-ribbon-choice .agentchat-model-other { box-sizing: border-box; height: 24px; width: 150px; font: 12px var(--ui); padding: 0 6px;
+  border: 1px solid var(--line-color); border-radius: 5px; background: var(--surface); color: var(--ink); }
 #ribbon .agentchat-level-ribbon { --agentchat-panel: var(--surface); color: var(--ink); }
 #ribbon .agentchat-level-ribbon .agentchat-level-label { color: var(--ink-2); }
 .style-gallery { display: flex; gap: 4px; }

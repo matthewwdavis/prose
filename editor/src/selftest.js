@@ -284,6 +284,16 @@ export async function scene(app, which) {
     for (let i = 0; i < 200 && app.grammar.issues.length < 3; i++) await new Promise((r) => setTimeout(r, 100));
     app.grammarPane.open();
     app.ribbon.select("grammar");
+  } else if (which === "agents-model" || which === "agents-model-dark") {
+    // The ribbon's AI Agents tab with Claude Code (a stand-in) on Opus, High effort, and the pane's line saying so
+    await app.setTheme({ theme: which === "agents-model-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    const claude = await call("selftest_agent", false, "claude");
+    if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
+    await call("agentchat", "settings", { agent: "claude", level: "ask", paths: { claude: claude.path }, choice: { agent: "claude", model: "opus", effort: "high" } });
+    await app.agentsPane.ctl?.reload();
+    app.ribbon.select("agents");
+    if (!app.agentsPane.visible) app.run("agentsPane");
+    await new Promise((r) => setTimeout(r, 500));
   } else if (which === "agents" || which === "agents-dark" || which === "agents-settings") {
     // The ribbon's AI Agents tab and the chat pane (a stand-in agent as the custom command), after one
     // message; then Codex chosen on the ribbon (a stand-in speaking as Codex: "Edit files" greyed on
@@ -3187,6 +3197,73 @@ export async function runSelfTest(app) {
     } finally {
       if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
       if (app.agentsPane?.visible) app.run("agentsPane");   // (the pane closed again: the checks after it have the room they had)
+      app.ribbon.select(tabWas);
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("AI agents: the ribbon's Model group (the model, and the effort where the agent program has one), Default first; Opus and High kept for Claude Code and said on the pane's line; Gemini CLI has no effort menu (hidden, not greyed), Other… refuses “--yolo” and takes a typed name, listed after; each agent program keeps its own choice, read back after AI agents are switched off and on; off, no trace of the menus", async () => {
+    const r = {};
+    const until = async (cond, ms = 10000) => { for (let i = 0; i < ms / 50; i++) { try { if (await cond()) return true; } catch { /* not yet */ } await wait(50); } return false; };
+    const q = (sel) => document.querySelector(`#ribbon ${sel}`);
+    const opts = (sel) => [...(q(sel)?.options || [])].map((o) => o.textContent).join("|");
+    const choose = (el, value) => { el.value = value; el.dispatchEvent(new Event("change")); };
+    const snap = () => app.agentsPane.snapshot();
+    const tabWas = app.ribbon.current;
+    const paneWas = app.agentsPane?.visible;
+    try {
+      if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
+      const claude = await call("selftest_agent", false, "claude");
+      const gemini = await call("selftest_agent", false, "gemini");
+      await call("agentchat", "settings", { paths: { claude: claude.path, gemini: gemini.path } });
+      await app.agentsPane.ctl.reload();
+      app.ribbon.select("agents");
+      const picker = () => q(".agentchat-picker");
+      await until(() => [...picker().options].some((o) => o.value === "claude") && [...picker().options].some((o) => o.value === "gemini"));
+      choose(picker(), "claude");
+      r.claudeMenus = await until(() => snap().agent === "claude" && opts(".agentchat-model") === "Default model|Fable|Opus|Sonnet|Haiku|Other…"
+        && opts(".agentchat-effort") === "Default effort|Low|Medium|High|Extra high|Max" && !q(".agentchat-effort").hidden)
+        && !!q(".agents-ribbon-choice") && /next message/.test(q(".agentchat-model").dataset.tipDesc || "") && !!q(".agentchat-effort").dataset.tipDesc;
+      choose(q(".agentchat-model"), "opus");
+      await until(() => snap().choice?.model === "opus");
+      choose(q(".agentchat-effort"), "high");
+      if (!app.agentsPane.visible) app.run("agentsPane");
+      const words = () => document.getElementById("agents")?.querySelector(".agentchat-summary-words")?.textContent || "";
+      r.said = await until(() => words() === "Claude Code · Opus · High effort · It may: Ask me first");
+      const kept = (await call("prefs_get")).agentChatModels?.claude || {};
+      r.kept = kept.model === "opus" && kept.effort === "high";
+      // Gemini CLI: no effort menu; Other… for a name typed
+      choose(picker(), "gemini");
+      r.noEffort = await until(() => snap().agent === "gemini" && /^Default model\|Auto\|Pro\|Flash\|Flash-Lite\|(.*\|)?Other…$/.test(opts(".agentchat-model"))
+        && q(".agentchat-effort").hidden && q(".agentchat-effort").offsetParent === null);
+      choose(q(".agentchat-model"), "\u0000other");
+      const box = () => q(".agentchat-model-other");
+      r.boxOpen = await until(() => !box().hidden && q(".agentchat-model").hidden && document.activeElement === box(), 3000);
+      const enter = () => box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      box().value = "--yolo";
+      enter();
+      r.refused = await until(() => box().getAttribute("aria-invalid") === "true", 3000) && !(await call("prefs_get")).agentChatModels?.gemini?.model;
+      box().value = "gemini-test-9";
+      box().dispatchEvent(new Event("input"));
+      enter();
+      r.typed = await until(() => box().hidden && q(".agentchat-model").value === "gemini-test-9" && opts(".agentchat-model").includes("|gemini-test-9|Other…"));
+      choose(picker(), "claude");
+      r.perProgram = await until(() => q(".agentchat-model").value === "opus" && q(".agentchat-effort").value === "high");
+      // Off: no trace; on again: the choices read back
+      await call("prefs_set", { agents: false });
+      await app.agentsChanged();
+      r.off = await until(() => !document.querySelector(".agentchat-model, .agentchat-effort, .agentchat-model-other, .agents-ribbon-choice"));
+      await call("prefs_set", { agents: true });
+      await app.agentsChanged();
+      await until(() => snap().settings?.choices);
+      const ch = snap().settings?.choices || {};
+      r.readBack = ch.claude?.model === "opus" && ch.claude?.effort === "high" && ch.gemini?.model === "gemini-test-9" && (ch.gemini?.typed || []).includes("gemini-test-9");
+    } finally {
+      // (as the checks after it expect: the stand-in custom agent, Default model and effort, no paths)
+      await call("agentchat", "settings", { agent: "custom", paths: { claude: "", gemini: "" }, choice: { agent: "claude", model: "", effort: "" } }).catch(() => {});
+      await call("agentchat", "settings", { choice: { agent: "gemini", model: "", effort: "" } }).catch(() => {});
+      await app.agentsPane?.ctl?.reload();
+      if (app.agentsPane?.visible && !paneWas) app.run("agentsPane");
       app.ribbon.select(tabWas);
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
