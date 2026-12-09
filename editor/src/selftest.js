@@ -40,6 +40,7 @@ import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // 
 import * as versionsUI from "./versions.js";
 import { searchItems } from "./commandsearch.js";
 import { shownVersion } from "./versionmarks.js";
+import { dialogOf, withinLimit, cancelDialogs } from "./selftest-wait.js";   // (waits that end)
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -219,10 +220,11 @@ async function clickOn(el, command) {
 // A real click at (x, y) in the window: on a Mac through WebKit's own handling (api selftest_click),
 // elsewhere as events made here. command, shift: held; clicks: the click's count (2: a double-click's
 // second click); to: [x, y], a drag there before the release. "webkit" or "events"
-async function clickAt(x, y, { command = false, shift = false, clicks = 1, to = null } = {}) {
+async function clickAt(x, y, { command = false, shift = false, clicks = 1, to = null, series = false } = {}) {
   const mac = /Mac/.test(navigator.platform || "");
   try {
-    await call("selftest_click", x, y, !!command, clicks, to ? to[0] : null, to ? to[1] : null, !!shift);
+    // (series: a double- or triple-click's clicks all in one go, as a hand makes them: api selftest_click)
+    await call("selftest_click", x, y, !!command, clicks, to ? to[0] : null, to ? to[1] : null, !!shift, false, !!series);
     return "webkit";
   } catch {
     const at = document.elementFromPoint(x, y) || document.body;
@@ -1137,7 +1139,7 @@ export async function runSelfTest(app) {
   const NO_FOCUS = "the window hasn't the keyboard focus here, so focus and blur events don't come (a test machine's screen with no window manager)";
   // A check's time limit, and what a check stuck past it was waiting for: the calls into Python not
   // answered (with how long they'd waited) and the dialogs open
-  const CHECK_LIMIT = 180000, STUCK = Symbol("stuck");
+  const CHECK_LIMIT = 180000;
   const stuckWith = () => {
     const now = Date.now();
     const calls = [...pending.values()].map((c) => `${c.method} (${Math.round((now - c.t) / 1000)} s)`);
@@ -1158,6 +1160,14 @@ export async function runSelfTest(app) {
     app.contextMenu?.close?.();
     if (app.printPreview?.open) app.printPreview.close();
   };
+  // One time limit for every check, and for each step a check builds on (selftest-wait.js withinLimit):
+  // past CHECK_LIMIT it fails, saying what it was waiting for (stuckWith, read before anything is let
+  // go), its dialogs are cancelled so what it awaits lets go (a few seconds' grace), and the run goes on.
+  // One stuck check no longer hides every check after it (Windows' CI, the nightly at "Switching
+  // Nature → PLOS → …", 9 Dec 2026). Waits inside a check that can end are bounded on their own
+  // (dialogOf: a dialog until it opens or its action finishes, a minute at most), well inside this.
+  let stuckNote = "";
+  const limited = (fn) => withinLimit(fn, CHECK_LIMIT, { onTimeout: () => { stuckNote = stuckWith(); cancelDialogs(); } });
   const before = async (after, forName, failed) => {
     for (const p of after) {
       if (ran.has(p)) continue;
@@ -1166,7 +1176,8 @@ export async function runSelfTest(app) {
       await before(step.after, p, failed);
       ran.add(p);
       document.body.dataset.selftestAt = `${forName} (first: ${p})`;
-      try { const ok = await step.fn(); if (ok !== true) failed.push(p); } catch { failed.push(p); }
+      const got = await limited(step.fn);
+      if (got.timedOut || got.error || got.value !== true) { failed.push(p); closeDialogs(); }
       tidy();
     }
   };
@@ -1180,24 +1191,16 @@ export async function runSelfTest(app) {
     running = name;
     ran.add(name);
     const first = failed.length ? ` (the checks it builds on failed first: ${failed.join("; ")})` : "";
-    // (a check that hasn't finished in CHECK_LIMIT fails, saying what it was waiting for, and the run
-    // goes on: one stuck check no longer hides every check after it, as on Windows, 9 Dec 2026)
-    let timer = null;
-    const stuck = new Promise((resolve) => { timer = setTimeout(() => resolve(STUCK), CHECK_LIMIT); });
     // (the window without the keyboard focus, as a test machine's may be: said with a failure, as
     // focus and blur events don't come then)
     const unfocused = () => (document.hasFocus() ? "" : " (the window didn't have the keyboard focus)");
-    try {
-      const ok = await Promise.race([Promise.resolve().then(fn), stuck]);
-      if (ok === STUCK) results.push({ name, ok: false, error: `didn't finish in ${CHECK_LIMIT / 1000} s: ${stuckWith()}${first}` });
-      else results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first + unfocused() } : ok !== false ? { name, ok: true } : { name, ok: false, detail: first + unfocused() });
-    } catch (e) {
-      results.push({ name, ok: false, error: e.message + first + unfocused() });
-    } finally {
-      clearTimeout(timer);
-    }
+    const got = await limited(fn);
+    const ok = got.value;
+    if (got.timedOut) results.push({ name, ok: false, error: `didn't finish in ${CHECK_LIMIT / 1000} s (its dialogs cancelled, the run going on): ${stuckNote}${first}` });
+    else if (got.error) results.push({ name, ok: false, error: (got.error?.message ?? String(got.error)) + first + unfocused() });
+    else results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first + unfocused() } : ok !== false ? { name, ok: true } : { name, ok: false, detail: first + unfocused() });
     // (a check that failed may have left a dialog open, which the next would take for its own, and
-    // whose modality keeps the focus from the window behind it: closed)
+    // whose modality keeps the focus from the window behind it: closed, as Cancel would)
     if (!results.at(-1).ok) closeDialogs();
     tidy();
   };
@@ -1217,6 +1220,14 @@ export async function runSelfTest(app) {
   const textOf = () => v.state.doc.textContent;
   const findNode = (type) => { let f = null; v.state.doc.descendants((n, pos) => { if (!f && n.type === type) f = { n, pos }; return !f; }); return f; };
   const settle = async () => { await wait(50); await app.render(); await wait(150); };
+  // (the app settled after a change: its own timers have run, however long a busy Mac takes them: the
+  // numbers, contents lists and navigation (docChangedSoon), the ribbon and status bar (refreshUI), the
+  // status bar's word count (updateStatus); 30 s at most)
+  const appSettled = async (ms = 30000) => {
+    const t0 = Date.now();
+    await wait(0);
+    while (Date.now() - t0 < ms && (app.docTimer || app.uiFrame || app.wcTimer)) await wait(20);
+  };
   const dir = await call("selftest_dir");
 
   await check("A new document opens in Pages Beside: one clean column to type in (no sheet round it, dotted marks where pages start), the typeset pages large beside it with a divider to drag and its arrow to hide them; the View tab and menu name it, and Draft is gone from both", async () => {
@@ -1422,6 +1433,72 @@ export async function runSelfTest(app) {
     app.zoomTo(z0);
     await wait(300);
     return (got.awayInactive && got.active && got.onTop && got.gap >= 0 && got.clear) || JSON.stringify(got);
+  });
+
+  await check("Typing real keys in the active comment card's box at 119% and 80%, misspelled words and Tab completion's grey in it: after every key nothing in the comments column can scroll (WebKit would draw the whole scaled column as one stretched picture, stale words over the typed ones), the see-through copies lie exactly on the box, and nothing else is over it", async () => {
+    // (Matthew, 22 Nov 2026: "other words drawn over or under the typed words" while typing in a
+    // comment; webkit-scaled-scroll-blur: a box inside the scaled #comments that has more to show
+    // than its size, even a pixel, is drawn as a layer of its own at 100% and stretched)
+    const keys = async (steps) => { try { await call("selftest_keys", steps); return true; } catch { return false; } };
+    if (!(await keys([]))) return true;   // (real keys: on a Mac)
+    const z0 = app.zoomNow(), shown = !!app.prefs.view?.comments;
+    await app.setView({ comments: true });
+    const start = v.state.doc.content.size;
+    v.dispatch(v.state.tr.insert(start, N.paragraph.create(null, schema.text("Shoots branch at every node after the trees are pruned in winter."))));
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, start + 1, start + 7)));
+    app.comments.add();
+    const id = app.comments.active;
+    app.comments.post(id, "Which shoots?");
+    const cardOf = () => document.querySelector(`.comment-card[data-id="${id}"]`);
+    const col = document.getElementById("comments");
+    // (what in the column could scroll now: a box clipping more than it shows)
+    const scrollers = () => [...col.querySelectorAll("*")].filter((e) => {
+      const cs = getComputedStyle(e);
+      if (cs.display === "none" || !/(hidden|auto|scroll)/.test(cs.overflowX + cs.overflowY)) return false;
+      return e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth;
+    }).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join(".")} ${e.scrollWidth}x${e.scrollHeight}>${e.clientWidth}x${e.clientHeight}`);
+    const text = "Shoud this say which trees and in which yeers? The clones were the same in both seasons, so the reeder cant tell them apart.";
+    const got = {}, seen = {};
+    for (const z of [1.19, 0.8]) {
+      app.zoomTo(z);
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, start + 3)));
+      app.comments.render();
+      await wait(150);
+      const box = cardOf()?.querySelector("textarea.comment-reply");
+      if (!box || !cardOf().classList.contains("active")) { got[z] = false; seen[z] = "no active card's box"; continue; }
+      box.focus();
+      box.value = "";
+      box.dispatchEvent(new Event("input"));
+      const bad = new Set(), off = new Set(), covered = new Set();
+      let k = 0;
+      for (const ch of text) {
+        await keys([["key", ch]]);
+        if (++k % 3 && k < text.length) continue;   // (looked at every third key, and the last)
+        await wait(20);
+        for (const s of scrollers()) bad.add(s);
+        const r = box.getBoundingClientRect();
+        for (const c of cardOf().querySelectorAll(".box-ghost, .box-spell")) {
+          if (c.style.display === "none") continue;
+          const q = c.getBoundingClientRect(), bw = box.clientLeft * z;
+          if (Math.abs(q.left - r.left - bw) > 1.5 || Math.abs(q.top - r.top - bw) > 1.5) off.add(`${c.className} ${Math.round(q.left - r.left)},${Math.round(q.top - r.top)}`);
+        }
+        for (const fy of [0.2, 0.5, 0.8]) { const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * fy); if (e && !cardOf().contains(e)) covered.add(e.className || e.tagName); }
+      }
+      // (and the misspellings did get their see-through copy: the case the probe is for)
+      await wait(1200);
+      const spellShown = !!cardOf().querySelector(".box-spell .gr-spelling");
+      got[z] = !bad.size && !off.size && !covered.size && box.value === text && spellShown;
+      seen[z] = { scrolls: [...bad].slice(0, 4), off: [...off].slice(0, 4), covered: [...covered].slice(0, 4), typed: box.value === text ? "ok" : box.value.slice(-30), spellShown };
+      box.value = "";
+      box.dispatchEvent(new Event("input"));
+      box.blur();
+    }
+    app.comments.remove(id);
+    v.dispatch(v.state.tr.delete(start, v.state.doc.content.size));
+    if (!shown) await app.setView({ comments: false });
+    app.zoomTo(z0);
+    await wait(500);
+    return Object.values(got).every(Boolean) || JSON.stringify(seen);
   });
 
   await check("A new comment on words that already have one: its own box gets the cursor and stays the active card; either card on the same words can be made the active one", async () => {
@@ -1865,11 +1942,17 @@ export async function runSelfTest(app) {
     await wait(150);
     const el = [...document.querySelectorAll(".ProseMirror .citation")].find((e) => (e.dataset.keys || "").includes("nowhere1999"));
     if (!el) { v.dispatch(v.state.tr.delete(start, v.state.doc.content.size)); return "no citation"; }
+    // (the card waits for what puts it away to be over (citepeek.js): a dialog still up, the scroll
+    // bringing the citation into view, whose event comes a moment later on a busy Mac)
+    for (let i = 0; i < 400 && document.querySelector("dialog[open]"); i++) await wait(25);
+    const scroller = app.scroller, top0 = scroller.scrollTop;
     el.scrollIntoView({ block: "center" });
+    if (scroller.scrollTop !== top0) await new Promise((res) => { const t = setTimeout(res, 3000); scroller.addEventListener("scroll", () => { clearTimeout(t); setTimeout(res, 0); }, { once: true }); });
     await wait(50);
     const r = el.getBoundingClientRect();
     el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 1, clientY: r.top + 1 }));
-    await wait(500);
+    // (its own sign: shown, after its SHOW_AFTER pause, however late a busy Mac's timer runs)
+    for (let i = 0; i < 400 && document.querySelector(".cite-peek")?.style.display !== "block"; i++) await wait(25);
     const card = document.querySelector(".cite-peek"), c = card?.getBoundingClientRect(), text = card ? card.textContent : "";
     const got = { shown: card?.style.display === "block", title: text.includes("Shade responses in sunflower shoots"),
       // (the DOI as a link: the card's own, or in the entry where the style prints it, as APA's does)
@@ -2084,6 +2167,40 @@ export async function runSelfTest(app) {
     return Object.values(got).every((x) => x === true || x === "skipped") || JSON.stringify({ W, got });
   }, { after: [STEP.pages] });
 
+  await check("A double-click next to a dotted page line selects the word there, a triple-click the paragraph, as everywhere else: on the line above it, the line below, the dotted line itself and its gap (the nearer line's word)", async () => {
+    if (!(await realKeys([]))) return true;   // (real clicks: on a Mac)
+    const el = await midMark();
+    if (!el) return "no page starts inside a paragraph";
+    el.scrollIntoView({ block: "center" });
+    await wait(250);
+    const W = v.posAtDOM(el, 0), r = el.getBoundingClientRect(), far = Math.max(1, W - 2000);
+    const para = v.state.doc.resolve(W);
+    const pFrom = para.start(), pTo = para.end();
+    // (a click as a person makes it: a press counted 1, then 2, then 3, at the same spot)
+    const multi = async (x, y, n) => {
+      parkAt(far);
+      await wait(30);
+      await clickAt(x, y, { clicks: n, series: true });
+      await wait(150);
+      const s = v.state.selection;
+      return { s, text: v.state.doc.textBetween(s.from, s.to) };
+    };
+    const word = (got) => !got.s.empty && /^[A-Za-z]+\s?$/.test(got.text);
+    const whole = (got) => got.s.from <= pFrom + 1 && got.s.to >= pTo - 1;
+    const middle = (pos, side) => { const c = v.coordsAtPos(pos, side); return [c.left + 1, (c.top + c.bottom) / 2]; };
+    const got = {}, seen = {};
+    // The line above: a word near its end; the line below: its first word
+    const [ax, ay] = middle(W - 3, -1), [bx, by] = middle(W + 2, 1);
+    for (const [name, x, y] of [["above", ax, ay], ["below", bx, by], ["onLine", r.left + 200, (r.top + r.bottom) / 2], ["gapBelow", bx, r.bottom + 1.5]]) {
+      const two = await multi(x, y, 2), three = await multi(x, y, 3);
+      got[`${name}2`] = word(two);
+      got[`${name}3`] = whole(three);
+      seen[name] = [two.text.slice(0, 30), three.s.from, three.s.to];
+    }
+    parkAt(W + 1);
+    return Object.values(got).every(Boolean) || JSON.stringify({ W, para: [pFrom, pTo], got, seen });
+  }, { after: [STEP.pages] });
+
   await check("↑ and ↓ next to a dotted page line go to the very next line of text (WebKit's own skipped the line just above it), and → from the end of the line above shows the cursor at that line's end", async () => {
     if (!(await realKeys([]))) return true;
     const el = await midMark();
@@ -2252,8 +2369,9 @@ export async function runSelfTest(app) {
     await wait(300);
     const back = document.body.classList.contains("layout-print") && !document.body.classList.contains("layout-beside") && app.prefs.view.layout === "print";
     await app.setView({ layout: "print" });
-    return (sheets === app.pageCount - 1 && dotted === app.pageCount - 1 && beside && back) || JSON.stringify({ sheets, dotted, beside, back, pages: app.pageCount });
-  });
+    // (several pages, so there are sheets and dotted lines to count: the pages made by STEP.pages)
+    return (app.pageCount >= 2 && sheets === app.pageCount - 1 && dotted === app.pageCount - 1 && beside && back) || JSON.stringify({ sheets, dotted, beside, back, pages: app.pageCount });
+   }, { after: [STEP.pages] });
 
   await check("Pages Beside: dragging the divider resizes the pages (remembered as a share of the window, kept when the window is resized), a double-click puts back 45%, ← and → on it too; the text isn't laid out again until the divider is let go, then the typing column fits beside the pages and their pictures come at the pane's size", async () => {
     await app.setView({ layout: "beside", pagesFraction: 0.45 });
@@ -2486,7 +2604,7 @@ export async function runSelfTest(app) {
     await app.setView({ pagesFraction: 0.45, navigation: true });
     await wait(200);
     return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, pane: pane.offsetWidth, main: main.clientWidth, frac: app.prefs.view.pagesFraction, cls: document.body.className });
-  });
+   }, { after: [STEP.pages] });
 
   await check("A view saved as Draft opens in Pages Beside with the pages hidden (the same clean column, its dotted page marks), and says so once", async () => {
     const r = {};
@@ -2589,10 +2707,16 @@ export async function runSelfTest(app) {
     const per = async (layout) => {
       await app.setView({ layout: "beside", pagesHidden: layout === "hidden" });
       await app.render();   // (the pages typeset first: none arriving part-way through)
-      await wait(300);
       const { starts } = pagesKey.getState(v.state);
       const at = (starts.find((x) => x.page === 2) || { pos: 5 }).pos + 10;
       v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at))).scrollIntoView());
+      // (and settled: the app's own redraws done, and with the pages shown, their pictures in view
+      // arrived, so what the keys are timed against is typing, not pictures still coming in)
+      await appSettled();
+      const pane = document.getElementById("preview");
+      const inView = () => { const pr = pane.getBoundingClientRect(); return [...pane.querySelectorAll(".preview-page img")].filter((img) => { const b = img.getBoundingClientRect(); return b.width > 0 && b.bottom > pr.top && b.top < pr.bottom; }); };
+      for (let i = 0; i < 400 && layout === "beside" && inView().some((img) => !img.getAttribute("src") || !img.complete); i++) await wait(25);
+      await Promise.race([Promise.all(inView().map((img) => img.decode?.().catch(() => {}))), wait(5000)]);   // (and decoded)
       const times = [];
       // (60 keys at about 80 words a minute: the pages are typeset again part-way, as when typing)
       for (let i = 0; i < 60; i++) {
@@ -2824,7 +2948,8 @@ export async function runSelfTest(app) {
     const at = Date.now();
     const p = app.exportAs("docx", `${dir}/closes.docx`);
     let dlg = null;
-    for (let i = 0; i < 1200; i++) { dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) break; await wait(50); }
+    // (the panel's own sign that the export has finished, done or failed, however long a busy Mac takes: 5 minutes at most)
+    for (const t0 = Date.now(); Date.now() - t0 < 300000;) { dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) break; await wait(50); }
     const doneAt = Date.now();
     r.saved = !!dlg && dlg.classList.contains("closes") && dlg.querySelector(".export-step").textContent === `Saved closes.docx · ${SHOW_IN}`;
     // The pointer over it: still there after the countdown; then it leaves, and the bar goes
@@ -2841,7 +2966,7 @@ export async function runSelfTest(app) {
     // A failure (inside a file, not a folder: it can't be written): it stays, with OK
     const p2 = app.exportAs("docx", `${dir}/closes.docx/fails.docx`);
     let d2 = null;
-    for (let i = 0; i < 1200; i++) { d2 = document.querySelector("dialog.export-panel"); if (d2 && (d2.classList.contains("done") || d2.classList.contains("failed"))) break; await wait(50); }
+    for (const t0 = Date.now(); Date.now() - t0 < 300000;) { d2 = document.querySelector("dialog.export-panel"); if (d2 && (d2.classList.contains("done") || d2.classList.contains("failed"))) break; await wait(50); }
     await wait(6000);
     r.stays = !!d2 && d2.isConnected && d2.classList.contains("failed") && d2.querySelector(".dialog-buttons button.primary")?.textContent === "OK";
     d2?.querySelector(".dialog-buttons button.primary")?.click();
@@ -2857,7 +2982,8 @@ export async function runSelfTest(app) {
     const at = Date.now();
     const p = app.exportAs("docx", path, { coauthorDetails: false });
     let dlg = null;
-    for (let i = 0; i < 200 && !dlg; i++) { dlg = document.querySelector("dialog.export-panel"); await wait(25); }
+    // (the panel, as soon as the export has opened it: 60 s at most on a busy Mac)
+    for (const t0 = Date.now(); !dlg && Date.now() - t0 < 60000;) { dlg = document.querySelector("dialog.export-panel"); if (!dlg) await wait(25); }
     // Switching to Finder: focus leaves the panel's Cancel button (as WebKit does when the window
     // stops being the active one); the pointer passes over the panel and off it
     dlg?.querySelector(".export-cancel")?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
@@ -2912,7 +3038,9 @@ export async function runSelfTest(app) {
 
   // Crash protection and the file's name: rename, recovery copies, versions
   const dialogOpen = () => document.querySelector("dialog[open]");
-  const settleDialog = async () => { for (let i = 0; i < 40 && !dialogOpen(); i++) await wait(25); return dialogOpen(); };
+  // (the dialog an action opens: given the action's promise, waited for until it opens or the action
+  // has finished, not a fixed second, which a busy Mac can overrun before the dialog comes)
+  const settleDialog = (done = null) => dialogOf(dialogOpen, done);
   // (a file's path as prose gives it back: Windows' "\" between folders, where these checks write "/")
   const samePath = (a, b) => !!a && !!b && a.replace(/\\/g, "/") === b.replace(/\\/g, "/");
   const pathEnds = (a, tail) => !!a && a.replace(/\\/g, "/").endsWith(tail);
@@ -2977,7 +3105,7 @@ export async function runSelfTest(app) {
     await app.save(false);
     const kept = samePath(app.path, `${dir}/ext-old.prose`) && !app.dirty && !(await call("selftest_exists", `${dir}/ext-old.pwf`));
     const p = app.rename();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(p);
     const ending = dlg?.querySelector(".rename-row .note")?.textContent;
     [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Cancel")?.click();
     await p;
@@ -3012,7 +3140,7 @@ export async function runSelfTest(app) {
     const gone = !(await call("selftest_recovery_exists", app.docId)) && !textOf().includes("Recovered words.");
     const entry = (await call("recovery_left")).find((e) => e.session === session);
     const p = app.restoreRecovery(entry);
-    const msg = await settleDialog();
+    const msg = await settleDialog(p);
     const told = !!msg && msg.textContent.includes("prose kept");
     msg?.querySelector("button.primary")?.click();
     await p;
@@ -3038,7 +3166,7 @@ export async function runSelfTest(app) {
     await app.save(false);
     // The check again (5 and 30 seconds after start-up): the copy is offered
     const p = app.recoveryRecheck();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(p);
     const row = dlg && [...dlg.querySelectorAll(".recovery-actions")][0];
     const order = row ? [...row.querySelectorAll("button")].map((b) => b.textContent.trim()) : [];
     const primaryOpen = !!row && row.querySelector("button.primary")?.textContent.trim() === "Open";
@@ -3077,7 +3205,7 @@ export async function runSelfTest(app) {
     const now = (await call("versions_list", app.settings.id)).versions.length === vs.length + 1;
     // Browse Versions ▸ Delete… on the oldest: asked first, then gone (the last saved has no Delete)
     const browsing = app.browseVersions();
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(browsing);
     const rows = [...(dlg?.querySelectorAll(".version-row") || [])];
     const lastHasNone = rows.length > 1 && !rows[0].querySelector('[data-act="delete"]');
     rows[rows.length - 1]?.querySelector('[data-act="delete"]')?.click();
@@ -3311,7 +3439,7 @@ export async function runSelfTest(app) {
     r.offMenu = offMenu.includes("Browse Versions…") && offMenu.includes("Name This Version…") && offMenu.includes("History…") && offMenu.includes("Save Checkpoint…");
     try {
       const p = app.offerHistory();
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(p);
       r.offered = !!dlg && /Turn On History/.test(dlg.textContent) && /earlier version/.test(dlg.textContent);
       clickIn(dlg, "Turn On History");
       r.on = (await p) === true && app.historyOn();
@@ -3612,7 +3740,7 @@ export async function runSelfTest(app) {
       await call("history", "forget", { doc: uid });
       await historySwitch(false);
       const p = app.openPath(out);
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(p);
       r.offered = /carries its history/.test(dlg?.textContent || "") && /Turn On History/.test(dlg.textContent);
       clickIn(dlg, "Turn On History");
       await p;
@@ -3718,7 +3846,7 @@ export async function runSelfTest(app) {
       endText("Not saved yet.");
       const name = app.name;
       const p = app.openHistory();
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(p);
       const panel = () => dlg.querySelector(".labapp-history");
       const rows = () => [...(panel()?.querySelectorAll(".labapp-history-row") || [])];
       await untilTrue(() => rows().length >= 2);
@@ -3764,7 +3892,7 @@ export async function runSelfTest(app) {
     const r = {};
     try {
       const p = app.citationSources();
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(p);
       const box = dlg?.querySelector(".history-slot .labapp-history-settings");
       await untilTrue(() => box?.querySelector('[data-key="enabled"]'));
       const keys = [...box.querySelectorAll("[data-key]")].map((x) => x.dataset.key);
@@ -4090,6 +4218,31 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { focused, counted, saved, printed, below };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, head, count: dlg.querySelector(".short-count")?.textContent });
+  });
+
+  await check("bioRxiv (in house): in Print Preview too, a double-click on a sheet's running head opens Document Info at Short title (the preview closed for it); lower on the sheet it does nothing", async () => {
+    app.dirty = false;
+    app.prefs.last_journal = "biorxiv_monroe";
+    await app.newDocument(true);
+    await app.render();
+    const dbl = (fy) => {
+      const sheet = document.querySelector(".print-preview .pp-sheet"), r = sheet.getBoundingClientRect();
+      sheet.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: r.left + r.width * 0.2, clientY: r.top + r.height * fy }));
+    };
+    await app.printPreview.show();
+    const opened = app.printPreview.open && !!document.querySelector(".print-preview .pp-sheet");
+    // (lower on the sheet: nothing, the preview still open)
+    dbl(0.5);
+    const none = !(await settleDialog()) && app.printPreview.open;
+    dbl(0.03);
+    const dlg = await settleDialog();
+    const short = dlg && dlg.querySelector(".short-title");
+    const got = { opened, none, closed: !app.printPreview.open, info: !!short, focused: !!short && document.activeElement === short };
+    if (dlg) clickIn(dlg, "Cancel");
+    await wait(60);
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    return Object.values(got).every(Boolean) || JSON.stringify(got);
   });
 
   await check("bioRxiv (in house): Print Layout has one sheet per typeset page, each starting where its page does, with a Column 2 mark where each page's second column starts; they follow an edit", async () => {
@@ -4797,6 +4950,25 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, names, zoom: app.zoomNow(), value: field.value });
   });
 
+  await check("A long note in the status bar (Pages Beside's first hint) leaves the zoom in the bar, whole: the note cut short with …, the whole of it on hover; at the window's width and at 980 px", async () => {
+    const status = document.getElementById("status");
+    const hint = "Pages Beside: type on the left, the typeset pages on the right; drag the bar between them to resize, or click its arrow to hide them. View ▸ Print Layout brings back the sheets.";
+    const r = {}, seen = {};
+    for (const w of [0, 980]) {
+      status.style.width = w ? `${w}px` : "";
+      app.setStatus("flash", hint);
+      await wait(30);
+      const bar = status.getBoundingClientRect(), zoom = status.querySelector(".zoom"), z = zoom.getBoundingClientRect();
+      const box = status.querySelector(".zoom-pct").getBoundingClientRect(), note = [...status.querySelectorAll(".status-note")].find((n) => n.textContent === hint);
+      seen[w || "window"] = { bar: [bar.left, bar.right], zoom: [z.left, z.right], box: [box.left, box.right], note: note && [note.scrollWidth, note.clientWidth] };
+      r[w || "window"] = z.right <= bar.right + 0.5 && z.left >= bar.left && box.right <= bar.right + 0.5 && box.width > 20
+        && !!note && note.title === hint && getComputedStyle(note).textOverflow === "ellipsis";
+    }
+    status.style.width = "";
+    app.setStatus("flash", "");
+    return Object.values(r).every(Boolean) || JSON.stringify({ r, seen });
+  });
+
   await check("Comments zoom with the page, as Word's do (Matthew, 17 Nov 2026: zoomed out they stayed large, over the text): at 50%, 100% and 200%, in Print Layout and Pages Beside (pages hidden and shown), the cards are at the page's zoom, beside the page and never over its text, each level with its words, the column in the window's middle with the pages hidden; the same while a pinch is under way and after; Page Width leaves room for them; Tab completion's grey still over a comment's box", async () => {
     app.dirty = false;
     await app.newDocument(true);
@@ -5333,7 +5505,7 @@ export async function runSelfTest(app) {
   await check("Help ▸ Report a Problem: a report file (the version, the system, switches and choices, the log's end; nothing of the documents), and the editor's errors in the log", async () => {
     await call("log_error", "selftest: an error in the page, for the log");
     const making = app.reportProblem();
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(making);
     const asked = !!dlg && /None of your documents go in it/.test(dlg.textContent) && !!dlg.querySelector(".pr-notes");
     if (dlg) { dlg.querySelector(".pr-notes").value = "The self-test's report."; dlg.querySelector(".dialog-buttons button.primary").click(); }
     await wait(300);
@@ -5349,7 +5521,7 @@ export async function runSelfTest(app) {
   await check("Help ▸ Cite prose copies the reference (APA, this version) and shows it with the title in italics; Copy BibTeX and Copy RIS copy those", async () => {
     const info = await call("hello");
     const opening = app.run("citeProse");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(opening);
     const ref = dlg && dlg.querySelector(".cite-ref");
     const first = await call("copied_text");
     const press = async (label) => {
@@ -5463,7 +5635,7 @@ export async function runSelfTest(app) {
     const keepPrefs = { updates: app.prefs.updates || "auto", update_channel: app.prefs.update_channel || "stable" };
     await upd.fake({ staged: upd.v9, update: upd.v9, previous: { version: "9.9.8", notes: "", prerelease: false } });
     const opening = app.run("preferences");
-    await settleDialog();
+    await settleDialog(opening);
     const dlg = upd.top();
     const sel = dlg && dlg.querySelector(".upd-mode"), test = dlg && dlg.querySelector(".upd-test");
     const view = dlg && dlg.querySelector(".update-view");
@@ -5494,7 +5666,7 @@ export async function runSelfTest(app) {
     const help = app.menuSpec().find((m) => m.title === "Help").items.some((i) => i && i.action === "checkForUpdates");
     const where = IS_MAC ? !help : help;
     const opening = app.run("checkForUpdates");
-    await settleDialog();
+    await settleDialog(opening);
     const dlg = document.querySelector("dialog[open]");
     const said = !!dlg && dlg.querySelector("h2").textContent === "Check for Updates" && /source folder/.test(dlg.textContent);
     dlg?.querySelector(".dialog-buttons button.primary")?.click();
@@ -6123,7 +6295,7 @@ export async function runSelfTest(app) {
   await check("My Journals: a journal of your own, built from the form, is listed, lays out the pages, has a LaTeX wrapper, and goes when deleted", async () => {
     const fill = (dlg, name, value) => { const el = dlg.querySelector(`[name=${name}]`); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
     const opening = app.myJournals();
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(opening);
     const listed = !!dlg && /My journals/.test(dlg.querySelector("h2").textContent);
     [...dlg.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Add a Journal…").click();
     await wait(200);
@@ -6163,7 +6335,7 @@ export async function runSelfTest(app) {
   });
 
   // Making a journal easily (journalcreate.js): from its reference style, from its author guidelines
-  const myJournalsDialog = async () => { const opening = app.myJournals(); const dlg = await settleDialog(); return { opening, dlg }; };
+  const myJournalsDialog = async () => { const opening = app.myJournals(); const dlg = await settleDialog(opening); return { opening, dlg }; };
   const press = async (dlg, label) => { [...dlg.querySelectorAll("button")].find((b) => b.textContent.trim() === label).click(); await wait(250); return settleDialog(); };
   const typeIn = (el, value) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
 
@@ -6307,7 +6479,7 @@ export async function runSelfTest(app) {
     await wait(300);
     const used = app.journal().label === "Fig." && app.settings.journalVersion === "1.0.0" && app.journal().figure_widths_mm["double column"] === 174;
     const picker = app.chooseJournalOnce(key, "Journal", "Use This Journal");
-    const pdlg = await settleDialog();
+    const pdlg = await settleDialog(picker);
     const badge = !!pdlg.querySelector(`.journal-row input[value="${key}"]`)?.closest(".journal-row").querySelector(".journal-badge-community");
     [...pdlg.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Cancel").click();
     await picker;
@@ -6445,18 +6617,22 @@ export async function runSelfTest(app) {
     app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Start."), h(1, "Intro"), p("a"), h(2, "Sub"), p("b")]));
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, first + 1)));
     app.run("insertToc");
-    await wait(150);
+    await appSettled();   // (the lists drawn again after the change: docChangedSoon)
     const entries = (kind) => [...document.querySelectorAll(`.prose-toc`)].filter((el) => el.querySelector(".toc-title").textContent === kind)
       .flatMap((el) => [...el.querySelectorAll(".toc-entry")].map((e) => `${e.querySelector(".toc-num")?.textContent || ""}|${e.querySelector(".toc-text").textContent}`));
     const listed = entries("Contents").join(" ") === "|Intro |Sub";
     // A new heading appears in it
     v.dispatch(v.state.tr.insert(v.state.doc.content.size, [h(1, "Methods"), p("c")]));
-    await wait(150);
+    await appSettled();
     const updated = entries("Contents").join(" ") === "|Intro |Sub |Methods";
     // Numbered headings: their numbers too
     // (up to 2 s: the contents are redrawn after the pages' numbering, which can lag under load)
     const until = async (fn, ms = 2000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(30); } return fn(); };
     app.run("toggleNumbering");
+    // (the pages typeset with the numbers, and the app's own redraw after it: app.render resolves once
+    // the pages show the document as it is now)
+    await app.render();
+    await appSettled();
     const numbered = await until(() => entries("Contents").join(" ") === "1|Intro 1.1|Sub 2|Methods");
     const numberedAs = entries("Contents");
     app.run("toggleNumbering");
@@ -6470,7 +6646,7 @@ export async function runSelfTest(app) {
     cmd.insertTable(2, 2)(v.state, v.dispatch);
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
     app.run("insertListTables");
-    await wait(150);
+    await appSettled();
     const tables = entries("List of Tables").join(" ") === "Table 1|Table caption.";
     const pd = docToPandoc(v.state.doc, app.meta);
     const saved = pd.blocks.filter((b) => b.t === "Div" && b.c[0][1].includes("toc")).map((b) => b.c[0][2][0][1]).join(",") === "contents,tables";
@@ -6969,7 +7145,7 @@ export async function runSelfTest(app) {
         N.figure.create({ id: "fig-sect01", asset: info.asset, width: 120, height: info.height, autocrop: true }, [N.figcaption.create(null, schema.text(many(20, "legend")))]),
         h(1, "Methods"), p(many(20, "meth"))]));
     app.updateStatus();
-    await wait(800);
+    await appSettled();   // (the count made: its timer has run)
     const status = () => document.querySelector(".status-words").textContent;
     const put = (text) => {
       let at = null;
@@ -6995,7 +7171,7 @@ export async function runSelfTest(app) {
     put("res");
     v.dispatch(v.state.tr.insertText(" more words", v.state.selection.from));
     app.updateStatus();
-    await wait(900);
+    await appSettled();   // (counted once the typing paused: its timer has run)
     got.typed = status() === "Results: 54 words · 232 characters · main text 295 · 1 other part over limit";
     // Selected text: its words of the whole document's, as before
     let at = null;
@@ -7009,7 +7185,7 @@ export async function runSelfTest(app) {
     for (let k = 0; k < 40; k++) { big.push(h(1, `Section ${k}`)); for (let j = 0; j < 8; j++) big.push(p(many(120, "long"))); }
     app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, big));
     app.updateStatus();
-    await wait(800);
+    await appSettled();
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, v.state.doc.content.size - 30)));
     let labelMs = 0, statusMs = 0;
     for (let k = 0; k < 100; k++) {
@@ -7176,7 +7352,7 @@ export async function runSelfTest(app) {
     app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Alpha beta gamma."), p("Second paragraph.")]));
     app.name = "compare-a";
     const done = app.compareWith(`${dir}/compare-b.prose`);
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     const asked = !!dlg.querySelector(".compare-ask") && dlg.querySelector(".cmp-author").value === "compare-b";
     dlg.querySelector(".dialog-buttons button.primary").click();
     await done;
@@ -7209,7 +7385,7 @@ export async function runSelfTest(app) {
     app.name = "beside-a";
     const before = app.prefs.compareView || "tracked";
     const done = app.compareWith(`${dir}/beside-b.prose`);
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     const radios = [...dlg.querySelectorAll('input[name="cmp-view"]')];
     const asked = radios.length === 2 && radios.find((r) => r.checked)?.value === before;
     radios.find((r) => r.value === "beside").checked = true;
@@ -7255,7 +7431,7 @@ export async function runSelfTest(app) {
     app.dirty = false;
     await app.newDocument(true);
     const none = app.toggleSideBySide();
-    const told = await settleDialog();
+    const told = await settleDialog(none);
     const said = !!told && /no tracked changes/.test(told.textContent) && [...told.querySelectorAll(".dialog-buttons button")].some((x) => /Compare with a File/.test(x.textContent)) && !app.sideBySide;
     clickIn(told, "Cancel");
     await none;
@@ -7316,7 +7492,7 @@ export async function runSelfTest(app) {
     app.comments.post(cid, "Which cultivar?");
     app.name = "Leaf area";
     const done = app.responseToReviewers();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     const ta = dlg.querySelector(".rsp-letter");
     ta.value = "Reviewer #1 (Remarks to the Author):\n\n1. The sampling is unclear.\n\n2. More statistics, please.";
     ta.dispatchEvent(new Event("input"));
@@ -7653,7 +7829,7 @@ export async function runSelfTest(app) {
     // (each switch's list: Apply, as you'd press it)
     const switchTo = async (key) => {
       const done = app.changeJournal(key);
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
       await done;
       await wait(150);
@@ -7694,7 +7870,7 @@ export async function runSelfTest(app) {
     r.shown = await until(() => spans().join("|") === "Fig. 1b");
     // Switching to Cell: the letters with it, in Cell's way
     const done = app.changeJournal("cell");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
     await done;
     r.cell = await until(() => spans().join("|") === "Figure 1B") && para().child(1).attrs.panels === "B";
@@ -7983,7 +8159,7 @@ export async function runSelfTest(app) {
       figNode("fig-fr2a"), figNode("fig-fr2b"), N.supplement.create(null, [figNode("sfig-fr2s")])]));
     const switchTo = async (key) => {
       const done = app.changeJournal(key);
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
       await done;
       await wait(150);
@@ -8021,7 +8197,7 @@ export async function runSelfTest(app) {
     cmd.insertFigure(info)(v.state, v.dispatch);
     const figId = findNode(N.figure).n.attrs.id;
     const done = app.changeJournal("nature");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     const items = dlg ? [...dlg.querySelectorAll(".switch-item span")].map((x) => x.textContent) : [];
     // (the author block stays: Nature's title block prints what it shows, 6 Dec 2026)
     const listed = !items.some((t) => t.startsWith("Take out the author block under the title")) && items.some((t) => t.startsWith("Move the “Abstract” section"))
@@ -8306,7 +8482,7 @@ export async function runSelfTest(app) {
     app.checkPane.close();
     // 3. The Submission Package: how many are open, with Show them; Make the Package still there
     const making = app.submissionPackage();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(making);
     const line = dlg && dlg.querySelector(".pk-todos");
     r.package = !!line && line.textContent.startsWith("1 to-do still open. Show them") && !!dlg.querySelector(".dialog-buttons button.primary") && !dlg.querySelector(".dialog-buttons button.primary").disabled;
     if (line) line.querySelector(".pk-todos-show").click();
@@ -8322,7 +8498,7 @@ export async function runSelfTest(app) {
     r.done = !!app.comments.threads[id]?.resolved && app.openTodos().length === 0 && !app.checkIssues().some((i) => i.text.startsWith("To-do still open"))
       && pane.querySelector(".td-summary").textContent === "Nothing left to do";
     const again = app.submissionPackage();
-    const dlg2 = await settleDialog();
+    const dlg2 = await settleDialog(again);
     r.packageClear = !!dlg2 && !dlg2.querySelector(".pk-todos");
     if (dlg2) dlg2.querySelector(".dialog-buttons button").click();
     await again;
@@ -8355,7 +8531,7 @@ export async function runSelfTest(app) {
     // The package: first submission, Nature's preferred format ticked, made in a folder
     app.packageFolder = `${await call("selftest_dir")}/package-${Date.now()}`;
     const making = app.submissionPackage();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(making);
     const ticked = dlg ? [...dlg.querySelectorAll(".pk-formats input:checked")].map((b) => b.value).join(",") : "";
     const warned = dlg ? /error/.test(dlg.querySelector(".pk-check").textContent) : false;
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
@@ -8492,7 +8668,7 @@ export async function runSelfTest(app) {
     const pdf = await call("selftest_pdf_pages", 3);
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
     const placing = app.dropFiles([pdf]);
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(placing);
     const thumbs = dlg ? dlg.querySelectorAll(".pk-thumb") : [];
     if (thumbs.length === 3) {
       thumbs[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -8503,7 +8679,7 @@ export async function runSelfTest(app) {
     const figs = () => { const out = []; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) out.push({ pos, page: n.attrs.page, height: n.attrs.height }); return true; }); return out; };
     const placed = figs().map((f) => f.page).join(",") === "2,3" && figs()[0].height !== figs()[1].height;
     const choosing = app.chooseFigurePage(figs()[0].pos);
-    dlg = await settleDialog();
+    dlg = await settleDialog(choosing);
     if (dlg) { dlg.querySelectorAll(".pk-thumb")[0].dispatchEvent(new MouseEvent("click", { bubbles: true })); dlg.querySelector(".dialog-buttons button.primary").click(); }
     await choosing;
     const rechosen = figs().map((f) => f.page).join(",") === "1,3";
@@ -9046,7 +9222,7 @@ export async function runSelfTest(app) {
     await app.fillFigureAlts();
     const alt = (fig() || {}).alt === "Two panels, a green box and a blue one.";
     const switching = app.changeJournal("cell");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(switching);
     const row = dlg ? [...dlg.querySelectorAll(".switch-item")].find((x) => x.querySelector(".switch-labels")) : null;
     const listed = !!row && row.textContent.includes("Panel labels in Cell’s style for the figure from mosaic") && row.textContent.includes("main_figures_v1_cell.mff");
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
@@ -9070,7 +9246,7 @@ export async function runSelfTest(app) {
     // The Submission Package: the relabelling offered (ticked) and done first, then the package made
     app.packageFolder = `${await call("selftest_dir")}/package-relabel-${Date.now()}`;
     const packing = app.submissionPackage();
-    const pdlg = await settleDialog();
+    const pdlg = await settleDialog(packing);
     const offered = !!pdlg && !!pdlg.querySelector(".pk-relabel input:checked");
     if (pdlg) pdlg.querySelector(".dialog-buttons button.primary").click();
     let panel = null;
@@ -9211,7 +9387,7 @@ export async function runSelfTest(app) {
     const pdf = await call("selftest_pdf_pages", 3, "replace_old.pdf");
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
     const placing = app.insertPicture(pdf);
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(placing);
     if (dlg) { dlg.querySelector(".pk-all")?.click(); dlg.querySelector(".dialog-buttons button.primary").click(); }
     await placing;
     // (each legend filled from its figure first: it moves the figures after it)
@@ -9327,7 +9503,50 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, compact, over, full });
   });
 
-  await check("Home ▸ Styles shows each style as the journal prints it: Nature's Times New Roman headings, bold, Heading 3 italic; the lab's bioRxiv's Arial and blue Heading 1, Heading 3 upright; Numbered Headings puts 1, 1.1, 1.1.1 on them; switching back puts Nature's back", async () => {
+  await check("Every ribbon tab fits the window, compact and full, at 1280 px, 1480 px and the window's own width: groups from the last give way first, the full ribbon's to the compact layout, then to icons alone, their names in their callouts; a window widened again gives their names back", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const ribbon = document.getElementById("ribbon"), body = () => ribbon.querySelector(".ribbon-body");
+    const was = app.prefs.ribbonCompact, tabWas = app.ribbon.current;
+    // (every tab there is, the objects' too: a button added later can't run past the edge unnoticed)
+    const tabs = app.ribbon.tabs.map((t) => t.id);
+    const widths = [...new Set([1280, 1480, Math.round(document.getElementById("app").clientWidth)])];
+    const over = {}, bare = {};
+    // (the ribbon as wide as a window of w px: a resize, as the window gives one; the self-test's window
+    // is hidden and draws no frames, so nothing here waits on one)
+    const settle = async () => { window.dispatchEvent(new Event("resize")); await wait(30); };
+    for (const compact of [true, false]) {
+      if ((app.prefs.ribbonCompact !== false) !== compact) await app.toggleRibbonCompact();
+      for (const w of widths) {
+        ribbon.style.width = `${w}px`;
+        await settle();
+        for (const t of tabs) {
+          app.ribbon.select(t, "auto");
+          const b = body(), past = b.scrollWidth - b.clientWidth;
+          if (past > 0) over[`${compact ? "compact" : "full"} ${w} ${t}`] = past;
+          // (a button with no name showing still has it: its callout and what a screen reader says)
+          for (const x of b.querySelectorAll(".ribbon-btn.bare")) if (!x.getAttribute("aria-label")) bare[t] = (bare[t] || 0) + 1;
+        }
+      }
+    }
+    // Narrower, the last group gives way first; widened again, every name back
+    if (app.prefs.ribbonCompact === false) await app.toggleRibbonCompact();
+    app.ribbon.select("review", "auto");
+    ribbon.style.width = "900px";
+    await settle();
+    const groups = () => [...body().querySelectorAll(".ribbon-group")].filter((g) => !g.hidden);
+    const narrow = groups().map((g) => !!g.querySelector(".ribbon-btn.bare"));
+    const order = narrow.at(-1) === true && !narrow[0] && narrow.indexOf(true) > 0 && narrow.slice(narrow.indexOf(true)).every(Boolean);
+    ribbon.style.width = "";
+    await settle();
+    const back = !body().querySelector(".ribbon-btn.bare") && body().scrollWidth <= body().clientWidth;
+    if ((app.prefs.ribbonCompact !== false) !== (was !== false)) await app.toggleRibbonCompact();
+    app.ribbon.select(tabWas, "auto");
+    return (!Object.keys(over).length && !Object.keys(bare).length && order && back) || JSON.stringify({ over, bare, narrow, order, back, widths });
+  });
+
+  await check("Home ▸ Styles shows each style as the journal prints it:Nature's Times New Roman headings, bold, Heading 3 italic; the lab's bioRxiv's Arial and blue Heading 1, Heading 3 upright; Numbered Headings puts 1, 1.1, 1.1.1 on them; switching back puts Nature's back", async () => {
     app.dirty = false;
     await app.newDocument(true);
     app.setJournal("nature");
@@ -9694,7 +9913,7 @@ export async function runSelfTest(app) {
     const nature = cap();
     // Switching to Cell: the row ticked, Apply: (A) and the title on a line of its own
     const switching = app.changeJournal("cell");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(switching);
     r.row = !!dlg && !!dlg.querySelector(".switch-legends:checked");
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
     await switching;
@@ -9706,7 +9925,7 @@ export async function runSelfTest(app) {
     r.panelLines = document.querySelectorAll(".ProseMirror figcaption br.legend-panel-break").length === 1;
     // Back to Nature: the same legend again
     const back = app.changeJournal("nature");
-    const dlg2 = await settleDialog();
+    const dlg2 = await settleDialog(back);
     if (dlg2) dlg2.querySelector(".dialog-buttons button.primary").click();
     await back;
     await wait(80);
@@ -9735,7 +9954,7 @@ export async function runSelfTest(app) {
     const status = () => document.querySelector("#status .status-font")?.textContent || "";
     r.nature = page().getPropertyValue("--normal-font").includes("Times New Roman") && status().startsWith("Times New Roman 12 pt · Nature");
     const opening = app.wholeFontDialog();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(opening);
     r.says = !!dlg && dlg.textContent.includes("Nature’s font is in use") && dlg.textContent.includes("12-point Times New Roman");
     if (dlg) {
       dlg.querySelector(".wf-font").value = [...dlg.querySelectorAll(".wf-font option")].some((o) => o.value === "Arial") ? "Arial" : dlg.querySelector(".wf-font option").value;
@@ -9751,19 +9970,19 @@ export async function runSelfTest(app) {
     r.rendered = !(app.statusParts.render && app.statusParts.render.error);
     // A switch keeps it: the row offering Cell's fonts is there, unticked
     const switching = app.changeJournal("cell");
-    const sw = await settleDialog();
+    const sw = await settleDialog(switching);
     const row = sw && [...sw.querySelectorAll(".switch-item")].find((x) => x.textContent.includes("in place of your own"));
     r.row = !!row && !row.querySelector("input").checked;
     if (sw) sw.querySelector(".dialog-buttons button.primary").click();
     await switching;
     r.kept = app.settings.journal === "cell" && app.settings.font?.font === font && app.settings.font?.size === 11 && page().getPropertyValue("--size") === "11pt";
     const back = app.changeJournal("nature");
-    const sw2 = await settleDialog();
+    const sw2 = await settleDialog(back);
     if (sw2) sw2.querySelector(".dialog-buttons button.primary").click();
     await back;
     // Back to Nature's font
     const again = app.wholeFontDialog();
-    const dlg2 = await settleDialog();
+    const dlg2 = await settleDialog(again);
     const journalBtn = dlg2 && [...dlg2.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Use Nature’s Font");
     r.button = !!journalBtn;
     if (journalBtn) journalBtn.click(); else if (dlg2) dlg2.querySelector(".dialog-buttons button:not(.primary)").click();
@@ -9798,7 +10017,7 @@ export async function runSelfTest(app) {
     app.setWholeFont({ font: app.settings.styles?.normal?.font || "Arial", size: 11 });
     const styles = JSON.stringify(app.settings.styles), font = JSON.stringify(app.settings.font);
     const switching = app.changeJournal("cell");
-    const sw = await settleDialog();
+    const sw = await settleDialog(switching);
     const row = sw && [...sw.querySelectorAll(".switch-item")].find((x) => x.textContent.includes("in place of your own"));
     if (row && !row.querySelector("input").checked) row.querySelector("input").click();
     if (sw) sw.querySelector(".dialog-buttons button.primary").click();
@@ -9856,7 +10075,7 @@ export async function runSelfTest(app) {
     r.undone = JSON.stringify(liveKeys()) === JSON.stringify(["a", "b", "b(i)", "b(ii)"]);
     // Switching to Cell: the same labels as Cell prints them
     const switching = app.changeJournal("cell");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(switching);
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
     await switching;
     await wait(80);
@@ -10026,7 +10245,7 @@ export async function runSelfTest(app) {
     // The response: a file beside it, linked both ways
     app.responsePathForTest = `${dir}/lines-ms – Response to Reviewers.prose`;
     const done = app.responseToReviewers();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     dlg.querySelector(".rsp-letter").value = "Reviewer #1:\n\n1. Say where the shoots grow.";
     dlg.querySelector(".rsp-letter").dispatchEvent(new Event("input"));
     dlg.querySelector(".dialog-buttons button.primary").click();
@@ -10084,7 +10303,7 @@ export async function runSelfTest(app) {
     v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.startsWith("Leaves")) at = pos + "Leaves are ".length; return at === null; });
     v.dispatch(v.state.tr.insertText("bright ", at));
     const done = app.combineFiles([theirs], { author: "Nora" });
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     r.report = !!dlg && /Nora/.test(dlg.textContent) && /compared with the version it was made from/.test(dlg.textContent);
     dlg?.querySelector(".dialog-buttons button.primary")?.click();
     await done;
@@ -10115,7 +10334,7 @@ export async function runSelfTest(app) {
     };
     const combined = async (theirs) => {
       const done = app.combineFiles([theirs], { author: "Nora" });
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       const ok = !!dlg && /compared with the version it was made from/.test(dlg.textContent);
       dlg?.querySelector(".dialog-buttons button.primary")?.click();
       await done;
@@ -10166,7 +10385,7 @@ export async function runSelfTest(app) {
       r.versionKept = "sentVersion" in keptGot && keptGot.sentVersion === null;   // (no Layout versions: all of it was sent)
       const theirs = await call("selftest_coauthor", `${dir}/leftout-sent.docx`, "grow tall", "grow very tall", "leftout-nora.docx");
       const done = app.combineFiles([theirs], { author: "Nora" });
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       r.found = !!dlg && /compared with the version it was made from/.test(dlg.textContent);
       dlg?.querySelector(".dialog-buttons button.primary")?.click();
       await done;
@@ -10201,7 +10420,7 @@ export async function runSelfTest(app) {
     const cleo = await call("selftest_coauthor", `${dir}/combine3-sent.docx`, "grow tall", "grow quite tall", "combine3-cleo.docx");
     const combine = async (path, author) => {
       const done = app.combineFiles([path], { author });
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       const text = dlg ? dlg.textContent : "";
       dlg?.querySelector(".dialog-buttons button.primary")?.click();
       await done;
@@ -10247,7 +10466,7 @@ export async function runSelfTest(app) {
     v.dispatch(v.state.tr.replaceWith(d.child(0).nodeSize, d.content.size, [N.paragraph.create(null, t("Leaves are green in spring.")), N.paragraph.create(null, t("Etiolated trees grow tall in the orchard."))]));
     const combine = async (path, author) => {
       const done = app.combineFiles([path], { author });
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       const text = dlg ? dlg.textContent : "";
       dlg?.querySelector(".dialog-buttons button.primary")?.click();
       await done;
@@ -10429,7 +10648,7 @@ export async function runSelfTest(app) {
       { id: "dup2020b", type: "article-journal", title: "One paper again", DOI: "10.7/SAME", author: [{ family: "Lee" }], issued: { "date-parts": [[2020]] } }];
     v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create(null, [schema.text("Cited "), N.citation.create({ keys: ["dup2020a"] }), schema.text(" and "), N.citation.create({ keys: ["dup2020b"] }), schema.text(".")])));
     const checking = app.checkReferences(false);
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(checking);
     let merge = null;
     for (let i = 0; i < 100 && !merge; i++) { await wait(100); merge = [...(dlg?.querySelectorAll(".refcheck-row button") || [])].find((b) => /Merge into dup2020a/.test(b.textContent)); }
     merge?.click();
@@ -10636,7 +10855,7 @@ export async function runSelfTest(app) {
     app.path = `${dir}/named.prose`;
     await app.save(false);
     const naming = app.nameThisVersion();
-    const box = await settleDialog();
+    const box = await settleDialog(naming);
     if (box) { box.querySelector("input").value = "Submitted to Nature"; box.querySelector(".dialog-buttons button.primary").click(); }
     await naming;
     const list = await call("versions_list", app.settings.id);
@@ -10800,7 +11019,7 @@ export async function runSelfTest(app) {
     await call("save_document", app.docId, payload, app.path, false);   // (another window's save)
     v.dispatch(v.state.tr.insertText(" More.", v.state.doc.content.size - 1));
     const saving = app.save(false);
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(saving);
     r.asked = !!dlg && /changed since you opened it/.test(dlg.textContent);
     r.when = !!dlg && /saved it today at/.test(dlg.textContent);   // (when the other save was: just now)
     [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Replace It")?.click();
@@ -11303,7 +11522,7 @@ export async function runSelfTest(app) {
     r.followed = /for publication as a research article in PLOS Genetics\./.test(v.state.doc.textContent) && app.settings.forJournal === "plos_genetics";
     // Reviewers: PLOS takes them in its form; asked, in the letter too
     const asking = app.letterReviewers();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(asking);
     if (dlg) {
       const row = dlg.querySelector(".rv-list.sug .rv-edit");
       row.querySelector('[data-f="name"]').value = "Ann Smith";

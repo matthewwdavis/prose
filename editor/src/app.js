@@ -705,6 +705,7 @@ export class App {
     clearTimeout(this.docTimer);
     if (this.settings.response) { clearTimeout(this.snapTimer); this.snapTimer = setTimeout(() => this.pushManuscriptSnapshot(), 1500); }
     this.docTimer = setTimeout(() => {
+      this.docTimer = null;   // (none waiting: the self-test's sign that the lists and numbers are current)
       // (each item's number remembered: a reference whose item is then deleted keeps it, numbering.js)
       const nums = computeNumbers(this.view.state.doc);
       rememberNumbers(nums);
@@ -7511,10 +7512,14 @@ export class App {
   // A double-click on a typeset page (fy: how far down it, a fraction of its height): on a running
   // head, Document Info opens at the Short title, as Word opens a header on a double-click
   pageDoubleClick(page, fy) {
-    if (!onRunningHead(this.journal(), fy)) return false;
+    if (!this.onRunningHead(fy)) return false;
     this.documentInfo({ focus: "short-title" });
     return true;
   }
+
+  // A spot on a page (fy, its height's fraction from the top) on the running head the journal prints
+  // (shorttitle.js): the pages beside the text's, Print Preview's (printpreview.js)
+  onRunningHead(fy) { return onRunningHead(this.journal(), fy); }
 
   // opts.focus "short-title": opened at the Short title (a double-click on a running head, Check's
   // fix); {author: i, field} or {affiliation: i}: at that author or affiliation (a click on the block
@@ -8183,7 +8188,8 @@ export class App {
     parts.push(`<button class="status-font${fu.who === "document" ? " own" : ""}" data-tip-name="Font for Whole Document" title="${esc(this.fontStory().html.replace(/<[^>]+>/g, ""))} Click to change it (Format ▸ Font for Whole Document…)">`
       + `${esc(fontWords(fu))} · ${fu.who === "document" ? "your font" : `${esc(this.journal().name)}’s`}</button>`);
     if (this.settings.submission) parts.push("<span>Submission version</span>");
-    for (const v of Object.values(this.statusParts || {})) if (v.text) parts.push(`<span class="${v.error ? "error" : ""}">${esc(v.text)}</span>`);
+    // (a note gives way to the zoom on a narrow bar: cut short with "…", the whole of it on hover)
+    for (const v of Object.values(this.statusParts || {})) if (v.text) parts.push(`<span class="status-note${v.error ? " error" : ""}" title="${esc(v.text)}">${esc(v.text)}</span>`);
     const html = parts.join("");
     if (html !== this.lastStatus) {
       // (the zoom's own part, made once: zoomBar)
