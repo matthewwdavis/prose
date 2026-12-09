@@ -9434,6 +9434,45 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  // Layout ▸ Theme and a journal switch's "Use the journal's fonts in place of your own" change the
+  // document's settings as one step in the history (docstyles.js SettingsStep): ⌘Z takes each back
+  // whole, ⇧⌘Z puts it back
+  await check("Undo settings: Layout ▸ Theme, and a switch's use-the-journal's-fonts row, are each one step ⌘Z takes back and ⇧⌘Z puts back", async () => {
+    const r = {};
+    app.prefs.last_journal = "general";
+    app.dirty = false;
+    await app.newDocument(true);
+    app.useForStyle("size", 9);   // (a style of his own first: the theme keeps it, undo leaves it)
+    const own = JSON.stringify(app.settings.styles);
+    app.setDocTheme("modern");
+    r.theme = app.settings.docTheme === "modern" && !!app.settings.look && app.el.page.style.getPropertyValue("--h1-color") === "#1f4e8c";
+    undo(v.state, v.dispatch);
+    r.undone = !app.settings.docTheme && !app.settings.look && JSON.stringify(app.settings.styles) === own && !app.el.page.style.getPropertyValue("--h1-color");
+    redo(v.state, v.dispatch);
+    r.redone = app.settings.docTheme === "modern" && app.el.page.style.getPropertyValue("--h1-color") === "#1f4e8c";
+    app.setDocTheme("classic");
+    // The switch to Cell with its "Use Cell's fonts" row ticked, then ⌘Z: his own fonts again
+    app.setWholeFont({ font: app.settings.styles?.normal?.font || "Arial", size: 11 });
+    const styles = JSON.stringify(app.settings.styles), font = JSON.stringify(app.settings.font);
+    const switching = app.changeJournal("cell");
+    const sw = await settleDialog();
+    const row = sw && [...sw.querySelectorAll(".switch-item")].find((x) => x.textContent.includes("in place of your own"));
+    if (row && !row.querySelector("input").checked) row.querySelector("input").click();
+    if (sw) sw.querySelector(".dialog-buttons button.primary").click();
+    await switching;
+    r.reset = !!row && app.settings.journal === "cell" && !app.settings.font && !Object.keys(app.settings.styles || {}).length;
+    undo(v.state, v.dispatch);
+    r.back = JSON.stringify(app.settings.styles) === styles && JSON.stringify(app.settings.font) === font
+      && app.el.page.style.getPropertyValue("--size") === "11pt";
+    app.settings.font = null;
+    app.settings.styles = {};
+    app.settings.docTheme = null;
+    app.settings.look = null;
+    app.applyGeometry();
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
   // Panel labels in legends (panels.js): ⌘L, a legend filled from its figure, a pasted legend tidied,
   // a figure whose panels changed
   const keyDown = (key, opts = {}) => v.someProp("handleKeyDown", (f) => f(v, new KeyboardEvent("keydown", { key, keyCode: opts.keyCode || key.toUpperCase().charCodeAt(0),

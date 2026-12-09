@@ -1181,7 +1181,9 @@ Track Changes on doesn't flip tabs.
   look): Classic (Times New Roman), Modern (Helvetica, a blue heading, the title on the left),
   Report (Georgia text, Helvetica headings in teal), Elegant (Palatino, a light title) and Minimal
   (Charter). Each takes the first of its fonts this computer has, and reaches the typeset pages and
-  the PDF; Word gets its fonts. A General document's LaTeX package looks like its pages too once it
+  the PDF; Word gets its fonts. Choosing a theme is one step ⌘Z takes back (the theme, its fonts and
+  look together), as is ticking "Use the journal's fonts in place of your own" when you change the
+  journal. A General document's LaTeX package looks like its pages too once it
   has a theme or style changes of its own (Home ▸ Font's "Use … for all Normal / Heading 1 / Legend
   text"): the same fonts and sizes for Normal, Title, Heading 1–3, Quote and Legend, the theme's
   heading colour and title. A font this computer doesn't have is replaced by its look-alike, or by
