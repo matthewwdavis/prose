@@ -1,6 +1,7 @@
-"""The AI agents pane in prose (View ▸ AI Agents; Settings ▸ AI agents; the chat itself is labapp's,
-_labapp/agentchat.py and agents/cli): off by default, and off it answers only that it's off and
-imports no agent code; on, it chats with an agent program (here labapp's stand-in, tests/data/
+"""AI agents in prose (the ribbon's AI Agents tab and the chat pane; Settings ▸ AI agents; the chat
+itself is labapp's, _labapp/agentchat.py and agents/cli): on by default since 8 Dec 2026, a person's
+own "off" kept at every start (and told apart from the "off" prose saved with every setting while that
+was the default); off it answers only that it's off and imports no agent code; on, it chats with an agent program (here labapp's stand-in, tests/data/
 fake_agent.py, as the custom command: never a real agent); switching it off, closing a window and
 quitting stop the agents at work; the open document's stamp is the one open and save give. Scratch
 homes only."""
@@ -113,14 +114,64 @@ def turn_on(api, folder):
 
 # Off -----------------------------------------------------------------------------------------------------------------
 
-def test_off_by_default_answers_only_that_it_is_off(home, monkeypatch):
+def _prefs_file(home, saved):
+    os.makedirs(str(home / "home"), exist_ok=True)
+    with open(os.path.join(str(home / "home"), "prefs.json"), "w", encoding="utf-8") as fh:
+        json.dump(saved, fh)
+
+
+def test_on_by_default_and_the_person_s_own_off_is_kept(home, monkeypatch):
     from prose._labapp import agentchat
     from prose.app import api as api_module
-    assert api_module.DEFAULT_PREFS["agents"] is False
+    assert api_module.DEFAULT_PREFS["agents"] is True
     assert all(api_module.DEFAULT_PREFS[k] == v for k, v in agentchat.PREFS.items())
+    # A fresh install: on, and answering (the programs looked for without holding up the call)
+    api = make_api(monkeypatch)
+    assert api.prefs_get()["agents"] is True
+    st = api.agentchat("state", {"wait": False})
+    assert st["on"] is True and "detecting" in st
+    # Turned off in Settings: saved as the person's own choice, and kept at the next start
+    api.prefs_set({"agents": False})
+    with open(os.path.join(str(home / "home"), "prefs.json"), encoding="utf-8") as fh:
+        saved = json.load(fh)
+    assert saved["agents"] is False and saved["agentsChosen"] is True
+    api = make_api(monkeypatch)
+    assert api.prefs_get()["agents"] is False
+    # Turned on again: kept too
+    api.prefs_set({"agents": True})
+    assert make_api(monkeypatch).prefs_get()["agents"] is True
+
+
+def test_the_off_prose_saved_with_every_setting_isnt_a_choice(home, monkeypatch):
+    """prose writes every setting at each save, so a prefs.json from while off was the default says
+    "agents": false whether or not the person ever touched it: never touched (nothing of the tab's
+    changed), it's on now; turned on, used and off again before choices were kept, it stays off."""
+    from prose._labapp import agentchat
+    old = {k: v for k, v in agentchat.PREFS.items() if k != "agentsChosen"}
+    _prefs_file(home, {**old, "agents": False, "user_name": "X"})
+    assert make_api(monkeypatch).prefs_get()["agents"] is True
+    # read once: written back on, so the tab used from now on (its activity list) can't make it off
+    with open(os.path.join(str(home / "home"), "prefs.json"), encoding="utf-8") as fh:
+        back = json.load(fh)
+    assert back["agents"] is True and back["agentsChosen"] is False and back["user_name"] == "X"
+    os.makedirs(os.path.join(str(home / "home"), "agents"), exist_ok=True)
+    open(os.path.join(str(home / "home"), "agents", "activity.jsonl"), "w").close()
+    assert make_api(monkeypatch).prefs_get()["agents"] is True
+    os.remove(os.path.join(str(home / "home"), "agents", "activity.jsonl"))
+    _prefs_file(home, {**old, "agents": False, "agentChatLevel": "look"})
     api = make_api(monkeypatch)
     assert api.prefs_get()["agents"] is False
     assert api.agentchat("state") == {"on": False}
+    with open(os.path.join(str(home / "home"), "prefs.json"), encoding="utf-8") as fh:
+        assert json.load(fh)["agentsChosen"] is True   # (and from then on it's a choice on record)
+
+
+def test_off_answers_only_that_it_is_off(home, monkeypatch):
+    _prefs_file(home, {"agents": False, "agentsChosen": True})
+    api = make_api(monkeypatch)
+    assert api.prefs_get()["agents"] is False
+    assert api.agentchat("state") == {"on": False}
+    assert api.agentchat("state", {"wait": False}) == {"on": False}
     for action in ("send", "progress", "detect", "settings", "activity"):
         got = api.agentchat(action, {"text": "hi"})
         assert got["on"] is False and "Settings ▸ AI agents" in got["error"]
@@ -130,20 +181,33 @@ def test_off_by_default_answers_only_that_it_is_off(home, monkeypatch):
     assert not os.path.exists(os.path.join(str(home / "home"), "agents")), "nothing written while it's off"
 
 
-def test_off_no_agent_code_is_imported(home):
-    """prose started (its Api, its window module), used and closed with AI agents off: none of the
-    agents' code is in the process."""
+def test_off_no_agent_code_is_imported_at_the_next_start(home):
+    """prose started (its Api, its window module), used and closed with AI agents switched off: none
+    of the agents' code is in the process. On (the default), the page's first look imports it."""
+    prefs = os.path.join(str(home / "home2"), "prefs.json")
+    os.makedirs(os.path.dirname(prefs))
+    with open(prefs, "w", encoding="utf-8") as fh:
+        json.dump({"agents": False, "agentsChosen": True}, fh)
     code = ("import sys; from prose.app import api, window; a = api.Api(); a.prefs_set({'user_name': 'X'}); "
-            "print(a.agentchat('state')); a.agentchat('send', {'text': 'hi'}); a._remove_window('1'); a._stop_agents(); "
+            "print(a.agentchat('state', {'wait': False})); a.agentchat('send', {'text': 'hi'}); a._remove_window('1'); a._stop_agents(); "
             "print(sorted(m for m in sys.modules if '_labapp.agents' in m))")
-    env = {**os.environ, "PROSE_HOME": str(home / "home2"), "PROSE_CACHE": str(home / "cache2")}
+    env = {**os.environ, "PROSE_HOME": str(home / "home2"), "PROSE_CACHE": str(home / "cache2"), "PROSE_SMOKE": "1"}
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=os.path.dirname(HERE), env=env, check=True)
     lines = out.stdout.splitlines()
     assert lines[-2] == "{'on': False}"
     assert lines[-1] == "[]", out.stdout + out.stderr
-    # (and the settings file written meanwhile has the switch off)
-    with open(os.path.join(str(home / "home2"), "prefs.json"), encoding="utf-8") as fh:
-        assert json.load(fh)["agents"] is False
+    # (and the settings file written meanwhile still has the switch off, the person's own)
+    with open(prefs, encoding="utf-8") as fh:
+        saved = json.load(fh)
+    assert saved["agents"] is False and saved["agentsChosen"] is True
+    # On (a fresh settings folder): nothing imported until the page's first look, which imports the chat
+    code = ("import sys; from prose.app import api, window; a = api.Api(); "
+            "print(sorted(m for m in sys.modules if '_labapp.agents' in m) == []); "
+            "print(a.agentchat('state', {'wait': False})['on']); "
+            "print(any('_labapp.agents.cli' in m for m in sys.modules))")
+    env = {**os.environ, "PROSE_HOME": str(home / "home3"), "PROSE_CACHE": str(home / "cache3"), "PROSE_SMOKE": "1"}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=os.path.dirname(HERE), env=env, check=True)
+    assert out.stdout.splitlines()[-3:] == ["True", "True", "True"], out.stdout + out.stderr
 
 
 # On ------------------------------------------------------------------------------------------------------------------

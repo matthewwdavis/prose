@@ -1,12 +1,19 @@
-// The AI agents pane (View ▸ AI Agents, ⌥⌘I), beside the page as the Thesaurus is: a chat with an
-// agent program on this computer (Claude Code, Codex, Gemini CLI, or a command named in Settings),
-// run by prose in the background in the open document's folder. Optional and off by default
-// (Settings ▸ AI agents): off, prose shows nothing of it (no pane, menu item, ribbon button or
-// command-search entry), makes no agentchat call and never mounts the chat; nothing else in prose
-// reads its settings. The chat itself is labapp's (web/agentchat.js and agentchat.css, Python
-// _labapp/agentchat.py and agents/cli), shared with mosaic and archive; this is prose's part: the
-// pane, what the agent is told is open (the document, its folder, the selected text), Settings ▸ AI
-// agents, and a note when the agent changed the open document's file.
+// AI agents (the ribbon's AI Agents tab, and the chat in a pane beside the page as the Thesaurus is:
+// View ▸ AI Agents ▸ Chat Pane, ⌥⌘I): a chat with an agent program on this computer (Claude Code,
+// Codex, Gemini CLI, or a command named in Settings), run by prose in the background in the open
+// document's folder. Optional, and on by default (8 Dec 2026; Settings ▸ AI agents turns it off):
+// off, prose shows nothing of it (no ribbon tab, pane, menu items or command-search entries), makes
+// no agentchat call and never makes the chat; nothing else in prose reads its settings. The chat
+// itself is labapp's (web/agentchat.js and agentchat.css, Python _labapp/agentchat.py and
+// agents/cli), shared with mosaic and archive; this is prose's part: the ribbon tab, the pane, what
+// the agent is told is open (the document, its folder, the selected text), Settings ▸ AI agents,
+// and a note when the agent changed the open document's file.
+//
+// One controller (labapp's createAgentChat), made at the start while it's on, is the one source of
+// truth: the ribbon tab's agent picker, slider, New Conversation and Stop and the pane's chat are
+// all drawn from it, so a change in one shows in the others at once. The pane is compact (its
+// controls are on the ribbon): one line saying which agent and what it may do, with Change…
+// (the ribbon's AI Agents tab), the conversation, and Send and Stop under the message box.
 //
 // An agent may change the open document's file on disk. prose never reads it back by itself: what
 // the window shows stays as it was, and a save checks the file first (the editor's save, with the
@@ -17,29 +24,51 @@
 // Browser-free apart from AgentsPane's drawing and agentSettings (both given a document, so the
 // tests use a stand-in): tests/agentspane.test.mjs.
 
-import { mountAgentChat } from "../../prose/_labapp/web/agentchat.js";
+import { mountAgentChat, createAgentChat, agentPicker, levelControl } from "../../prose/_labapp/web/agentchat.js";
 
 export const PREF = "agents";
 export const KEYS = "⌥⌘I";
 export const ACTION = "agentsPane";
+export const TAB = "agents";   // (the ribbon tab's id)
+export const ACTIONS = { pane: ACTION, newConversation: "agentsNew", stop: "agentsStop", settings: "agentsSettings" };
 export const NAME = "AI Agents";
 export const DESC = "Chat with an AI agent program on this computer: it works in this document’s folder, and you choose what it may do";
 const CSS = "../labapp/agentchat.css";
 const SELECTION_MAX = 4000;
-const CHECK_EVERY_MS = 2000;
+const CHECK_EVERY_MS = 2000;   // (while the agent works: how often the open document's file is looked at)
 // (a document never saved has no folder: prose doesn't send the agent to work anywhere else)
-export const SAVE_FIRST = "Save the document first: the agent works in the document’s folder, and this one isn’t saved yet.";   // (while the agent works: how often the open document's file is looked at)
+export const SAVE_FIRST = "Save the document first: the agent works in the document’s folder, and this one isn’t saved yet.";
 
-export const agentsOn = (prefs) => !!(prefs && prefs[PREF]);
+// On unless the person turned it off (Python's prefs_get says which: _labapp/agentchat.py settle())
+export const agentsOn = (prefs) => !!prefs && prefs[PREF] !== false;
 
-// The menu's item (View), only while on
-export function menuItems(on, visible = false) {
-  return on ? [{ title: NAME, action: ACTION, keys: KEYS, check: !!visible }] : [];
+// The menu's items (View ▸ AI Agents), only while on: the pane (ticked while it shows), New
+// Conversation and Stop (greyed when there's nothing to do), Settings. Command search finds them there
+export function menuItems(on, { visible = false, canNew = false, canStop = false } = {}) {
+  return on ? [{ title: NAME, items: [
+    { title: "Chat Pane", action: ACTION, keys: KEYS, check: !!visible },
+    { title: "New Agent Conversation", action: ACTIONS.newConversation, enabled: !!canNew },
+    { title: "Stop the Agent", action: ACTIONS.stop, enabled: !!canStop }, "-",
+    { title: "AI Agents Settings…", action: ACTIONS.settings }] }] : [];
 }
 
-// The ribbon's button (View ▸ Show), only while on. R: the ribbon's own maker (label, icon, action, extra)
-export function ribbonItems(on, R, visible = () => false) {
-  return on ? [R(NAME, "agents", ACTION, { keys: KEYS, title: DESC, active: () => !!visible() })] : [];
+// The ribbon's AI Agents tab, only while on (null off). R: the ribbon's own maker (label, icon,
+// action, extra); pane: the AgentsPane (its picker and slider, drawn from the controller, and what
+// the buttons may do now)
+export function ribbonTab(on, R, pane) {
+  if (!on) return null;
+  const snap = () => pane.snapshot();
+  return { id: TAB, name: NAME, title: DESC, groups: [
+    { name: "Agent", items: [
+      R("Chat Pane", "agents", ACTION, { keys: KEYS, title: "Show or hide the chat beside the document (an agent at work carries on while it’s hidden)", active: () => pane.visible }),
+      { type: "element", id: "agentPicker", title: "Agent", el: () => pane.picker() }] },
+    { name: "What It May Do", items: [{ type: "element", id: "agentLevel", tall: true, title: "What the agent may do", el: () => pane.slider() }] },
+    { name: "Conversation", items: [
+      R("New Conversation", "agentNew", ACTIONS.newConversation, { title: "Start afresh: the agent forgets this conversation", enabled: () => snap().canNew }),
+      R("Stop", "agentStop", ACTIONS.stop, { title: "Stop the agent now (Esc in the chat)", enabled: () => snap().canStop })] },
+    { name: "Settings", items: [
+      R("Settings", "agentSettings", ACTIONS.settings, { title: "Settings ▸ AI agents: the agent programs found, a custom command, the activity list, and the switch that turns AI agents off" })] },
+  ] };
 }
 
 function dirname(p = "") {
@@ -114,20 +143,19 @@ export class AgentsPane {
     this.now = now;
     this.el = null;
     this.chat = null;
+    this.ctl = null;        // (the controller: labapp's createAgentChat, made by start() while it's on)
+    this.pickerPart = null;
+    this.sliderPart = null;
     this.told = null;       // (the file's stamp the note was last shown for)
     this.checkedAt = 0;
+    this.lastMenus = "";
   }
 
-  get visible() { return !!this.doc && this.doc.body.classList.contains("show-agents"); }
-
-  toggle() {
-    if (this.visible) this.close();
-    else this.open();
-  }
-
-  // The pane, made the first time it opens (and its style sheet: none of it is in the page while off)
-  build() {
-    if (this.el) return this.el;
+  // Switched on (or on at the start): its style sheet, and the controller, which asks Python for the
+  // agents at once (found in the background there: the window never waits for it). Nothing is sent
+  // anywhere and no agent runs until a message is sent
+  start() {
+    if (!agentsOn(this.app.prefs) || this.ctl || !this.doc) return this.ctl;
     const d = this.doc;
     if (!d.getElementById("agentchat-css")) {
       const link = d.createElement("link");
@@ -136,6 +164,66 @@ export class AgentsPane {
       link.id = "agentchat-css";
       d.head.appendChild(link);
     }
+    this.ctl = createAgentChat({
+      doc: d,
+      call: (action, payload) => this.ask(action, payload),
+      context: () => this.context(),
+      // (a document never saved: the chat's own note above the box, Send and Return off)
+      blocked: () => (canSend(this.app.path) ? "" : SAVE_FIRST),
+      confirm: this.confirm,
+    });
+    // (the ribbon's buttons and the menus follow: New Conversation and Stop greyed or not)
+    this.unsub = this.ctl.subscribe((what) => { if (what === "state" || what === "settings" || what === "reset") this.changed(); });
+    this.ctl.start();
+    return this.ctl;
+  }
+
+  snapshot() {
+    return this.ctl ? this.ctl.snapshot() : { canNew: false, canStop: false, running: false };
+  }
+
+  // The ribbon's agent picker and slider: made once, kept while it's on (the ribbon puts the same
+  // ones back each time it draws the tab)
+  picker() {
+    if (!this.pickerPart) this.pickerPart = agentPicker(this.start(), { doc: this.doc, class: "ribbon-select" });
+    return this.pickerPart.el;
+  }
+
+  slider() {
+    if (!this.sliderPart) this.sliderPart = levelControl(this.start(), { doc: this.doc, variant: "ribbon" });
+    return this.sliderPart.el;
+  }
+
+  // The controller changed: the ribbon's buttons now (New Conversation, Stop), the menus when what they grey changed
+  changed() {
+    this.app.agentsControlsChanged?.();
+    const s = this.snapshot();
+    const key = `${s.canNew}:${s.canStop}`;
+    if (key !== this.lastMenus) { this.lastMenus = key; this.app.agentsMenusChanged?.(); }
+  }
+
+  newConversation() { return this.ctl ? this.ctl.newConversation({ focus: this.visible }) : null; }
+
+  // Settings, at its AI agents section
+  openSettings() {
+    const p = this.app.run("preferences");
+    setTimeout(() => this.doc.querySelector?.("dialog[open] .agents-slot")?.scrollIntoView({ block: "start" }), 300);
+    return p;
+  }
+
+  stop() { return this.ctl ? this.ctl.stop() : null; }
+
+  get visible() { return !!this.doc && this.doc.body.classList.contains("show-agents"); }
+
+  toggle() {
+    if (this.visible) this.close();
+    else this.open();
+  }
+
+  // The pane, made the first time it opens (none of it is in the page while off)
+  build() {
+    if (this.el) return this.el;
+    const d = this.doc;
     const el = d.createElement("aside");
     el.id = "agents";
     el.className = "labapp-pane";   // (a bubble over the glass, as the other panes: labapp panes.css)
@@ -178,23 +266,20 @@ export class AgentsPane {
     for (const p of [this.app.thesaurus, this.app.checkPane, this.app.refPane, this.app.grammarPane, this.app.abbrevPane, this.app.todoPane]) {
       if (p && p.visible) p.close();
     }
+    this.start();
     this.build();
     this.doc.body.classList.add("show-agents");
     if (!this.chat) {
+      // (the controls are on the ribbon's AI Agents tab: here one line, with Change… to go there)
       this.chat = mountAgentChat(this.body, {
         doc: this.doc,
-        call: (action, payload) => this.ask(action, payload),
-        context: () => this.context(),
-        // (a document never saved: the chat's own note above the box, Send and Return off)
-        blocked: () => (canSend(this.app.path) ? "" : SAVE_FIRST),
-        confirm: this.confirm,
+        controller: this.ctl,
+        controls: "summary",
+        showControls: () => this.app.ribbon?.select(TAB),
+        showControlsDesc: "Choose the agent and what it may do: the ribbon’s AI Agents tab",
         openUrl: (url) => this.call("open_url", url).catch(() => {}),
         // (Settings, at its AI agents section)
-        openSettings: () => {
-          const p = this.app.run("preferences");
-          setTimeout(() => this.doc.querySelector?.("dialog[open] .agents-slot")?.scrollIntoView({ block: "start" }), 300);
-          return p;
-        },
+        openSettings: () => this.openSettings(),
       });
     }
     this.follow();
@@ -207,7 +292,7 @@ export class AgentsPane {
   // The document saved, renamed or another opened (app.updateTitle): the pane follows its folder,
   // or says to save it first (a document never saved has none: Send is then off)
   follow() {
-    if (this.chat) this.chat.update();
+    if (this.ctl) this.ctl.update();
   }
 
   close() {
@@ -218,12 +303,21 @@ export class AgentsPane {
     this.app.view?.focus();
   }
 
-  // Settings ▸ AI agents turned off: the chat unmounted (its agents are stopped in Python), the pane
-  // and its style sheet gone, as if it had never been
+  // Settings ▸ AI agents turned off: the chat unmounted (its agents are stopped in Python), the
+  // controller ended (no more calls, no polling), the ribbon's controls, the pane and the style
+  // sheet gone, as if it had never been
   destroy() {
     const was = this.visible;
     if (this.chat) this.chat.destroy();
     this.chat = null;
+    if (this.pickerPart) this.pickerPart.destroy();
+    if (this.sliderPart) this.sliderPart.destroy();
+    this.pickerPart = this.sliderPart = null;
+    if (this.unsub) this.unsub();
+    this.unsub = null;
+    if (this.ctl) this.ctl.destroy();
+    this.ctl = null;
+    this.lastMenus = "";
     if (this.el) this.el.remove();
     this.el = null;
     this.told = null;
@@ -337,8 +431,9 @@ export function contractPoints(text = "") {
 // Settings ▸ AI agents: the switch (kept at once, as History's), and while it's on, each agent
 // program found (its path and version, a path to give it where it isn't found), Look Again, the
 // custom command, and the activity list. opts: call (rpc's), switched(on) (after the switch is
-// saved: the menus, ribbon and pane follow), on (the switch as it is)
-export function agentSettings(doc, { call, switched = () => {}, on = false } = {}) {
+// saved: the menus, ribbon and pane follow), changed() (a path, the custom command or Look Again:
+// the ribbon's picker reads them again), on (the switch as it is)
+export function agentSettings(doc, { call, switched = () => {}, changed = () => {}, on = false } = {}) {
   const el = doc.createElement("div");
   el.className = "agents-settings";
   const label = doc.createElement("label");
@@ -348,7 +443,7 @@ export function agentSettings(doc, { call, switched = () => {}, on = false } = {
   box.className = "agents-switch";
   box.checked = !!on;
   label.append(box, " Let prose talk to an AI agent program on this computer (Claude Code, Codex, Gemini CLI, or one you name below), "
-    + "signed in as you, from a pane beside the document (View ▸ AI Agents). Off: none of it shows and nothing runs.");
+    + "signed in as you: the ribbon’s AI Agents tab, and a chat beside the document. Off: none of it shows and nothing runs.");
   const more = doc.createElement("div");
   more.className = "agents-more";
   el.append(label, more);
@@ -373,7 +468,7 @@ export function agentSettings(doc, { call, switched = () => {}, on = false } = {
       path.setAttribute("placeholder", `Path to ${a.program || a.name}, if it’s somewhere prose doesn’t look`);
       path.setAttribute("aria-label", `Path to ${a.name}`);
       path.value = a.override || "";
-      path.addEventListener("change", async () => { await call("agentchat", "settings", { paths: { [a.id]: path.value.trim() } }).catch(() => {}); draw(); });
+      path.addEventListener("change", async () => { await call("agentchat", "settings", { paths: { [a.id]: path.value.trim() } }).catch(() => {}); changed(); draw(); });
       row.append(name, where, path);
       rows.appendChild(row);
     }
@@ -381,7 +476,7 @@ export function agentSettings(doc, { call, switched = () => {}, on = false } = {
     again.setAttribute("type", "button");
     again.className = "agents-again";
     again.textContent = "Look Again";
-    again.addEventListener("click", async () => { await call("agentchat", "detect", { refresh: true }).catch(() => {}); draw(); });
+    again.addEventListener("click", async () => { await call("agentchat", "detect", { refresh: true }).catch(() => {}); changed(); draw(); });
     // The custom command: its name and command line, with what prose does with it
     const custom = doc.createElement("div");
     custom.className = "agents-custom";
@@ -395,7 +490,7 @@ export function agentSettings(doc, { call, switched = () => {}, on = false } = {
     cline.setAttribute("placeholder", "Command line, e.g. /path/to/agent --flag {prompt}");
     cline.setAttribute("aria-label", "Custom agent's command line");
     cline.value = (st.custom && st.custom.command) || "";
-    const saveCustom = async () => { await call("agentchat", "settings", { custom: { name: cname.value.trim(), command: cline.value.trim() } }).catch(() => {}); draw(); };
+    const saveCustom = async () => { await call("agentchat", "settings", { custom: { name: cname.value.trim(), command: cline.value.trim() } }).catch(() => {}); changed(); draw(); };
     cname.addEventListener("change", saveCustom);
     cline.addEventListener("change", saveCustom);
     const customFound = (st.agents.find((x) => x.id === "custom") || {});

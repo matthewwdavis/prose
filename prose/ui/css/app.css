@@ -227,6 +227,13 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-body.compact .style-gallery { grid-row: span 2; }
 .ribbon-body.compact .style-chip { width: 84px; height: 56px; }
 .ribbon-more .ribbon-split-arrow { height: 26px; }
+/* A part the app keeps current itself (the AI Agents tab's agent picker and slider: labapp's agentchat.js):
+   a tall one takes both rows of the compact ribbon; in the full ribbon, as tall as the big buttons */
+.ribbon-body.compact .ribbon-element.tall { grid-row: span 2; align-self: center; }
+.ribbon-items > .ribbon-element.tall { align-self: center; }
+.ribbon-element.agentchat-picker { height: 24px; width: 150px; }
+#ribbon .agentchat-level-ribbon { --agentchat-panel: var(--surface); color: var(--ink); }
+#ribbon .agentchat-level-ribbon .agentchat-level-label { color: var(--ink-2); }
 .style-gallery { display: flex; gap: 4px; }
 .style-chip { width: 92px; height: 58px; border: 1px solid var(--line-color); background: var(--surface); border-radius: 6px; font-family: "Times New Roman", Times, serif; font-size: 13px; cursor: default; overflow: hidden; }
 .style-chip:hover { border-color: var(--accent-line); }
