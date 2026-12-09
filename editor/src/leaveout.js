@@ -24,7 +24,7 @@ const LO = schema.marks.leftout;
 
 // Blocks left out whole (the mark on the block): those that aren't text
 export const WHOLE = new Set(["figure", "table_figure", "math_display", "toc", "page_break", "data_file", "supplement_link",
-  "author_block", "paper_chapter"]);
+  "author_block", "credit_block", "paper_chapter"]);
 // The legend or caption of these: ⌘/ in it leaves out the whole figure, table or data file
 const CAPTIONED = new Set(["figure", "table_figure", "data_file"]);
 // What doesn't keep a paragraph in an export once the rest of it is left out
@@ -136,7 +136,9 @@ export function keptPieces(tb, cuts = cutsOf(tb)) {
 // 1. The document without what's left out (Check for Submission, the Submission Form, every export:
 // app.js), and back(pos): where a place in it is in the document itself. A document with nothing
 // left out is given back as it is
-export function withoutLeftOut(doc) {
+export function withoutLeftOut(source) {
+  // (text in versions other than the one shown is left out too: versionmarks.js)
+  const doc = printedDoc(source);
   if (!hasLeftOut(doc)) return { doc, back: (p) => p, map: (p) => p, same: true };
   const cuts = [];   // [from, to, whole]
   doc.descendants((node, pos, parent) => {
@@ -163,7 +165,7 @@ export function withoutLeftOut(doc) {
   }
   const inv = tr.mapping.invert();
   const out = tr.doc;
-  SOURCE.set(out, doc);
+  SOURCE.set(out, source);
   // (map(pos): where a place in the document is in the copy, null where it was left out)
   const map = (p) => { const r = tr.mapping.mapResult(p); return r.deletedAcross ? null : r.pos; };
   return { doc: out, back: (p) => inv.map(p, -1), map, same: false };
@@ -171,6 +173,16 @@ export function withoutLeftOut(doc) {
 // (a stripped copy's document, so what's worked out from the document itself still applies: app.js pandocOpts)
 const SOURCE = new WeakMap();
 export const sourceOf = (doc) => SOURCE.get(doc) || doc;
+
+// The document as it prints, its positions unchanged: with the version shown (versionmarks.js sets
+// asPrinted), what's in other versions only carries the leftout mark; the pages are made from it
+let asPrinted = (doc) => doc;
+export function setAsPrinted(fn) { asPrinted = fn; }
+export function printedDoc(doc) {
+  const out = asPrinted(doc);
+  if (out !== doc) SOURCE.set(out, SOURCE.get(doc) || doc);
+  return out;
+}
 
 // Whether a block in this parent can go whole (not a table cell's only paragraph, a legend, the title)
 function droppable(parent) {
@@ -247,8 +259,8 @@ export function targetOf(state) {
   return { ranges, blocks, out: allOut(doc, ranges, blocks), stored: false };
 }
 
-// The text in from-to (each text block's part of it) and the whole blocks inside it
-function addRange(doc, from, to, ranges, blocks) {
+// The text in from-to (each text block's part of it) and the whole blocks inside it (versions.js too)
+export function addRange(doc, from, to, ranges, blocks) {
   doc.nodesBetween(from, to, (node, pos) => {
     if (WHOLE.has(node.type.name) && pos >= from && pos + node.nodeSize <= to) { blocks.push(pos); return false; }
     if (node.inlineContent) {

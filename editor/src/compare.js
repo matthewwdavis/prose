@@ -173,7 +173,7 @@ function compareRun(as, bs, ch) {
   }
   let x = 0, y = 0;
   // (with a Word file, prose's page breaks and contents lists, which Word's copy hasn't, stay as they are)
-  const keep = (node, side) => ch.wordSide && ch.wordSide !== side && ["page_break", "toc"].includes(node.type.name);
+  const keep = (node, side) => ch.wordSide && ch.wordSide !== side && ["page_break", "toc", "credit_block"].includes(node.type.name);
   const deleted = (node) => out.push(keep(node, "original") ? node : node.mark(ch.mark("deletion", ch.id()).addToSet(node.marks)));
   const inserted = (node) => out.push(keep(node, "revised") ? node : node.mark(ch.mark("insertion", ch.id()).addToSet(node.marks)));
   while (x < n && y < m) {
@@ -259,7 +259,7 @@ function compareNode(a, b, ch) {
   if (ch.wordSide) {
     const prose = ch.wordSide === "revised" ? a : b;
     // (Word has these as pictures and text: prose's own picture or equation stays; a figure's caption is compared)
-    if (a.type === b.type && (a.type.name === "math_display" || a.type.name === "page_break" || a.type.name === "toc")) return [prose];
+    if (a.type === b.type && (a.type.name === "math_display" || a.type.name === "page_break" || a.type.name === "toc" || a.type.name === "credit_block")) return [prose];
     if (a.type === b.type && a.type.name === "figure") {
       const cap = compareText(a.firstChild, b.firstChild, ch)[0];
       return [prose.type.create(prose.attrs, [cap], prose.marks)];

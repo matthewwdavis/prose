@@ -1,0 +1,771 @@
+"""LaTeX into prose: File ▸ Open with a .tex, its project folder or an Overleaf "Download Source"
+zip (a new document; the LaTeX files are only read, never written), and LaTeX source pasted as text
+(editor/src/latexio.js). pandoc reads the LaTeX: its \\input and \\include files, the document's own
+\\newcommand macros, natbib's \\citep and \\citet, figures, tables and equations. Here what it read
+becomes prose's own:
+
+- \\label and \\ref: figures, tables, equations and headings get the ids prose's cross-references
+  use (fig:growth becomes fig-growth), and \\ref, \\eqref, \\autoref and \\cref become cross-references,
+  the "Figure~" written before one taken into it;
+- numbered equations (equation, align) become prose's numbered equations, \\[…\\] unnumbered ones;
+- each figure's picture is placed from the project's files (\\graphicspath too, and the extension
+  LaTeX would find), at its true size and cropped as Insert ▸ Picture crops it;
+- the .bib files it names become the document's references, and keys not in them are looked up in
+  the person's libraries;
+- a command pandoc doesn't know that has one argument keeps its words (\\gene{ABC1} → ABC1);
+- what still couldn't come in (other commands and environments, files that aren't there, citations
+  with no reference) is listed for the editor to show after opening.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+import zipfile
+
+from . import pandoc_io
+from .tools import HIDDEN
+
+TEX_EXTS = (".tex", ".ltx", ".latex")
+# (a project's main file, by name, when several have \documentclass)
+MAIN_NAMES = ("main", "manuscript", "paper", "ms", "article", "thesis", "dissertation", "document")
+# (what \includegraphics{name} finds without an extension, in LaTeX's order)
+PICTURE_EXTS = (".pdf", ".png", ".jpg", ".jpeg", ".eps", ".ps", ".svg", ".tif", ".tiff")
+ZIP_LIMIT = 2 * 1024 ** 3   # (an Overleaf zip unpacked: at most 2 GB, 20,000 files)
+ZIP_FILES = 20000
+
+# Layout and set-up commands prose does its own way (the journal's look): not listed as left out
+LAYOUT = {
+    "maketitle", "centering", "raggedright", "raggedleft", "noindent", "indent", "newpage", "clearpage", "cleardoublepage",
+    "pagebreak", "linebreak", "nopagebreak", "vspace", "hspace", "vfill", "hfill", "smallskip", "medskip", "bigskip",
+    "bibliographystyle", "bibliography", "addbibresource", "printbibliography", "graphicspath", "linenumbers",
+    "nolinenumbers", "doublespacing", "onehalfspacing", "singlespacing", "setstretch", "pagestyle", "thispagestyle",
+    "pagenumbering", "setlength", "addtolength", "setcounter", "addtocounter", "hypersetup", "sloppy", "fussy",
+    "FloatBarrier", "flushbottom", "raggedbottom", "tableofcontents", "listoffigures", "listoftables", "appendix",
+    "date", "today", "frontmatter", "mainmatter", "backmatter", "protect", "relax", "par", "label", "phantomsection",
+    "addcontentsline", "small", "footnotesize", "scriptsize", "tiny", "large", "Large", "LARGE", "huge", "Huge",
+    "normalsize", "selectfont", "usetikzlibrary", "captionsetup", "geometry", "restoregeometry", "newgeometry",
+    "bibpunct", "setcitestyle", "allowdisplaybreaks", "numberwithin", "renewcommand", "DeclareMathOperator",
+    "begin{document}", "end{document}", "begin{center}", "end{center}", "nocite",
+}
+# Commands whose one argument isn't text to keep (a note to oneself, a drawing): left out, and listed
+NOT_TEXT = {"todo", "missingfigure", "marginnote", "marginpar", "listoftodos", "includepdf", "input", "include",
+            "subfile", "import", "subimport", "fbox"} | LAYOUT
+
+
+class LatexError(ValueError):
+    """What prose says when there's no LaTeX it can open."""
+
+
+# 1. Finding the manuscript ------------------------------------------------------------------------
+def _tex_files(folder: str, depth: int = 3) -> list[str]:
+    out = []
+    base = folder.rstrip(os.sep).count(os.sep)
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__MACOSX"]
+        if root.count(os.sep) - base >= depth:
+            dirs[:] = []
+        out += [os.path.join(root, f) for f in files if f.lower().endswith(TEX_EXTS) and not f.startswith("._")]
+    return sorted(out)
+
+
+def _head(path: str, n: int = 200_000) -> str:
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(n).decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def find_main(folder: str) -> str | None:
+    """A project folder's main .tex: the one with \\documentclass (and \\begin{document}), by its
+    name (main.tex, manuscript.tex…), the folder's own name, else the largest; a folder with one
+    .tex and no \\documentclass anywhere: that one."""
+    files = _tex_files(folder)
+    if not files:
+        return None
+    mains = [f for f in files if re.search(r"^[^%\n]*\\documentclass", _head(f), re.M)]
+    if not mains:
+        return files[0] if len(files) == 1 else None
+    full = [f for f in mains if "\\begin{document}" in _head(f)] or mains
+    stem = lambda f: os.path.splitext(os.path.basename(f))[0].lower()   # noqa: E731
+    for name in (*MAIN_NAMES, os.path.basename(folder.rstrip(os.sep)).lower()):
+        for f in full:
+            if stem(f) == name:
+                return f
+    return max(full, key=lambda f: (-f.count(os.sep), os.path.getsize(f)))
+
+
+def _zip_names(path: str) -> list[str]:
+    try:
+        with zipfile.ZipFile(path) as z:
+            return z.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return []
+
+
+def is_source(path: str) -> bool:
+    """A .tex, a folder with one in it (three folders deep at most), or a zip with one in it."""
+    if os.path.isdir(path):
+        return bool(_tex_files(path))
+    low = path.lower()
+    if low.endswith(TEX_EXTS):
+        return os.path.isfile(path)
+    if low.endswith(".zip"):
+        return any(n.lower().endswith(TEX_EXTS) and "__MACOSX" not in n for n in _zip_names(path))
+    return False
+
+
+def extract_zip(path: str, dest: str) -> str:
+    """An Overleaf zip unpacked into dest (prose's own folder; the zip is only read). Names that would
+    land outside it (absolute, or with ..) and the Mac's __MACOSX copies are skipped. Returns the
+    project's folder: dest, or the one folder everything is in."""
+    try:
+        z = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise LatexError(f"“{os.path.basename(path)}” isn't a zip prose can read ({exc}).") from None
+    with z:
+        infos = [i for i in z.infolist() if not i.is_dir() and "__MACOSX" not in i.filename
+                 and not os.path.basename(i.filename).startswith("._")]
+        if len(infos) > ZIP_FILES or sum(i.file_size for i in infos) > ZIP_LIMIT:
+            raise LatexError(f"“{os.path.basename(path)}” is too big to open (more than 2 GB or 20,000 files unpacked).")
+        root = os.path.realpath(dest)
+        for i in infos:
+            parts = [p for p in re.split(r"[\\/]+", i.filename) if p not in ("", ".")]
+            if not parts or ".." in parts or re.match(r"^[A-Za-z]:", i.filename) or i.filename.startswith(("/", "\\")):
+                continue
+            out = os.path.join(root, *parts)
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with z.open(i) as src, open(out, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+    entries = [e for e in os.listdir(root) if not e.startswith(".")]
+    if len(entries) == 1 and os.path.isdir(os.path.join(root, entries[0])):
+        return os.path.join(root, entries[0])
+    return root
+
+
+def _guard_includes(folder: str) -> int:
+    """In an unpacked zip (prose's own copy): \\input and \\include of files outside it (an absolute
+    path, or ..) pointed at nothing, so a zip from someone else can't read this computer's files into
+    the document. Returns how many."""
+    n = 0
+    bad = re.compile(r"(\\(?:input|include|subfile|includegraphics)\s*(?:\[[^\]]*\])?\s*\{)\s*((?:/|~|[A-Za-z]:[\\/]|\.\.)[^}]*)\}")
+    for f in _tex_files(folder, depth=8):
+        text = _head(f, 50_000_000)
+        new, k = bad.subn(lambda m: m.group(1) + "prose-outside-the-project}", text)
+        if k:
+            n += k
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write(new)
+    return n
+
+
+# 2. Reading it with pandoc -------------------------------------------------------------------------
+def _pandoc(args: list[str], data: str | None = None, cwd: str | None = None) -> tuple[dict, str]:
+    """pandoc reading LaTeX: (its document as pandoc JSON, what it said about it)."""
+    proc = subprocess.run([pandoc_io.pandoc_path(), "-f", "latex", "-t", "json", "--verbose", *args],
+                          input=data.encode("utf-8") if data is not None else None, capture_output=True, cwd=cwd, **HIDDEN)
+    said = proc.stderr.decode("utf-8", "replace")
+    if proc.returncode != 0:
+        msg = said.strip().splitlines()[-1] if said.strip() else f"pandoc exited with {proc.returncode}"
+        if "decode" in msg.lower() or "utf-8" in msg.lower():
+            msg = "its text isn't in UTF-8 (in your LaTeX editor, save it as UTF-8 first)"
+        raise LatexError(f"prose couldn't read the LaTeX: {msg}")
+    return json.loads(proc.stdout), said
+
+
+NO_INCLUDE = re.compile(r"Could not load include file (\S+?) at (?:(\S+) )?line (\d+)")
+NO_MATH = re.compile(r"Could not convert TeX math (.*?), rendering as TeX", re.S)
+
+
+def parse_log(said: str) -> dict:
+    """What pandoc said: {"skipped": [(snippet, file, line)], "missing": [(file, from, line)], "math": [tex]}.
+    Packages and classes it looks for (.sty, .cls) aren't missing files."""
+    skipped = []
+    # (a skipped environment runs over several lines: each message up to the next one)
+    for block in re.split(r"\n(?=\[(?:INFO|WARNING)\])", said):
+        m = re.match(r"\[INFO\] Skipped '(.*)' at (?:(\S+) )?line (\d+)", block, re.S)
+        if m:
+            skipped.append((m.group(1), m.group(2) or "", int(m.group(3))))
+    missing = [(f, at or "", int(line)) for f, at, line in NO_INCLUDE.findall(said)
+               if not f.lower().endswith((".sty", ".cls", ".clo", ".cfg", ".def", ".bst", ".bbx", ".cbx"))]
+    return {"skipped": skipped, "missing": missing, "math": [t.strip() for t in NO_MATH.findall(said)]}
+
+
+def _command(snippet: str) -> tuple[str, bool]:
+    """A skipped snippet's command or environment name, and whether it's a command with exactly one
+    {argument}."""
+    m = re.match(r"\\begin\s*\{([^}]+)\}", snippet)
+    if m:
+        return f"begin{{{m.group(1)}}}" if snippet.strip() == m.group(0) else m.group(1), False
+    m = re.match(r"\\end\s*\{([^}]+)\}", snippet)
+    if m:
+        return f"end{{{m.group(1)}}}", False
+    m = re.match(r"\\([A-Za-z@]+\*?)", snippet)
+    if not m:
+        return snippet[:20], False
+    rest = snippet[m.end():].strip()
+    one = bool(re.fullmatch(r"\{(?:[^{}]|\{[^{}]*\})*\}", rest))
+    return m.group(1), one
+
+
+def read_source(main: str | None = None, text: str | None = None, scratch: str | None = None) -> tuple[dict, dict]:
+    """pandoc's reading of a main .tex (its \\input files found from its folder) or of LaTeX text:
+    (pandoc JSON, log). A command it doesn't know that has one {argument} wherever it's used is read
+    again as its argument's words, from a definition prose adds in a file of its own (scratch)."""
+    cwd = os.path.dirname(os.path.abspath(main)) if main else None
+    args = [os.path.basename(main)] if main else []
+    pd, said = _pandoc(args, text, cwd)
+    log = parse_log(said)
+    kinds: dict[str, set] = {}
+    for snippet, _f, _l in log["skipped"]:
+        name, one = _command(snippet)
+        kinds.setdefault(name, set()).add(one)
+    keep = sorted(n for n, k in kinds.items() if k == {True} and n.rstrip("*") not in NOT_TEXT and not n.endswith("*"))
+    if keep:
+        prelude = "".join(f"\\providecommand{{\\{n}}}[1]{{#1}}\n" for n in keep)
+        own = tempfile.mkdtemp(prefix="prose-latex-", dir=scratch)
+        try:
+            path = os.path.join(own, "prose-prelude.tex")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(prelude)
+            if main:
+                pd, said = _pandoc([path, *args], None, cwd)
+            else:
+                pd, said = _pandoc([], prelude + "\n" + text, None)
+        finally:
+            shutil.rmtree(own, ignore_errors=True)
+        log = parse_log(said)
+        if not main:   # (the lines as pasted: the definitions ahead of them not counted)
+            shift = prelude.count("\n") + 1
+            log["skipped"] = [(sn, f, max(1, line - shift)) for sn, f, line in log["skipped"]]
+    log["kept"] = keep
+    return pd, log
+
+
+# 3. What pandoc read, made prose's ------------------------------------------------------------------
+def _walk(node, visit) -> None:
+    """visit(dict) for every pandoc element, depth first."""
+    if isinstance(node, dict):
+        if "t" in node:
+            visit(node)
+        for v in node.values():
+            if isinstance(v, (list, dict)):
+                _walk(v, visit)
+    elif isinstance(node, list):
+        for v in node:
+            if isinstance(v, (list, dict)):
+                _walk(v, visit)
+
+
+def _lists(node, visit) -> None:
+    """visit(list) for every list in the document (the inline and block lists among them)."""
+    if isinstance(node, list):
+        visit(node)
+        for v in node:
+            if isinstance(v, (list, dict)):
+                _lists(v, visit)
+    elif isinstance(node, dict):
+        for v in node.values():
+            if isinstance(v, (list, dict)):
+                _lists(v, visit)
+
+
+LABEL = re.compile(r"\\label\s*\{([^}]*)\}")
+PREFIXES = {"fig": ("fig", "figure", "subfig", "sfig"), "tbl": ("tab", "tbl", "table"), "eq": ("eq", "eqn", "equation", "eqs"),
+            "sec": ("sec", "section", "subsec", "ssec", "ch", "chap", "chapter", "app", "appendix", "s")}
+# (the word before a reference that is the reference's own: "Figure~\ref{x}")
+REF_WORD = re.compile(r"(?:^|(?<=[\s(\[]))((?:Supplementary\s+)?(?:Fig(?:ure)?s?\.?|Tab(?:le)?s?\.?|Eq(?:uation|n)?s?\.?|Sec(?:tion|t)?s?\.?|Chapters?|Ch\.))[\s\u00a0~]*$", re.I)
+ENVS = {"equation": True, "equation*": False, "align": True, "align*": False, "gather": True, "gather*": False,
+        "multline": True, "multline*": False, "flalign": True, "flalign*": False, "eqnarray": True, "eqnarray*": False,
+        "displaymath": False, "math": False}
+INNER = {"align": "aligned", "flalign": "aligned", "eqnarray": "aligned", "gather": "gathered", "multline": "gathered"}
+
+
+def _slug(label: str, kind: str) -> str:
+    s = label.strip()
+    for p in PREFIXES.get(kind, ()):
+        m = re.match(rf"^{p}[:_.\-]", s, re.I)
+        if m:
+            s = s[m.end():]
+            break
+    s = re.sub(r"[^A-Za-z0-9]+", "-", s).strip("-").lower()
+    return s or secrets.token_hex(3)
+
+
+def _math_parts(tex: str) -> tuple[str, bool, list[str]]:
+    """A displayed equation's LaTeX as prose keeps it (its environment taken off, align as aligned),
+    whether LaTeX numbers it, and its labels."""
+    labels = LABEL.findall(tex)
+    body = LABEL.sub("", tex)
+    body = re.sub(r"\\(?:nonumber|notag)\b", "", body)
+    numbered = False
+    m = re.fullmatch(r"\s*\\begin\{([a-z]+\*?)\}(.*)\\end\{\1\}\s*", body, re.S)
+    if m and m.group(1) in ENVS:
+        numbered = ENVS[m.group(1)]
+        inner = INNER.get(m.group(1).rstrip("*"))
+        body = f"\\begin{{{inner}}}{m.group(2)}\\end{{{inner}}}" if inner else m.group(2)
+    body = "\n".join(line.rstrip() for line in body.strip().splitlines()).strip()
+    return body, numbered or bool(labels), labels
+
+
+def _block_lists(blocks: list, visit) -> None:
+    """visit(list) for the document's lists of blocks: its own, and those in block quotes, lists and
+    Divs (not a figure's or a table's insides)."""
+    visit(blocks)
+    for b in blocks:
+        if not isinstance(b, dict):
+            continue
+        t = b.get("t")
+        if t in ("Div",):
+            _block_lists(b["c"][1], visit)
+        elif t == "BlockQuote":
+            _block_lists(b["c"], visit)
+        elif t in ("BulletList", "OrderedList"):
+            for item in (b["c"] if t == "BulletList" else b["c"][1]):
+                _block_lists(item, visit)
+
+
+def _is_blank(el) -> bool:
+    return isinstance(el, dict) and el.get("t") in ("Space", "SoftBreak", "LineBreak")
+
+
+def _split_display(blocks: list) -> None:
+    """Paragraphs with a displayed equation among their words: the equation a paragraph of its own
+    (prose's equations are blocks), the words before and after paragraphs either side."""
+    i = 0
+    while i < len(blocks):
+        b = blocks[i]
+        if isinstance(b, dict) and b.get("t") in ("Para", "Plain") and any(isinstance(x, dict) and x.get("t") == "Math"
+                                                                         and x["c"][0]["t"] == "DisplayMath" for x in b["c"]):
+            out, cur = [], []
+            for x in b["c"]:
+                if isinstance(x, dict) and x.get("t") == "Math" and x["c"][0]["t"] == "DisplayMath":
+                    while cur and _is_blank(cur[-1]):
+                        cur.pop()
+                    if any(not _is_blank(y) for y in cur):
+                        out.append({"t": b["t"], "c": cur})
+                    out.append({"t": "Para", "c": [x]})
+                    cur = []
+                else:
+                    cur.append(x)
+            if any(not _is_blank(y) for y in cur):
+                while cur and _is_blank(cur[0]):
+                    cur.pop(0)
+                out.append({"t": b["t"], "c": cur})
+            if len(out) != 1 or out[0] is not b:
+                blocks[i:i + 1] = out
+                i += len(out)
+                continue
+        i += 1
+
+
+def _citation(target: str, form: str) -> dict:
+    mode = "SuppressAuthor" if form == "number" else "AuthorInText"
+    c = {"t": "Cite", "c": [[{"citationId": target, "citationPrefix": [], "citationSuffix": [], "citationMode": {"t": mode},
+                              "citationNoteNum": 0, "citationHash": 0}], [{"t": "Str", "c": ("-@" if form == "number" else "@") + target}]]}
+    return {"t": "Span", "c": [["", ["xref-plural"], []], [c]]} if form == "plural" else c
+
+
+def convert(pd: dict, doc_ids=(), place=None) -> dict:
+    """What pandoc read, made prose's (in place): labels into ids, references into cross-references,
+    equations, figures (place(src, kv) gives a placed figure's Image attributes and src, or raises
+    ValueError why not; None: their legends kept as paragraphs). doc_ids: the ids already in the
+    document text is pasted into (a reference to fig:x finds fig-x there). Returns the counts and
+    what didn't come in: {"took": {...}, "unknownRefs", "figures": {...}, "keys"}."""
+    report = {"took": {"headings": 0, "figures": 0, "tables": 0, "equations": 0, "citations": 0, "crossrefs": 0},
+              "unknownRefs": [], "noFile": [], "notPlaced": [], "subfigures": 0, "keys": []}
+    blocks = pd.setdefault("blocks", [])
+    _lists(blocks, lambda lst: _split_display(lst) if lst and isinstance(lst[0], dict) and "t" in lst[0] else None)
+    # natbib's \citeauthor (pandoc reads it as \citet): author only, Span.cite-author round the Cite,
+    # as the editor's citeforms.js writes it
+    wrapped = set()
+
+    def author_only(lst):
+        for i, el in enumerate(lst):
+            if (isinstance(el, dict) and el.get("t") == "Cite" and id(el) not in wrapped
+                    and any(isinstance(x, dict) and x.get("t") == "RawInline" and re.match(r"\\[Cc]iteauthor\b", x["c"][1])
+                            for x in el["c"][1])):
+                wrapped.add(id(el))
+                lst[i] = {"t": "Span", "c": [["", ["cite-author"], []], [el]]}
+    _lists(blocks, author_only)
+    # 1. The labels: each element's kind
+    found: dict[str, tuple[str, dict]] = {}
+
+    def labels(el):
+        t = el["t"]
+        if t == "Figure" and el["c"][0][0]:
+            found.setdefault(el["c"][0][0], ("fig", el))
+        elif t == "Table" and el["c"][0][0]:
+            found.setdefault(el["c"][0][0], ("tbl", el))
+        elif t == "Header" and el["c"][1][0]:
+            found.setdefault(el["c"][1][0], ("sec", el))
+        elif t == "Math" and el["c"][0]["t"] == "DisplayMath":
+            for lab in LABEL.findall(el["c"][1]):
+                found.setdefault(lab, ("eq", el))
+    _walk(blocks, labels)
+    wanted = set()
+    _walk(blocks, lambda el: wanted.add(dict(el["c"][0][2]).get("reference", "")) if el["t"] == "Link" and dict(el["c"][0][2]).get("reference-type") else None)
+    used = set(doc_ids)
+    ids: dict[str, str] = {}
+
+    def fresh(kind: str, label: str) -> str:
+        base = f"{kind}-{_slug(label, kind)}"
+        new, n = base, 2
+        while new in used:
+            new, n = f"{base}-{n}", n + 1
+        used.add(new)
+        return new
+    for lab, (kind, _el) in found.items():
+        if kind == "sec" and lab not in wanted:
+            continue
+        ids[lab] = fresh(kind, lab)
+    # 2. Each element given its id
+    eq_seen = set()
+
+    def give(el):
+        t = el["t"]
+        if t == "Figure":
+            el["c"][0][0] = ids.get(el["c"][0][0]) or fresh("fig", "")
+            el["c"][0][2] = []
+        elif t == "Table":
+            el["c"][0][0] = ids.get(el["c"][0][0]) or fresh("tbl", "")
+            report["took"]["tables"] += 1
+        elif t == "Header":
+            el["c"][1][0] = ids.get(el["c"][1][0], "")
+            el["c"][1][2] = []
+            report["took"]["headings"] += 1
+        elif t == "Cite":
+            report["took"]["citations"] += 1
+            report["keys"] += [c["citationId"] for c in el["c"][0]]
+    _walk(blocks, give)
+
+    def equations(lst):
+        for i, el in enumerate(lst):
+            if not (isinstance(el, dict) and el.get("t") == "Para" and len(el["c"]) == 1 and el["c"][0].get("t") == "Math"
+                    and el["c"][0]["c"][0]["t"] == "DisplayMath"):
+                continue
+            body, numbered, labs = _math_parts(el["c"][0]["c"][1])
+            el["c"][0]["c"][1] = body
+            report["took"]["equations"] += 1
+            if numbered:
+                eid = next((ids[x] for x in labs if x in ids and ids[x] not in eq_seen), None) or fresh("eq", "")
+                eq_seen.add(eid)
+                for x in labs:
+                    ids.setdefault(x, eid)
+                lst[i] = {"t": "Para", "c": [{"t": "Span", "c": [[eid, [], []], [el["c"][0]]]}]}
+    _lists(blocks, equations)
+    # 3. References: cross-references, the word before each taken in
+
+    def refs(lst):
+        i = 0
+        while i < len(lst):
+            el = lst[i]
+            if not (isinstance(el, dict) and el.get("t") == "Link" and dict(el["c"][0][2]).get("reference-type")):
+                i += 1
+                continue
+            kv = dict(el["c"][0][2])
+            label, how = kv.get("reference", ""), kv.get("reference-type", "ref")
+            target = ids.get(label)
+            if not target:
+                for kind in ("fig", "tbl", "eq", "sec"):
+                    if f"{kind}-{_slug(label, kind)}" in doc_ids:
+                        target = f"{kind}-{_slug(label, kind)}"
+                        break
+            if not target:
+                report["unknownRefs"].append(label)
+                lst[i] = {"t": "Str", "c": "??"}
+                i += 1
+                continue
+            form = "label" if how in ("ref+label", "ref+Label") else "number"
+            prev = lst[i - 1] if i else None
+            if how == "ref" and prev and prev.get("t") == "Str":
+                m = REF_WORD.search(prev["c"])
+                if m:
+                    form = "plural" if re.search(r"s\.?$|^Figs|^Tabs", m.group(1), re.I) and not m.group(1).lower().startswith(("sec", "ch")) else "label"
+                    rest = prev["c"][:m.start()]
+                    if rest:
+                        prev["c"] = rest
+                    else:
+                        del lst[i - 1]
+                        i -= 1
+            elif how == "ref" and prev and _is_blank(prev) and i >= 2 and lst[i - 2].get("t") == "Str":
+                m = REF_WORD.search(lst[i - 2]["c"])
+                if m:
+                    form = "plural" if re.search(r"s\.?$", m.group(1), re.I) and not m.group(1).lower().startswith(("sec", "ch")) else "label"
+                    rest = lst[i - 2]["c"][:m.start()]
+                    if rest:
+                        lst[i - 2]["c"] = rest
+                        del lst[i - 1]
+                        i -= 1
+                    else:
+                        del lst[i - 2:i]
+                        i -= 2
+            # (an equation's reference: "(3)" where LaTeX wrote \eqref, "equation (3)" after "Eq.")
+            if target.startswith("eq-") and how == "eqref":
+                form = "number"
+            if target.startswith("sec-") and form == "plural":
+                form = "label"
+            lst[i] = _citation(target, form)
+            report["took"]["crossrefs"] += 1
+            i += 1
+    _lists(blocks, refs)
+    # 4. Figures: their pictures placed (open), else their legends kept as paragraphs (paste)
+    def figure(el) -> dict:
+        images = []
+        _walk(el["c"][2], lambda x: images.append(x) if x["t"] == "Image" else None)
+        caption = [x for b in (el["c"][1][1] or []) if b.get("t") in ("Plain", "Para") for x in b["c"]]
+        placed = None
+        if images and place is not None:
+            if len(images) > 1:
+                report["subfigures"] += 1
+            src = images[0]["c"][2][0]
+            try:
+                placed = place(src, dict(images[0]["c"][0][2]))
+            except ValueError as exc:
+                report["notPlaced"].append({"file": src, "why": str(exc)})
+        elif images:
+            report["noFile"].append(images[0]["c"][2][0])
+        if not placed:
+            return {"t": "Para", "c": caption}
+        kv, path = placed
+        el["c"][2] = [{"t": "Plain", "c": [{"t": "Image", "c": [["", [], kv], [], [path, ""]]}]}]
+        report["took"]["figures"] += 1
+        return el
+
+    def figures(lst):
+        for i, el in enumerate(lst):
+            if isinstance(el, dict) and el.get("t") == "Figure":
+                lst[i] = figure(el)
+            elif isinstance(el, dict) and el.get("t") in ("Para", "Plain"):
+                # (a picture in the text outside a figure: a figure of its own, else left out)
+                core = [x for x in el["c"] if not _is_blank(x)]
+                if len(core) == 1 and core[0].get("t") == "Image":
+                    lst[i] = figure({"t": "Figure", "c": [[fresh("fig", ""), [], []], [None, []], [{"t": "Plain", "c": [core[0]]}]]})
+    _block_lists(blocks, figures)
+    pd["blocks"] = [b for b in blocks if not (b.get("t") == "Para" and not b["c"])]
+    # 6. Its metadata: the title, authors and abstract (the rest is LaTeX's set-up)
+    pd["meta"] = {k: v for k, v in (pd.get("meta") or {}).items() if k in ("title", "author", "abstract")}
+    report["unknownRefs"] = sorted(set(report["unknownRefs"]))
+    report["keys"] = list(dict.fromkeys(report["keys"]))
+    return report
+
+
+# 4. The project's pictures and references ------------------------------------------------------------
+def _tex_sources(folder: str) -> str:
+    return "\n".join(_head(f, 20_000_000) for f in _tex_files(folder, depth=6))
+
+
+def graphics_paths(source: str) -> list[str]:
+    """\\graphicspath{{figures/}{img/}}'s folders."""
+    out = []
+    for m in re.finditer(r"^[^%\n]*\\graphicspath\s*\{((?:\s*\{[^}]*\})+)\s*\}", source, re.M):
+        out += re.findall(r"\{([^}]*)\}", m.group(1))
+    return out
+
+
+def picture_pages(source: str) -> dict[str, int]:
+    """\\includegraphics[page=2]{name}: each name's page (pandoc keeps only its size)."""
+    out = {}
+    for m in re.finditer(r"\\includegraphics\s*\[([^\]]*)\]\s*\{([^}]*)\}", source):
+        p = re.search(r"\bpage\s*=\s*(\d+)", m.group(1))
+        if p:
+            out[m.group(2).strip()] = int(p.group(1))
+    return out
+
+
+def find_picture(src: str, base: str, dirs: list[str], root: str | None = None) -> str | None:
+    """The file \\includegraphics{src} means, from the main file's folder (base) and \\graphicspath's;
+    root: a folder it must be inside (an unpacked zip's)."""
+    names = [src] if os.path.splitext(src)[1].lower() in PICTURE_EXTS else [src + e for e in PICTURE_EXTS] + [src]
+    for d in ["", *dirs]:
+        for n in names:
+            p = os.path.normpath(os.path.join(base, d, n))
+            if root and not os.path.realpath(p).startswith(os.path.realpath(root) + os.sep):
+                continue
+            if os.path.isfile(p):
+                return p
+    return None
+
+
+def bib_names(source: str, meta: dict) -> list[str]:
+    """The .bib files the LaTeX names: \\bibliography{a,b}, \\addbibresource{x.bib} (pandoc's meta too)."""
+    names = []
+    for m in re.finditer(r"^[^%\n]*\\(?:bibliography|addbibresource)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}", source, re.M):
+        names += [n.strip() for n in m.group(1).split(",") if n.strip()]
+    bib = meta.get("bibliography")
+    for v in (bib.get("c") if isinstance(bib, dict) and bib.get("t") == "MetaList" else [bib] if bib else []):
+        names.append(pandoc_io_stringify(v))
+    out = []
+    for n in names:
+        n = n if n.lower().endswith(".bib") else n + ".bib"
+        if n not in out:
+            out.append(n)
+    return out
+
+
+def pandoc_io_stringify(v) -> str:
+    if isinstance(v, dict):
+        if v.get("t") == "Str":
+            return v["c"]
+        if v.get("t") in ("Space", "SoftBreak"):
+            return " "
+        return pandoc_io_stringify(v.get("c"))
+    if isinstance(v, list):
+        return "".join(pandoc_io_stringify(x) for x in v)
+    return v if isinstance(v, str) else ""
+
+
+def read_bibs(names: list[str], base: str, folder: str, root: str | None = None) -> tuple[list[dict], list[str], list[str], list[str]]:
+    """The references in the .bib files named (from the main file's folder), else in any .bib in the
+    project: (references, the files read, names not found, files pandoc couldn't read)."""
+    paths, missing = [], []
+    for n in names:
+        p = os.path.normpath(os.path.join(base, n))
+        if root and not os.path.realpath(p).startswith(os.path.realpath(root) + os.sep):
+            missing.append(n)
+        elif os.path.isfile(p):
+            paths.append(p)
+        else:
+            missing.append(n)
+    if not paths:
+        for r, dirs, files in os.walk(folder):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__MACOSX"]
+            paths += [os.path.join(r, f) for f in sorted(files) if f.lower().endswith(".bib") and not f.startswith("._")]
+    refs, bad = [], []
+    for p in paths:
+        try:
+            refs += pandoc_io.bibtex_to_csljson(_head(p, 200_000_000))
+        except (pandoc_io.PandocError, ValueError):
+            bad.append(os.path.basename(p))
+    seen, out = set(), []
+    for r in refs:
+        if r.get("id") and r["id"] not in seen:
+            seen.add(r["id"])
+            out.append(r)
+    return out, [os.path.relpath(p, folder) for p in paths], missing, bad
+
+
+# 5. Opening a project, and text pasted ------------------------------------------------------------
+def _left_out(log: dict, keep: list[str]) -> list[dict]:
+    """What pandoc skipped, by command: [{"name", "count", "example", "where"}], layout left out."""
+    by: dict[str, dict] = {}
+    for snippet, f, line in log["skipped"]:
+        name, _one = _command(snippet)
+        bare = name.rstrip("*")
+        if bare in LAYOUT or name in LAYOUT or name.startswith(("end{", "begin{document")):
+            continue
+        it = by.setdefault(name, {"name": name, "count": 0, "example": re.sub(r"\s+", " ", snippet).strip()[:90],
+                                  "where": f"{f}, line {line}" if f else f"line {line}"})
+        it["count"] += 1
+    return sorted(by.values(), key=lambda x: (-x["count"], x["name"]))
+
+
+def open_project(path: str, ws, library=None) -> dict:
+    """A .tex, its project folder or an Overleaf zip as a new document in this workspace: {"name",
+    "pandoc", "references", "report"}. library(): the person's libraries' references (keys the
+    .bib files don't have are looked up there). The LaTeX files are only read: a zip is unpacked
+    into the workspace's own folder, and that copy goes once the figures are in."""
+    path = os.path.abspath(os.path.expanduser(path))
+    unpacked = None
+    root = None
+    if os.path.isdir(path):
+        folder = path
+        main = find_main(path)
+        kind = "folder"
+    elif path.lower().endswith(".zip"):
+        unpacked = os.path.join(ws.dir, f"latex-{secrets.token_hex(4)}")
+        os.makedirs(unpacked)
+        folder = root = extract_zip(path, unpacked)
+        _guard_includes(folder)
+        main = find_main(folder)
+        kind = "zip"
+    elif path.lower().endswith(TEX_EXTS) and os.path.isfile(path):
+        folder, main, kind = os.path.dirname(path), path, "tex"
+    else:
+        raise LatexError(f"“{os.path.basename(path)}” isn't a LaTeX manuscript (a .tex, its folder, or an Overleaf zip).")
+    try:
+        if not main:
+            raise LatexError(f"prose found no LaTeX manuscript (a .tex with \\documentclass) in “{os.path.basename(path)}”.")
+        pd, log = read_source(main, scratch=ws.dir)
+        base = os.path.dirname(main)
+        source = _tex_sources(base if kind == "tex" else folder)
+        dirs, pages = graphics_paths(source), picture_pages(source)
+
+        def place(src: str, kv: dict):
+            file = find_picture(src, base, dirs, root)
+            if not file:
+                raise ValueError("not in the project")
+            page = pages.get(src, 1)
+            info = ws.add_figure(file, page)
+            page = min(page, info.get("pages") or 1)
+            out = [["page", str(page)], ["width", f"{info['width']}mm"], ["height", f"{info['height']}mm"]]
+            if info.get("crop_top"):
+                out.append(["crop-top", f"{info['crop_top']}mm"])
+            if info.get("crop_bottom"):
+                out.append(["crop-bottom", f"{info['crop_bottom']}mm"])
+            out += [["autocrop", "true"], ["crop-pad", "0.5pt"]]
+            # (a figure from a folder follows its file, as one placed with Insert ▸ Picture; from a
+            # zip, prose's copy is gone after opening: no file to follow)
+            if kind != "zip":
+                out.append(["original", info["original"]])
+            return out, f"assets/{info['asset']}"
+        report = convert(pd, place=place)
+        refs, bibs, missing_bibs, bad_bibs = read_bibs(bib_names(source, pd.get("meta") or {}), base, folder, root)
+        have = {r["id"] for r in refs}
+        from_library = []
+        if library is not None:
+            wanted = [k for k in report["keys"] if k not in have]
+            if wanted:
+                index = {}
+                for it in library() or []:
+                    index.setdefault(it.get("id"), it)
+                from_library = [index[k] for k in wanted if k in index]
+        refs += from_library
+        have |= {r["id"] for r in from_library}
+        name = os.path.splitext(os.path.basename(path if kind != "tex" else main))[0]
+        if kind == "tex" and name.lower() in MAIN_NAMES:
+            name = os.path.basename(os.path.dirname(main)) or name
+        took = report["took"]
+        took["references"] = len(refs)
+        return {"name": name, "pandoc": pd, "references": refs, "report": {
+            "main": os.path.relpath(main, folder) if kind != "tex" else os.path.basename(main),
+            "from": os.path.basename(path), "kind": kind, "took": took,
+            "bibs": bibs, "missingBibs": missing_bibs, "badBibs": bad_bibs, "fromLibrary": len(from_library),
+            "kept": log.get("kept", []), "leftOut": _left_out(log, log.get("kept", [])),
+            "missingFiles": sorted({os.path.normpath(f).replace(os.sep, "/") for f, _a, _l in log["missing"] if "prose-outside-the-project" not in f}),   # (as LaTeX writes them, / on Windows too)
+            "outside": sum(1 for f, _a, _l in log["missing"] if "prose-outside-the-project" in f),
+            "pictures": [{"file": x["file"], "why": x["why"]} for x in report["notPlaced"]],
+            "subfigures": report["subfigures"], "math": log["math"][:10],
+            "noReference": [k for k in report["keys"] if k not in have], "unknownRefs": report["unknownRefs"],
+            "thebibliography": "\\begin{thebibliography}" in source}}
+    finally:
+        if unpacked:
+            shutil.rmtree(unpacked, ignore_errors=True)
+
+
+def from_text(text: str, doc_ids=(), known=(), library=None, scratch: str | None = None) -> dict:
+    """LaTeX source pasted as text: {"pandoc", "references" (the libraries' entries for keys the
+    document doesn't have yet), "report"}. Figures come as their legends (the pictures aren't on the
+    clipboard)."""
+    pd, log = read_source(text=text, scratch=scratch)
+    report = convert(pd, doc_ids=doc_ids)
+    pd["meta"] = {}
+    known = set(known)
+    refs = []
+    wanted = [k for k in report["keys"] if k not in known]
+    if wanted and library is not None:
+        index = {}
+        for it in library() or []:
+            index.setdefault(it.get("id"), it)
+        refs = [index[k] for k in wanted if k in index]
+    found = known | {r["id"] for r in refs}
+    return {"pandoc": pd, "references": refs, "report": {
+        "took": report["took"], "kept": log.get("kept", []), "leftOut": _left_out(log, log.get("kept", [])),
+        "noReference": [k for k in report["keys"] if k not in found], "unknownRefs": report["unknownRefs"],
+        "pictures": report["noFile"], "matched": len(refs)}}
+

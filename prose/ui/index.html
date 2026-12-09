@@ -15,26 +15,28 @@
 <link rel="stylesheet" href="../labapp/zoombox.css">
 <link rel="stylesheet" href="../labapp/history.css">
 <link rel="stylesheet" href="../labapp/themes.css">
+<link rel="stylesheet" href="../labapp/cmdsearch.css">
+<link rel="stylesheet" href="../labapp/panes.css">
 <link rel="stylesheet" href="css/glass.css">
 </head>
 <body>
 <div id="app">
-  <header id="ribbon"></header>
-  <main id="main">
-    <aside id="nav" aria-label="Navigation"></aside>
-    <div id="scroller">
+  <header id="ribbon" class="labapp-pane-top"></header>
+  <main id="main" class="labapp-panes">
+    <aside id="nav" class="labapp-pane" aria-label="Navigation"></aside>
+    <div id="scroller" class="labapp-pane">
       <div id="page-holder">
         <div id="page"><div id="editor"></div><div id="comments" aria-label="Comments"></div></div>
       </div>
     </div>
-    <aside id="thesaurus" aria-label="Thesaurus"></aside>
-    <aside id="check" aria-label="Check for Submission"></aside>
-    <aside id="refpane" aria-label="References"></aside>
-    <aside id="grammar" aria-label="Grammar"></aside>
-    <aside id="abbrevpane" aria-label="Abbreviations"></aside>
-    <aside id="preview" aria-label="Typeset pages"></aside>
+    <aside id="thesaurus" class="labapp-pane" aria-label="Thesaurus"></aside>
+    <aside id="check" class="labapp-pane" aria-label="Check for Submission"></aside>
+    <aside id="refpane" class="labapp-pane" aria-label="References"></aside>
+    <aside id="grammar" class="labapp-pane" aria-label="Grammar"></aside>
+    <aside id="abbrevpane" class="labapp-pane" aria-label="Abbreviations"></aside>
+    <aside id="preview" class="labapp-pane" aria-label="Typeset pages"></aside>
   </main>
-  <footer id="status"></footer>
+  <footer id="status" class="labapp-pane-bottom"></footer>
 </div>
 <script src="js/editor.js"></script>
 </body>

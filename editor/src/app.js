@@ -12,6 +12,9 @@ import { gapCursor } from "prosemirror-gapcursor";
 import { inputRules, smartQuotes, emDash, ellipsis, undoInputRule, textblockTypeInputRule } from "prosemirror-inputrules";
 import { SYMBOLS, SHORTCUTS, autocorrectRules } from "./symbols.js";
 import { markdownTypingPlugins } from "./mdtyping.js";
+import { latexTypingPlugin, tellOnce as latexTold } from "./latextyping.js";   // (-- –, ~ a tie, \name a defined term …)
+import { termsPlugin, termNode } from "./terms.js";   // (defined terms, as \newcommand: termspane.js)
+import { termDefs, termsArrived, termsLoaded, insertTerm } from "./termspane.js";
 import { installHoldMenu, holdMap, codeMap, symbolShortcutsDialog } from "./symbolkeys.js";
 import { openInlineEquationBox } from "./inlinemath.js";
 import { symbolPicks } from "./symbolbox.js";
@@ -43,9 +46,11 @@ import { Navigation, Preview } from "./panes.js";
 import { PagesBeside, paced } from "./beside.js";
 import { Ribbon } from "./ribbon.js";
 import { openDialog, message, askSave, ask, esc } from "./dialogs.js";
+import { comboField, fontChoices, sameFont } from "./combofield.js";   // (a field to type in with ▾ for every choice: labapp's combo box)
 import { fontStack, setFallbacks } from "./fonts.js";
 import { altRequests, withAlts } from "./figalt.js";
 import { citationPicker } from "./cite.js";
+import { describe as citeDescribe, formOf as citeFormOf, textKey as citeTextKey, citeContext, shownWords as citeWords, ownStep } from "./citeforms.js";
 import { searchEntries } from "./citesearch.js";
 import { copiedForWord } from "./copyword.js";
 import { searchPlugin, searchKey, setSearch, findNext, findFirst, replaceCurrent, replaceAll, revealRange, replaceToggle } from "./search.js";
@@ -57,7 +62,14 @@ import { compareDocs } from "./compare.js";
 import { SideBySide } from "./sidebyside.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
+// (AI agents: the ribbon's AI Agents tab, the chat pane and Settings ▸ AI agents, only while that's on:
+// agentspane.js, on labapp's shared chat)
+import { AgentsPane, agentsOn, agentSettings, menuItems as agentsMenuItems, ribbonTab as agentsRibbonTab, ACTION as AGENTS_ACTION, ACTIONS as AGENTS_ACTIONS, TAB as AGENTS_TAB } from "./agentspane.js";
 import { CheckPane } from "./checkpane.js";
+// (to-dos on comments and the To-do List; the index and its entries: todos.js, indexentries.js)
+import { TodoPane } from "./todopane.js";
+import { todoList } from "./todos.js";
+import { indexEntryDialog } from "./indexdialog.js";
 import { checkDocument } from "./check.js";
 import { onRunningHead, runningTitle, shortLength, shortParts } from "./shorttitle.js";
 import { partsHTML, titleCountKey, titleCountPlugin } from "./titlecount.js";
@@ -69,6 +81,7 @@ import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
+import { combineRest, describeRest } from "./combinerest.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
 import { chaptersPlugin, chapterKey, chapterNode, paperChapters, chapterAt, unlinkChapter, defaultNote, DEFAULT_PARTS } from "./chapters.js";
@@ -79,7 +92,7 @@ import { applyNotes } from "./pdfnotes.js";
 import { IS_MAC, keyLabel, SHOW_IN, FILES_APP } from "./keys.js";
 import { installTips } from "../../prose/_labapp/web/tips.js";   // (labapp's, shared with mosaic)
 import { makeZoomBox } from "../../prose/_labapp/web/zoombox.js";   // (the zoom percentage to type into: labapp's, shared with mosaic)
-import { historyPanel, historySettings } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
+import { historyPanel, historySettings, historyAccount, historyNotice, restoreNotice } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
 import { themeGallery, themeInUse, svg as themeSvg } from "../../prose/_labapp/web/themes.js";   // (the theme gallery: labapp's, shared with mosaic and archive)
 import { abbrevPlugin, abbrevKey, undoAbbrev, definitions as abbrevDefinitions, expansions as abbrevExpansions, expansionMap,
   abbreviationList, undefinedAbbreviations, takeInDefinitions, definitionsIn, typedDefinitions } from "./abbrev.js";
@@ -96,11 +109,20 @@ import { parIndentPlugin } from "./parindent.js";
 import { longWordsPlugin } from "./longwords.js";
 import { sectionUse, sectionMarks, sectionKinds, planSections, renameSections, orderSections, addSections, structurePlugin, structureLimits } from "./structure.js";
 import { typedAuthorsPlugin } from "./typedauthors.js";
-import { authorBlockPlugin, authorBlocks, authorsInText, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL } from "./authorblock.js";
+import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL, INFO_KEYS } from "./authorblock.js";
+import * as creditApp from "./creditblock.js";
+import { setNativeCopy } from "./copymenu.js";
+import { withAuthorIds, followAuthors, creditByDefault } from "./credit.js";
 import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
-import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
+import { commandSearch, installSearchKey, MENU_ITEM as SEARCH_MENU_ITEM } from "./commandsearch.js";   // (⇧⌘P: labapp's web/cmdsearch.js, shared with mosaic)
+import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPasteSetting, latexPasteFromSettings } from "./latexio.js";
+import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf, hasLeftOut } from "./leaveout.js";
+// (versions of the document, each in its own journal: versions.js; the pages from the version shown)
+import * as versions from "./versions.js";
+import { printedDoc } from "./leaveout.js";
+import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks } from "./versionmarks.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
@@ -132,6 +154,31 @@ import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLe
 
 const N = schema.nodes;
 const MM_PX = 96 / 25.4;
+
+// A version kept when the document was sent (Sent as Word, Sent to Google Docs) as the co-authors
+// got it, for Review ▸ Combine's base: what's left out taken away (leaveout.js), as it is from what
+// was sent, and the text of Layout versions other than the one sent (sentVersion, kept with it: null
+// for all; a copy kept before 7 Dec 2026 doesn't say, and the version shown now is taken). The
+// version itself is kept whole, so restoring it or opening it as a copy loses nothing
+const sentAs = (got) => withoutLeftOut("sentVersion" in got ? resolveVersion(pandocToDoc(got.pandoc).doc, got.sentVersion) : pandocToDoc(got.pandoc).doc).doc;
+
+// A restore of a copy kept when sending (“Sent as Word”, “Sent to Google Docs”) between Leave Out
+// (2 Dec 2026) and 7 Dec 2026: those were kept without the text left out or in other Layout versions
+// only. Said when the document restored over had such text (else nothing would be missing)
+function sentWithoutLeftOut(entry, got, before) {
+  return sentCopyIncomplete(entry.note, entry.restored_from, !!(got.settings && "sentVersion" in got.settings), before);
+}
+
+// The same for any such copy: its note, its checkpoint's id (it starts with the day it was kept),
+// whether it was kept whole (with the version sent), and a document to compare with (the one
+// restored over, or for Open as Copy the one it's opened from)
+function sentCopyIncomplete(note, cid, whole, before) {
+  if (!/“(Sent as Word|Sent to Google Docs)”/.test(note || "")) return false;
+  if (whole) return false;   // (kept whole, with the version sent)
+  const day = String(cid || "").slice(0, 8);
+  if (!(day >= "20261202" && day <= "20261207")) return false;
+  return !!before && (hasLeftOut(before) || hasVersionMarks(before));
+}
 
 function emptyDoc() {
   return N.doc.create(null, [N.title.create(), N.paragraph.create()]);
@@ -338,9 +385,14 @@ export class App {
     this.preview = new Preview(this.el.preview, this);
     this.thesaurus = new ThesaurusPane(this, document.getElementById("thesaurus"));
     this.checkPane = new CheckPane(this, document.getElementById("check"));
+    this.todoPane = new TodoPane(this);
     this.abbrevPane = new AbbrevPane(this, document.getElementById("abbrevpane"));
     this.refPane = new RefPane(this, document.getElementById("refpane"));
     this.archive = new ArchiveLink(this);   // (archive's libraries: citing, a document's references beside them: archivelink.js)
+    // (AI agents, on by default: its ribbon tab, and the chat in a pane once opened; switched off in
+    // Settings, nothing of it in the page and no call made)
+    this.agentsPane = new AgentsPane(this, { call, confirm: confirmBox, choose: (q) => openDialog(q) });
+    this.agentsShown = agentsOn(this.prefs);
     // (a citation's references in full on pointing at it, their DOIs to click: citepeek.js)
     this.citePeek = new CitePeek(this, this.scroller);
     this.printPreview = new PrintPreview(this);
@@ -379,6 +431,7 @@ export class App {
       editXref: (pos) => this.editXref(pos),
       referenceTitle: (key) => this.referenceTitle(key),
       citeFallback: (keys) => this.citeFallback(keys),
+      citeRef: (key) => this.references.find((r) => r.id === key),
       goTo: (pos) => this.goTo(pos),
       editAlt: (pos) => this.editAlt(pos),
       setPin: (pos, on) => this.setKeepHere(pos, on),
@@ -397,7 +450,13 @@ export class App {
       showDataFile: (pos) => this.dataFileAction("finder", pos),
       // (the author block under the title, made from Document Info: authorblock.js)
       authorInfo: () => authorApp.authorInfo(this), openAuthorInfo: (focus) => this.documentInfo({ focus }), layoutSoon: () => this.layoutSoon(),
+      flash: (text, ms) => this.flash(text, ms),
+      // (the CRediT block in the Author contributions, made from the ticked roles: creditblock.js)
+      creditInfo: () => creditApp.creditInfo(this), setCredit: (next) => creditApp.commitCredit(this, next),
+      creditToText: (pos) => creditApp.creditToText(this, pos),
     };
+    // (the blocks' Copy menus put HTML and text on the clipboard by prose itself where it can: copymenu.js)
+    setNativeCopy((text, html) => call("copy_text", text, html));
     // (⌘ pressed for a click, or still down from ⌘C: cmdchord.js)
     this.chord = installChord(IS_MAC);
     this.view = new EditorView(this.el.editor, {
@@ -434,10 +493,13 @@ export class App {
     // (a button's name, shortcut and what it does when the pointer rests on it: labapp's web/tips.js,
     // its look in tips.css; Settings ▸ Buttons)
     this.tips = installTips(document, { enabled: () => !this.prefs || this.prefs.buttonTips !== false, keys: keyLabel });
+    installSearchKey(this);   // (command search, ⇧⌘P: commandsearch.js)
     this.ribbon = new Ribbon(this.el.ribbon, this.ribbonTabs(), {
       compact: () => this.prefs.ribbonCompact !== false,   // (View ▸ Compact Ribbon, the default)
       menu: (items, x, y) => this.contextMenu.show(items, x, y),
     });
+    // (on: the agent programs looked for at once, in the background in Python: the window never waits)
+    if (this.agentsShown) this.agentsPane.start();
     this.watchInput();
     this.beside = new PagesBeside(this);   // (Pages Beside: the divider, the pane's width, the pages kept in step: beside.js)
     this.minibar = new MiniBar(this);
@@ -462,7 +524,7 @@ export class App {
     // Documents double-clicked in the Finder that started prose: asked for first, so the first opens
     // straight away, with no blank document made and typeset before it (a window opened for
     // something of its own asks after, as before)
-    const own = ["open", "import", "job", "compare", "sample", "new"].some((k) => params.get(k));
+    const own = ["open", "import", "latex", "job", "compare", "sample", "new"].some((k) => params.get(k));
     let launched = [];
     if (this.info.windows && !own) { try { launched = await call("launch_documents"); } catch { launched = []; } }
     if (params.get("open")) {
@@ -470,6 +532,9 @@ export class App {
     } else if (params.get("import")) {
       await this.newDocument(true);
       await this.importWord(params.get("import"));
+    } else if (params.get("latex")) {   // (a LaTeX manuscript opened in a window of its own: latexio.js)
+      await this.newDocument(true);
+      await openLatex(this, params.get("latex"));
     } else if (params.get("job")) {   // (a document made for this window: the Response to Reviewers)
       await this.newDocument(true);
       let job = null;
@@ -508,6 +573,7 @@ export class App {
     if (!params.get("selftest")) this.recoveryRecheck();
     // (versions kept before History, which was never set: offered once, a moment after start-up)
     if (!params.get("selftest") && (this.info.firstWindow ?? true)) setTimeout(() => this.offerHistory(), 8000);
+    this.backupFollow();   // (File ▸ Restore from Backup… once signed in to GitHub for backups)
   }
 
   createState(doc) {
@@ -519,6 +585,10 @@ export class App {
         authorBlockPlugin(() => authorApp.offerInfo(this)),
         // (`code` and $x^2$ as you type, before the other typing rules: mdtyping.js)
         ...markdownTypingPlugins({ on: () => this.prefs.mdTyping !== false, told: (kind) => this.mdTypingTold(kind) }),
+        // (LaTeX's typing habits, before the other rules too: latextyping.js; a defined term's uses following its definition: terms.js)
+        latexTypingPlugin({ on: () => this.prefs.latexTyping !== false, told: (kind) => latexTold(this, kind), terms: () => termDefs(this), termNode,
+          code: (name) => this.prefs.autocorrect !== false && Object.prototype.hasOwnProperty.call(codeMap(this.prefs), name) }),
+        termsPlugin({ definitions: () => termDefs(this), unknown: (defs) => termsArrived(this, defs) }),
         inputRules({ rules: [
           // (``` and a space, or ```bash: a code box, as in Markdown)
           textblockTypeInputRule(/^```([A-Za-z0-9+#.-]*)\s$/, N.code_block, (m) => ({ lang: m[1] || "" })),
@@ -584,6 +654,8 @@ export class App {
         titleCountPlugin(() => this.countLimits()),
         // (text left out, Format ▸ Leave Out: a % in the margin beside it: leaveout.js)
         leaveOutPlugin(),
+        // (text in some versions only: the versions' names in the margin, greyed outside the one shown: versions.js)
+        versions.versionsPlugin(),
       ],
     });
   }
@@ -595,6 +667,7 @@ export class App {
     const state = this.view.state.apply(tr);
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
+    if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
     keepPlace(this.view, this.scroller);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
     // (a style changed, or the change undone or redone: the document's styles follow: docstyles.js)
     const styles = stylesOf(tr, this.settings.styles);
@@ -833,6 +906,7 @@ export class App {
   updateTitle() {
     document.title = `${this.name}${this.dirty ? " (edited)" : ""} — prose`;
     call("set_window", this.name, this.dirty, this.path || null, this.docId || null).catch(() => {});
+    this.agentsPane?.follow();   // (the AI agents pane, if it's open: the document's folder, or "save it first")
   }
 
   // ---------------------------------------------------------------------------------------
@@ -868,6 +942,8 @@ export class App {
       "Shift-F3": run("cycleCase"), "Mod-Shift-c": run("copyFormat"), "Mod-Shift-v": run("pasteFormat"),
       "Mod-l": chainCommands(insertPanelLabel(false), run("alignLeft")), "Mod-Alt-l": (state, dispatch) => insertPanelLabel(true)(state, dispatch) || this.panelKeyHint(state), "Mod-e": run("alignCenter"), "Mod-r": run("alignRight"), "Mod-j": run("alignJustify"),
       "Shift-F7": run("thesaurus"),
+      // (the AI agents pane, only while Settings ▸ AI agents is on; off, the keys are as they were)
+      "Mod-Alt-i": () => (agentsOn(this.prefs) ? run(AGENTS_ACTION)() : false),
       // Straight after AutoCorrect, a smart quote or a figure reference, Backspace puts back what was typed
       "Backspace": chainCommands(undoPanels, undoFigref, undoHouse, undoCapital, undoLegend, undoAbbrev, undoItalics, undoInputRule, undoMove, tableNoteBackspace, peelPanels),
       "Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(1)(state, dispatch) : sinkListItem(N.list_item)(state, dispatch) || true),
@@ -890,6 +966,8 @@ export class App {
       new: () => this.newDocument(), open: () => this.openPath(null), save: () => this.save(false), saveAs: () => this.save(true),
       rename: () => this.rename(), browseVersions: () => this.browseVersions(), recover: () => this.offerRecovery(null, true),
       history: () => this.openHistory(), saveCheckpoint: () => this.saveCheckpoint(),
+      combineCopy: () => this.historyCombineCopy(), exportWithHistory: () => this.exportWithHistory(), restoreBackup: () => this.restoreFromBackup(),
+      historySettings: () => this.openHistorySettings(),
       importWord: () => this.importWord(), exportPdf: () => this.exportAs("pdf"), exportWord: () => this.exportAs("docx"),
       exportLatex: () => this.exportAs("latex"), exportReferenceFile: () => this.exportReferenceFile(), undo: () => this.comments.undoLast() || d(undo), redo: () => this.comments.redoLast() || d(redo),
       bold: () => d(cmd.format.bold), italic: () => d(cmd.format.italic), underline: () => d(cmd.format.underline),
@@ -953,11 +1031,16 @@ export class App {
       acceptAll: () => d(track.acceptAll), rejectAll: () => d(track.rejectAll),
       prevChange: () => d(track.goToSuggestion(-1)), nextChange: () => d(track.goToSuggestion(1)),
       newComment: () => this.comments.add(),
+      newTodo: () => this.comments.addTodo(), todoList: () => this.todoPane.toggle(),
+      insertIndexEntry: () => indexEntryDialog(this), insertIndex: () => d(cmd.toggleToc("index")),
       // (each a toggle: lit while the document has one, clicked again to take it out)
       insertToc: () => d(cmd.toggleToc("contents")), insertListFigures: () => d(cmd.toggleToc("figures")),
       insertListTables: () => d(cmd.toggleToc("tables")), insertListAbbreviations: () => d(cmd.toggleToc("abbreviations")),
       abbreviations: () => { for (const p of [this.checkPane, this.refPane, this.grammarPane]) if (p.visible) p.close(); this.abbrevPane.toggle(); },
       abbreviationsList: () => this.abbreviationsDialog(),
+      // (defined terms: the pane's other tab, and Insert ▸ Defined Term…, termspane.js)
+      definedTerms: () => { for (const p of [this.checkPane, this.refPane, this.grammarPane]) if (p.visible) p.close(); this.abbrevPane.toggle("terms"); },
+      insertTerm: () => insertTerm(this),
       lineRefToResponse: () => this.lineRefToResponse("lines"), quoteInResponse: () => this.lineRefToResponse("quote"),
       combine: () => this.combineFiles(), googleCopy: () => this.copyForGoogleDocs(), googleSend: () => this.sendToGoogle(),
       googleFetch: () => this.fetchFromGoogle(), googleSetup: () => this.googleSetup(),
@@ -992,6 +1075,10 @@ export class App {
       markupNone: () => this.setView({ markup: "none" }), markupOriginal: () => this.setView({ markup: "original" }),
       reviewers: () => this.reviewersDialog(), compare: () => this.compareWith(), sideBySide: () => this.toggleSideBySide(), responseToReviewers: () => this.responseToReviewers(),
       thesaurus: () => this.thesaurus.toggle(),
+      [AGENTS_ACTION]: () => this.agentsPane.toggle(),   // (these four do nothing while Settings ▸ AI agents is off)
+      [AGENTS_ACTIONS.newConversation]: () => this.agentsPane.newConversation(),
+      [AGENTS_ACTIONS.stop]: () => this.agentsPane.stop(),
+      [AGENTS_ACTIONS.settings]: () => this.agentsPane.openSettings(),
       checkSubmission: () => { if (this.refPane.visible) this.refPane.close(); if (this.grammarPane.visible) this.grammarPane.close(); this.checkPane.toggle(); }, submissionPackage: () => this.submissionPackage(),
       viewPrint: () => this.setView({ layout: "print" }), viewBeside: () => this.setView({ layout: "beside" }),
       togglePages: () => this.togglePages(), toggleNav: () => this.setView({ navigation: !this.prefs.view.navigation }),
@@ -1001,8 +1088,10 @@ export class App {
       zoomDialog: () => this.zoomDialog(),
       find: () => this.openFind(), replace: () => this.openFind(true), findNext: () => this.findAgain(false), findPrevious: () => this.findAgain(true),
       statements: () => resubmit.statementsDialog(this), writeStatements: () => resubmit.writeStatementsNow(this),
+      insertCredit: () => creditApp.insertCredit(this),
       submissionForm: () => resubmit.submissionForm(this), compareJournals: () => resubmit.compareJournalsDialog(this),
-      coauthorEmails: () => coauthorEmails(this),
+      coauthorEmails: () => coauthorEmails(this), copyLatex: () => copyAsLatex(this),
+      commandSearch: () => commandSearch(this, (p) => call("prefs_set", p)),
       moveItems: () => resubmit.moveItems(this), figureFit: () => resubmit.figureFit(this),
       docInfo: () => this.documentInfo(), toggleSubmission: () => this.toggleSubmission(), journal: () => this.switchJournal(),
       findJournal: () => findJournal(this).then((k) => k && this.changeJournal(k)),
@@ -1011,6 +1100,7 @@ export class App {
     };
     if (name.startsWith("open:")) return this.openPath(name.slice(5));
     if (name.startsWith("theme_")) return this.setTheme({ theme: name.slice(6) });   // (View ▸ Theme: a theme by its id)
+    if (name.startsWith("version:")) return versions.runVersion(this, name.slice(8));   // (View ▸ Version, Format ▸ Version: versions.js)
     const fn = actions[name];
     if (fn) return fn();
     console.warn("unknown command", name);
@@ -1070,6 +1160,7 @@ export class App {
     if (!starting && this.startingUp) await Promise.race([this.startingUp, new Promise((r) => setTimeout(r, 30000))]);
     for (const p of paths) {
       if (/\.docx$/i.test(p)) await this.importWord(p);
+      else if (isLatexPath(p)) await openLatex(this, p);
       else await this.openPath(p);
     }
   }
@@ -1098,6 +1189,7 @@ export class App {
     }
     this.load({ docId, path: null, name: "Untitled", doc: start.doc, meta: start.meta, settings: { journal: journalKey, submission: false, styles: {} },
       references: [], review: { comments: {} }, imported: {} });
+    this.ensureBlocks();
     this.dirty = false;
     this.updateTitle();
   }
@@ -1110,6 +1202,7 @@ export class App {
       if (!path) return;
     }
     if (/\.docx$/i.test(path)) return this.importWord(path);
+    if (isLatexPath(path)) return openLatex(this, path);   // (a .tex or an Overleaf zip: latexio.js)
     if (await this.elsewhere(path, "open")) return;
     if (!(await this.confirmDiscard())) return;
     const launch = this.launchClock;
@@ -1120,6 +1213,23 @@ export class App {
     if (!res) return;
     this.openClock.mark("read");
     this.loadResult(res, false);
+    // (an Export with History: the history it carries, taken in or offered)
+    if (res.history) await this.historyOpened(res);
+  }
+
+  // The open document's file read again from disk into this window, as File ▸ Open reads it
+  // (open_document, loadResult): the AI agents pane's Reopen from Disk, after an agent changed the
+  // file. Unsaved changes here are the caller's to ask about first (agentspane.js reopen()): this
+  // replaces what the window shows. True once the file's version is in
+  async reopenFromDisk(path = this.path) {
+    if (!path) return false;
+    this.openClock.begin(String(path).split(/[\\/]/).pop().replace(/\.[^.]+$/, ""));
+    let res;
+    try { res = await call("open_document", path); } catch (e) { await message("Couldn't open the document", e.message); return false; }
+    if (!res) return false;
+    this.openClock.mark("read");
+    this.loadResult(res, false);
+    return true;
   }
 
   async importWord(path = null) {
@@ -1146,6 +1256,7 @@ export class App {
     const authors = inText ? null : this.readImportedAuthors();
     if (authors) res.tidied = { ...(res.tidied || {}), authors };
     if (inText && (typedAuthors(this.view.state.doc) || (Array.isArray(this.meta.authors) && this.meta.authors.length))) authorApp.liveAuthors(this);
+    this.ensureBlocks();
     if (Array.isArray(rows) && rows.length) {
       const note = authorApp.takeRows(this, rows, "the co-author table");
       if (note) res.tidied = { ...(res.tidied || {}), coauthors: note };
@@ -1409,8 +1520,26 @@ export class App {
     this.dirty = dirty;
     // (author lines typed under the title, in a template that has them made from Document Info: read
     // in once, the block in their place, said with Undo: authorapp.js)
-    if (!this.importing) authorApp.liveAuthors(this, "open");
+    // (a journal that prints them from Document Info in its own title block: ensureBlocks, once)
+    if (!this.importing && authorsInText(this.journal())) authorApp.liveAuthors(this, "open");
+    if (!this.importing) this.ensureBlocks();
     this.updateTitle();
+    this.historyDraft = null;
+    this.historyDraftFollow();   // (the draft that's open, when it isn't the first: the status bar)
+  }
+
+  // On opening: the author block under the title where the journal shows one (every journal but a
+  // thesis or letter: authorblock.js), and the CRediT block in an empty Author contributions section
+  // where the journal has it by default (creditblock.js). Out of the history; nothing to save. Once
+  // for a document (settings.blocksPlaced, saved with it): a block taken out stays out when the
+  // document is opened again (a switch of journal, Check and Insert put one back)
+  ensureBlocks() {
+    if (this.settings.role === "supplement" || this.comparison) return;
+    if (this.settings.blocksPlaced) return;
+    this.settings.blocksPlaced = true;
+    const j = this.journal();
+    if (authorBlockShown(j) && !authorsInText(j) && !findBlock(this.view.state.doc)) authorApp.liveAuthors(this, "open");
+    creditApp.ensureCredit(this, "open");
   }
 
   load({ docId, path, name, doc, meta, settings, references, review, imported }) {
@@ -1439,6 +1568,8 @@ export class App {
       // (a supplement in a file of its own: its manuscript, and that manuscript's items for its cross-references)
       role: settings.role || null, main: settings.main || null, mainItems: settings.mainItems || null, mainCites: settings.mainCites || null,
       abbreviations: settings.abbreviations || [],
+      // (defined terms, as LaTeX's \newcommand: terms.js)
+      terms: Array.isArray(settings.terms) ? settings.terms : [],
       // (house style kept as typed in one place: housekeep.js)
       houseKeep: settings.houseKeep || [],
       // (a manuscript's Response to Reviewers, and a response's manuscript and which copy its line numbers are in)
@@ -1453,7 +1584,12 @@ export class App {
       // (a General document's theme: its look, and the fonts it chose, in styles)
       docTheme: settings.docTheme || null, look: settings.look || null,
       // (Word copies with the author details for co-authors to fill in: Export as Word's choice)
-      coauthorDetails: settings.coauthorDetails === true };
+      coauthorDetails: settings.coauthorDetails === true,
+      // (the author and CRediT blocks put in on its first opening: a block taken out stays out, ensureBlocks)
+      blocksPlaced: settings.blocksPlaced === true,
+      // (its versions, each with its journal, and the one shown: versions.js)
+      versions: settings.versions || null };
+    versions.loadVersions(this);
     if (this.settings.journalWanted) {   // (fetched from the library now, else a bar says it will be)
       const want = this.settings.journalWanted, forDoc = this.docId;
       setTimeout(() => { if (this.docId === forDoc && this.settings.journalWanted === want) documentJournal(this, want, this.settings.journalVersion); }, 0);
@@ -1473,11 +1609,20 @@ export class App {
     this.references = references || [];
     this.comments.load(review, imported);
     this.infoSeen = null;
+    this.creditSeen = null;
+    // (every author with an id of their own, which their ticked CRediT roles follow: credit.js; ticks
+    // kept by place only, from before, read against the list as it is)
+    if (Array.isArray(this.meta.authors)) {
+      this.meta.authors = withAuthorIds(this.meta.authors);
+      const roles = followAuthors(this.meta, []);
+      if (roles) this.meta.statements = { ...(this.meta.statements || {}), contributions: roles };
+    }
     this.view.updateState(this.createState(doc));
     this.comments.restore();
     // (an older document's panel letters after its figure references taken into them: nothing to save)
     const own = absorbRange(this.view.state.tr);
     if (own.docChanged) this.rawDispatch(own.setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
+    termsLoaded(this);   // (each defined term's uses as its definition has them: termspane.js)
     this.openClock.mark("editor");
     this.lastRender = null;
     // (the numbers its references' items last had, as saved; kept apart from Document Info)
@@ -1522,8 +1667,9 @@ export class App {
 
   async refreshCitationTexts(force = false) {
     const mode = this.citeMode(), doc = this.view.state.doc;
-    const list = [];
-    doc.descendants((n) => { if (n.type === N.citation) list.push(n.attrs.keys || []); return true; });
+    const list = [], ids = [];
+    // (each with its form: citeforms.js)
+    doc.descendants((n) => { if (n.type === N.citation) { list.push(citeDescribe(n.attrs)); ids.push(citeTextKey(n.attrs)); } return true; });
     const key = JSON.stringify([mode, list, this.settings.journal, this.references.length]);
     if (!force && key === this.citeKey) return;
     this.citeKey = key;
@@ -1533,7 +1679,7 @@ export class App {
     try { texts = await call("citation_texts", list, this.citedReferences(doc), this.settings.journal); } catch (e) { console.warn("citations:", e.message); return; }
     if (key !== this.citeKey) return;   // (asked again since)
     const map = new Map();
-    list.forEach((keys, i) => { const k = keys.join("|"); if (!map.has(k)) map.set(k, texts[i]); });
+    ids.forEach((k, i) => { if (!map.has(k)) map.set(k, texts[i]); });
     labels.citeText = map;
     labels.refresh(computeNumbers(this.view.state.doc));
   }
@@ -1599,7 +1745,7 @@ export class App {
     // (the numbers caught up first: a save straight after a deletion keeps what went, numbering.js)
     if (doc === this.view.state.doc) rememberNumbers(computeNumbers(doc));
     return {
-      pandoc: docToPandoc(doc, this.meta),
+      pandoc: docToPandoc(doc, this.meta, { creditForms: this.journal().statements || {} }),
       review: this.comments.data(),
       references: this.citedReferences(doc),
       settings: this.settings,
@@ -1647,6 +1793,7 @@ export class App {
     if (res.versionError) this.flash(`Saved ${res.name}, but prose couldn't keep a version of it (File ▸ Browse Versions): ${res.versionError}`, 8000);
     else if (res.historyError) this.flash(`Saved ${res.name}, but prose couldn't keep a checkpoint of it in History: ${res.historyError}`, 8000);
     else this.flash(`Saved ${res.name}`);
+    if (this.historyOn()) { this.historyDraftFollow(); setTimeout(() => this.takeHistoryNotices(), 1500); }   // (History's size notice, if this save passed it)
     return res;
   }
 
@@ -1774,14 +1921,48 @@ export class App {
   historyOn() { return !!(this.prefs && this.prefs.history && this.prefs.history.enabled); }
 
   // History switched on or off (Settings, the panel, Save Checkpoint, the offer): the File menu
-  // follows (Name This Version and Browse Versions only while it's off)
+  // follows (Name This Version and Browse Versions only while it's off), and Home ▸ File's
+  // Checkpoint button (only while it's on)
   async historyChanged() {
     let got;
     try { got = await call("prefs_get"); } catch { return; }
     const was = this.historyOn();
     this.prefs = { ...this.prefs, history: got.history };
-    if (was !== this.historyOn()) this.buildMenus();
+    if (was !== this.historyOn()) { this.buildMenus(); this.ribbon.refresh(this.view.state); }
+    this.agentsFollow(got);   // (and Settings ▸ AI agents, switched in another window)
   }
+
+  // ---------------------------------------------------------------------------------------
+  // AI agents (View ▸ AI Agents, ⌥⌘I: agentspane.js), only while Settings ▸ AI agents is on. Switched
+  // on: the View menu and ribbon have it; off: they're as they were, the pane and its chat are gone,
+  // and Python has stopped any agent at work
+  async agentsChanged() {
+    let got;
+    try { got = await call("prefs_get"); } catch { return; }
+    this.agentsFollow(got);
+  }
+
+  agentsFollow(prefs) {
+    if (!prefs) return;
+    this.prefs = { ...this.prefs, agents: prefs.agents };
+    const on = agentsOn(this.prefs);
+    if (on === this.agentsShown) return;
+    this.agentsShown = on;
+    if (on) this.agentsPane.start();
+    else this.agentsPane.destroy();
+    // (the AI Agents tab comes or goes; showing when it went, the ribbon goes back to Home)
+    if (!on && this.ribbon.current === AGENTS_TAB) { this.ribbon.current = "home"; if (this.ribbon.own === AGENTS_TAB) this.ribbon.own = "home"; }
+    this.ribbon.tabs = this.ribbonTabs();
+    this.ribbon.render();
+    this.buildMenus();
+    this.refreshUI();
+  }
+
+  // The AI agents' controller changed (agentspane.js): the ribbon's New Conversation and Stop follow;
+  // the menus when what they grey changed
+  agentsControlsChanged() { this.refreshUI(); }
+
+  agentsMenusChanged() { if (this.agentsShown) this.buildMenus(); }
 
   // (a window coming to the front: History may have been switched in another)
   historyMenusFollow() {
@@ -1795,11 +1976,21 @@ export class App {
     return this.historyOn();
   }
 
-  // File ▸ History… (⇧⌘H): the document's checkpoints and alternate versions
+  // File ▸ History… (⇧⌘H): the document's checkpoints and drafts. With History off (and the
+  // document has a history) the panel itself lets you look, Restore and Open as Copy only
   async openHistory() {
     if (this.historyOn() && !this.settings.id) return message("History", "History keeps checkpoints of saved documents: save this one, and each save is one.");
+    // (a copy made in the Finder, never saved: until it is, it has the original's id, so Restore or a
+    // switch of draft here would change the original's history. Saved first, it has its own)
+    if (await this.historyCopyUnsaved()) {
+      if (!this.historyOn()) return message("History", `“${this.name}” is a copy of another document, made outside prose, so the history it would show is the original's. Open History from the original, or turn History on and save this copy to give it a history of its own.`);
+      if (!(await confirmBox("History", `“${this.name}” is a copy of another document, made outside prose. Save it first, so it has a history of its own? (Settings ▸ History says how a copy's history starts.)`, "Save"))) return false;
+      const res = await this.save(false);
+      if (!res || !res.path) return false;
+    }
     const body = document.createElement("div");
     body.className = "history-dialog";
+    this.historyRestored = null;
     await openDialog({
       title: `History of “${this.name}”`, body, width: 760, buttons: [{ label: "Close", value: null, primary: true }],
       onOpen: (dlg, finish) => {
@@ -1810,6 +2001,8 @@ export class App {
           beforeChange: () => this.historyBeforeChange(), load: (entry) => this.historyLoad(entry),
           openCopy: (entry) => this.historyOpenCopy(entry, () => finish(null)),
           compare: (entry) => this.historyCompare(entry, () => finish(null)),
+          combine: (entry) => this.historyCombine({ theirs: entry.id, version: entry.version, panel: this.historyPanel }),
+          openSettings: () => { finish(null); return this.openHistorySettings(); },
           confirm: confirmBox, ask, message, close: () => finish(null) });
         body.appendChild(this.historyPanel.el);
         dlg.querySelector(".dialog-buttons button")?.focus();
@@ -1817,35 +2010,140 @@ export class App {
     });
     this.historyPanel = null;
     await this.historyChanged();   // (turned on from the panel: the File menu follows)
+    this.historyDraftFollow();
+    // (a restore just made, nothing changed since: its Undo Restore stays in the status bar)
+    const r = this.historyRestored;
+    this.historyRestored = null;
+    if (r && r.rev === this.editRev && r.doc === this.settings.id) this.showHistoryNotice(restoreNotice(r.entry, r.doc), 30000);
     return true;
   }
 
-  // Before the panel changes what's open (Restore, switching or starting an alternate version): the
-  // unsaved changes kept as a checkpoint first; false stops the change
+  // Settings ▸ History (the panel's line while History is off, the size notice's button)
+  async openHistorySettings() {
+    const p = this.citationSources();
+    for (let i = 0; i < 40 && !document.querySelector(".history-slot"); i++) await new Promise((ok) => setTimeout(ok, 50));
+    document.querySelector(".history-slot")?.scrollIntoView({ block: "start" });
+    return p;
+  }
+
+  // Whether prose is signed in to GitHub for backups (backup.py): the File menu has Restore from
+  // Backup… only then
+  async backupFollow() {
+    let st;
+    try { st = await call("history_backup", "status", {}); } catch { return; }
+    if (!!st.signed_in !== !!this.backupSignedIn) { this.backupSignedIn = !!st.signed_in; this.buildMenus(); }
+  }
+
+  // Settings ▸ History's GitHub backup: labapp's sign-in line (historyAccount, shared with mosaic),
+  // signing in to GitHub with a code entered there; signed in, History's own switches for backing up
+  // show above (labapp's historySettings). Until the suite's GitHub App is set up, nothing shows
+  backupSettings(el, historyBox) {
+    const app = this;
+    const row = historyAccount(document, {
+      call: (action, p) => call("history_backup", action, p || {}), openUrl: (u) => call("open_url", u).catch(() => {}),
+      confirm: confirmBox, message,
+      changed: (st) => { historyBox.refresh(); app.backupSignedIn = !!(st && st.signed_in); app.buildMenus(); },
+      // (GitHub's page opened for the code; not by the self-test, which stands in for GitHub)
+      get noBrowser() { return !!app.selftestNoBrowser; },
+    });
+    el.replaceChildren(row.el);
+  }
+
+  // A quiet notice from History in the status bar (the size notice; a restore's Undo Restore once the
+  // panel has closed): labapp's historyNotice, its buttons doing their work here
+  showHistoryNotice(notice, timeout = 0) {
+    if (!this.el.historyNotices) return;
+    const el = historyNotice(document, notice, { timeout, call: (action, p) => call("history", action, p),
+      load: (entry) => this.historyLoad(entry), beforeChange: () => this.historyBeforeChange(), message,
+      openSettings: () => this.openHistorySettings() });
+    this.el.historyNotices.replaceChildren(el);
+    return el;
+  }
+
+  // History's notices not shown yet (it passed the size set in Settings): asked for when prose says
+  // there's one (api.py _history_notify) and after each save
+  async takeHistoryNotices() {
+    let got = [];
+    try { got = await call("history", "notices", {}); } catch { got = []; }
+    for (const n of got || []) this.showHistoryNotice(n);
+    return (got || []).length;
+  }
+
+  // The draft that's open, in the status bar when it isn't the document's first (Main): asked for
+  // on opening, after a save and when the History panel closes
+  historyDraftFollow() {
+    const uid = this.settings && this.settings.id;
+    if (!uid) { if (this.historyDraft) { this.historyDraft = null; this.lastStatus = null; this.updateStatus(); } return; }
+    call("history_draft", uid).then((d) => {
+      if (uid !== (this.settings && this.settings.id)) return;
+      const name = d ? d.name : null;
+      if (name !== (this.historyDraft ? this.historyDraft.name : null)) { this.historyDraft = d || null; this.lastStatus = null; this.updateStatus(); }
+    }).catch(() => {});
+  }
+
+  // Whether this document is a copy made in the Finder and not saved yet, whose first save gives it a
+  // history of its own (prose/app/api.py history_copy_unsaved); asked with History on or off
+  async historyCopyUnsaved() {
+    if (!this.settings.id || !this.path) return false;
+    try { return !!(await call("history_copy_unsaved", this.settings.id, this.path)); } catch { return false; }
+  }
+
+  // Before keeping a copy of the document by name when sending it (Sent as Word, Sent to Google Docs),
+  // with History on: a Finder copy never saved is saved first, so that copy goes into its own
+  // history, not the original's. False: not saved (cancelled), so nothing is sent
+  async historyCopySavedFirst() {
+    if (!this.historyOn() || !(await this.historyCopyUnsaved())) return true;
+    const res = await this.save(false);
+    return !!(res && res.path);
+  }
+
+  // The document as it's kept when sending it (keep_version): whole (left-out text and every Layout
+  // version's text too), with the Layout version that's sent (the one shown; null: all), so Review ▸
+  // Combine compares a co-author's copy with exactly what they got
+  sentPayload() {
+    const p = this.payload(this.view.state.doc);
+    return { ...p, settings: { ...p.settings, sentVersion: shownVersion() ?? null } };
+  }
+
+  // Before the panel changes what's open (Restore, Undo Restore, switching or starting a draft): the
+  // document as it is in the editor kept first, unsaved changes or not, History on or off (so the
+  // restore can be undone: HistoryService.keep_current); false stops the change
   async historyBeforeChange() {
-    if (!this.dirty || !this.settings.id) return true;
+    if (!this.settings.id) return true;
     try {
       await call("history_keep_unsaved", this.docId, this.payload(this.view.state.doc), this.path || null, this.name);
       return true;
     } catch (e) {
-      return confirmBox("History", `prose couldn't keep your unsaved changes as a checkpoint first (${e.message}). Go on and replace them?`, "Replace Them");
+      return confirmBox("History", `prose couldn't keep the document as it is as a checkpoint first (${e.message}). Go on and replace it?`, "Replace It");
     }
   }
 
-  // A checkpoint into the editor (after Restore, or a switch of alternate version), then saved so
+  // A checkpoint into the editor (after Restore, Undo Restore, or a switch of draft), then saved so
   // the file is the same (its figures come back into the working copy; the document keeps its id)
   async historyLoad(entry) {
     const got = await call("history_load", this.docId, this.settings.id, entry.id);
+    const tracking = isSuggestChangesEnabled(this.view.state);   // (the editor's state is new: Track Changes, on, stays on)
+    const before = this.view.state.doc;
     this.loadResult({ docId: this.docId, path: this.path, name: this.name, pandoc: got.pandoc, review: got.review,
       references: got.references, settings: got.settings, stamp: this.fileStamp }, true);
+    if (tracking && !isSuggestChangesEnabled(this.view.state)) toggleSuggestChanges(this.view.state, (tr) => this.view.dispatch(tr));
     if (this.path) await this.save(false);
     this.scheduleRender(0);
+    this.historyDraftFollow();
+    this.historyRestored = null;
+    if (entry && entry.kind === "restore") {
+      this.historyRestored = { entry, doc: this.settings.id, rev: this.editRev };
+      if (sentWithoutLeftOut(entry, got, before)) {
+        await message("This copy may be missing some text", "It was kept when the document was sent, between 2 and 7 December 2026, when prose kept only what was sent: text you had left out, or had in other Layout versions only, isn't in it. Undo Restore (in History, or the status bar) brings back the document as it was before.");
+      }
+    }
     return true;
   }
 
   // Open as Copy…: the checkpoint as a document of its own (asked where), with its history up to
   // then; in a window of its own, else here (the panel closed first)
   async historyOpenCopy(entry, closePanel) {
+    const from = this.view.state.doc;
     const res = await call("history_open_copy", this.settings.id, entry.id, `${this.name} (${stamp(entry.t)})`, this.historyCopyPathForTest || null);
     if (!res) return null;
     if (this.info.windows && !this.singleWindow) {
@@ -1855,7 +2153,182 @@ export class App {
       closePanel();
       await this.openPath(res.path);
     }
+    // (a copy kept when sending, 2 to 7 Dec 2026, without what was left out: said as for a Restore)
+    if (sentCopyIncomplete(entry.note, entry.id, res.whole, from)) {
+      this.historyCopyWarned = true;
+      await message("This copy may be missing some text", `“${res.name}” was kept when the document was sent, between 2 and 7 December 2026, when prose kept only what was sent: text you had left out, or had in other Layout versions only, isn't in it. The document it was opened from has all of it.`);
+    }
     return res;
+  }
+
+  // Combine (File ▸ History… ▸ Combine… on another draft; File ▸ Combine with a Copy… for a Save As,
+  // Open as Copy or Finder copy back into its original): three ways from the checkpoint both came from
+  // (History finds it), with combine.js as Review ▸ Combine does it: the other side's changes come in
+  // tracked under its name, and where you both changed the same words both are tracked side by side
+  // with a note. The rest (Document Info, settings, references): combinerest.js. Kept as a "combine"
+  // checkpoint before the save, so Undo Combine (in the panel, then the status bar) brings back the
+  // document as it was. History must be on. panel: the History panel it came from (it shows Undo Combine)
+  async historyCombine({ theirs = null, other = null, version = null, panel = null, what = "" } = {}) {
+    if (!this.historyOn()) return message("Combine", "Combining is kept by History, which is off. Turn it on in Settings ▸ History.");
+    if (!this.settings.id || !this.path) return message("Combine", "Save the document first: History keeps checkpoints of saved documents.");
+    if (await this.historyCopyUnsaved()) return message("Combine", `“${this.name}” is a copy of another document, made outside prose: save it first, so it has a history of its own.`);
+    if (!(await this.historyBeforeChange())) return null;
+    let got;
+    try { got = await call("history_combine", this.docId, this.settings.id, theirs, other, version); } catch (e) { await message("Couldn't combine", e.message); return null; }
+    const who = got.name;
+    const ours = this.view.state.doc;
+    const them = pandocToDoc(got.theirs.pandoc);
+    let base = null, baseMeta = null;
+    if (got.base) ({ doc: base, meta: baseMeta } = pandocToDoc(got.base.pandoc));
+    else {
+      // (nothing in common: every difference comes in, as Compare shows them)
+      if (!(await confirmBox("Combine", `“${who}” and this draft share no checkpoint, so prose can't tell which of the differences are new there. Bring in every difference, tracked under “${who}”?`, "Combine"))) return null;
+      base = ours;
+      baseMeta = this.meta;
+    }
+    const res = combineOne(base, ours, them.doc, { author: who, firstId: this.nextSuggestionId(), threads: (got.theirs.review && got.theirs.review.comments) || {}, ours: this.comments.threads, me: this.author() });
+    this.applyCombined(res, who);
+    const rest = combineRest({ base: got.base ? { meta: baseMeta, settings: got.base.settings } : { meta: this.meta, settings: this.settings },
+      ours: { meta: this.meta, settings: this.settings, references: this.references },
+      theirs: { meta: them.meta, settings: got.theirs.settings, references: got.theirs.references } });
+    this.applyCombinedRest(rest);
+    let entry;
+    try {
+      entry = await call("history_combined", this.docId, this.payload(this.view.state.doc), got.theirs.entry.id, other, this.path, this.name);
+    } catch (e) {
+      await message("Combined, but not kept in History", `${e.message} The combined document is open: ⌘Z takes the combining back.`);
+      return null;
+    }
+    await this.save(false);
+    this.historyRestored = { entry, doc: this.settings.id, rev: this.editRev };
+    if (panel) await panel.combined(entry);
+    else this.showHistoryNotice(restoreNotice(entry, this.settings.id), 30000);
+    await this.combineReport([{ name: what || `the draft “${who}”`, author: who, changes: res.changes, comments: res.comments.length, conflicts: res.conflicts.length,
+      clashes: res.clashes.length, leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: got.base ? "the checkpoint both came from" : "this draft as it was",
+      details: describeRest(rest, `“${who}”`).join(" ") || null }], { history: true });
+    return entry;
+  }
+
+  // Document Info, settings and references from the other side (combinerest.js), into the document
+  applyCombinedRest(rest) {
+    for (const r of rest.references) this.references.push(r);
+    const info = Object.keys(rest.meta).filter((k) => INFO_KEYS.includes(k));
+    for (const k of Object.keys(rest.meta)) {
+      if (INFO_KEYS.includes(k)) continue;
+      if (rest.meta[k] === undefined) delete this.meta[k]; else this.meta[k] = rest.meta[k];
+    }
+    if (info.length) {
+      const next = { ...this.meta };
+      for (const k of info) { if (rest.meta[k] === undefined) delete next[k]; else next[k] = rest.meta[k]; }
+      authorApp.commitInfo(this, next);
+    }
+    if (Object.keys(rest.settings).length) {
+      const next = { ...this.settings };
+      for (const [k, v] of Object.entries(rest.settings)) { if (v === undefined) delete next[k]; else next[k] = v; }
+      this.settings = next;
+      if ("versions" in rest.settings) setShownVersion(this.settings.versions ? this.settings.versions.shown : null);
+      this.refreshUI();
+    }
+    if (rest.references.length || info.length || Object.keys(rest.settings).length) { this.dirty = true; this.scheduleRender(0); }
+  }
+
+  // File ▸ Combine with a Copy…: a copy of this document (Save As, Open as Copy, a Finder copy saved
+  // since) chosen, and combined into the draft that's open
+  async historyCombineCopy() {
+    if (!this.historyOn()) {
+      const on = await confirmBox("Combine with a Copy", "Combining is kept by History, which is off. Turn it on? prose then keeps a checkpoint of your documents each time you save (Settings ▸ History has every option).", "Turn On History");
+      if (!on || !(await this.turnOnHistory())) return null;
+    }
+    if (!this.settings.id || !this.path) return message("Combine with a Copy", "Save the document first: History keeps checkpoints of saved documents.");
+    let pick;
+    try { pick = await call("history_combine_copy", this.settings.id, this.historyCopyPathForTest || null); } catch (e) { return message("Combine with a Copy", e.message); }
+    if (!pick) return null;
+    return this.historyCombine({ theirs: pick.theirs, other: pick.other, what: `“${pick.name}”` });
+  }
+
+  // File ▸ Export with History…: the document saved, then a copy of its file with its whole history
+  // inside (every draft, named checkpoints, deleted drafts still kept), for another computer or person.
+  // Opened there, the history comes in (historyOpened); saved there, the file is an ordinary one again
+  async exportWithHistory() {
+    if (!this.path || !this.settings.id || this.dirty || await this.historyCopyUnsaved()) {
+      const res = await this.save(false);
+      if (!res || !res.path || this.dirty) return null;
+    }
+    this.flash("Exporting with its history…", 60000);
+    let got;
+    try { got = await call("history_export", this.settings.id, this.path, this.name, this.historyExportPathForTest || null); }
+    catch (e) { this.flash("", 1); return message("Export with History", e.message); }
+    if (!got) { this.flash("", 1); return null; }
+    this.flash(`Exported “${got.name}” with its history${got.bytes ? ` (${(got.bytes / 1048576).toFixed(got.bytes < 10485760 ? 1 : 0)} MB)` : ""}`, 6000);
+    return got;
+  }
+
+  // A document opened that carries its history (an Export with History): taken in already with
+  // History on (open_document); with it off, offered (nothing is kept until it's on); said once in
+  // either case, and the open draft brought up to date when the history moved it ahead
+  async historyOpened(res) {
+    const h = res && res.history;
+    if (!h) return null;
+    if (h.status === "error") {
+      await message("Its history couldn't be brought in", `“${res.name}” carries its history, but prose couldn't take it in (${h.error}). The document itself is open as it was saved.`);
+      return h;
+    }
+    let got = h;
+    if (h.status === "off") {
+      const on = await openDialog({ title: "This document carries its history",
+        body: `<p>“${esc(res.name)}” was exported with its history: its checkpoints and drafts. Turn on History to bring them in?</p>
+          <p class="note">History keeps checkpoints of your documents on this computer (Settings ▸ History has every option). Not now, the document opens as it was saved; saving it here keeps the document, not the history it carries.</p>`,
+        width: 520, buttons: [{ label: "Not Now", value: false }, { label: "Turn On History", value: true, primary: true }] });
+      if (on !== true || !(await this.turnOnHistory())) return h;
+      try { got = await call("history_import", res.path); } catch (e) { await message("Its history couldn't be brought in", e.message); return h; }
+      if (!got) return h;
+    }
+    if (got.reload && got.latest && this.settings.id === got.doc) {
+      await this.historyLoad({ id: got.latest });
+      this.flash(`Its history came in: “${this.name}” is now its newest checkpoint`, 6000);
+    } else if (got.status === "new") {
+      this.flash(`Its history came in: File ▸ History… has it${got.drafts && got.drafts.length ? `, with ${got.drafts.length === 1 ? "the draft" : "the drafts"} ${got.drafts.map((n) => `“${n}”`).join(", ")}` : ""}`, 7000);
+    } else if (got.status === "joined") {
+      this.flash(got.drafts && got.drafts.length ? `Its other line of work came in as ${got.drafts.length === 1 ? "the draft" : "the drafts"} ${got.drafts.map((n) => `“${n}”`).join(", ")} (File ▸ History…)` : "The checkpoints it carried that this computer didn't have came in (File ▸ History…)", 7000);
+    }
+    this.historyDraftFollow();
+    return got;
+  }
+
+  // File ▸ Restore from Backup…: one of your documents' backups on GitHub brought in (a new computer,
+  // or another computer's checkpoints before backing up again), then opened. History must be on, and
+  // prose signed in to GitHub (Settings ▸ History)
+  async restoreFromBackup() {
+    if (!this.historyOn()) {
+      const on = await confirmBox("Restore from Backup", "Bringing a backup in keeps it in History, which is off. Turn it on?", "Turn On History");
+      if (!on || !(await this.turnOnHistory())) return null;
+    }
+    let list;
+    try { list = await call("backup_list"); } catch (e) { return message("Restore from Backup", e.message); }
+    if (!list.length) return message("Restore from Backup", "There are no backups made by prose on your GitHub account yet.");
+    const when = (t) => (t ? new Date(t).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+    const body = document.createElement("div");
+    body.innerHTML = `<p>Which document's backup? Its checkpoints and drafts come into History on this computer, and the document opens.</p>
+      <div class="xref-list">${list.map((b, i) => `<label class="xref-row"><input type="radio" name="backup" value="${i}" ${i === 0 ? "checked" : ""}> <b>${esc(b.title)}</b>${b.pushed ? ` <span class="note">backed up ${esc(when(b.pushed))}</span>` : ""}</label>`).join("")}</div>`;
+    const i = await openDialog({ title: "Restore from Backup", body, width: 520,
+      buttons: [{ label: "Cancel", value: null }, { label: "Restore", value: (dlg) => (dlg.querySelector("input:checked") || {}).value ?? null, primary: true }] });
+    if (i === null || i === undefined) return null;
+    const b = list[Number(i)];
+    this.flash(`Bringing in the backup of “${b.title}”…`, 120000);
+    let got;
+    try { got = await call("backup_restore", b.owner, b.name, b.id, this.historyRestorePathForTest || null); }
+    catch (e) { this.flash("", 1); return message("Restore from Backup", e.message); }
+    this.flash("", 1);
+    if (!got || !got.path) return null;
+    if (this.settings.id === got.doc && this.path === got.path) {
+      if (got.reload && got.latest) await this.historyLoad({ id: got.latest });
+    } else {
+      await this.openPath(got.path);
+      if (got.existing && got.reload && got.latest && this.settings.id === got.doc) await this.historyLoad({ id: got.latest });
+    }
+    const drafts = got.drafts && got.drafts.length ? ` Its other line of work came in as ${got.drafts.length === 1 ? "the draft" : "the drafts"} ${got.drafts.map((n) => `“${n}”`).join(", ")}.` : "";
+    this.flash(got.status === "unchanged" ? "This computer had all of that backup already" : `The backup of “${b.title}” came in: File ▸ History… has it.${drafts}`, 7000);
+    return got;
   }
 
   // File ▸ Save Checkpoint… (⌥⌘S): the document saved, and kept in History with a note (named ones
@@ -1867,7 +2340,8 @@ export class App {
     }
     const note = await ask("Save Checkpoint", "A note for the document as it is now: a named checkpoint stays in File ▸ History… until you delete it (empty: no note)", "", "Sent to Sam for comments");
     if (note === null) return null;
-    if (this.dirty || !this.path) {
+    // (a Finder copy never saved: saved first, so the checkpoint is its own, not the original's)
+    if (this.dirty || !this.path || await this.historyCopyUnsaved()) {
       const res = await this.save(false);
       if (!res || this.dirty) return null;
     }
@@ -1903,7 +2377,7 @@ export class App {
     if (!got || !got.due) return false;
     const n = (k, one, many) => `${Number(k).toLocaleString()} ${k === 1 ? one : many}`;
     const on = await openDialog({ title: "Turn On History?",
-      body: `<p>prose has kept ${n(got.versions, "earlier version", "earlier versions")} of ${n(got.documents, "document", "documents")} on this computer. History keeps them as checkpoints, with alternate versions of a document, and Restore and Open as Copy for any of them (File ▸ History…).</p>
+      body: `<p>prose has kept ${n(got.versions, "earlier version", "earlier versions")} of ${n(got.documents, "document", "documents")} on this computer. History keeps them as checkpoints, with drafts of a document, and Restore and Open as Copy for any of them (File ▸ History…).</p>
         <p class="note">Turned on, it brings them in and keeps a checkpoint each time you save. The versions stay where they are either way. Settings ▸ History turns it on or off at any time.</p>`,
       width: 520, buttons: [{ label: "Not Now", value: false }, { label: "Turn On History", value: true, primary: true }] });
     if (on !== true || !(await this.turnOnHistory())) return false;
@@ -2286,7 +2760,9 @@ export class App {
     this.rendering = true;
     this.setStatus("render", "Updating pages…");
     const state = this.view.state;
-    const { pandoc, blocks } = docToPandoc(state.doc, this.meta, this.pandocOpts(state.doc, { markers: true }));
+    // (the version shown: what's in the others only left off, its positions the document's: versionmarks.js)
+    const printed = printedDoc(state.doc);
+    const { pandoc, blocks } = docToPandoc(printed, this.meta, this.pandocOpts(printed, { markers: true }));
     const positions = new Map(blocks.map((b) => [b.id, b.positions]));
     const maps = [];
     this.inflightMaps = maps;
@@ -2952,7 +3428,8 @@ export class App {
     }));
   }
 
-  setJournal(key) {
+  // (view: a version shown in its journal, versions.js: not a change to the document, nor the journal new ones start in)
+  setJournal(key, { view = false } = {}) {
     if (!this.info.journals[key] || key === this.settings.journal) return;
     this.settings.journal = key;
     this.settings.journalName = this.info.journals[key].user || this.info.journals[key].library ? this.info.journals[key].name : undefined;   // (said where it's missing)
@@ -2963,12 +3440,13 @@ export class App {
     this.applyGeometry();
     labels.refresh(computeNumbers(this.view.state.doc));
     this.refreshNumbers();
-    this.markDirty();
+    if (!view) this.markDirty();
     this.scheduleRender(0);
     this.refreshUI();
     authorBlocks.refresh();
     this.refreshBibliography(true);
     this.refreshCitationTexts(true);
+    if (view) return;
     call("prefs_set", { last_journal: key }).then((p) => { this.prefs = p; }).catch(() => {});
     this.flash(`Journal: ${this.journal().name}`);
   }
@@ -3156,7 +3634,6 @@ export class App {
     const types = (from && from.types && from.types.length) ? from.types : [{ name: "Single column", width_mm: "" }, { name: "Double column", width_mm: "" }];
     const sel = (name, options, cur) => `<select name="${name}">${options.map(([val, text]) => `<option value="${val}" ${String(cur) === String(val) ? "selected" : ""}>${text}</option>`).join("")}</select>`;
     const limit = (k, text) => `<label>${text} <input type="number" min="1" name="limit-${k}" value="${v((m.limits || {})[k])}" style="width:6em"></label>`;
-    const fonts = (this.info.fonts || []).map((f) => `<option value="${esc(f)}">`).join("");
     const body = document.createElement("div");
     body.className = "my-journal-form";
     body.innerHTML = `
@@ -3171,7 +3648,7 @@ export class App {
       <fieldset><legend>Page and text</legend>
         <label>Paper ${sel("paper", [["a4", "A4"], ["letter", "US Letter"]], m.paper || "a4")}</label>
         <label>Margins <input type="number" name="margin_mm" min="5" max="60" step="any" value="${v(m.margin_mm, 25)}" style="width:5em"> mm</label>
-        <label>Font <input type="text" name="font" list="my-journal-fonts" value="${v(m.font, "Times New Roman")}" style="width:12em"></label><datalist id="my-journal-fonts">${fonts}</datalist>
+        <label>Font <span class="mj-font"></span></label>
         <label>Size <input type="number" name="size_pt" min="6" max="24" step="any" value="${v(m.size_pt, 12)}" style="width:5em"> pt</label>
         <label>Line spacing ${sel("line_spacing", [[1, "Single"], [1.15, "1.15"], [1.5, "1.5"], [2, "Double"]], m.line_spacing || 1)}</label>
         <label>Columns ${sel("columns", [[1, "One"], [2, "Two (the LaTeX export)"]], m.columns || 1)}</label>
@@ -3194,6 +3671,15 @@ export class App {
         <div class="my-journal-limits">${limit("abstract_words", "Abstract words")} ${limit("main_text_words", "Main text words")} ${limit("title_chars", "Title characters")}
           ${limit("references", "References")} ${limit("figures", "Figures")} ${limit("tables", "Tables")}</div>
       </fieldset>`;
+    // (the font: type one, or ▾ for every font, typing narrowing the list; a <datalist> listed only
+    // the fonts matching what the field held. Every font: this computer's, the form's default, the
+    // font now and the fonts this document uses, so one not on this computer is still there, ticked)
+    const usedFonts = [this.settings.font?.font, ...Object.values(this.settings.styles || {}).map((st) => st && st.font)];
+    const font = comboField({ value: m.font || "Times New Roman", filter: true, same: sameFont, name: "font",
+      choices: () => fontChoices(this.info.fonts, ["Times New Roman", m.font, font?.value(), ...usedFonts]),
+      label: "Font", title: "Font: type a font's name, or ▾ for every font", choicesTip: "Every font to choose from" });
+    font.el.style.width = "12em";
+    body.querySelector(".mj-font").replaceWith(font.el);
     let cslFile = null, latexSource = null, answer = null;
     const widths = body.querySelector(".my-journal-widths");
     body.addEventListener("click", async (ev) => {
@@ -3382,6 +3868,13 @@ export class App {
     return true;
   }
 
+  // The to-dos still open (todos.js), in the document's order: Check for Submission, the package
+  openTodos() {
+    let places;
+    try { places = this.comments.places(); } catch { places = new Map(); }
+    return todoList(this.comments.threads, places, this.view.state.doc, "open");
+  }
+
   // Check for Submission (check.js): the issues, and their fixes
   checkIssues() {
     // (what's left out isn't checked: leaveout.js; where each issue is, in the document itself)
@@ -3405,6 +3898,7 @@ export class App {
     return checkDocument({ doc, journal: { ...this.journal(), house_style: this.houseStyleNow() }, meta: this.meta, references: this.references, abbreviations: this.abbrevDefs(),
       placeholders: new Set(this.info.placeholders || []), limits: this.limitCheck(doc), commentCount: comments,
       detachedComments: lo.same ? this.comments.detachedList() : this.comments.detachedList().map((d) => ({ ...d, pos: lo.map(d.pos) })).filter((d) => d.pos !== null),
+      openTodos: this.openTodos().map((t) => ({ ...t, pos: lo.same || t.pos === null ? t.pos : lo.map(t.pos) })),
       labels: ls && ls.key === this.journal().key ? ls : null, linkable: lo.same ? linkable(this) : linkableFigures(doc, this.mffBeside), refHealth: this.refHealth || null, italics: this.italicLists(),
       letter: this.journal().letter ? { journal: this.info.journals[this.settings.forJournal] || null, letterhead: !!(this.prefs.letterhead || {}).name } : null });
   }
@@ -3413,7 +3907,7 @@ export class App {
     const spec = this.journal().structure;
     const run = (tr) => { if (tr) this.view.dispatch(tr.scrollIntoView()); };
     switch (fix.key) {
-      case "addSections": run(addSections(this.view.state, spec)); break;
+      case "addSections": run(addSections(this.view.state, spec, { credit: creditByDefault(this.journal()) })); break;
       case "renameSections": run(renameSections(this.view.state, spec)); break;
       case "orderSections": run(orderSections(this.view.state, spec)); break;
       case "docInfo": await this.documentInfo(); break;
@@ -3428,6 +3922,9 @@ export class App {
       case "typeInAuthors": this.typeInAuthors(); break;
       case "liveAuthors": authorApp.liveAuthors(this); break;
       case "removeAuthorBlock": authorApp.removeBlock(this); break;
+      case "insertCredit": creditApp.insertCredit(this); break;
+      case "creditFromTyped": creditApp.creditFromTyped(this); break;
+      case "todoDone": this.comments.resolve(fix.id, true); break;   // (a to-do ticked Done: todos.js)
       case "placeAuthorBlock": authorApp.placeBlock(this); break;
       case "insertAbstract": cmd.insertAbstract(this.view.state, this.view.dispatch); break;
       case "abstractIntoBox": run(abstractIntoBox(this.view.state)); break;
@@ -3532,9 +4029,22 @@ export class App {
     // (the author block made from Document Info: out for a journal that prints them itself; in, or
     // made from the typed lines, for one that has them in the text: authorapp.js)
     const block = findBlock(doc);
-    if (block && !authorsInText(after)) {
-      items.push({ text: `Take out the author block under the title: ${name} prints the authors from Document Info itself.`,
+    // (every journal shows the block, since 6 Dec 2026, printing it in the text or in its own title
+    // block: only a thesis or letter has none)
+    if (block && !authorBlockShown(after)) {
+      items.push({ text: `Take out the author block under the title: ${name} has no place for it.`,
         run: () => (authorApp.removeBlock(this) ? "the author block taken out" : null) });
+    }
+    // (offered only coming from a journal without it: one taken out by hand stays out)
+    if (!block && authorBlockShown(after) && !authorsInText(after) && !authorBlockShown(before)) {
+      items.push({ text: `Show the authors under the title, made from Document Info, as ${name}’s title block prints them.`,
+        run: () => (authorApp.liveAuthors(this) ? "the authors under the title" : null) });
+    }
+    // (the CRediT block where the journal has it by default: in an Author contributions section with
+    // nothing typed in it; typed contributions are kept, Check offers the block beside them)
+    if (creditByDefault(after) && !creditByDefault(before) && creditApp.creditPlan(doc, new Set(this.info.placeholders || [])).how === "insert") {
+      items.push({ text: `Put a CRediT block in the Author contributions, to tick each author’s roles: ${name} prints the statement they make.`,
+        run: () => (creditApp.ensureCredit(this, "switch") ? "a CRediT block in the Author contributions" : null) });
     }
     if (!block && authorsInText(after) && !authorsInText(before) && (authors.length || typed)) {
       items.push({ text: typed ? `Make the ${lines(typed.paragraphs.length)} of authors under the title from Document Info: ${name} prints them there. The typed lines are read in once (order, affiliations, e-mails, ORCID iDs).`
@@ -3583,7 +4093,7 @@ export class App {
         items.push({ text: `Put the sections in ${name}’s order (${plan.moved.map((m) => esc(m.trim())).join(", ")} ${plan.moved.length === 1 ? "moves" : "move"}; what’s under a section moves with it).`, run: run(orderSections, "sections in order") });
       }
       if (plan.missing.length) {
-        items.push({ text: `Add what ${name} requires: ${plan.missing.map((m) => esc(m.name)).join(", ")} (each with a placeholder to fill in).`, run: run(addSections, "required sections added") });
+        items.push({ text: `Add what ${name} requires: ${plan.missing.map((m) => esc(m.name)).join(", ")} (each with a placeholder to fill in).`, run: run((st, sp) => addSections(st, sp, { credit: creditByDefault(after) }), "required sections added") });
       }
     }
     // The document's own fonts (Format ▸ Font for Whole Document…, and each style's own from Home ▸
@@ -3916,7 +4426,8 @@ export class App {
     const pandoc = docToPandoc(this.withSupplementList(doc), this.meta, this.pandocOpts(doc, { commentThread: (id) => this.comments.threadFor(id), detachedComments: this.comments.detachedAt(doc), part: supp ? "main" : null,
       coauthorDetails: this.settings.coauthorDetails === true }));   // (the author details for co-authors, as Export as Word last chose)
     let vid = null;
-    if (this.settings.id) { try { vid = await call("keep_version", this.docId, this.settings.id, this.payload(doc), "Sent to Google Docs", this.path || null, this.name); } catch { vid = null; } }
+    if (!(await this.historyCopySavedFirst())) return null;
+    if (this.settings.id) { try { vid = await call("keep_version", this.docId, this.settings.id, this.sentPayload(), "Sent to Google Docs", this.path || null, this.name); } catch { vid = null; } }
     this.setStatus("google", "Sending to Google Docs…");
     let res;
     try { res = await call("google_send", this.docId, pandoc, this.renderSettings(doc), this.exportReferences(doc), this.name, vid ? `${this.settings.id}/${vid}` : null); }
@@ -3953,10 +4464,10 @@ export class App {
       let base = null, baseName = "";
       const [uid, vid] = String(got.stamp || "").split("/");
       if (uid && vid && uid === this.settings.id) {
-        try { base = pandocToDoc((await call("version_pandoc", this.docId, uid, vid)).pandoc).doc; baseName = "the version it was made from"; } catch { base = null; }
+        try { base = sentAs(await call("version_pandoc", this.docId, uid, vid)); baseName = "the version it was made from"; } catch { base = null; }
       }
       if (!base && baseVid && this.settings.id) {
-        try { base = pandocToDoc((await call("version_pandoc", this.docId, this.settings.id, baseVid)).pandoc).doc; baseName = "the version sent to Google Docs"; } catch { base = null; }
+        try { base = sentAs(await call("version_pandoc", this.docId, this.settings.id, baseVid)); baseName = "the version sent to Google Docs"; } catch { base = null; }
       }
       if (!base) {
         const chosen = await this.chooseSentVersion(got.name);
@@ -4016,7 +4527,7 @@ export class App {
     try {
       const got = await call("version_pandoc", this.docId, this.settings.id, vid);
       const v = list.find((x) => x.id === vid);
-      return { doc: pandocToDoc(got.pandoc).doc, name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
+      return { doc: sentAs(got), name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
     } catch (e) { await message("Couldn't read that version", e.message); return null; }
   }
 
@@ -4031,7 +4542,7 @@ export class App {
       tr.addMark(from, to, schema.marks.comment.create({ id }));
       this.comments.threads[id] = thread;
     };
-    for (const c of res.comments) add(c.from, c.to, { thread: (c.thread.thread || []).map((m) => ({ ...m })), resolved: !!c.thread.resolved });
+    for (const c of res.comments) add(c.from, c.to, { thread: (c.thread.thread || []).map((m) => ({ ...m })), resolved: !!c.thread.resolved, ...(c.thread.todo ? { todo: true } : {}) });
     // (their replies to your comments, in your threads: combine.js)
     for (const r of res.replies || []) this.comments.mergeReplies(r);
     for (const k of res.notes || []) this.comments.threads[k.id] = { thread: [{ author: "prose", date: now, text: k.text }], resolved: false };
@@ -4040,14 +4551,17 @@ export class App {
     this.comments.render?.();
   }
 
-  async combineReport(report) {
+  async combineReport(report, { history = false } = {}) {
     if (!report.length) return report;
     const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
     const body = document.createElement("div");
     body.innerHTML = report.map((r) => r.error ? `<p><b>${esc(r.name)}</b>: couldn't be read (${esc(r.error)}).</p>`
       : `<p><b>${esc(r.author)}</b> (${esc(r.name)}, compared with ${esc(r.base)}): ${plural(r.changes, "change")}, ${plural(r.comments, "comment")}${r.clashes ? `; ${plural(r.clashes, "place")} where ${esc(r.author)} and someone else changed the same words (both tracked side by side, with a note: keep one)` : ""}${r.conflicts ? `; ${plural(r.conflicts, "paragraph")} that couldn't be merged (yours kept, theirs in a note on it)` : ""}${r.leftOut ? `; ${plural(r.leftOut, "change")} of theirs to paragraphs you've deleted or rewritten since (in a note where each was)` : ""}.${r.gone.length ? ` Couldn't be placed in the text: “${esc(r.gone[0].slice(0, 120))}”${r.gone.length > 1 ? ` and ${r.gone.length - 1} more` : ""}.` : ""}</p>`).join("")
-      + report.filter((r) => r.details).map((r) => `<p>${esc(r.details.replace(/^./, (c) => c.toUpperCase()))}.</p>`).join("")
-      + "<p class=\"note\">Their changes are tracked under their names: Review ▸ Accept or Reject, one by one or all of one person's (Review ▸ Reviewers). ⌘Z takes the combining back.</p>";
+      + report.filter((r) => r.details).map((r) => `<p>${esc(r.details.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, "."))}</p>`).join("")
+      + (history
+        // (History's drafts and copies: kept as a checkpoint, undone with Undo Combine; what combine.js leaves as yours)
+        ? "<p class=\"note\">Their changes are tracked under the draft's or copy's name: Review ▸ Accept or Reject, one by one or all of them (Review ▸ Reviewers). Undo Combine (File ▸ History…, or the status bar) brings back the document as it was. Text only left out, put back or moved between Layout versions there, its words the same, stays as it is here.</p>"
+        : "<p class=\"note\">Their changes are tracked under their names: Review ▸ Accept or Reject, one by one or all of one person's (Review ▸ Reviewers). ⌘Z takes the combining back.</p>");
     await openDialog({ title: "Combined", body, width: 560, buttons: [{ label: "OK", value: true, primary: true }] });
     return report;
   }
@@ -4512,7 +5026,9 @@ export class App {
     const typedAuthorsOut = this.typedAuthorsOut() !== null;
     // (legendTitles: each legend's title marked, for the filter to print in the journal's way: legends.js)
     // (the author block made from Document Info: in the template's punctuation; left out where the journal prints the authors itself)
-    const authorBlock = { authorStyle: blockStyle(this.journal()), authorBlockOut: !authorsInText(this.journal()) };
+    const authorBlock = { authorStyle: blockStyle(this.journal()), authorBlockOut: !authorsInText(this.journal()),
+      // (the CRediT block's statement in the journal's wording, unless the block's switch says otherwise: credit.js)
+      creditForms: this.journal().statements || {} };
     // (leaveOut: what's left out isn't on the pages or in an export: leaveout.js)
     return { plainAbstract: plain, sections: sectionMarks, kinds: sectionKinds, numbers, supp: labelStyle.supp, cites, abbrevAt: expansionMap(doc, abbrev), abbrevList: abbreviationList(doc, defs), typedAuthorsOut, legendTitles: true, leaveOut: true, ...authorBlock,
       ...(this.settings.role === "supplement" ? { part: "supplement" } : {}), ...(letter ? { meta: letter } : {}), ...extra };
@@ -5025,16 +5541,18 @@ export class App {
   // if this one is blank, else in windows of their own), figures placed where they were dropped
   async dropFiles(paths) {
     document.body.classList.remove("dropping");
-    const docs = paths.filter((p) => /\.docx$/i.test(p) || !!splitExt(p, this.info.docExts)[1]);   // (.pwf, an older .prose, Word)
+    const docs = paths.filter((p) => /\.docx$/i.test(p) || isLatexPath(p) || !!splitExt(p, this.info.docExts)[1]);   // (.pwf, an older .prose, Word, LaTeX)
     const figs = paths.filter((p) => /\.(pdf|svg|png|jpe?g|tiff?|gif|webp|bmp|heic|heif|mff|mosaic|figasm)$/i.test(p));   // (a mosaic document too: mosaicfigs.js)
-    const other = paths.filter((p) => !docs.includes(p) && !figs.includes(p));
+    const latex = await latexFolders(paths.filter((p) => !docs.includes(p) && !figs.includes(p)));   // (a LaTeX project's folder: latexio.js)
+    const other = paths.filter((p) => !docs.includes(p) && !figs.includes(p) && !latex.includes(p));
     if (figs.length) {
       const at = this.dragAt && this.view.posAtCoords({ left: this.dragAt.x, top: this.dragAt.y });
       if (at) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(at.pos))));
       for (const p of figs) await this.insertPicture(p);
     }
     if (docs.length) await this.openFromSystem(docs);
-    if (other.length) this.flash(`prose opens Word and prose documents, and places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP and HEIC pictures and mosaic documents: ${other.map((p) => baseName(p)).join(", ")} left alone`
+    for (const p of latex) await openLatex(this, p);
+    if (other.length) this.flash(`prose opens Word, LaTeX and prose documents, and places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP and HEIC pictures and mosaic documents: ${other.map((p) => baseName(p)).join(", ")} left alone`
       + (other.some((p) => /\.e?ps$/i.test(p)) ? " (save an EPS as a PDF or SVG first)" : ""), 9000);
   }
 
@@ -6198,11 +6716,13 @@ export class App {
     this.view.focus();
   }
 
-  async editCitation(pos) {
+  // (opts.focus "prefix": straight to its text before: the right-click's Text Before and After…)
+  async editCitation(pos, opts = {}) {
     const node = this.view.state.doc.nodeAt(pos);
     if (!node || node.type !== N.citation) return;
     const pre = node.attrs.keys.map((k) => this.references.find((r) => r.id === k)).filter(Boolean).map((r) => this.summary(r, "This document"));
-    const picked = await citationPicker(this, pre);
+    // (with how it reads, and its text before and after: citeforms.js)
+    const picked = await citationPicker(this, pre, { form: citeFormOf(node.attrs), ctx: citeContext(this, labels.nums, pos), focus: opts.focus || null });
     if (!picked) return this.view.focus();
     // (only the references added to it now go by the citing rule: those it cited already stay)
     const had = new Set(pre.map((p) => p.key));
@@ -6213,8 +6733,8 @@ export class App {
     const swaps = ruled.swaps.map((s) => ({ ...s, index: fresh[s.index][1] }));
     const keys = this.addReferences(items);
     this.archive.saidSwapped(swaps, keys, pos);
-    const tr = this.view.state.tr;
-    if (keys.length) tr.setNodeMarkup(pos, null, { keys });
+    const tr = ownStep(this.view.state.tr);
+    if (keys.length) tr.setNodeMarkup(pos, null, { ...node.attrs, ...(picked.form || {}), keys });
     else tr.delete(pos, pos + node.nodeSize);
     this.view.dispatch(tr);
     this.view.focus();
@@ -6549,6 +7069,7 @@ export class App {
   handlePaste(event) {
     const dt = event.clipboardData;
     if (!dt || this.view.input?.shiftKey) return false;   // (prose's own pasteHTML, or ⇧ for plain text)
+    if (pastedLatex(this, dt)) return true;   // (text that is clearly LaTeX source: latexio.js)
     const html = dt.getData("text/html");
     if (html && html.includes("data-pm-slice")) return false;
     const files = [...dt.types].includes("Files");
@@ -7005,17 +7526,20 @@ export class App {
       <input class="paperpile" placeholder="https://paperpile.com/eb/…" value="${esc(this.prefs.paperpile_url || "")}">
       <div class="pp-row"><p class="muted pp-status">${esc(libraryStatus(status))}</p><button class="pp-update">Update Now</button></div>
       <h3>AutoCorrect</h3><label class="check"><input type="checkbox" class="autocorrect" ${this.prefs.autocorrect === false ? "" : "checked"}> Replace typing shortcuts with symbols as you type (+- → ±, --> → →, \\alpha → α). Backspace straight after one puts back what you typed.</label>
-      <label class="check"><input type="checkbox" class="hold-menu" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
+      <label class="check"><input type="checkbox" class="hold-menu-pref" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
       <p class="sk-open-row"><button type="button" class="sk-open">Symbol Shortcuts…</button> <span class="muted">The keys to hold and the codes to type, yours to change</span></p>
       <label class="check"><input type="checkbox" class="md-typing" ${this.prefs.mdTyping === false ? "" : "checked"}> Markdown-style typing: \`text\` in backticks becomes inline code, $x^2$ an inline equation (a price like $5 stays as typed). Backspace straight after puts back what you typed.</label>
+      <label class="check"><input type="checkbox" class="latex-typing" ${this.prefs.latexTyping === false ? "" : "checked"}> LaTeX-style typing: -- becomes an en dash (–), --- an em dash (—), \\- a hyphenation point, \`\` and '' curly quotes (“ ”), ~ between two characters a non-breaking space (Fig.~2; “~5 cm” keeps its ~), and \\name a defined term. Backspace straight after puts back what you typed.</label>
       <label class="check"><input type="checkbox" class="capitals" ${this.prefs.capitals === false ? "" : "checked"}> Capitalize the first letter of sentences: only where a sentence really starts (not after “Fig.”, “e.g.”, “et al.” or a closing bracket). Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="figrefs" ${this.prefs.figrefs === false ? "" : "checked"}> Figure references follow the template as you type and paste: “Figure 2” becomes the journal's form (“Fig. 2”), linked to Figure 2 when it's placed so it renumbers. ⌘Z or Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="house" ${this.prefs.houseStyle === false ? "" : "checked"}> House style follows the journal as you type and paste: P values, spaces before units, ranges, thousands, % and °C, Latin phrases, unit spellings and legends’ panel letters in its way. Backspace straight after keeps what you typed.</label>
       <label class="check"><input type="checkbox" class="fill-legends" ${this.prefs.fillLegends === false ? "" : "checked"}> Fill a new figure’s legend from its panel labels: its title and a line for each panel, as grey prompts that typing replaces (they never print). ⌘Z or Backspace straight after takes it out.</label>
+      ${latexPasteSetting(this.prefs)}
       <label class="check"><input type="checkbox" class="tidy-legends" ${this.prefs.tidyLegends === false ? "" : "checked"}> Tidy legends pasted into a legend: “Figure 1.” taken out, the title in the journal’s style, panel labels made live (${keyLabel("⌘L")} puts in the next one). Backspace straight after keeps what you pasted.</label>
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
-      <h3>History</h3><div class="history-slot"></div>
+      <h3>History</h3><div class="history-slot"></div><div class="backup-slot"></div>
+      <h3>AI agents</h3><div class="agents-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
       ${this.updates.settingsHTML(this.prefs)}
       <h3>BibTeX files</h3><div class="bibs">${status.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>'}</div><button class="add-bib">Add a .bib File…</button>`;
@@ -7048,6 +7572,12 @@ export class App {
     // changed, as the libraries above are)
     const historyBox = historySettings(document, { call: (action, p) => call("history", action, p), appName: "prose", confirm: confirmBox, message });
     body.querySelector(".history-slot").appendChild(historyBox.el);
+    // (and its GitHub backup: signing in, after which History's switches for it show: backupSettings)
+    this.backupSettings(body.querySelector(".backup-slot"), historyBox);
+    // (Settings ▸ AI agents: the switch, on by default, kept at once as History's; while it's on, the
+    // agent programs and the custom command, labapp's: agentspane.js)
+    const agentsBox = agentSettings(document, { call, on: agentsOn(this.prefs), switched: () => this.agentsChanged(), changed: () => this.agentsPane.ctl?.reload() });
+    body.querySelector(".agents-slot").appendChild(agentsBox.el);
     // (Settings ▸ Theme: labapp's gallery, web/themes.js, shared with mosaic and archive; a theme
     // chosen applies at once, as View ▸ Theme does)
     body.querySelector(".theme-slot").appendChild(this.themeGallery());
@@ -7060,9 +7590,9 @@ export class App {
     if (!ok) { this.updates.view = null; return; }
     const before = this.prefs;
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
-      autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
+      autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu-pref").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
-      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body),
+      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body), ...latexPasteFromSettings(body),
       ...this.archive.fromSettings(body) });
     macHelp.applyToPage(this.prefs);
     this.updates.settingsSaved(before, this.prefs);
@@ -7131,6 +7661,8 @@ export class App {
   }
 
   async exportAs(kind, path = null, opts = {}) {
+    // (a document with versions: which one, made in its journal: versions.js)
+    if (opts.version === undefined && versions.hasVersions(this)) return versions.exportInVersion(this, kind, path, opts);
     // (what's left out isn't exported, nor numbered, cited or counted there: leaveout.js)
     const doc = withoutLeftOut(this.view.state.doc).doc;
     // (a Word copy: the author details for co-authors, if asked for)
@@ -7171,7 +7703,8 @@ export class App {
       let stamp = null;
       if (kind === "docx" && this.settings.id) {
         try {
-          const vid = await call("keep_version", this.docId, this.settings.id, this.payload(doc), opts.label || "Sent as Word", this.path || null, this.name);
+          if (!(await this.historyCopySavedFirst())) return null;
+          const vid = await call("keep_version", this.docId, this.settings.id, this.sentPayload(), opts.label || "Sent as Word", this.path || null, this.name);
           if (vid) stamp = `${this.settings.id}/${vid}`;
         } catch { stamp = null; }
       }
@@ -7219,7 +7752,7 @@ export class App {
   }
 
   // (File ▸ Submission Package…: its dialog, the versions of the document and the plan, packagedialog.js)
-  submissionPackage() { return submissionPackage(this); }
+  submissionPackage() { return versions.packageInVersion(this, () => submissionPackage(this)); }   // (which version first: versions.js)
 
   exportPanel(kind, job) {
     const what = { pdf: "PDF", docx: "Word document", latex: "LaTeX package", package: "submission package", languagetool: "LanguageTool", wordnet: "thesaurus" }[kind];
@@ -7346,8 +7879,9 @@ export class App {
   // The words a citation shows: a number's one ("[1–3]"); an author-year citation's own words
   citeShown(node) {
     const keys = node.attrs.keys || [];
-    if (labels.citeMode !== "author-date") return "1";
-    const html = labels.citeText && labels.citeText.get(keys.join("|"));
+    // (a numbered citation in a form: the names it shows too, citeforms.js)
+    if (labels.citeMode !== "author-date") return citeWords(node.attrs, (k) => this.references.find((r) => r.id === k));
+    const html = labels.citeText && labels.citeText.get(citeTextKey(node.attrs));
     return html ? html.replace(/<[^>]+>/g, " ") : this.citeFallback(keys);
   }
 
@@ -7503,7 +8037,7 @@ export class App {
   }
 
   // (what the status bar's count was made for: counted again when it changes)
-  countKey() { return `${this.prefs.wordCountCitations}|${this.settings.journal}|${this.settings.countMethods ?? ""}`; }
+  countKey() { return `${this.prefs.wordCountCitations}|${this.settings.journal}|${this.settings.countMethods ?? ""}|${shownVersion() ?? ""}`; }
 
   wordCount(doc) {
     let words = 0;
@@ -7585,6 +8119,9 @@ export class App {
     }
     const on = isSuggestChangesEnabled(st);
     parts.push(`<button class="status-track ${on ? "on" : ""}" title="Track Changes (${keyLabel("⇧⌘E")})" data-tip-name="Track Changes" data-tip-desc="Turn it ${on ? "off" : "on"}">Track Changes: ${on ? "On" : "Off"}</button>`);
+    parts.push(versions.statusButton(this));   // (the version shown, for a document with versions: versions.js)
+    // (History: the draft that's open, when it isn't the document's first; a click opens History)
+    if (this.historyDraft) parts.push(`<button class="status-draft" data-tip-name="History" title="The draft of this document that's open, from History (File ▸ History…)">Draft: ${esc(this.historyDraft.name)}</button>`);
     parts.push(`<button class="status-journal" title="Change the journal (Format ▸ Journal…)" data-tip-name="Journal">${esc(this.journal().name)}</button>`);
     // (whose font the text is in: the journal's or his own; a click opens Font for Whole Document)
     const fu = fontInUse(this.journal(), this.settings);
@@ -7598,7 +8135,9 @@ export class App {
       if (!this.el.statusText) {
         this.el.statusText = document.createElement("span");
         this.el.statusText.className = "status-parts";
-        this.el.status.replaceChildren(...[this.el.statusText, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
+        this.el.historyNotices = document.createElement("span");   // (History's notices: showHistoryNotice)
+        this.el.historyNotices.className = "status-history";
+        this.el.status.replaceChildren(...[this.el.statusText, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
       }
       this.el.statusText.innerHTML = html;
       this.lastStatus = html;
@@ -7606,6 +8145,9 @@ export class App {
       this.el.status.querySelector(".status-journal").onclick = () => this.run("journal");
       this.el.status.querySelector(".status-font").onclick = () => this.run("wholeFont");
       this.el.status.querySelector(".status-words").onclick = () => this.run("wordCount");
+      versions.bindStatus(this, this.el.status);
+      const draft = this.el.status.querySelector(".status-draft");
+      if (draft) draft.onclick = () => this.run("history");
     }
     // (the pane's page: in Pages Beside the cursor's, or the text's top after scrolling, beside.js; a
     // followed reference's page kept while its place is marked there and the cursor stays: panes.js holding)
@@ -7671,6 +8213,12 @@ export class App {
     const uncropped = (n) => !!n && !n.attrs.autocrop && !(n.attrs.cropTop || n.attrs.cropBottom || n.attrs.cropLeft || n.attrs.cropRight);
     return this.withMenuKeys([
       { id: "home", name: "Home", groups: [
+        // (File ▸ Save, Save As… and Save Checkpoint…, the last only while History is on: historyChanged
+        // shows or hides it as Settings ▸ History is switched)
+        { name: "File", items: [R("Save", "save", "save", { id: "save", title: "Save the document to its file (the first time, choose where)" }),
+          R("Save As", "saveAs", "saveAs", { id: "saveAs", title: "Save a copy under another name or in another folder, and go on in that copy" }),
+          R("Checkpoint", "checkpoint", "saveCheckpoint", { id: "saveCheckpoint", shown: () => this.historyOn(),
+            title: "Save Checkpoint: save, and keep the document as it is now in its History, with a note (File ▸ History…)" })] },
         { name: "Font", small: true, rows: [
           [{ type: "select", title: "Font", width: "150px", options: (s) => this.fontOptions(s), value: (s) => this.currentText(s, "font"), change: (v) => this.chooseFont(v) },
            { type: "select", title: "Font size", width: "58px", options: (s) => this.sizeOptions(s), value: (s) => String(this.currentText(s, "size")), change: (v) => this.chooseSize(v) },
@@ -7733,7 +8281,8 @@ export class App {
           title: "Number headings 1, 1.1, 1.1.1 (the journal's way unless you change it here). References, Acknowledgements and the like aren't numbered; right-click a heading to leave it out",
           active: () => this.numberedHeadings() })] },
         { name: "Document", items: [R("Document Info", "info", "docInfo", { title: "The short title (for the running head), authors, their emails and ORCID iDs, affiliations and keywords" }),
-          R("Statements", "quote", "statements", { title: "Author contributions, funding, competing interests, data and code availability, ethics and AI use: entered once, worded and placed as each journal has them" })] },
+          R("Statements", "quote", "statements", { title: "Author contributions, funding, competing interests, data and code availability, ethics and AI use: entered once, worded and placed as each journal has them" }),
+          R("CRediT Roles", "quote", "insertCredit", { compactHidden: true, title: "A CRediT block in the Author contributions: each author's roles ticked in a grid, printed as the journal words them (by author or by role). The block is selected if the document has one" })] },
         { name: "Resubmission", items: [
           R("Compare Journals", "compare", "compareJournals", { title: "The manuscript against several journals at once: limits passed, sections to write, figures to make again; the least to do first" }),
           R("Main or Supplement", "supplement", "moveItems", { title: "Move figures and tables between the main text and the supplement in one go, for a journal with a different limit; everything is renumbered" }),
@@ -7743,8 +8292,12 @@ export class App {
       { id: "references", name: "References", groups: [
         { name: "Contents", items: [R("Table of Contents", "toc", "insertToc", { title: "The headings, with their pages, kept up to date (Typst, LaTeX and Word write their own). Click again to take it out", active: (s) => cmd.hasToc(s, "contents") }),
           R("List of Figures", "toc", "insertListFigures", { title: "The figures and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "figures") }),
-          R("List of Tables", "toc", "insertListTables", { title: "The tables and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "tables") })] },
-        { name: "Abbreviations", items: [R("Abbreviations", "abbr", "abbreviations", { title: "The Abbreviations pane: each abbreviation, its uses and where it's spelled out, with Previous and Next", active: () => !!this.abbrevPane && this.abbrevPane.visible }),
+          R("List of Tables", "toc", "insertListTables", { title: "The tables and their captions, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "tables") }),
+          // (the index: Mark Entry in the compact ribbon's free place, Index behind its arrow; both in the full one)
+          R("Mark Entry", "indexEntry", "insertIndexEntry", { title: "The words selected in the index, this use or every use, with a sub-entry if you like (as \\index in LaTeX)",
+            more: [{ label: "Index", run: () => this.run("insertIndex") }] }),
+          R("Index", "toc", "insertIndex", { compactHidden: true, title: "The index, where the cursor is: the words marked, in order, with their pages. Click again to take it out", active: (s) => cmd.hasToc(s, "index") })] },
+        { name: "Abbreviations", items: [R("Abbreviations", "abbr", "abbreviations", { title: "The Abbreviations pane: each abbreviation, its uses and where it's spelled out, with Previous and Next", active: () => !!this.abbrevPane && this.abbrevPane.visible && this.abbrevPane.tab !== "terms" }),
           R("List of Abbreviations", "toc", "insertListAbbreviations", { title: "The abbreviations used, spelled out (a dissertation's front matter). Click again to take it out", active: (s) => cmd.hasToc(s, "abbreviations") })] },
         { name: "Citations", items: [R("Insert Citation", "citation", "insertCitation"), R("Reference List", "reflist", "refsPane", { title: "The references cited, as the journal lists them, with Go To", active: () => this.refPane.visible }),
           R("Export References", "refExport", "exportReferenceFile", { title: "The references cited, as a file anyone can import into their reference manager (BibTeX, RIS or CSL JSON), whether or not the papers are in their library" }),
@@ -7759,7 +8312,7 @@ export class App {
           R("Check References", "refcheck", "checkReferences", { title: "The papers cited: retracted ones, preprints since published, missing DOIs, the same paper twice",
             more: [{ label: "Published Versions", run: () => this.run("publishedVersions") }] }),
           R("Published Versions", "refcheck", "publishedVersions", { compactHidden: true, title: "The preprints this document cites that your archive libraries know have been published, with Replace" })] },
-        { name: "Citation", items: [R("Edit Citation", "editCite", "editCitationSel", { title: "Change the selected citation's references (or double-click it)", enabled: (s) => s.selection.node?.type === N.citation }),
+        { name: "Citation", items: [R("Edit Citation", "editCite", "editCitationSel", { title: "Change the selected citation's references, how it reads and its text before and after (or double-click it)", enabled: (s) => s.selection.node?.type === N.citation }),
           R("Go to Reference", "goToRef", "goToReference", { title: "The selected citation's entry in the reference list (click again for its next reference)", enabled: (s) => s.selection.node?.type === N.citation })] },
         { name: "Captions", items: [R("Cross-reference", "xref", "insertXref")] },
       ] },
@@ -7787,6 +8340,7 @@ export class App {
           R("Reply", "reply", "commentReply", { title: "Reply to the comment the cursor is in", enabled: (s) => !!this.comments.activeAt(s) }),
           R("Resolve", "resolve", "commentResolve", { title: "Mark the comment the cursor is in as resolved", enabled: (s) => { const id = this.comments.activeAt(s); return !!id && !!this.comments.threads[id]?.thread.length; } }),
           R("Delete", "deleteComment", "commentDelete", { title: "Delete the comment the cursor is in", enabled: (s) => !!this.comments.activeAt(s) }),
+          R("To-dos", "todo", "todoList", { title: "The To-do List: comments ticked as To-do and not done yet, with Done to tick", active: () => !!this.todoPane && this.todoPane.visible }),
           R("Show Comments", "comment", "toggleComments", { active: () => this.prefs.view.comments })] },
         { name: "Proofing", items: [R("Thesaurus", "thesaurus", "thesaurus", { keys: "⇧F7", title: "Synonyms for the word at the cursor, how often each is used in papers, and scientific vocabularies' names for a term",
           active: () => !!this.thesaurus && this.thesaurus.visible }),
@@ -7840,6 +8394,8 @@ export class App {
           [{ type: "select", title: "The colour of Find's matches in the text (the one it's on is stronger)", width: "150px", options: () => Object.entries(MARK_COLOURS).map(([k, c]) => [k, `${c.name} search`]),
             value: () => markKey(this.prefs.findColour, FIND_DEFAULT), change: (v) => this.setMarkColour("find", v) }]] },
       ] },
+      // AI Agents: only while Settings ▸ AI agents is on (agentspane.js)
+      ...[agentsRibbonTab(agentsOn(this.prefs), R, this.agentsPane)].filter(Boolean),
       // The objects' tabs: shown while one is selected (ribbonctx.js), at the end in colour
       { id: "picture", name: "Picture", object: true, title: "The selected figure's tools", groups: [
         { name: "Crop", items: [
@@ -7917,6 +8473,12 @@ export class App {
         { title: "New…", action: "new", keys: "⌘N" }, { title: "Open…", action: "open", keys: "⌘O" }, { title: "Open Recent", recent: true }, "-",
         { title: "Save", action: "save", keys: "⌘S" }, { title: "Save As…", action: "saveAs", keys: "⇧⌘S" },
         { title: "Save Checkpoint…", action: "saveCheckpoint", keys: "⌥⌘S" }, { title: "Rename…", action: "rename" }, { title: "History…", action: "history", keys: "⇧⌘H" },
+        // (History's own: greyed while it's off, the line after them saying why and opening Settings ▸ History;
+        // Export with History… works either way)
+        { title: "Combine with a Copy…", action: "combineCopy", enabled: this.historyOn() }, { title: "Export with History…", action: "exportWithHistory" },
+        // (only once prose is signed in to GitHub for backups: Settings ▸ History)
+        ...(this.backupSignedIn ? [{ title: "Restore from Backup…", action: "restoreBackup", enabled: this.historyOn() }] : []),
+        ...(this.historyOn() ? [] : [{ title: "History Is Off: Settings ▸ History…", action: "historySettings" }]),
         // (the versions kept before History: only while it's off)
         ...(this.historyOn() ? [] : [{ title: "Name This Version…", action: "nameThisVersion" }, { title: "Browse Versions…", action: "browseVersions" }]), "-",
         { title: "Cover Letter…", action: "coverLetter" }, { title: "Your Details…", action: "yourDetails" },
@@ -7930,6 +8492,7 @@ export class App {
       { title: "Edit", items: [
         { title: "Undo", action: "undo", keys: "⌘Z" }, { title: "Redo", action: "redo", keys: "⇧⌘Z" }, "-",
         { title: "Cut", action: "cut", keys: "⌘X" }, { title: "Copy", action: "copy", keys: "⌘C" }, { title: "Paste", action: "paste", keys: "⌘V" },
+        { title: "Copy as LaTeX", action: "copyLatex" },
         { title: "Select All", action: "selectAll", keys: "⌘A" }, "-",
         { title: "Find…", action: "find", keys: "⌘F" }, { title: "Find & Replace…", action: "replace", keys: "⌃H" }, { title: "Find Next", action: "findNext", keys: "⌘G" },
         { title: "Find Previous", action: "findPrevious", keys: "⇧⌘G" }] },
@@ -7938,6 +8501,9 @@ export class App {
         { title: "Print Layout", action: "viewPrint", check: this.layoutNow() === "print" }, "-",
         { title: "Typeset Pages", action: "togglePages", check: this.typesetPagesShown() }, { title: "Navigation Pane", action: "toggleNav", check: !!v.navigation },
         { title: "Comments", action: "toggleComments", check: !!v.comments }, { title: "References Pane", action: "refsPane", check: !!this.refPane && this.refPane.visible },
+        // (View ▸ AI Agents: the chat pane, New Conversation, Stop, Settings; only while Settings ▸ AI agents is on)
+        ...agentsMenuItems(agentsOn(this.prefs), { visible: !!this.agentsPane && this.agentsPane.visible, ...(this.agentsPane ? this.agentsPane.snapshot() : {}) }),
+        versions.viewMenu(this),   // (Version: all, or one: versions.js)
         { title: "Citations While Writing", items: [{ title: "As the Journal Prints Them", action: "citeViewJournal", check: this.prefs.citeView !== "author-year" },
           { title: "Author–Year", action: "citeViewAuthorYear", check: this.prefs.citeView === "author-year" }] },
         { title: "Theme", items: this.themeMenu() },
@@ -7954,6 +8520,7 @@ export class App {
       { title: "Insert", items: [
         { title: "Picture…", action: "insertPicture" }, { title: "Replace Figure File…", action: "replaceFigureFile" }, { title: "Table", action: "insertTable" },
         { title: "Table from File…", action: "insertLinkedTable" }, { title: "Value from File…", action: "insertLinkedValue" },
+        { title: "Defined Term…", action: "insertTerm" }, { title: "Defined Terms", action: "definedTerms" },
         { title: "Chapter from Paper…", action: "insertPaperChapter" }, "-",
         { title: "Equation", action: "insertEquation" }, { title: "Numbered Equation", action: "insertEquationBlock" }, "-",
         { title: "Citation…", action: "insertCitation" }, { title: "Citation by DOI or PMID…", action: "addByDoi" }, { title: "Check References…", action: "checkReferences" }, { title: "Link Paperpile Citations…", action: "linkPaperpile" }, { title: "Sync Zotero and Paperpile…", action: "syncLibraries" }, { title: "Archive Folder for This Document…", action: "archiveFolder" }, { title: "Shared Library for This Paper…", action: "sharedLibrary" }, { title: "Published Versions…", action: "publishedVersions" }, { title: "Cross-reference…", action: "insertXref" }, { title: "Footnote", action: "insertFootnote", keys: "⌥⌘F" },
@@ -7961,7 +8528,8 @@ export class App {
         { title: "Abstract", action: "insertAbstract" }, { title: "Symbol…", action: "insertSymbol" }, { title: "Code Box", action: "insertCodeBox" }, "-",
         { title: "Table of Contents", action: "insertToc", check: cmd.hasToc(this.view.state, "contents") }, { title: "List of Figures", action: "insertListFigures", check: cmd.hasToc(this.view.state, "figures") },
         { title: "List of Tables", action: "insertListTables", check: cmd.hasToc(this.view.state, "tables") },
-        { title: "List of Abbreviations", action: "insertListAbbreviations", check: cmd.hasToc(this.view.state, "abbreviations") }, { title: "Abbreviations", action: "abbreviations", check: !!this.abbrevPane && this.abbrevPane.visible }, { title: "Edit Abbreviations…", action: "abbreviationsList" }, "-",
+        { title: "List of Abbreviations", action: "insertListAbbreviations", check: cmd.hasToc(this.view.state, "abbreviations") }, { title: "Abbreviations", action: "abbreviations", check: !!this.abbrevPane && this.abbrevPane.visible }, { title: "Edit Abbreviations…", action: "abbreviationsList" },
+        { title: "Index Entry…", action: "insertIndexEntry" }, { title: "Index", action: "insertIndex", check: cmd.hasToc(this.view.state, "index") }, "-",
         { title: "Page Break", action: "insertPageBreak" }, { title: "Landscape Pages", action: "insertLandscape" }, "-",
         { title: "Supplementary Information", action: "insertSupplement", check: !!supplementOf(this.view.state.doc) }, { title: "Data File…", action: "insertDataFile" }] },
       { title: "Format", items: [
@@ -7973,7 +8541,8 @@ export class App {
         { title: "Font Color", items: [{ title: "Automatic", action: "autoColor" }, "-", ...FONT_COLORS.map(([hex, label]) => ({ title: label, action: `color_${hex}` }))] },
         { title: "Clear Formatting", action: "clearFormatting" }, { title: "Font for Whole Document…", action: "wholeFont" }, "-",
         // (text kept but not printed or counted: leaveout.js)
-        { title: "Leave Out", action: "leaveOut", keys: "⌘/" }, { title: "Put Back In", action: "putBackIn" }, "-",
+        { title: "Leave Out", action: "leaveOut", keys: "⌘/" }, { title: "Put Back In", action: "putBackIn" },
+        versions.formatMenu(this), "-",   // (in which versions: versions.js)
         { title: "Normal", action: "styleNormal", keys: "⇧⌘N" }, { title: "Title", action: "styleTitle" },
         { title: "Heading 1", action: "styleH1", keys: "⌥⌘1" }, { title: "Heading 2", action: "styleH2", keys: "⌥⌘2" }, { title: "Heading 3", action: "styleH3", keys: "⌥⌘3" },
         { title: "Quote", action: "styleQuote" }, "-",
@@ -7984,7 +8553,7 @@ export class App {
         { title: "Change Case", items: CASES.map(([k, label]) => ({ title: label, action: `case_${k}` })) },
         { title: "Copy Formatting", action: "copyFormat", keys: "⇧⌘C" }, { title: "Paste Formatting", action: "pasteFormat", keys: "⇧⌘V" }, "-",
         { title: "Crop Picture", action: "cropPicture" }, "-",
-        { title: "Journal…", action: "journal" }, { title: "Find a Journal…", action: "findJournal" }, { title: "Document Information…", action: "docInfo" }, { title: "Statements…", action: "statements" },
+        { title: "Journal…", action: "journal" }, { title: "Find a Journal…", action: "findJournal" }, { title: "Document Information…", action: "docInfo" }, { title: "Statements…", action: "statements" }, { title: "CRediT Roles", action: "insertCredit" },
         { title: "Submission Version", action: "toggleSubmission", check: !!this.settings.submission },
         { title: "Numbered Headings", action: "toggleNumbering", check: this.numberedHeadings() },
         { title: "Figure References Follow the Template", action: "toggleFigrefs", check: this.prefs.figrefs !== false },
@@ -7997,7 +8566,8 @@ export class App {
         { title: "Accept Change", action: "accept" }, { title: "Reject Change", action: "reject" },
         { title: "Next Change", action: "nextChange" }, { title: "Previous Change", action: "prevChange" },
         { title: "Accept All Changes", action: "acceptAll" }, { title: "Reject All Changes", action: "rejectAll" }, "-",
-        { title: "New Comment", action: "newComment", keys: "⌥⌘A" }, { title: "Attach Comment to Selection", action: "commentAttach" }, { title: "Bring In an Annotated PDF…", action: "annotatedPdf" }, "-",
+        { title: "New Comment", action: "newComment", keys: "⌥⌘A" }, { title: "Attach Comment to Selection", action: "commentAttach" }, { title: "Bring In an Annotated PDF…", action: "annotatedPdf" },
+        { title: "New To-do", action: "newTodo" }, { title: "To-do List", action: "todoList", check: !!this.todoPane && this.todoPane.visible }, "-",
         { title: "All Markup", action: "markupAll", check: (this.prefs.view.markup || "all") === "all" },
         { title: "Simple Markup", action: "markupSimple", check: this.prefs.view.markup === "simple" },
         { title: "No Markup", action: "markupNone", check: this.prefs.view.markup === "none" },
@@ -8017,7 +8587,7 @@ export class App {
         { title: "Submission Package…", action: "submissionPackage" }, { title: "Submission Form…", action: "submissionForm" }, "-",
         { title: "Compare Journals…", action: "compareJournals" }, { title: "Main Text or Supplement…", action: "moveItems" }, { title: "Figure Sizes…", action: "figureFit" }] },
       { title: "Window", window: true, items: [] },
-      { title: "Help", help: true, items: [{ title: "Sample Document", action: "sampleDocument" }, { title: "Citation Sources…", action: "citationSources" }, "-", { title: "Cite prose…", action: "citeProse" }, { title: "Report a Problem…", action: "reportProblem" },
+      { title: "Help", help: true, items: [SEARCH_MENU_ITEM, "-", { title: "Sample Document", action: "sampleDocument" }, { title: "Citation Sources…", action: "citationSources" }, "-", { title: "Cite prose…", action: "citeProse" }, { title: "Report a Problem…", action: "reportProblem" },
         // (on a Mac it's in the prose menu, after About: prose/app/macmenu.py)
         ...(IS_MAC ? [] : ["-", { title: "Check for Updates…", action: "checkForUpdates" }])] },
     ];
@@ -8131,8 +8701,11 @@ export class App {
       ...Object.fromEntries(Object.keys(MARK_COLOURS).map((k) => [`commentColour_${k}`, markKey(this.prefs.commentColour, COMMENT_DEFAULT) === k])),
       ...Object.fromEntries(Object.keys(MARK_COLOURS).map((k) => [`findColour_${k}`, markKey(this.prefs.findColour, FIND_DEFAULT) === k])),
       citeViewJournal: this.prefs.citeView !== "author-year", citeViewAuthorYear: this.prefs.citeView === "author-year",
+      ...versions.menuChecks(this),   // (View ▸ Version: versions.js)
       toggleGrammarLive: !!this.grammar && this.grammar.prefs().live, grammarPane: !!this.grammarPane && this.grammarPane.visible, toggleSpelling: this.prefs.spelling !== false, toggleCompletion: this.prefs.completion !== false,
       insertToc: cmd.hasToc(this.view.state, "contents"), insertListFigures: cmd.hasToc(this.view.state, "figures"), insertListTables: cmd.hasToc(this.view.state, "tables"),
+      insertIndex: cmd.hasToc(this.view.state, "index"), todoList: !!this.todoPane && this.todoPane.visible,
+      ...(agentsOn(this.prefs) ? { [AGENTS_ACTION]: !!this.agentsPane && this.agentsPane.visible } : {}),
     };
     const key = JSON.stringify(checks);
     if (key !== this.lastChecks) { this.lastChecks = key; call("set_menu_checks", checks).catch(() => {}); }

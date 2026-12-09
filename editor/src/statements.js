@@ -15,26 +15,13 @@
 
 import { schema } from "./schema.js";
 import { sectionsOf, useOf } from "./structure.js";
+import { CREDIT, initials, rolesOf, creditParagraphs, wordingOf } from "./credit.js";
 
 const N = schema.nodes;
 
-// The 14 CRediT roles (credit.niso.org), with how each reads in a sentence
-export const CREDIT = [
-  ["conceptualization", "Conceptualization", "conceived the study"],
-  ["data_curation", "Data curation", "curated the data"],
-  ["formal_analysis", "Formal analysis", "analysed the data"],
-  ["funding_acquisition", "Funding acquisition", "acquired the funding"],
-  ["investigation", "Investigation", "carried out the investigation"],
-  ["methodology", "Methodology", "developed the methods"],
-  ["project_administration", "Project administration", "administered the project"],
-  ["resources", "Resources", "provided resources"],
-  ["software", "Software", "wrote the software"],
-  ["supervision", "Supervision", "supervised the work"],
-  ["validation", "Validation", "validated the results"],
-  ["visualization", "Visualization", "prepared the figures"],
-  ["writing_original", "Writing – original draft", "wrote the first draft"],
-  ["writing_review", "Writing – review & editing", "reviewed and edited the manuscript"],
-];
+// The 14 CRediT roles (credit.niso.org), with how each reads in a sentence: credit.js, where the
+// CRediT block is made
+export { CREDIT };
 
 // The statements, in the order they're listed: [key, the section kind (structure.js), what it's called]
 export const STATEMENTS = [
@@ -48,12 +35,8 @@ export const STATEMENTS = [
   ["acknowledgements", "acknowledgements", "Acknowledgements"],
 ];
 
-// "Ana María" "López-Ruiz" -> "A.M.L.-R."
-export function initials(author) {
-  const part = (s) => String(s || "").trim().split(/\s+/).filter(Boolean)
-    .map((w) => w.split("-").filter(Boolean).map((p) => `${p[0].toUpperCase()}.`).join("-")).join("");
-  return part(author.given) + part(author.family);
-}
+// "Ana María" "López-Ruiz" -> "A.M.L.-R." (credit.js)
+export { initials };
 
 export const fullName = (a) => [a.given, a.family].map((s) => String(s || "").trim()).filter(Boolean).join(" ");
 
@@ -69,11 +52,12 @@ const paragraphs = (s) => clean(s).split(/\n\s*\n|\n/).map((p) => p.trim()).filt
 const stop = (s) => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
 // Who has each role: [[role id, role name, phrase, [authors]]], roles nobody has left out
+// (each author's roles by the author's id where the document has them, else by place: credit.js)
 function byRole(meta) {
   const authors = Array.isArray(meta.authors) ? meta.authors : [];
-  const roles = ((meta.statements || {}).contributions || {}).roles || {};
+  const roles = rolesOf(meta);
   return CREDIT.map(([id, name, phrase]) => [id, name, phrase,
-    authors.filter((_, i) => (roles[String(i)] || []).includes(id))]).filter((r) => r[3].length);
+    authors.filter((_, i) => (roles[i] || []).includes(id))]).filter((r) => r[3].length);
 }
 
 // The contributions as a journal wants them: paragraphs of plain text
@@ -127,11 +111,16 @@ export function competingText(meta) {
 // A statement's paragraphs, as the journal would print them ([] when there's nothing to say)
 export function statementText(meta, key, forms = {}) {
   const s = meta.statements || {};
-  if (key === "contributions") return contributionText(meta, forms.contributions || "sentence");
+  // (CRediT roles ticked: the statement the CRediT block prints, in the journal's wording or the
+  // block's own: credit.js; else as typed, or in the older sentence form)
+  if (key === "contributions") return creditMode(meta) ? creditParagraphs(meta, wordingOf(meta, forms)) : contributionText(meta, forms.contributions || "sentence");
   if (key === "funding") return fundingText(meta);
   if (key === "competing") return competingText(meta);
   return paragraphs(s[key]);
 }
+
+// Whether the contributions are CRediT roles with something ticked
+export const creditMode = (meta) => ((meta.statements || {}).contributions || {}).mode === "credit" && rolesOf(meta).some((r) => r.length);
 
 export const hasStatements = (meta) => STATEMENTS.some(([key]) => statementText(meta, key).length);
 
@@ -165,7 +154,10 @@ export function planStatements(doc, meta, spec, forms = {}) {
     const use = useOf(spec, kind);
     const sec = secs.find((s) => s.kind === kind);
     let how;
+    // (the CRediT block in the section already: it prints the statement itself)
+    const block = key === "contributions" && sec && hasCreditBlock(doc, sec);
     if (use === "unused") how = "left out";
+    else if (block) how = "same";
     else if (sec) {
       const now = [];
       doc.nodesBetween(sec.pos + sec.node.nodeSize, sec.end, (n) => { if (n.isTextblock) now.push(n.textContent.trim()); return !n.isTextblock; });
@@ -176,6 +168,13 @@ export function planStatements(doc, meta, spec, forms = {}) {
   return out;
 }
 
+// Whether a section has the CRediT block in it
+function hasCreditBlock(doc, sec) {
+  let found = false;
+  doc.nodesBetween(sec.pos, sec.end, (n) => { if (n.type === N.credit_block) found = true; return !found && !n.isTextblock; });
+  return found;
+}
+
 // Write the statements into the document under the journal's headings: a transaction (one undo
 // step), or null when there's nothing to change. A section there already has its text replaced;
 // one that's missing is added where the journal has it (else before the references).
@@ -183,16 +182,17 @@ export function writeStatements(state, meta, spec, forms = {}) {
   const plan = planStatements(state.doc, meta, spec, forms).filter((p) => p.how === "replace" || p.how === "add" || p.how === "append");
   if (!plan.length) return null;
   const tr = state.tr;
-  const paras = (text) => text.map((t) => N.paragraph.create(null, schema.text(t)));
+  // (CRediT roles: the CRediT block, which prints them and what's typed to add after them: credit.js)
+  const paras = (text, key) => (key === "contributions" && creditMode(meta) ? [N.credit_block.create()] : text.map((t) => N.paragraph.create(null, schema.text(t))));
   for (const p of plan) {
     const secs = sectionsOf(tr.doc);
     const sec = secs.find((s) => s.kind === p.kind);
     if (p.how === "append") {   // (the methods' last paragraph)
-      if (sec) tr.insert(sec.end, paras(p.text));
+      if (sec) tr.insert(sec.end, paras(p.text, p.key));
       continue;
     }
     if (sec) {
-      tr.replaceWith(sec.pos + sec.node.nodeSize, sec.end, paras(p.text));
+      tr.replaceWith(sec.pos + sec.node.nodeSize, sec.end, paras(p.text, p.key));
       continue;
     }
     const use = useOf(spec, p.kind);
@@ -211,7 +211,7 @@ export function writeStatements(state, meta, spec, forms = {}) {
       at = refs ? refs.pos : (secs.length ? Math.min(secs[secs.length - 1].end, end) : end);
     }
     const level = secs.length ? secs[0].level : 1;
-    tr.insert(at, [N.heading.create({ level }, schema.text(p.name)), ...paras(p.text)]);
+    tr.insert(at, [N.heading.create({ level }, schema.text(p.name)), ...paras(p.text, p.key)]);
   }
   return tr.docChanged ? tr : null;
 }

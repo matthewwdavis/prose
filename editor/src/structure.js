@@ -201,8 +201,10 @@ export function orderSections(state, spec) {
 }
 
 // The sections the journal requires added, each with its placeholder, after the section before it
-// in the journal's order (front parts after the abstract and the authors, before the first section)
-export function addSections(state, spec) {
+// in the journal's order (front parts after the abstract and the authors, before the first section).
+// opts.credit: the Author contributions get the CRediT block in place of the placeholder (a journal
+// that has it by default: credit.js creditByDefault)
+export function addSections(state, spec, opts = {}) {
   const plan = planSections(state.doc, spec);
   if (!plan.missing.length) return null;
   const tr = state.tr;
@@ -218,7 +220,8 @@ export function addSections(state, spec) {
     if (at === null) at = secs.length ? (rank < 0 ? secs[0].pos : secs[secs.length - 1].end) : tr.doc.content.size;
     const level = secs.length ? secs[0].level : 1;
     const nodes = [N.heading.create({ level }, schema.text(m.name))];
-    if (m.hint) nodes.push(N.paragraph.create(null, schema.text(m.hint)));
+    if (opts.credit && m.kind === "author_contributions") nodes.push(N.credit_block.create());
+    else if (m.hint) nodes.push(N.paragraph.create(null, schema.text(m.hint)));
     tr.insert(at, nodes);
   }
   return tr;

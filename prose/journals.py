@@ -826,7 +826,15 @@ def placeholders() -> list[str]:
             if p.startswith(("* ", "- ", "*")) or "^" in p or len(p.split()) < 2:
                 continue
             out.add(p)
+    # (lines the starters had before: still placeholders in a document made from the earlier starter)
+    out.update(EARLIER_STARTER_LINES)
     return sorted(out)
+
+
+# The bioRxiv starter's Author contributions lines before the CRediT block took their place (2026-12)
+EARLIER_STARTER_LINES = ("Conceptualization: (authors' initials, e.g. M.W.D.)", "Data Curation:", "Formal Analysis:",
+                         "Funding Acquisition:", "Project Administration:", "Writing - Original Draft:",
+                         "Writing - Review & Editing:")
 
 
 APA_CSL = os.path.join(HERE, "templates", "csl", "apa.csl")   # (author–year while writing: View ▸ Citations While Writing)
@@ -866,10 +874,38 @@ STATEMENTS: dict = _T["STATEMENTS"]
 STATEMENT_SOURCES: dict = _T["STATEMENT_SOURCES"]
 
 
+# Each journal's author-contribution policy, for the CRediT block (editor/src/credit.js): which
+# system it uses ("credit", "none" or "other") and the wording it asks for, with the guidelines'
+# words and where they were read (data/contributions.json). A journal not listed there (one of your
+# own, or from the library) is read from its file: statements.contributions "credit_list" is CRediT.
+def _contribution_policies() -> dict:
+    try:
+        with open(os.path.join(HERE, "data", "contributions.json"), encoding="utf-8") as fh:
+            got = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in got.items() if not k.startswith("_") and isinstance(v, dict)}
+
+
+CONTRIBUTIONS: dict = _contribution_policies()
+
+
+def credit_policy(key: str, forms: dict | None = None) -> dict:
+    """{"system", "by", "names"} for a journal's CRediT block (see CONTRIBUTIONS)."""
+    known = CONTRIBUTIONS.get(key)
+    if known:
+        return {"system": known.get("system") or "none", "by": known.get("by"), "names": known.get("names")}
+    credit = (forms or {}).get("contributions") == "credit_list"
+    return {"system": "credit" if credit else "none", "by": "role" if credit else None, "names": None}
+
+
 def statement_forms(key: str) -> dict:
-    """How a journal takes the statements: its file's "statements" (a journal of your own's too)."""
+    """How a journal takes the statements: its file's "statements" (a journal of your own's too),
+    with its CRediT policy ("credit")."""
     own = (HOUSE.get(key) or {}).get("statements")
-    return dict(own if own is not None else STATEMENTS.get(key, {}))
+    forms = dict(own if own is not None else STATEMENTS.get(key, {}))
+    forms["credit"] = credit_policy(key, forms)
+    return forms
 
 
 def public() -> dict:

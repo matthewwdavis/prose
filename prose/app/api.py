@@ -15,8 +15,14 @@ import time
 import uuid
 
 from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
+from .. import latexin, latexout
+from .. import backup as doc_backup
 from .. import history as doc_history
 from .. import themes
+# (AI agents' switch, Settings ▸ AI agents, on by default since 8 Dec 2026: _labapp/agentchat.py imports
+# no agent code; the chat itself, _labapp/agents/cli, is imported on the first call made while it's
+# on, the page's first look at the start; switched off, never)
+from .._labapp import agentchat
 from .. import pictures as picture_files
 from ..citations import Citations
 from .api_archive import ArchiveApi
@@ -25,13 +31,18 @@ from ..render import Renderer
 from ..workspace import Workspace
 
 PREFS_FILE = os.path.join(SETTINGS_DIR, "prefs.json")
+KEY_AGENTS = agentchat.KEY   # ("agents": Settings ▸ AI agents)
+AGENTS_SAVE_FIRST = "Save the document first: the agent works in the document’s folder, and this one isn’t saved yet."
 # The view: "beside" (Pages Beside, the default: a clean column to type in, the typeset pages large
 # beside it, pagesFraction of the window, or hidden: pagesHidden) or "print" (Print Layout).
 # layoutVersion 2: prefs written since Pages Beside came; older ones are moved to it once
 # (_view_moved). Draft is no more: a view saved as "draft" is Pages Beside with the pages hidden.
 DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent": [],
                  "view": {"layout": "beside", "layoutVersion": 2, "pagesFraction": 0.45, "pagesHidden": False, "pages": True,
-                          "navigation": True, "comments": True, "zoom": 1.0, "markup": "all"}}
+                          "navigation": True, "comments": True, "zoom": 1.0, "markup": "all"},
+                 # (AI agents: the switch, "agents", on by default, "agentsChosen" (the person set it), and the
+                 # pane's own settings; read only by it)
+                 **agentchat.PREFS}
 
 
 def _view_moved(view: dict, saved: dict) -> dict:
@@ -68,6 +79,7 @@ def _theme_moved(prefs: dict) -> dict:
 OPEN_PATTERN = ";".join(f"*{ext}" for ext in DOC_EXTS)
 OPEN_TYPES = (f"{DOC_KIND}s ({OPEN_PATTERN})",)
 SAVE_TYPES = (f"{DOC_KIND}s (*{DOC_EXT})",)
+RESTORED_PATHS = "historyRestoredPaths"   # (a document written by Restore from Backup and not saved since: where)
 UNIT_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72, "px": 25.4 / 96}
 
 
@@ -107,7 +119,7 @@ def double_click_time() -> float:
     return t if 0.05 <= t <= 10 else 0.5
 
 
-class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
+class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_archive.py; the AI agents tab: _labapp/agentchat.py)
     def __init__(self):
         # The app's windows, a document in each, by number (pywebview's Window objects), and what
         # each has open: {path, dirty, doc_id, title}. Each editor sends its window's number with
@@ -136,10 +148,23 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         self.citations = Citations(self.prefs_get, self.prefs_set)
         # History (File ▸ History…): each document's checkpoints, kept on this computer once it's switched
         # on in Settings (prose/history.py); off, prose keeps its versions as before (versions.py)
-        self.history_service = doc_history.make_service(self.prefs_get, self.prefs_set, author=self._history_author)
+        # and backed up to GitHub once you sign in there and turn it on (backup.py: labapp's)
+        self.backups = doc_backup.backups(self.prefs_get, self.prefs_set, doc_name=self._history_doc_name,
+                                          last_ok=self._history_backed_up)
+        self.history_service = doc_history.make_service(self.prefs_get, self.prefs_set, author=self._history_author,
+                                                        notify=self._history_notify, backup_target=self.backups.target,
+                                                        backup_ready=self.backups.ready)
         self._updater = None                   # updates.Updater, made when first needed
         self.restart_asked = False             # Restart Now: closing keeps the recovery copies
         self._recovered_at: dict[str, float] = {}   # (when each document's recovery copy was last kept)
+        # AI agents (the ribbon's AI Agents tab, on unless Settings ▸ AI agents is off): the one method
+        # the page calls is agentchat(action, payload), labapp's; off, it answers only that it's off.
+        # The page's first look starts the search for the programs in the background (never holding
+        # up the window). The self-test never looks for them on this computer: only a stand-in it names
+        smoke = bool(os.environ.get("PROSE_SMOKE"))
+        self._agentchat_gate = agentchat.Gate(self.prefs_get, self.prefs_set, app="prose", folder=SETTINGS_DIR,
+                                              **({"search": False, "shell": False} if smoke else {}))
+        self._agentchat_convs: dict[str, set] = {}   # (each window's conversations: closing it stops them)
 
     # 0. Windows: one per document
     @property
@@ -183,6 +208,7 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         self._windows.pop(win, None)
         state = self._win_state.pop(win, {})
         self._ready.discard(win)
+        self._stop_agents(win)
         if state.get("doc_id"):
             self.close_document(state["doc_id"])
 
@@ -283,6 +309,7 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
     def prefs_get(self) -> dict:
         if self._prefs is None:
             prefs = json.loads(json.dumps(DEFAULT_PREFS))
+            saved = {}
             try:
                 with open(PREFS_FILE, encoding="utf-8") as fh:
                     saved = json.load(fh)
@@ -290,15 +317,37 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
                 saved_view = saved.get("view") if isinstance(saved.get("view"), dict) else {}
                 prefs["view"].update(saved_view)
                 _view_moved(prefs["view"], saved_view)
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError, AttributeError):
+                saved = {}
+            # (AI agents: on unless the person turned it off. prose saved "agents": false with every
+            # other setting while off was the default, so that alone isn't a choice: _labapp/agentchat.py)
+            agentchat.settle(prefs, saved, SETTINGS_DIR)
             _theme_moved(prefs)
             self._prefs = prefs
+            if agentchat.settled(prefs, saved):
+                # (that old false read once: written back as settled, so the tab used from now on
+                # can't make it a choice at a later start)
+                self._write_prefs_file(prefs)
         return self._prefs
+
+    @staticmethod
+    def _write_prefs_file(prefs: dict) -> None:
+        os.makedirs(SETTINGS_DIR, exist_ok=True)
+        tmp = f"{PREFS_FILE}.{uuid.uuid4().hex[:8]}.tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(prefs, fh, indent=1)
+            os.replace(tmp, PREFS_FILE)
+        except OSError as exc:   # (read-only settings folder: kept in memory for this run)
+            print(f"Couldn't write the settings: {exc}", file=sys.stderr, flush=True)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
     def prefs_set(self, changes: dict) -> dict:
         # (one change at a time: each window's requests come on threads of their own; and a temporary
         # file of its own, so another prose running at once can't write over it half-way)
+        changes = agentchat.chosen(changes)   # (Settings ▸ AI agents' switch: the person's own, kept at every start)
         with self._prefs_lock:
             prefs = self.prefs_get()
             for k, v in changes.items():
@@ -306,15 +355,7 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
                     prefs["view"].update(v)
                 else:
                     prefs[k] = v
-            os.makedirs(SETTINGS_DIR, exist_ok=True)
-            tmp = f"{PREFS_FILE}.{uuid.uuid4().hex[:8]}.tmp"
-            try:
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    json.dump(prefs, fh, indent=1)
-                os.replace(tmp, PREFS_FILE)
-            finally:
-                if os.path.exists(tmp):
-                    os.remove(tmp)
+            self._write_prefs_file(prefs)
             if "holdMenu" in changes and sys.platform == "darwin":   # (the Mac's accent menu: macpresshold.py)
                 from . import macpresshold
                 macpresshold.apply(changes["holdMenu"] is not False)
@@ -324,6 +365,9 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
                 macwriting.apply(self)
             except Exception as exc:   # noqa: BLE001 (the next start has it)
                 print(f"Couldn't change the Mac's writing help: {exc}", file=sys.stderr, flush=True)
+        if KEY_AGENTS in changes and getattr(self, "_agentchat_gate", None) is not None:
+            # (Settings ▸ AI agents off: every agent stopped now; on: the programs looked for, in the background)
+            self._agentchat_gate.switched(bool(changes[KEY_AGENTS]))
         return prefs
 
     def mac_accent_menu(self) -> bool | None:
@@ -419,11 +463,13 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         return res if isinstance(res, str) else res[0]
 
     def choose_file(self, kind: str = "document") -> str | None:
-        """Ask which file to open: a prose document or a Word file (File ▸ Open: a Word file opens as a
-        new prose document), just a Word file, either to compare, or a PDF."""
+        """Ask which file to open: a prose document, a Word file or LaTeX (File ▸ Open: a Word file or a
+        LaTeX manuscript opens as a new prose document), just a Word file, either to compare, or a PDF."""
         if kind == "word":
             return self._dialog_open(("Word documents (*.docx)",))
-        if kind in ("compare", "document"):
+        if kind == "document":   # (and LaTeX: a .tex, an Overleaf zip, latexin.py)
+            return self._dialog_open((f"{DOC_KIND}s, Word documents and LaTeX ({OPEN_PATTERN};*.docx;*.tex;*.zip)",))
+        if kind == "compare":
             return self._dialog_open((f"{DOC_KIND}s and Word documents ({OPEN_PATTERN};*.docx)",))
         if kind == "pdf":
             return self._dialog_open(("PDFs (*.pdf)",))
@@ -555,9 +601,12 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
             self.close_document(ws.id)
             raise
         self._remember(os.path.abspath(path))
+        # (an Export with History: the history it carries taken in, or with History off, offered: history_import)
+        history = self._history_on_open(path)
         return {"docId": ws.id, "path": os.path.abspath(path), "name": os.path.splitext(os.path.basename(path))[0],
                 "pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "review": got["review"],
-                "references": got["references"], "settings": got["settings"], "stamp": datalinks.stamp(path)}
+                "references": got["references"], "settings": got["settings"], "stamp": datalinks.stamp(path),
+                **({"history": history} if history else {})}
 
     def import_word(self, path: str | None = None) -> dict | None:
         """A Word file as a new prose document: its text, comments, tracked changes and pictures."""
@@ -565,7 +614,10 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         if not path:
             return None
         ws = self._new_workspace()
-        return self._word_into(path, ws)
+        got = self._word_into(path, ws)
+        # (a CRediT statement prose wrote stays text: a new document has no ticks to make it from)
+        got["pandoc"]["blocks"] = pandoc_io.credit_as_text(got["pandoc"].get("blocks", []))
+        return got
 
     def _word_into(self, path: str, ws) -> dict:
         """A Word file converted into this workspace: the document as import_word gives it."""
@@ -643,6 +695,114 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
             return {"pandoc": None, "references": [], "paperpile": {"links": 0}}
         pd, refs, report = self._link_paperpile(pandoc, choices or {}, force=True)
         return {"pandoc": pd, "references": refs, "paperpile": report}
+
+    # LaTeX in and out (latexin.py, latexout.py; the editor's side: editor/src/latexio.js)
+    def import_latex(self, path: str | None = None) -> dict | None:
+        """A LaTeX manuscript (a .tex, its project folder, or an Overleaf "Download Source" zip) as a
+        new document, as import_word gives a Word file, with "latex": what came in and what couldn't.
+        The LaTeX files are only read."""
+        path = path or self._dialog_open(("LaTeX manuscripts and Overleaf zips (*.tex;*.zip)",))
+        if not path:
+            return None
+        ws = self._new_workspace()
+        try:
+            got = latexin.open_project(path, ws, self.citations.library)
+        except Exception:
+            self.close_document(ws.id)
+            raise
+        return {"docId": ws.id, "path": None, "name": got["name"], "pandoc": got["pandoc"], "review": {"comments": {}},
+                "references": got["references"], "latex": got["report"],
+                "settings": {"journal": self.prefs_get().get("last_journal") or journals.DEFAULT}}
+
+    def latex_sources(self, paths: list) -> list:
+        """Of files dropped on a window, the LaTeX manuscripts: a .tex, a folder with one, an Overleaf zip."""
+        return [p for p in paths if isinstance(p, str) and latexin.is_source(p)]
+
+    def paste_latex(self, text: str, doc_ids: list | None = None, known: list | None = None) -> dict:
+        """LaTeX source pasted as text: {"pandoc", "references" (from the libraries, for keys the
+        document doesn't have), "report"}."""
+        return latexin.from_text(text, doc_ids or [], known or [], self.citations.library)
+
+    def copy_latex(self, pandoc: dict) -> str:
+        """Edit ▸ Copy as LaTeX: the selection (pandoc JSON) as LaTeX source."""
+        return latexout.latex_of(pandoc)
+
+    def selftest_latex_project(self, check: str | None = None) -> dict:
+        """The self-test's LaTeX manuscript: a project folder (main.tex with an \\input, refs.bib, a
+        two-page figure) and the same as an Overleaf zip, with a fingerprint of the folder's files;
+        check: a folder, its fingerprint now (to see that opening it wrote nothing)."""
+        import hashlib
+
+        def print_of(folder: str) -> str:
+            h = hashlib.sha256()
+            for root, dirs, files in sorted(os.walk(folder)):
+                dirs.sort()
+                for f in sorted(files):
+                    full = os.path.join(root, f)
+                    h.update(os.path.relpath(full, folder).encode() + b"\0" + str(os.path.getmtime(full)).encode() + b"\0")
+                    with open(full, "rb") as fh:
+                        h.update(fh.read())
+            return h.hexdigest()
+        if check:
+            return {"hash": print_of(check)}
+        import zipfile
+
+        import typst
+        top = os.path.join(self.selftest_dir(), "latex")
+        folder = os.path.join(top, "Leaf paper")
+        shutil.rmtree(top, ignore_errors=True)
+        os.makedirs(os.path.join(folder, "figures"))
+        os.makedirs(os.path.join(folder, "sections"))
+        files = {
+            "main.tex": "\\documentclass{article}\n\\usepackage{graphicx,booktabs,natbib}\n\\graphicspath{{figures/}}\n"
+                        "\\title{Leaf shape in \\emph{Pistacia}}\n\\author{Jane Doe \\and John Roe}\n\\begin{document}\n\\maketitle\n"
+                        "\\begin{abstract}\nLeaves vary.\n\\end{abstract}\n\\section{Introduction}\\label{sec:intro}\n"
+                        "Leaves differ \\citep{smith2020, doe2019}; \\citet{smith2020} measured them (Figure~\\ref{fig:leaf}, "
+                        "Table~\\ref{tab:n}, equation~\\eqref{eq:area}).\n\\input{sections/methods}\n"
+                        "\\begin{figure}[tbp]\n\\centering\n\\includegraphics[page=2]{leaf}\n\\caption{Leaf outlines.}\\label{fig:leaf}\n\\end{figure}\n"
+                        "\\begin{table}\n\\caption{Trees measured.}\\label{tab:n}\n\\begin{tabular}{lr}\n\\toprule\nTree & Leaves\\\\\n"
+                        "\\midrule\nA & 12\\\\\n\\bottomrule\n\\end{tabular}\n\\end{table}\n"
+                        "\\begin{equation}\\label{eq:area}\nA = \\pi r^2\n\\end{equation}\n"
+                        "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n\\todo{measure more trees}\n"
+                        "\\bibliographystyle{plainnat}\n\\bibliography{refs}\n\\end{document}\n",
+            "sections/methods.tex": "\\section{Methods}\nWe counted\\footnote{By hand.} the leaves of \\textbf{twelve} trees.\n",
+            "refs.bib": "@article{smith2020, author={Smith, A.}, title={Leaf shapes}, journal={Nature}, year={2020}}\n"
+                        "@article{doe2019, author={Doe, J.}, title={Old leaves}, journal={Science}, year={2019}}\n",
+        }
+        for name, text in files.items():
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as fh:
+                fh.write(text)
+        src = os.path.join(top, "leaf.typ")
+        with open(src, "w") as fh:
+            fh.write("#set page(width: 90mm, height: 60mm, margin: 0mm)\n#rect(width: 100%, height: 100%, fill: green)\n"
+                     "#pagebreak()\n#rect(width: 100%, height: 50%, fill: olive)\n")
+        typst.compile(src, output=os.path.join(folder, "figures", "leaf.pdf"))
+        zpath = os.path.join(top, "Leaf paper.zip")
+        with zipfile.ZipFile(zpath, "w") as z:
+            for root, _, names in os.walk(folder):
+                for f in names:
+                    full = os.path.join(root, f)
+                    z.write(full, os.path.relpath(full, folder))
+        return {"folder": folder, "zip": zpath, "tex": os.path.join(folder, "main.tex"), "hash": print_of(folder)}
+
+    def selftest_latex_clipboard(self, text: str | None) -> bool:
+        """The Mac's clipboard with plain text on it (what was there kept), or put back (None), for
+        the self-test's paste of LaTeX as the web view gets it. False off the Mac."""
+        if sys.platform != "darwin":
+            return False
+        if text is None:
+            return self.selftest_clipboard("restore")
+        self.selftest_clipboard("save")
+        import AppKit
+
+        from .._labapp.mac import on_main
+
+        def go():
+            pb = AppKit.NSPasteboard.generalPasteboard()
+            pb.clearContents()
+            pb.setString_forType_(text, AppKit.NSPasteboardTypeString)
+            return True
+        return on_main(go)
 
     def save_document(self, doc_id: str, payload: dict, path: str | None = None, save_as: bool = False,
                       expected: str | None = None, force: bool = False, history_choice: str | None = None) -> dict | None:
@@ -863,7 +1023,11 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
             return {"error": f"There's already a file called “{name}{ext}” there."}
         if new != os.path.abspath(path):
             os.rename(path, new)
-        recent = [new if p == os.path.abspath(path) else p for p in self.prefs_get().get("recent", [])]
+            try:   # (its History follows it, with History on or off: HistoryService.moved)
+                self.history_service.moved(os.path.abspath(path), new)
+            except Exception as exc:   # noqa: BLE001 (the file is renamed all the same; the next save finds it)
+                self.history_service.note(f"a renamed file's history not moved ({type(exc).__name__})")
+        recent =[new if p == os.path.abspath(path) else p for p in self.prefs_get().get("recent", [])]
         self.prefs_set({"recent": recent})
         self._remember(new)
         win = self._caller_win()
@@ -950,7 +1114,9 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         ws = self.workspace(doc_id)
         hist = self.history_service
         if hist.enabled():
-            # (its file's path not given: a Finder copy not saved yet mustn't move the original's history)
+            # (a Finder copy not saved yet: the editor saves it first, so this is its own history)
+            if self.history_copy_unsaved(doc_uid, path):
+                raise doc_history.HistoryError("This document is a copy of another, made outside prose: save it first, so it has a history of its own.")
             settings = {**(payload.get("settings") or {}), "id": doc_uid}
             entry = hist.checkpoint(doc_uid, doc_history.files(payload, settings, ws.assets), note=label,
                                     words=payload.get("words"), name=name or None)
@@ -966,9 +1132,15 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         return versions.delete(doc_uid, list(vids or []))
 
     def version_pandoc(self, doc_id: str, doc_uid: str, vid: str) -> dict:
-        """A version's text (pandoc JSON) and comments, its figures copied into this document's."""
+        """A version's text (pandoc JSON) and comments, its figures copied into this document's; for
+        a copy kept when sending, "sentVersion": the Layout version that was sent (None: all), when
+        it was kept with it (Review ▸ Combine takes the text not in it out of the base)."""
         got = self._kept(doc_uid, vid, self.workspace(doc_id).assets)
-        return {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}}}
+        out = {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}}}
+        settings = got.get("settings") or {}
+        if "sentVersion" in settings:
+            out["sentVersion"] = settings["sentVersion"]
+        return out
 
     def _kept(self, doc_uid: str, vid: str, assets_dir: str) -> dict:
         """What was kept under an id, its figures put into assets_dir: a checkpoint in History or a
@@ -1090,8 +1262,35 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
     # History (prose/history.py): File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History. The
     # panel and its settings are labapp's (web/history.js), shared with mosaic; its calls come here
     def history(self, action: str, payload: dict | None = None):
-        """The History panel's and Settings' calls (_labapp/historyservice.py's handle)."""
+        """The History panel's and Settings' calls (_labapp/historyservice.py's handle). Backing up
+        is offered (Settings' switches, the panel's line and Back Up Now) only once prose is set up
+        and signed in to GitHub (the service's backup_ready: Backups.ready): else nothing about it shows."""
         return self.history_service.handle(action, payload or {})
+
+    def _history_doc_name(self, doc_uid: str) -> str | None:
+        """A document's name as its history has it (for its backup's name on GitHub)."""
+        try:
+            return (self.history_service.store.record(doc_uid) or {}).get("name")
+        except Exception:   # noqa: BLE001
+            return None
+
+    def _history_backed_up(self, doc_uid: str) -> float | None:
+        """When the document was last backed up (None: never)."""
+        try:
+            return self.history_service.backup_state(doc_uid).get("last_ok")
+        except Exception:   # noqa: BLE001
+            return None
+
+    def _history_notify(self, notice: dict) -> None:
+        """A notice from History (it passed the size set in Settings), from a background thread: a
+        window fetches it (history("notices")) and shows it in its status bar."""
+        w = self.window
+        if w is None:
+            return   # (no window yet: the next one asks after its first save)
+        try:
+            w.evaluate_js("window.PR && PR.app && PR.app.takeHistoryNotices && PR.app.takeHistoryNotices()")
+        except Exception:   # noqa: BLE001 (it's fetched with the next save's)
+            pass
 
     def _history_author(self) -> str | None:
         """Who checkpoints are made by: your name from File ▸ Your Details…, else Settings'."""
@@ -1102,26 +1301,62 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         settings = dict(payload.get("settings") or {})
         return settings.get("id"), doc_history.files(payload, settings, self.workspace(doc_id).assets)
 
+    def history_copy_unsaved(self, doc_uid: str | None, path: str | None) -> bool:
+        """Whether the document open at `path` is a Finder copy not saved yet whose first save gives it
+        a history of its own (Settings ▸ History's rule for copies isn't "share"): until it's saved,
+        History ▸ Restore, drafts, Save Checkpoint and a copy kept when sending it would change the
+        original's history. With History on the editor saves it first; with it off (nothing to give
+        the copy its own history) the panel is opened from the original instead."""
+        hist = self.history_service
+        if not doc_uid or not path or not hist.exists() or hist.rules()["duplicates"] == "share":
+            return False
+        try:
+            return doc_history.unsaved_copy(hist, doc_uid, os.path.abspath(path))
+        except Exception:   # noqa: BLE001 (an unreadable record: as for any document)
+            return False
+
     def history_checkpoint(self, doc_id: str, payload: dict, note: str | None, path: str | None = None, name: str = "") -> dict:
-        """File ▸ Save Checkpoint…: the document as it is now, with a note (kept until deleted). Its entry."""
+        """File ▸ Save Checkpoint…: the document as it is now, with a note (kept until deleted). Its entry.
+        A Finder copy not saved yet isn't kept in the original's history (and the original's record
+        isn't moved to the copy's file): the editor saves it first (history_copy_unsaved)."""
         uid, files = self._history_files(doc_id, payload)
         if not uid:
             raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        if self.history_copy_unsaved(uid, path):
+            raise doc_history.HistoryError("This document is a copy of another, made outside prose: save it first, so it has a history of its own.")
         return self.history_service.checkpoint(uid, files, (note or "").strip() or None, path=path,
                                                words=payload.get("words"), name=name or None)
 
     def history_keep_unsaved(self, doc_id: str, payload: dict, path: str | None = None, name: str = "") -> dict | None:
-        """Before the History panel changes what's open (Restore, another alternate version): the
-        unsaved work kept as a checkpoint first, so it's in History. Its entry, or None."""
+        """Before the History panel changes what's open (Restore, Undo Restore, another draft): the
+        document as it is in the editor (unsaved work too) kept first, with History off too for a
+        document that has a history, so the restore can be undone (HistoryService.keep_current; one
+        identical to the newest isn't kept twice). Not a Finder copy's never saved: that would go
+        into the original's history. Its entry, or None."""
         hist = self.history_service
         uid, files = self._history_files(doc_id, payload)
-        if not uid or not hist.enabled() or doc_history.unsaved_copy(hist, uid, path):
+        if not uid or self.history_copy_unsaved(uid, path):
             return None
-        return hist.editing(uid, files, words=payload.get("words"), name=name or None)
+        return hist.keep_current(uid, files, words=payload.get("words"), name=name or None)
+
+    def history_draft(self, doc_uid: str | None) -> dict | None:
+        """The draft of the document that's open, when it isn't its first ("Main"): {"name"}, for the
+        status bar. None otherwise, or with no history (no store is made for asking)."""
+        hist = self.history_service
+        if not doc_uid or not hist.exists():
+            return None
+        try:
+            rec = hist.store.record(doc_uid)
+        except Exception:   # noqa: BLE001 (an unreadable record: nothing shown)
+            return None
+        cur = (rec or {}).get("current")
+        if not rec or not cur or cur == doc_history.MAIN:
+            return None
+        return {"name": ((rec.get("versions") or {}).get(cur) or {}).get("name") or "Draft", "id": cur}
 
     def history_load(self, doc_id: str, doc_uid: str, cid: str) -> dict:
         """A checkpoint to put in the editor in place of the document (after Restore, or a switch of
-        alternate version): {"pandoc", "review", "references", "settings", "assets"}, its figures in
+        draft): {"pandoc", "review", "references", "settings", "assets"}, its figures in
         the working copy. The document keeps its own id (a checkpoint from before a Save As or a
         copy has the original's)."""
         got = doc_history.parts(self.history_service, doc_uid, cid, self.workspace(doc_id).assets)
@@ -1130,29 +1365,205 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
 
     def history_open_copy(self, doc_uid: str, cid: str, suggested: str, path: str | None = None) -> dict | None:
         """History ▸ Open as Copy…: a checkpoint saved as a document of its own (asking where), with
-        a new id and the original's history up to that checkpoint. {"path", "name", "id"}, or None
-        when cancelled."""
+        a new id and the original's history up to that checkpoint. {"path", "name", "id", "whole"
+        (a copy kept when sending, kept with the Layout version sent: nothing left out of it)}, or
+        None when cancelled."""
         path = path or self._dialog_save(doc_stem(suggested or "Copy") + DOC_EXT, SAVE_TYPES)
         if not path:
             return None
         path = os.path.abspath(with_doc_ext(path))
         name = os.path.splitext(os.path.basename(path))[0]
         hist = self.history_service
-        tmp = Workspace()
-        try:
-            got = doc_history.parts(hist, doc_uid, cid, tmp.assets)
-            new = doc_history.new_id()
-            settings = {**(got.get("settings") or {}), "id": new}
-            docfile.save(path, pandoc_io.json_to_md(got["pandoc"]), got.get("review") or {"comments": {}},
-                         got.get("references") or [], settings, tmp.assets, got["assets"], got["pandoc"])
-        finally:
-            tmp.close()
+        new = doc_history.new_id()
+        kept = self._write_checkpoint(doc_uid, cid, path, new)
         try:
             hist.store.fork(doc_uid, new, at=cid, path=path, name=name)
         except doc_history.HistoryError as exc:   # (the copy is saved all the same; its history starts with it)
             hist.note(f"a copy's history not carried ({type(exc).__name__})")
         self._remember(path)
-        return {"path": path, "name": name, "id": new}
+        # (whole: kept with the Layout version sent, so nothing left out is missing from it)
+        return {"path": path, "name": name, "id": new, "whole": "sentVersion" in kept}
+
+    def _write_checkpoint(self, doc_uid: str, cid: str, path: str, file_id: str) -> dict:
+        """A checkpoint written out as a document file, with that id in it; its settings."""
+        tmp = Workspace()
+        try:
+            got = doc_history.parts(self.history_service, doc_uid, cid, tmp.assets)
+            settings = {**(got.get("settings") or {}), "id": file_id}
+            docfile.save(path, pandoc_io.json_to_md(got["pandoc"]), got.get("review") or {"comments": {}},
+                         got.get("references") or [], settings, tmp.assets, got["assets"], got["pandoc"])
+        finally:
+            tmp.close()
+        return settings
+
+    # Combine (phase 5): another draft of the document (File ▸ History… ▸ Combine…), or a copy of it
+    # made with Save As, Open as Copy or in the Finder (File ▸ Combine with a Copy…), into the draft
+    # that's open, three ways from the checkpoint both came from (editor/src/combine.js)
+    def history_combine(self, doc_id: str, doc_uid: str, theirs: str | None = None, other: str | None = None,
+                        version: str | None = None) -> dict:
+        """What the editor combines: {"base", "theirs"}, each a checkpoint's {"pandoc", "review",
+        "references", "settings", "entry"} (base None when the two share no checkpoint), their figures
+        put into the open document's working copy; "mine": the open draft's newest checkpoint's entry;
+        "name": the other draft's or the copy's name, its changes are tracked under. theirs: a
+        checkpoint (of `other`, the copy's document id, when given); version: the other draft (its
+        newest when theirs isn't given). History must be on."""
+        hist = self.history_service
+        if not hist.enabled():
+            raise doc_history.HistoryError("History is off, so a combine can't be kept. Turn it on in Settings ▸ History.")
+        sides = hist.combine_base(doc_uid, theirs=theirs, other=other, version=version)
+        ws = self.workspace(doc_id)
+        out = {"mine": sides["mine"]}
+        for k in ("base", "theirs"):
+            e = sides[k]
+            if e is None:
+                out[k] = None
+                continue
+            got = doc_history.parts(hist, e["doc"], e["id"], ws.assets)
+            out[k] = {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}},
+                      "references": got.get("references") or [], "settings": got.get("settings") or {}, "entry": e}
+        rec = hist.store.record(doc_uid) or {}
+        if other and other != doc_uid:
+            out["name"] = (hist.store.record(other) or {}).get("name") or "Copy"
+        else:
+            v = version or (sides["theirs"] or {}).get("version")
+            out["name"] = ((rec.get("versions") or {}).get(v) or {}).get("name") or "Draft"
+        return out
+
+    def history_combined(self, doc_id: str, payload: dict, theirs: str, other: str | None = None,
+                         path: str | None = None, name: str = "") -> dict:
+        """The combined document (as the editor has it now) kept as a "combine" checkpoint on the open
+        draft, joined to both sides, so Undo Combine brings back the document as it was before (kept
+        first: history_keep_unsaved). Its entry; the editor saves after it."""
+        uid, files = self._history_files(doc_id, payload)
+        if not uid:
+            raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        return self.history_service.combined(uid, files, theirs, other=other or None, words=payload.get("words"),
+                                             name=name or None, path=path)
+
+    def history_combine_copy(self, doc_uid: str | None, path: str | None = None) -> dict | None:
+        """File ▸ Combine with a Copy…: the copy chosen (a document file asked for): {"other" (its id),
+        "theirs" (its newest checkpoint), "name", "path"}; None when cancelled. HistoryError, in words to
+        show, when it isn't a copy of this document History knows."""
+        hist = self.history_service
+        if not hist.enabled():
+            raise doc_history.HistoryError("History is off, so a combine can't be kept. Turn it on in Settings ▸ History.")
+        if not doc_uid:
+            raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        path = path or self._dialog_open(OPEN_TYPES, "Combine with a Copy")
+        if not path:
+            return None
+        path = os.path.abspath(path)
+        shown = os.path.basename(path)
+        other = docfile.read_id(path)
+        if other == doc_uid:
+            raise doc_history.HistoryError(f"“{shown}” is this document, or a copy of it made outside prose and never saved "
+                                           "(it has the same history until it's saved). Open it and save it first, then combine.")
+        rec = hist.store.record(other) if other and hist.exists() else None
+        if not rec:
+            raise doc_history.HistoryError(f"prose keeps no history of “{shown}”, so it can't tell what changed in it. "
+                                           "Review ▸ Combine… compares it with a checkpoint you choose instead.")
+        sides = hist.combine_base(doc_uid, other=other)
+        if sides["base"] is None:
+            raise doc_history.HistoryError(f"“{shown}” and this document share no checkpoint: it wasn't copied from this one. "
+                                           "Review ▸ Combine… compares it with a checkpoint you choose instead.")
+        return {"other": other, "theirs": sides["theirs"]["id"], "name": rec.get("name") or os.path.splitext(shown)[0], "path": path}
+
+    # Export with History (phase 6): the document's file with its whole history inside; opening one
+    # takes the history in (open_document)
+    def history_export(self, doc_uid: str, path: str, suggested: str = "", dest: str | None = None) -> dict | None:
+        """File ▸ Export with History…: (the editor saved the document first) a copy of its file at a
+        place asked for, its whole history inside (all drafts and names). {"path", "name", "bytes"},
+        None when cancelled; HistoryError ("This document has no history yet.")."""
+        hist = self.history_service
+        if not doc_uid or not path or not os.path.isfile(path):
+            raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        if not hist.exists() or hist.store.record(doc_uid) is None:
+            raise doc_history.HistoryError("This document has no history yet.")
+        dest = dest or self._dialog_save(doc_stem(f"{suggested or 'Document'} with history") + DOC_EXT, SAVE_TYPES)
+        if not dest:
+            return None
+        dest = os.path.abspath(with_doc_ext(dest))
+        if os.path.exists(dest) and os.path.samefile(dest, path):
+            raise doc_history.HistoryError("Choose another name: that's the document itself.")
+        got = hist.export_history(doc_uid, os.path.abspath(path), dest)
+        return {"path": dest, "name": os.path.splitext(os.path.basename(dest))[0], "bytes": got.get("bytes")}
+
+    def history_import(self, path: str) -> dict | None:
+        """The history a document file carries (an Export with History), taken in: None when it carries
+        none; {"status": "off"} with History off (nothing written); else the store's answer ({"doc",
+        "status", "added", "moved", "reload"}), with "drafts": the names of drafts that came in, and
+        "latest": the newest checkpoint of the open draft, to put in the editor when "reload"."""
+        hist = self.history_service
+        got = hist.import_history(os.path.abspath(path))
+        if not got or got.get("status") == "off":
+            return got
+        try:
+            names = (hist.store.record(got["doc"]) or {}).get("versions") or {}
+            added = [v for v in got.get("added") or [] if not (got.get("status") == "new" and v == doc_history.MAIN)]
+            got["drafts"] = [(names.get(v) or {}).get("name") or "Draft" for v in added]
+            if got.get("reload"):
+                got["latest"] = (hist.store.latest(got["doc"]) or {}).get("id")
+        except Exception:   # noqa: BLE001 (taken in: only the words about it are missing)
+            pass
+        return got
+
+    def _history_on_open(self, path: str) -> dict | None:
+        """open_document: the history the file carries taken in (history_import), or what went wrong."""
+        try:
+            return self.history_import(path)
+        except Exception as exc:   # noqa: BLE001 (the document opens all the same)
+            self.history_service.note(f"a file's history not taken in ({type(exc).__name__})")
+            return {"status": "error", "error": str(exc) or type(exc).__name__}
+
+    # GitHub backup (phase 6, backup.py): signing in (Settings ▸ History), and File ▸ Restore from Backup…
+    def history_backup(self, action: str, payload: dict | None = None):
+        """Settings ▸ History's sign-in line (labapp's historyAccount): "status", "check", "sign_in",
+        "sign_in_cancel", "sign_out", "list" (historybackup.Backups.handle)."""
+        try:
+            return self.backups.handle(action, payload or {})
+        except doc_history.HistoryError as exc:
+            raise RuntimeError(str(exc)) from None
+
+    def backup_list(self) -> list:
+        """Restore from Backup…: the backups prose made on the GitHub account signed in, newest first."""
+        try:
+            return self.backups.list()
+        except doc_history.HistoryError as exc:
+            raise RuntimeError(str(exc)) from None
+
+    def backup_restore(self, owner: str, name: str, repo_id=None, dest: str | None = None) -> dict | None:
+        """A document's backup brought in from GitHub (History must be on): its history joined with what's
+        here (HistoryService.restore_backup). The document's file: where it's kept already, else written
+        where you choose (asked; None when cancelled), keeping its id. {"path", "doc", "status", "drafts",
+        "reload", "latest", "existing"}."""
+        hist = self.history_service
+        if not hist.enabled():
+            raise doc_history.HistoryError("History is off. Turn it on in Settings ▸ History to bring a backup in.")
+        src = self.backups.source(owner, name)
+        got = hist.restore_backup(src["url"], src["token"], username=src["username"])
+        doc = got["doc"]
+        self.backups.restored(doc, owner, name, repo_id)
+        rec = hist.store.record(doc) or {}
+        latest = (hist.store.latest(doc) or {}).get("id")
+        names = rec.get("versions") or {}
+        out = {"doc": doc, "status": got.get("status"), "reload": bool(got.get("reload")), "latest": latest,
+               "drafts": [(names.get(v) or {}).get("name") or "Draft" for v in got.get("added") or [] if got.get("status") != "new"]}
+        old = rec.get("path") or (self.prefs_get().get(RESTORED_PATHS) or {}).get(doc)   # (written by an earlier restore, not saved since)
+        if old and os.path.isfile(old) and docfile.read_id(old) == doc:
+            return {**out, "path": old, "existing": True}
+        dest = dest or self._dialog_save(doc_stem(rec.get("name") or name) + DOC_EXT, SAVE_TYPES)
+        if not dest:
+            return {**out, "path": None, "existing": False}
+        dest = os.path.abspath(with_doc_ext(dest))
+        self._write_checkpoint(doc, latest, dest, doc)
+        try:
+            if old:
+                hist.moved(old, dest)
+        except Exception:   # noqa: BLE001 (its first save finds it)
+            pass
+        self.prefs_set({RESTORED_PATHS: {**(self.prefs_get().get(RESTORED_PATHS) or {}), doc: dest}})
+        self._remember(dest)
+        return {**out, "path": dest, "existing": False, "reload": False}
 
     def history_offer(self) -> dict:
         """The one-time offer to switch History on, for someone whose prose kept versions before it
@@ -2236,6 +2647,37 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         os.makedirs(path, exist_ok=True)
         return path
 
+    def selftest_agent(self, edits: bool = False, name: str = "myagent") -> dict:
+        """A stand-in agent program for the AI agents pane's self-check, in the scratch folder, as its
+        custom command: labapp's fake agent (tests/data/fake_agent.py, run as "myagent": it says the
+        message back in capitals), or (edits) one that changes the open document's file, named at the
+        top of the message, as an agent editing it would (its time only: the content stays). No real
+        agent is ever run. name: the stand-in's name ("codex": it speaks as Codex, for a path given to
+        Codex in Settings). {"command", "path", "imported"}: imported, whether any agent code is imported yet."""
+        folder = self.selftest_dir()
+        shebang = f"#!{sys.executable}\n"
+        if edits:
+            path = os.path.join(folder, "editagent")
+            body = ("import os, re, sys, time\ntext = sys.stdin.read()\n"
+                    "m = re.search(r'the open document is (.+?\\.(?:pwf|prose))\\.', text)\n"
+                    "if m and os.path.isfile(m.group(1)):\n    t = time.time() + 5\n    os.utime(m.group(1), (t, t))\n"
+                    "    print('CHANGED ' + os.path.basename(m.group(1)))\nelse:\n    print('NO DOCUMENT')\n")
+        else:
+            path = os.path.join(folder, name if name in ("myagent", "claude", "codex", "gemini") else "myagent")
+            src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests", "data", "fake_agent.py")
+            with open(src, encoding="utf-8") as fh:
+                body = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(shebang + body)
+        os.chmod(path, 0o755)
+        import shlex
+        return {"command": shlex.quote(path), "path": path, "imported": self.selftest_agents_imported()}
+
+    def selftest_agents_imported(self) -> bool:
+        """Whether any of the AI agents' code is imported (on, from the page's first look at the start;
+        switched off, none)."""
+        return any(m.endswith("_labapp.agents") or "_labapp.agents." in m for m in sys.modules)
+
     def selftest_guidelines_page(self, html: str) -> str:
         """An author-guidelines page (its HTML) saved in the scratch folder, as one saved from a browser."""
         path = os.path.join(self.selftest_dir(), "guidelines.html")
@@ -2351,9 +2793,10 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
 
     def selftest_keys(self, steps: list) -> bool:
         """The self-test's real keys (on a Mac), handed to WebKit as AppKit hands them: each step
-        ["cmd", true/false] presses or lets go of ⌘; ["key", name] presses and lets go of a key
-        ("left", "right", "up", "down", "backspace" or one character) with ⌘ if it's held, a ⌘ key
-        going first to the web view as a key equivalent (⌘C: the page's keydown, then the copy)."""
+        ["cmd", true/false] presses or lets go of ⌘ (["shift", …] of ⇧); ["key", name] presses and
+        lets go of a key ("left", "right", "up", "down", "backspace" or one character) with ⌘ (⇧) if
+        it's held, a ⌘ key going first to the web view as a key equivalent (⌘C: the page's keydown,
+        then the copy)."""
         if sys.platform != "darwin":
             raise RuntimeError("real keys are made on a Mac only")
         import AppKit
@@ -2366,10 +2809,11 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
         arrows = AppKit.NSEventModifierFlagFunction | AppKit.NSEventModifierFlagNumericPad
 
         def go():
-            wv, held = inst.webview, 0
+            wv, held, cmd = inst.webview, 0, AppKit.NSEventModifierFlagCommand
             for step in steps:
-                if step[0] == "cmd":
-                    held = AppKit.NSEventModifierFlagCommand if step[1] else 0
+                if step[0] in ("cmd", "shift"):
+                    bit = cmd if step[0] == "cmd" else AppKit.NSEventModifierFlagShift
+                    held = held | bit if step[1] else held & ~bit
                     self._selftest_flags(wv, inst, held)
                     continue
                 chars, code = named.get(step[1], (step[1], 0))
@@ -2378,11 +2822,11 @@ class Api(ArchiveApi):   # (archive's libraries: api_archive.py)
                     ev = AppKit.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(
                         kind, AppKit.NSMakePoint(0, 0), flags, AppKit.NSProcessInfo.processInfo().systemUptime(), inst.window.windowNumber(),
                         None, chars, chars, False, code)
-                    if kind == AppKit.NSEventTypeKeyDown and held:
+                    if kind == AppKit.NSEventTypeKeyDown and held & cmd:
                         wv.performKeyEquivalent_(ev)
                     elif kind == AppKit.NSEventTypeKeyDown:
                         wv.keyDown_(ev)
-                    elif not held:   # (AppKit sends no key-up for a key typed with ⌘ held)
+                    elif not held & cmd:   # (AppKit sends no key-up for a key typed with ⌘ held)
                         wv.keyUp_(ev)
             return True
         return on_main(go)
@@ -2615,6 +3059,32 @@ docfile.save(doc, out)
         session = "selftest-" + uuid.uuid4().hex[:8]
         shutil.copytree(src, recovery.folder(session), ignore=shutil.ignore_patterns("owner.lock"))
         return session
+
+    def selftest_github(self, on: bool = True) -> dict:
+        """The self-test's GitHub for History's backups: labapp's stand-in (fakegithub.py) in this
+        process, in the self-test's own folder, its sign-in kept in a file there; off: stopped, signed
+        out, and GitHub itself again. Only inside the self-test (PROSE_SMOKE)."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise RuntimeError("only for the self-test")
+        gh = getattr(self, "_selftest_gh", None)
+        if not on:
+            self.backups.account.signout()
+            if gh is not None:
+                gh.stop()
+                self._selftest_gh = None
+            for k in ("PROSE_GITHUB_API", "PROSE_GITHUB_WEB", "PROSE_BACKUP_CLIENT_ID", "PROSE_KEYSTORE"):
+                os.environ.pop(k, None)
+            return {"on": False}
+        if gh is None:
+            from .._labapp.fakegithub import FakeGitHubSync
+            folder = os.path.join(self.selftest_dir(), "github")
+            shutil.rmtree(folder, ignore_errors=True)
+            gh = FakeGitHubSync(folder, client_id="Iv1.selftest", signin_login="selftest").start()
+            gh.install("selftest")   # (the suite's GitHub App on the account, as GitHub has it)
+            self._selftest_gh = gh
+            os.environ.update(PROSE_GITHUB_API=gh.api, PROSE_GITHUB_WEB=gh.web, PROSE_BACKUP_CLIENT_ID="Iv1.selftest", PROSE_KEYSTORE="file")
+            self.backups.account.signout()   # (started signed out; asked again, it only says what's there)
+        return {"on": True, "repos": [f"{o}/{n}" for o, n in gh.repos()]}
 
     def selftest_next_save(self, answer: str) -> bool:
         """The next save box stood in for: it answers `answer` (a folder: the name it offered, in
@@ -3069,6 +3539,40 @@ docfile.save(doc, out)
             w.confirm_close = False
             w.destroy()
         return True
+
+    # AI agents (editor/src/agentspane.js; only while Settings ▸ AI agents is on): the chat is labapp's
+    # (_labapp/agentchat.py and agents/cli); prose keeps which window started which conversation, so
+    # closing a window stops its agent, and quitting stops them all (window.py's leaving())
+    def agentchat(self, action: str, payload: dict | None = None) -> dict:
+        # (prose's agent works in the open document's folder: a document never saved has none, and
+        # the chat's own default, the home folder, isn't used: the pane says to save it first)
+        context = (payload or {}).get("context") if isinstance(payload, dict) else None
+        if action == "send" and self._agentchat_gate.on() and not (isinstance(context, dict) and context.get("path")):
+            return {"error": AGENTS_SAVE_FIRST}
+        got = agentchat.AgentChatApi.agentchat(self, action, payload)
+        if action == "send" and isinstance(got, dict) and got.get("conversation"):
+            win = self._caller_win()
+            if win is not None:
+                self._agentchat_convs.setdefault(win, set()).add(got["conversation"])
+        return got
+
+    def _stop_agents(self, win: str | None = None) -> None:
+        """This window's agents stopped (it closed); None: every agent (prose quitting). Nothing is
+        imported or started when none ran."""
+        if win is None:
+            self._agentchat_convs.clear()
+            self._agentchat_gate.shutdown()
+            return
+        for conv in self._agentchat_convs.pop(win, ()):
+            if self._agentchat_gate.on():
+                self._agentchat_gate.handle("new", {"conversation": conv})
+            else:
+                self._agentchat_gate.shutdown()
+
+    def document_stamp(self, path: str) -> str | None:
+        """The open document's file as a stamp (its time and size, as open and save give it): the AI
+        agents pane compares it with the one the editor has, to say when an agent changed the file."""
+        return datalinks.stamp(path) if path else None
 
     # 9. Updates (updates.py): looked for in the background; the editor asks how it's going
     # (editor/src/updates.js)

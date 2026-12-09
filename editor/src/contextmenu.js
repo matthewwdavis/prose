@@ -8,7 +8,7 @@ import { canMove } from "./movefigure.js";
 import { call } from "./rpc.js";
 import { IS_MAC } from "./keys.js";
 import { schema } from "./schema.js";
-import { cropping } from "./nodeviews.js";
+import { cropping, labels } from "./nodeviews.js";
 import { linkRange } from "./commands.js";
 import { isBackMatter } from "./headings.js";
 import { supplementOf, inSupplement } from "./supplement.js";
@@ -21,6 +21,10 @@ import { copyText } from "./resubmit.js";
 import { replaceFigureFile, linkToMosaic, linkable } from "./mosaicfigs.js";
 import { prevWord } from "./grammarcore.js";
 import { leaveOutLabel } from "./leaveout.js";
+import { formMenuItems } from "./citeforms.js";
+import { termMenuItems } from "./termspane.js";
+import { contextItem as versionItem } from "./versions.js";
+import { entriesAt } from "./indexentries.js";
 
 export { wordAt };
 
@@ -188,6 +192,7 @@ export class ContextMenu {
     }
     items.push({ label: "Cut", keys: "⌘X", disabled: sel.empty, run: () => this.edit("cut") });
     items.push({ label: "Copy", keys: "⌘C", disabled: sel.empty, run: () => this.edit("copy") });
+    items.push({ label: "Copy as LaTeX", disabled: sel.empty, run: () => app.run("copyLatex") });   // (latexio.js)
     items.push({ label: "Paste", keys: "⌘V", run: () => this.edit("paste") });
     sep();
     if (figPos !== null) {
@@ -227,6 +232,11 @@ export class ContextMenu {
       items.push({ label: "Unlink Value", run: () => app.unlinkValueAt(vpos) });
       sep();
     }
+    // A defined term's use: edit the term, or make this one ordinary text (termspane.js)
+    if (node && node.type === N.term) {
+      items.push(...termMenuItems(app, node, at.inside));
+      sep();
+    }
     const tablePos = figPos === null ? objectAt(state, sel) : null;
     const tableNode = tablePos !== null ? state.doc.nodeAt(tablePos) : null;
     const linkedTable = tableNode && tableNode.type === N.table_figure && tableNode.attrs.source;
@@ -249,7 +259,13 @@ export class ContextMenu {
       else items.push({ label: `Move to ${name}`, run: () => app.moveObjectToSupplement(object) });
       sep();
     }
-    if (citation !== null) items.push({ label: "Edit Citation…", run: () => app.editCitation(citation) });
+    if (citation !== null) {
+      items.push({ label: "Edit Citation…", run: () => app.editCitation(citation) });
+      // (how it reads: author in the sentence, in brackets, year only, author only; text before and after: citeforms.js)
+      sep();
+      items.push(...formMenuItems(app, citation, labels.nums));
+      sep();
+    }
     // A heading, when headings are numbered: number it or leave it out (back matter never is)
     if (figPos === null && app.numberedHeadings()) {
       for (let d = sel.$from.depth; d > 0; d--) {
@@ -268,7 +284,16 @@ export class ContextMenu {
       items.push({ label: "Quote in Response", run: () => app.lineRefToResponse("quote") });
       sep();
     }
+    // (text selected in a paragraph: a defined term made of it, termspane.js)
+    if (!sel.empty && !sel.node && figPos === null && sel.$from.sameParent(sel.$to) && sel.$from.parent.inlineContent && !sel.$from.parent.type.spec.code) {
+      items.push({ label: "Make a Defined Term…", run: () => app.run("insertTerm") });
+    }
     items.push({ label: "New Comment", keys: "⌥⌘A", run: () => app.run("newComment") });
+    // (a to-do: a comment ticked To-do, todos.js; the index: words already in it, or words selected, indexentries.js)
+    items.push({ label: "New To-do", run: () => app.run("newTodo") });
+    if (figPos === null && (inSelection || entriesAt(view.state, view.state.selection.from, view.state.selection.to).length)) {
+      items.push({ label: "Index Entry…", run: () => app.run("insertIndexEntry") });
+    }
     if (link) {
       items.push({ label: "Open Link", run: () => call("open_url", link.href) });
       items.push({ label: "Edit Link…", keys: "⌘K", run: () => app.insertLink(link) });
@@ -286,6 +311,9 @@ export class ContextMenu {
         app.leaveOutNow(lo.out ? "putBack" : "toggle");
       } });
     }
+    // Version ▸ (versions.js): which versions it's in, for a document with versions
+    const vItem = versionItem(app, loAt);
+    if (vItem) { if (!lo) sep(); items.push(vItem); }
     if (inTable && !linkedTable) {
       sep();
       items.push({ label: "Insert Row Below", run: () => app.run("tableRow") });
@@ -373,7 +401,9 @@ export class ContextMenu {
     const id = card.dataset.id;
     this.show([{ label: "Copy", keys: "⌘C", disabled: !picked, run: () => copyText(picked) },
       { label: "Copy Comment", disabled: !text.trim(), run: () => copyText(text) }, "-",
-      { label: "Attach to Selection", disabled: this.app.view.state.selection.empty, run: () => this.app.comments.attach(id) }], e.clientX, e.clientY);
+      { label: "Attach to Selection", disabled: this.app.view.state.selection.empty, run: () => this.app.comments.attach(id) },
+      // (a to-do or not: todos.js)
+      { label: "To-do", checked: !!this.app.comments.threads[id]?.todo, run: () => this.app.comments.setTodo(id, !this.app.comments.threads[id]?.todo) }], e.clientX, e.clientY);
   }
 
   // The spelling checker's answer, in place of "Checking spelling…" (and Ignore, for a word the Mac's

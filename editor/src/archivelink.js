@@ -65,6 +65,13 @@ export function quoteOf(json) {
     url: q.ref && q.library ? `archive://ref/${q.library}/${q.ref}` : "" };
 }
 
+// A citation's attributes for keys with quoteOf's suffix (", p. 4"): the citation's text after
+// (citeforms.js keeps it without the comma, "p. 4", and writes the comma itself)
+export function citationAttrs(keys, suffix = "") {
+  const after = String(suffix || "").replace(/^\s*,\s*/, "").trim();
+  return { keys, ...(after ? { suffix: after } : {}) };
+}
+
 // A key not taken by another paper in the document: the key, else key-2, key-3 … (4.7 rule 6)
 export function freeKey(key, taken) {
   const have = new Set(taken);
@@ -387,7 +394,7 @@ export class ArchiveLink {
     const app = this.app, view = app.view;
     const keys = app.addReferences(ArchiveLink.items(items));
     if (!keys.length) return [];
-    const node = schema.nodes.citation.create({ keys, suffixes: suffix ? { [keys[0]]: suffix } : {} });
+    const node = schema.nodes.citation.create(citationAttrs(keys, suffix));
     const tr = pos == null ? view.state.tr.replaceSelectionWith(node, false) : view.state.tr.insert(pos, node);
     const at = tr.mapping.map(pos == null ? view.state.selection.from : pos, -1);
     view.dispatch(tr.scrollIntoView());

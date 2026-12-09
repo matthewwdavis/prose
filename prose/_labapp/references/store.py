@@ -63,10 +63,6 @@ class Library:
         self._keymap: dict | None = None
         self._keymap_at = 0.0
         self._keymap_stamp: tuple = ()
-        self._meta_cache: tuple = ((), {})
-        self._notes: dict | None = None      # (format 2's note files: notes._state)
-        self._notes_checked = 0.0
-        self._touched_refs: set[str] = set()   # (references whose notes changed since the last checkpoint)
 
     def __repr__(self) -> str:
         return f"Library({self.path!r})"
@@ -75,10 +71,9 @@ class Library:
 
     @classmethod
     def create(cls, path: str, name: str, kind: str = "personal", by: str = "", files: str | None = "lfs",
-               objects_dir: str | None = None, library_id: str | None = None, version: int = fmt.FORMAT) -> "Library":
+               objects_dir: str | None = None, library_id: str | None = None) -> "Library":
         """A new, empty library at path (a folder that is new or empty), with its first checkpoint
-        (library_id: its id, a uuid4, when the caller has chosen it: archive names its folder by it;
-        version: the format to write it in, fmt.FORMAT but for tests of the upgrade)."""
+        (library_id: its id, a uuid4, when the caller has chosen it: archive names its folder by it)."""
         path = os.path.abspath(os.path.expanduser(path))
         if os.path.exists(os.path.join(path, "archive.json")):
             raise LibraryError(f"There's a library at {path} already")
@@ -86,9 +81,9 @@ class Library:
         from dulwich.repo import Repo
         if not os.path.isdir(os.path.join(path, ".git")):
             Repo.init(path, default_branch=b"main").close()
-        fmt.write_json(os.path.join(path, "archive.json"), fmt.new_library(name, kind, files, library_id, version=version))
-        fmt.write_json(os.path.join(path, "folders.json"), fmt.empty_folders(version))
-        fmt.write_json(os.path.join(path, "labels.json"), fmt.empty_labels(version))
+        fmt.write_json(os.path.join(path, "archive.json"), fmt.new_library(name, kind, files, library_id))
+        fmt.write_json(os.path.join(path, "folders.json"), fmt.empty_folders())
+        fmt.write_json(os.path.join(path, "labels.json"), fmt.empty_labels())
         for rel, text in ((".gitattributes", fmt.GITATTRIBUTES), ("README.md", fmt.README)):
             with open(os.path.join(path, rel), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
@@ -126,12 +121,9 @@ class Library:
 
     @contextlib.contextmanager
     def lock(self):
-        """Hold the library for a write (re-entrant in this process; other programs wait). A library
-        written by a newer version of archive can't be changed here (LibraryError: fmt.NEWER, or
-        fmt.READ_ONLY when this version may still read it)."""
+        """Hold the library for a write (re-entrant in this process; other programs wait)."""
         with self._thread_lock:
             if self._depth == 0:
-                self.must_write()
                 fd = os.open(self._lock_path(), os.O_RDWR | os.O_CREAT, 0o600)
                 end = time.monotonic() + LOCK_WAIT
                 while not oslock.try_lock(fd):
@@ -173,41 +165,7 @@ class Library:
 
     @property
     def meta(self) -> dict:
-        """archive.json (read again when the file has changed)."""
-        p = self._abs("archive.json")
-        try:
-            st = os.stat(p)
-            stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
-        except OSError:
-            stamp = ()
-        if not stamp or stamp != self._meta_cache[0]:
-            got = fmt.read_json(p, {})
-            got = got if isinstance(got, dict) else {}
-            self._meta_cache = (stamp, got)
-            return copy.deepcopy(got)
-        return copy.deepcopy(self._meta_cache[1])
-
-    @property
-    def version(self) -> int:
-        """The format the library is written in (1 or 2; more: a newer archive's)."""
-        self.meta   # (brings the cache up to date)
-        return fmt.format_of(self._meta_cache[1])
-
-    def access(self) -> str:
-        """"write", "read-only" (a newer archive's library this version may read) or "refused"
-        (fmt.access)."""
-        self.meta
-        return fmt.access(self._meta_cache[1])
-
-    def must_write(self) -> None:
-        """LibraryError unless this version may change the library."""
-        got = self.access()
-        if got != "write":
-            raise LibraryError(fmt.NEWER if got == "refused" else fmt.READ_ONLY)
-
-    def _need_format2(self) -> None:
-        if self.version < 2:
-            raise LibraryError("This library needs to be updated for this version of archive first (open it in archive)")
+        return fmt.read_json(self._abs("archive.json"), {})
 
     @property
     def name(self) -> str:
@@ -242,55 +200,27 @@ class Library:
             out.extend(n[:-5] for n in sorted(names) if n.endswith(".json") and fmt.ID_RE.match(n[:-5]))
         return out
 
-    def get(self, ref_id: str, notes: bool = True) -> dict | None:
-        """A reference, with every field (format.normalise_ref). Its "notes" are a read-only view: in
-        format 2 its note files (notes/: those on it and not deleted, oldest first, each with its body
-        as "text" too, as format 1 had it) and any an older copy left inside the file; in format 1
-        those inside the file. notes=False: the file as it is (what the index reads)."""
+    def get(self, ref_id: str) -> dict | None:
         if not isinstance(ref_id, str) or not fmt.ID_RE.match(ref_id):
             return None
         ref = fmt.read_json(self._abs(fmt.ref_path(ref_id)))
-        if not isinstance(ref, dict):
-            return None
-        ref = fmt.normalise_ref(ref)
-        if notes and self.version >= 2:
-            ref["notes"] = self._notes_view(ref_id, ref.get("notes"))
-        return ref
-
-    def _notes_view(self, ref_id: str, inside=None, state: dict | None = None) -> list[dict]:
-        state = state or self._notes_state()
-        out = [fmt.note_view(state["notes"][i]) for i in state["by_ref"].get(ref_id, ()) if not state["notes"][i].get("deleted")]
-        have = {n["id"] for n in out}
-        for n in inside or []:   # (left inside the file by an older copy: shown until they are folded in)
-            if isinstance(n, dict) and n.get("id") not in have:
-                out.append({**n, "text": str(n.get("text", n.get("body")) or "")})
-        return sorted(out, key=lambda n: (str(n.get("created") or ""), str(n.get("id") or "")))
+        return fmt.normalise_ref(ref) if isinstance(ref, dict) else None
 
     def refs(self, deleted: bool | None = False) -> list[dict]:
         """The references: deleted=False those not in the Trash, True only the Trash's, None all."""
         out, ids = [], self.ref_ids()
-        if self.version >= 2:
-            state = self._notes_state()
-            one = lambda rid: self._with_notes(self.get(rid, notes=False), state)   # noqa: E731
-        else:
-            one = self.get
         if len(ids) > 200:   # (read on several threads: opening each file is most of the time)
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(8) as pool:
-                got = list(pool.map(one, ids))
+                got = list(pool.map(self.get, ids))
         else:
-            got = [one(rid) for rid in ids]
+            got = [self.get(rid) for rid in ids]
         for ref in got:
             if ref is None:
                 continue
             if deleted is None or bool(ref.get("deleted")) == deleted:
                 out.append(ref)
         return out
-
-    def _with_notes(self, ref: dict | None, state: dict) -> dict | None:
-        if ref is not None:
-            ref["notes"] = self._notes_view(ref["id"], ref.get("notes"), state)
-        return ref
 
     def _refs_stamp(self) -> tuple:
         """The refs/ folders' modification times: a file written or removed in one (always through a
@@ -340,25 +270,11 @@ class Library:
 
     # References: writing ------------------------------------------------------------------------------
 
-    def _save_ref(self, ref: dict, touch: bool = True, notes_create: bool = True) -> dict:
-        """A reference's file written, in the library's format: in format 2 without "notes" (a list
-        there, get()'s view or one given to add(), is made so in notes/: _reconcile_notes), in format
-        1 with them. The reference, with its notes as get() gives them."""
+    def _save_ref(self, ref: dict, touch: bool = True) -> dict:
         self._stamp_before = self._refs_stamp() if self._keymap is not None else ()
         if touch:
             ref["modified"] = fmt.now()
-        version = self.version
-        if fmt.format_of(ref) <= fmt.FORMAT:
-            ref["format"] = min(version, fmt.FORMAT)
-        if version >= 2:
-            wanted = ref.pop("notes", None)
-            if wanted is not None:
-                self._reconcile_notes(ref["id"], wanted, create=notes_create)
-            self._write(fmt.ref_path(ref["id"]), ref)
-            ref["notes"] = self._notes_view(ref["id"])
-        else:
-            ref.setdefault("notes", [])
-            self._write(fmt.ref_path(ref["id"]), ref)
+        self._write(fmt.ref_path(ref["id"]), ref)
         if self._keymap is not None:
             fresh = self._keymap_stamp == self._stamp_before   # (nobody else wrote in between: still whole)
             if ref.get("deleted"):
@@ -388,7 +304,7 @@ class Library:
                 raise LibraryError(f"There's a reference {ref_id} already")
             taken = self.keys_taken()
             ref = fmt.new_ref(csl, ref_id, by=by, **fields)
-            ref["key"] = key if key and key not in taken else keymod.make_with(self.key_pattern(), ref["csl"], taken)
+            ref["key"] = key if key and key not in taken else keymod.make(ref["csl"], taken)
             aliases = list(ref.get("aliases") or [])
             for a in keymod.aliases_for(ref["csl"], ref.get("origin") or {}):
                 if a not in aliases and a != ref["key"]:
@@ -405,11 +321,6 @@ class Library:
             ref = self._must(ref_id)
             for k, v in fields.items():
                 if k in ("id", "format", "added"):
-                    continue
-                if k == "notes" and self.version >= 2:
-                    # (format 2: notes are files of their own. A list here may only put notes that exist
-                    # on this reference or take them off it: merging duplicates; writing one is refused)
-                    ref["notes"] = copy.deepcopy(v)
                     continue
                 if k == "key":
                     v = str(v or "").strip()
@@ -431,7 +342,7 @@ class Library:
                 else:
                     ref[k] = copy.deepcopy(v)
             self._forget_keys() if "key" in fields else None
-            return self._save_ref(ref, notes_create="notes" not in fields)
+            return self._save_ref(ref)
 
     def change_csl(self, ref_id: str, **changes) -> dict:
         """Some of a reference's details changed (None or "" takes a field out); the rest kept."""
@@ -467,9 +378,6 @@ class Library:
         with self.lock():
             if self.get(ref_id) is None:
                 return False
-            if self.version >= 2:   # (its notes go with it; a note on other papers too stays on them)
-                for note in self.notes(ref_id, deleted=None):
-                    self._unlink_note(note, ref_id, gone_for_good=True)
             self._remove(fmt.ref_path(ref_id))
             if os.path.exists(self._abs(fmt.annotations_path(ref_id))):
                 self._remove(fmt.annotations_path(ref_id))
@@ -504,7 +412,6 @@ class Library:
 
     def _save_folders(self, folders: list[dict]) -> None:
         data = fmt.read_json(self._abs("folders.json"), fmt.empty_folders())
-        data["format"] = min(self.version, fmt.FORMAT)
         data["folders"] = folders
         self._write("folders.json", data)
 
@@ -577,7 +484,6 @@ class Library:
 
     def _save_labels(self, labels: list[dict]) -> None:
         data = fmt.read_json(self._abs("labels.json"), fmt.empty_labels())
-        data["format"] = min(self.version, fmt.FORMAT)
         data["labels"] = labels
         self._write("labels.json", data)
 
@@ -643,7 +549,7 @@ class Library:
 
     def _save_dismissed(self, items: list[dict]) -> None:
         data = fmt.read_json(self._abs("dismissed.json"), fmt.empty_dismissed()) or fmt.empty_dismissed()
-        data["format"] = min(self.version, fmt.FORMAT)
+        data["format"] = fmt.FORMAT
         data["dismissed"] = sorted(items, key=lambda d: d["id"])
         self._write("dismissed.json", data)
 
@@ -693,209 +599,10 @@ class Library:
             self.undismiss_matching({"doi": doi})
 
     # Notes -------------------------------------------------------------------------------------------
-    #
-    # Format 2: one note a file (notes/<id[:2]>/<id>.json), Markdown body, on any number of references
-    # (none: a standalone note). get()'s "notes" is a view of them; add_note / change_note / delete_note
-    # keep format 1's calls (one reference's notes), create_note / update_note / remove_note are the
-    # whole of it. Format 1 (a library not yet upgraded: prose reading one, or tests): notes inside the
-    # reference, as before.
-
-    def _notes_state(self, fresh: bool = False) -> dict:
-        """Every note file, read once and again only where a notes/ folder has changed since (another
-        program's notes: looked for at most every second): {"notes": {id: note}, "by_ref": {ref id:
-        [note ids]}, "buckets": {folder: mtime}, "where": {id: folder}}."""
-        now = time.monotonic()
-        st = self._notes
-        if st is not None and not fresh and now - self._notes_checked < 1.0:
-            return st
-        if st is None:
-            st = {"notes": {}, "by_ref": {}, "buckets": {}, "where": {}}
-        root = self._abs("notes")
-        try:
-            buckets = {e.name: e.stat().st_mtime_ns for e in os.scandir(root) if e.is_dir()}
-        except OSError:
-            buckets = {}
-        for b in [b for b in st["buckets"] if b not in buckets]:
-            for nid in [i for i, w in st["where"].items() if w == b]:
-                self._forget_note(st, nid)
-            st["buckets"].pop(b, None)
-        for b, mt in buckets.items():
-            if st["buckets"].get(b) == mt:
-                continue
-            seen = set()
-            try:
-                names = os.listdir(os.path.join(root, b))
-            except OSError:
-                names = []
-            for n in names:
-                nid = n[:-5]
-                if not (n.endswith(".json") and fmt.ID_RE.match(nid) and nid.startswith("n")):
-                    continue
-                note = fmt.read_json(os.path.join(root, b, n))
-                if isinstance(note, dict):
-                    seen.add(nid)
-                    self._remember_note(st, fmt.normalise_note({**note, "id": nid}), b)
-            for nid in [i for i, w in st["where"].items() if w == b and i not in seen]:
-                self._forget_note(st, nid)
-            st["buckets"][b] = mt
-        self._notes, self._notes_checked = st, now
-        return st
-
-    @staticmethod
-    def _forget_note(st: dict, nid: str) -> None:
-        old = st["notes"].pop(nid, None)
-        st["where"].pop(nid, None)
-        for r in (old or {}).get("refs") or []:
-            ids = st["by_ref"].get(r)
-            if ids and nid in ids:
-                ids.remove(nid)
-                if not ids:
-                    st["by_ref"].pop(r, None)
-
-    @classmethod
-    def _remember_note(cls, st: dict, note: dict, bucket: str) -> None:
-        cls._forget_note(st, note["id"])
-        st["notes"][note["id"]] = note
-        st["where"][note["id"]] = bucket
-        for r in note.get("refs") or []:
-            if isinstance(r, str):
-                ids = st["by_ref"].setdefault(r, [])
-                if note["id"] not in ids:
-                    ids.append(note["id"])
-
-    def _write_note(self, note: dict) -> dict:
-        """A note's file written (format 2), the cache kept up to date and the references it was and is
-        on noted (their details change)."""
-        note = fmt.normalise_note(note)
-        note["format"] = fmt.FORMAT
-        note["refs"] = list(dict.fromkeys(r for r in note.get("refs") or [] if isinstance(r, str)))
-        st = self._notes_state()
-        old = st["notes"].get(note["id"])
-        self._touched_refs.update((old or {}).get("refs") or [])
-        self._touched_refs.update(note["refs"])
-        rel = fmt.note_path(note["id"])
-        self._write(rel, note)
-        b = rel.split("/")[1]
-        self._remember_note(st, copy.deepcopy(note), b)
-        try:
-            st["buckets"][b] = os.stat(os.path.dirname(self._abs(rel))).st_mtime_ns
-        except OSError:
-            pass
-        return note
-
-    def _drop_note_file(self, note_id: str) -> None:
-        st = self._notes_state()
-        old = st["notes"].get(note_id)
-        self._touched_refs.update((old or {}).get("refs") or [])
-        rel = fmt.note_path(note_id)
-        self._remove(rel)
-        self._forget_note(st, note_id)
-        b = rel.split("/")[1]
-        try:
-            st["buckets"][b] = os.stat(os.path.dirname(self._abs(rel))).st_mtime_ns
-        except OSError:
-            st["buckets"].pop(b, None)
-
-    def note(self, note_id: str) -> dict | None:
-        """A note (format 2), as its file has it (deleted ones too); None when there's no such note."""
-        if not isinstance(note_id, str) or not fmt.ID_RE.match(note_id):
-            return None
-        if self.version < 2:
-            for ref in self.refs(deleted=None):
-                for n in ref.get("notes") or []:
-                    if n.get("id") == note_id:
-                        return fmt.note_from_legacy(n, ref["id"])
-            return None
-        got = self._notes_state().get("notes", {}).get(note_id)
-        if got is None:   # (written by another program a moment ago: read it straight)
-            got = fmt.read_json(self._abs(fmt.note_path(note_id)))
-            got = fmt.normalise_note(got) if isinstance(got, dict) else None
-        return copy.deepcopy(got)
-
-    def notes(self, ref_id: str | None = None, deleted: bool | None = False) -> list[dict]:
-        """The notes (format 2 shape): those on one reference, or every note (standalone ones too);
-        deleted=False those not deleted, True only deleted ones, None all. Oldest first. A format-1
-        library's notes are given in format 2's shape (read-only)."""
-        if self.version < 2:
-            refs = [self.get(ref_id)] if ref_id else self.refs(deleted=None)
-            out = [fmt.note_from_legacy(n, r["id"]) for r in refs if r for n in r.get("notes") or []]
-        else:
-            st = self._notes_state()
-            ids = st["by_ref"].get(ref_id, []) if ref_id else list(st["notes"])
-            out = [copy.deepcopy(st["notes"][i]) for i in ids if i in st["notes"]]
-        out = [n for n in out if deleted is None or bool(n.get("deleted")) == deleted]
-        return sorted(out, key=lambda n: (str(n.get("created") or ""), n["id"]))
-
-    def create_note(self, body: str = "", refs=(), title: str = "", by: str = "", via: str = "user", **fields) -> dict:
-        """A new note (format 2): on these references (none: a standalone note)."""
-        with self.lock():
-            self._need_format2()
-            for r in refs or ():
-                self._must(r)
-            note = fmt.make_note(body, refs, by=by, title=title, via=via, **fields)
-            errs = fmt.validate_note(note)
-            if errs:
-                raise LibraryError(f"That isn't a note ({', '.join(errs)})")
-            return self._write_note(note)
-
-    def update_note(self, note_id: str, **fields) -> dict:
-        """A note's fields set (title, body, refs, folders, labels, files, origin, and any other):
-        its modified time is now. refs: the references it is on."""
-        with self.lock():
-            self._need_format2()
-            note = self.note(note_id)
-            if note is None:
-                raise LibraryError("That note isn't there any more")
-            for k, v in fields.items():
-                if k in ("id", "format", "created"):
-                    continue
-                note[k] = copy.deepcopy(v)
-            note["modified"] = fields.get("modified") or fmt.now()
-            errs = fmt.validate_note(note)
-            if errs:
-                raise LibraryError(f"That isn't a note ({', '.join(errs)})")
-            return self._write_note(note)
-
-    def remove_note(self, note_id: str) -> dict:
-        """A note deleted (kept in its file with "deleted": the time, so undo and another device's
-        copy agree; purge_note takes it out for good)."""
-        with self.lock():
-            self._need_format2()
-            note = self.note(note_id)
-            if note is None:
-                raise LibraryError("That note isn't there any more")
-            if not note.get("deleted"):
-                note["deleted"] = note["modified"] = fmt.now()
-                note = self._write_note(note)
-            return note
-
-    def restore_note(self, note_id: str) -> dict:
-        with self.lock():
-            self._need_format2()
-            note = self.note(note_id)
-            if note is None:
-                raise LibraryError("That note isn't there any more")
-            if note.get("deleted"):
-                note["deleted"] = None
-                note["modified"] = fmt.now()
-                note = self._write_note(note)
-            return note
-
-    def purge_note(self, note_id: str) -> bool:
-        """A note's file removed for good."""
-        with self.lock():
-            self._need_format2()
-            if self.note(note_id) is None:
-                return False
-            self._drop_note_file(note_id)
-            return True
 
     def add_note(self, ref_id: str, text: str, by: str = "") -> dict:
-        """A note on a reference (its text Markdown). The note as get()'s "notes" shows it."""
         with self.lock():
             ref = self._must(ref_id)
-            if self.version >= 2:
-                return fmt.note_view(self._write_note(fmt.make_note(text, [ref_id], by=by)))
             note = fmt.new_note(text, by)
             ref["notes"] = list(ref.get("notes") or []) + [note]
             self._save_ref(ref)
@@ -904,17 +611,6 @@ class Library:
     def change_note(self, ref_id: str, note_id: str, text: str) -> dict:
         with self.lock():
             ref = self._must(ref_id)
-            if self.version >= 2:
-                note = self.note(note_id)
-                if note is None or note.get("deleted") or ref_id not in note.get("refs", []):
-                    if any(n.get("id") == note_id for n in ref.get("notes") or []):   # (one an older copy left in the file)
-                        self._fold_inside(ref)
-                        note = self.note(note_id)
-                    else:
-                        raise LibraryError("That note isn't there any more")
-                note["body"] = text
-                note["modified"] = fmt.now()
-                return fmt.note_view(self._write_note(note))
             note = next((n for n in ref.get("notes") or [] if n.get("id") == note_id), None)
             if note is None:
                 raise LibraryError("That note isn't there any more")
@@ -924,257 +620,10 @@ class Library:
             return note
 
     def delete_note(self, ref_id: str, note_id: str) -> dict:
-        """A note taken off a reference: in format 2, deleted when it was on that reference alone, else
-        only taken off it. The reference."""
         with self.lock():
             ref = self._must(ref_id)
-            if self.version >= 2:
-                self._fold_inside(ref)
-                note = self.note(note_id)
-                if note is not None and ref_id in note.get("refs", []):
-                    self._unlink_note(note, ref_id)
-                return self.get(ref_id)
             ref["notes"] = [n for n in ref.get("notes") or [] if n.get("id") != note_id]
             return self._save_ref(ref)
-
-    def _unlink_note(self, note: dict, ref_id: str, gone_for_good: bool = False) -> None:
-        note["refs"] = [r for r in note.get("refs") or [] if r != ref_id]
-        if not note["refs"] and gone_for_good:
-            self._drop_note_file(note["id"])
-            return
-        if not note["refs"] and not note.get("deleted"):
-            note["deleted"] = note["modified"] = fmt.now()
-        # (taken off one of several references: its text is as it was, so "modified" too: a note
-        # moved to a paper and back, as Separate Again does, is the same note again)
-        self._write_note(note)
-
-    def _fold_inside(self, ref: dict) -> None:
-        """Notes an older copy left inside a format-2 reference's file moved to their own files."""
-        raw = fmt.read_json(self._abs(fmt.ref_path(ref["id"])))
-        if isinstance(raw, dict) and raw.get("notes"):
-            from . import upgrade
-            upgrade.fold_paths(self, [fmt.ref_path(ref["id"])])
-
-    def _reconcile_notes(self, ref_id: str, wanted: list, create: bool) -> None:
-        """A reference's notes made what a list (format 1's shape, or get()'s view) says, in format 2:
-        notes in it are on the reference (made when new: create, or brought back), those not in it
-        are taken off. A note whose text differs from its file is changed."""
-        st = self._notes_state()
-        current = [i for i in st["by_ref"].get(ref_id, []) if not st["notes"][i].get("deleted")]
-        keep = []
-        for item in wanted or []:
-            if not isinstance(item, dict):
-                continue
-            nid = item.get("id") if fmt.ID_RE.match(str(item.get("id") or "")) and str(item.get("id")).startswith("n") else fmt.new_id("note")
-            keep.append(nid)
-            have = self.note(nid)
-            if have is None:
-                if not create:
-                    raise LibraryError("Notes are kept in files of their own: add one with add_note or create_note")
-                if "body" in item:
-                    note = fmt.normalise_note({**item, "id": nid})
-                    note["refs"] = list(dict.fromkeys([*(note.get("refs") or []), ref_id]))
-                else:
-                    note = fmt.note_from_legacy({**item, "id": nid}, ref_id)
-                note["created"] = note.get("created") or fmt.now()
-                note["modified"] = note.get("modified") or note["created"]
-                note.pop("text", None)
-                self._write_note(note)
-                continue
-            changed = touched = False   # (touched: its text or its being in the Trash changed: "modified")
-            if ref_id not in have.get("refs", []):
-                have["refs"] = [*have.get("refs", []), ref_id]
-                changed = True
-            if have.get("deleted"):
-                have["deleted"] = None
-                changed = touched = True
-            # (its text: "body", or "text" where only that was changed: format 1's shape)
-            texts = [v for v in (item.get("text"), item.get("body")) if isinstance(v, str)]
-            text = next((v for v in texts if v != have.get("body")), None)
-            if text is not None:
-                if not create:
-                    raise LibraryError("Notes are kept in files of their own: change one with change_note or update_note")
-                have["body"] = text
-                changed = touched = True
-            if changed:
-                if touched:
-                    later = str(item.get("modified") or "") > str(have.get("modified") or "")
-                    have["modified"] = item["modified"] if later else fmt.now()
-                self._write_note(have)
-        for nid in current:
-            if nid not in keep:
-                note = self.note(nid)
-                if note is not None:
-                    self._unlink_note(note, ref_id)
-
-    # Saved searches, feeds, exports, mirrors (format 2) ---------------------------------------------
-
-    def collection(self, name: str) -> list[dict]:
-        """A list kept in its own file (fmt.COLLECTIONS: "searches", "feeds", "exports", "mirrors")."""
-        path = fmt.collection_path(name)
-        got = fmt.read_json(self._abs(path), fmt.empty_collection(name)) or {}
-        return [x for x in got.get(name) or [] if isinstance(x, dict)]
-
-    def _save_collection(self, name: str, items: list[dict]) -> None:
-        path = fmt.collection_path(name)
-        data = fmt.read_json(self._abs(path), fmt.empty_collection(name)) or fmt.empty_collection(name)
-        data["format"] = fmt.FORMAT
-        data[name] = items
-        errs = fmt.validate_collection(name, data)
-        if errs:
-            raise LibraryError(f"That can't be kept in {path} ({'; '.join(errs)[:300]})")
-        self._write(path, data)
-
-    def add_item(self, which: str, item: dict, by: str = "") -> dict:
-        """A new saved search / feed / export / mirror: its id made here (unless it has one), "by" and
-        "created" where that list keeps them."""
-        with self.lock():
-            self._need_format2()
-            if which == "mirrors" and self.meta.get("kind") == "shared":
-                raise LibraryError("Only a personal library can mirror a shared library's folder")
-            items = self.collection(which)
-            item = copy.deepcopy(item or {})
-            item.setdefault("id", fmt.new_id(fmt.COLLECTIONS[which][1]))
-            if any(x.get("id") == item["id"] for x in items):
-                raise LibraryError("There's one with that id already")
-            if which in ("searches", "feeds"):
-                item.setdefault("by", by or "")
-                item.setdefault("created", fmt.now())
-            if which == "searches":
-                item.setdefault("parent", None)
-                item.setdefault("order", max([x.get("order", 0) for x in items if x.get("parent") == item["parent"]] or [-1]) + 1)
-            if which == "feeds":
-                item.setdefault("folder", None)
-                item.setdefault("labels", [])
-                item.setdefault("paused", False)
-            if which == "exports":
-                item.setdefault("keys", "key")
-                item.setdefault("link", None)
-            if which == "mirrors":
-                item.setdefault("pairs", {})
-                item.setdefault("carry", {"notes": False, "annotations": False})
-            self._save_collection(which, items + [item])
-            return item
-
-    def change_item(self, which: str, item_id: str, **fields) -> dict:
-        """An entry of a list changed, field by field (which: "searches", "feeds", "exports", "mirrors")."""
-        with self.lock():
-            self._need_format2()
-            items = self.collection(which)
-            item = next((x for x in items if x.get("id") == item_id), None)
-            if item is None:
-                raise LibraryError("That isn't there any more")
-            for k, v in fields.items():
-                if k != "id":
-                    item[k] = copy.deepcopy(v)
-            self._save_collection(which, items)
-            return item
-
-    def delete_item(self, which: str, item_id: str) -> bool:
-        with self.lock():
-            self._need_format2()
-            items = self.collection(which)
-            if not any(x.get("id") == item_id for x in items):
-                return False
-            self._save_collection(which, [x for x in items if x.get("id") != item_id])
-            return True
-
-    # Citation keys: the library's pattern (keys.py), remaking chosen references' keys ------------------------
-
-    def key_pattern(self) -> str:
-        """The template new references' keys are made by (archive.json "keys": {"pattern"}; keys.DEFAULT_PATTERN)."""
-        return keymod.pattern_of(self.meta)
-
-    def set_key_pattern(self, pattern: str | None) -> dict:
-        """The library's key pattern (a preset's id or a template; None or the default: taken out, so
-        archive.json says nothing). For new references only. archive.json."""
-        with self.lock():
-            tmpl = keymod.preset_template(pattern) if pattern else keymod.DEFAULT_PATTERN
-            problem = keymod.pattern_problem(tmpl)
-            if problem:
-                raise LibraryError(problem)
-            meta = self.meta
-            if tmpl == keymod.DEFAULT_PATTERN:
-                meta.pop("keys", None)
-            else:
-                self._need_format2()
-                meta["keys"] = {**(meta.get("keys") if isinstance(meta.get("keys"), dict) else {}), "pattern": tmpl}
-            self._write("archive.json", meta)
-            return meta
-
-    def remade_keys(self, ref_ids, pattern: str | None = None) -> list[dict]:
-        """What remake_keys would do: [{"id", "old", "new"}] in the order given (a key the reference
-        has already is kept; keys are made one after another, so two of them never get the same)."""
-        tmpl = keymod.preset_template(pattern) if pattern else self.key_pattern()
-        keymap = self._keys()
-        out, given = [], set()
-        for rid in ref_ids:
-            ref = self.get(rid, notes=False)
-            if ref is None:
-                continue
-            taken = {k for k, v in keymap.items() if v != rid} | given   # (its own key and aliases are free for it)
-            new = keymod.make_with(tmpl, ref.get("csl") or {}, taken)
-            given.add(new)
-            out.append({"id": rid, "old": ref.get("key"), "new": new})
-        return out
-
-    def remake_keys(self, ref_ids, pattern: str | None = None) -> list[dict]:
-        """Chosen references' keys made again by the pattern; each old key kept as an alias, so
-        manuscripts citing it still find the paper. [{"id", "old", "new"}] of those that changed."""
-        with self.lock():
-            plan = [p for p in self.remade_keys(ref_ids, pattern) if p["new"] != p["old"]]
-            for p in plan:
-                self.change(p["id"], key=p["new"])
-            return plan
-
-    # Related papers, OCR copies (format 2's fields on a reference) ---------------------------------------
-
-    def link_related(self, ref_id: str, other_id: str) -> dict:
-        """Two references linked as related papers (related.see_also, both ways). The first."""
-        with self.lock():
-            if ref_id == other_id:
-                raise LibraryError("A paper can't be related to itself")
-            a, b = self._must(ref_id), self._must(other_id)
-            for x, y in ((a, other_id), (b, ref_id)):
-                see = list((x.get("related") or {}).get("see_also") or [])
-                if y not in see:
-                    x["related"] = {**(x.get("related") or {}), "see_also": see + [y]}
-                    self._save_ref(x)
-            return self.get(ref_id)
-
-    def unlink_related(self, ref_id: str, other_id: str) -> dict:
-        with self.lock():
-            for x_id, y in ((ref_id, other_id), (other_id, ref_id)):
-                x = self.get(x_id)
-                see = list(((x or {}).get("related") or {}).get("see_also") or [])
-                if x is not None and y in see:
-                    x["related"] = {**(x.get("related") or {}), "see_also": [s for s in see if s != y]}
-                    self._save_ref(x)
-            return self.get(ref_id)
-
-    def set_ocr(self, ref_id: str, attachment_id: str, ocr: dict | None) -> dict:
-        """An attachment's OCR copy (derived.ocr: {"sha256", "size", "engine", "languages", "made"}),
-        or None to take it off. The attachment."""
-        with self.lock():
-            ref = self._must(ref_id)
-            att = next((a for a in ref.get("attachments") or [] if a.get("id") == attachment_id), None)
-            if att is None:
-                raise LibraryError("That file isn't on the reference any more")
-            derived = dict(att.get("derived") or {})
-            if ocr is None:
-                derived.pop("ocr", None)
-            else:
-                derived["ocr"] = {"sha256": ocr.get("sha256"), "size": int(ocr.get("size") or 0), "engine": str(ocr.get("engine") or ""),
-                                  "languages": list(ocr.get("languages") or []), "made": ocr.get("made") or fmt.now()}
-            if derived:
-                att["derived"] = derived
-            else:
-                att.pop("derived", None)
-            errs = fmt.validate_ref({**ref, "format": fmt.FORMAT})
-            if errs:
-                raise LibraryError(f"That OCR copy isn't right ({', '.join(errs)})")
-            self._save_ref(ref)
-            return att
 
     # Attached files ---------------------------------------------------------------------------------
 
@@ -1191,16 +640,12 @@ class Library:
         """Whether a file attached here goes to the library's online copy, so its pointer is kept in
         the library: always in a personal library; in a shared one unless the library shares details
         only (archive.json "share_files": false) or the file says "no" ("yes" overrides the library's
-        switch). A personal library set to keep its PDFs on this computer ("share_files": false, as
-        archive's "Put Online Without the PDFs" sets it) keeps every file back unless the file says
-        "yes". GitHub refuses a library holding a pointer to a file it wasn't sent (its GH008), so a
+        switch). GitHub refuses a library holding a pointer to a file it wasn't sent (its GH008), so a
         file kept back has no pointer: its attachment entry is there, its bytes stay on this device."""
         meta = self.meta
-        if share == "yes":
+        if meta.get("kind", "personal") != "shared" or share == "yes":
             return True
-        if meta.get("share_files", True) is False:
-            return False
-        return meta.get("kind", "personal") != "shared" or share != "no"
+        return share != "no" and meta.get("share_files", True) is not False
 
     def keep_file(self, file_path: str, ext: str | None = None, pointer: bool = True) -> tuple[str, int, str]:
         """A file's bytes kept on this device under their SHA-256 (once, however often attached),
@@ -1214,7 +659,7 @@ class Library:
             os.replace(tmp, dest)
         ext = (ext or os.path.splitext(file_path)[1] or ".bin").lstrip(".").lower()
         rel = fmt.file_path(sha, ext)
-        if pointer and fmt.files_kind(self.meta) == "lfs" and not os.path.exists(self._abs(rel)):
+        if pointer and self.meta.get("files", "lfs") != "branch" and not os.path.exists(self._abs(rel)):
             os.makedirs(os.path.dirname(self._abs(rel)), exist_ok=True)
             with open(self._abs(rel), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(fmt.lfs_pointer(sha, size))
@@ -1255,7 +700,7 @@ class Library:
             rel = fmt.file_path(sha256, os.path.splitext(name)[1] or ".bin")
             # (no pointer for a file this library keeps back, as attach(): a shared library set to
             # share details only, or a file marked share "no")
-            if (fmt.files_kind(self.meta) == "lfs" and self.shares_file(fields.get("share", "auto"))
+            if (self.meta.get("files", "lfs") != "branch" and self.shares_file(fields.get("share", "auto"))
                     and not os.path.exists(self._abs(rel))):
                 os.makedirs(os.path.dirname(self._abs(rel)), exist_ok=True)
                 with open(self._abs(rel), "w", encoding="utf-8", newline="\n") as fh:
@@ -1288,15 +733,8 @@ class Library:
         return fmt.read_json(self._abs(fmt.annotations_path(ref_id)), fmt.empty_annotations())
 
     def write_annotations(self, ref_id: str, data: dict) -> dict:
-        """A reference's annotations file written whole (removed when it has none). Each annotation is
-        checked (format.annotation_errors: ink, text boxes, targets in web pages and EPUBs, a note)."""
         with self.lock():
             data = {**fmt.empty_annotations(), **(data or {})}
-            data["format"] = min(self.version, fmt.FORMAT)
-            for a in data.get("annotations") or []:
-                errs = fmt.annotation_errors(a)
-                if errs:
-                    raise LibraryError(f"That isn't an annotation ({', '.join(errs)})")
             if data.get("annotations"):
                 self._write(fmt.annotations_path(ref_id), data)
             elif os.path.exists(self._abs(fmt.annotations_path(ref_id))):
@@ -1316,7 +754,6 @@ class Library:
     def put_inbox(self, item: dict) -> dict:
         """A paper waiting to be looked up (inbox/<id>.json), as a browser extension writes one
         (archive keeps one there too when it can't look a paper up yet)."""
-        item = {**(item or {}), "format": fmt.INBOX_FORMAT}   # (the inbox stays format 1: every version reads it)
         errs = fmt.validate_inbox(item)
         if errs:
             raise LibraryError(f"That isn't an inbox item ({', '.join(errs)})")
@@ -1337,42 +774,6 @@ class Library:
     def pending(self) -> list[str]:
         """The library paths changed since the last checkpoint (by this object)."""
         return sorted(self._pending)
-
-    def pending_refs(self) -> list[str]:
-        """The references changed since the last checkpoint (by this object): their files, their
-        annotations, and (format 2) the notes on them, before and after."""
-        return sorted({r for r in (fmt.ref_id_of(p) for p in self._pending) if r} | self._touched_refs)
-
-    def written_refs(self, ref_ids) -> dict:
-        """{id: the reference as this object wrote it since the last checkpoint} for those of ref_ids it
-        wrote (from the bytes it kept, no file read: a change of 20,000 references stays quick)."""
-        out = {}
-        for rid in ref_ids:
-            raw = self._written.get(fmt.ref_path(rid))
-            if raw is not None:
-                try:
-                    out[rid] = json.loads(raw.decode("utf-8"))
-                except ValueError:
-                    pass
-        return out
-
-    def committed_refs(self, ref_ids) -> dict:
-        """{id: the reference as the last checkpoint has it, or None (new since)}: what a change did to
-        them, before it is made a checkpoint (archive's journal abbreviations fill only a journal that
-        changed)."""
-        out = {}
-        repo = self._repo()
-        try:
-            head = repo.refs[MAIN] if MAIN in repo.refs else None
-            for rid in ref_ids:
-                raw = self._version(repo, head, fmt.ref_path(rid)) if head is not None else None
-                try:
-                    out[rid] = json.loads(raw.decode("utf-8")) if raw else None
-                except ValueError:
-                    out[rid] = None
-        finally:
-            repo.close()
-        return out
 
     def head(self) -> str | None:
         repo = self._repo()
@@ -1401,14 +802,10 @@ class Library:
                     here[rel] = Blob.from_string(fh.read()).id
         return {p for p in set(known) | set(here) if known.get(p) != here.get(p)}
 
-    def checkpoint(self, message: str, by: str = "", scan: bool = False, paths=None, when: int | None = None) -> str | None:
+    def checkpoint(self, message: str, by: str = "", scan: bool = False, paths=None) -> str | None:
         """One local checkpoint (a git commit) of what changed since the last: message in plain
         words ("Added Stamler 2015"). scan: look over every file rather than only those changed
-        through this object. when: the checkpoint's time (seconds; now unless given: the upgrade
-        gives its own, so every device makes the same one). None when nothing changed. In a library
-        that was format 2 at its last checkpoint, format-1 files among the changes (an older copy's,
-        or a checkpoint from before the upgrade put back) are brought to format 2 first
-        (upgrade.keep_format2)."""
+        through this object. None when nothing changed."""
         with self.lock():
             repo = self._repo()
             try:
@@ -1418,17 +815,11 @@ class Library:
                     changed |= self._scan(repo, head)
                 if not changed:
                     return None
-                if head is not None and self.version <= fmt.FORMAT:
-                    was = _json_or_none(self._version(repo, head, "archive.json")) or {}
-                    if fmt.format_of(was) >= 2:
-                        from . import upgrade
-                        changed |= set(upgrade.keep_format2(self, changed, fmt.format_of(was), was.get("upgraded")))
                 known = {p: self._written[p] for p in changed if p in self._written}
-                sha = _commit(repo, head, self.path, sorted(changed), message, by, known, when=when)
+                sha = _commit(repo, head, self.path, sorted(changed), message, by, known)
                 self._pending.difference_update(changed)
                 for p in changed:
                     self._written.pop(p, None)
-                self._touched_refs.clear()
                 return sha.decode() if sha else None
             finally:
                 repo.close()
@@ -1476,24 +867,11 @@ class Library:
                 out.append({"id": sha.decode(), "message": c.message.decode("utf-8", "replace").strip(),
                             "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(c.commit_time)),
                             "by": c.author.decode("utf-8", "replace").split(" <")[0],
-                            "refs": self._refs_of(repo, paths, (sha, parent)), "paths": paths})
+                            "refs": sorted({r for r in (fmt.ref_id_of(p) for p in paths) if r}), "paths": paths})
                 sha = parent
         finally:
             repo.close()
         return out
-
-    def _refs_of(self, repo, paths, commits=()) -> list[str]:
-        """The references these library paths are about: refs/ and annotations/ by their names; a
-        note (notes/) by the references it is on in any of these checkpoints."""
-        out = {r for r in (fmt.ref_id_of(p) for p in paths) if r}
-        for p in paths:
-            if fmt.note_id_of(p):
-                for c in commits:
-                    if c is not None:
-                        note = _json_or_none(self._version(repo, c, p))
-                        if isinstance(note, dict):
-                            out.update(r for r in note.get("refs") or [] if isinstance(r, str))
-        return sorted(out)
 
     def _version(self, repo, commit, rel: str) -> bytes | None:
         """A file as a checkpoint has it (None: not there)."""
@@ -1520,19 +898,9 @@ class Library:
                 c = repo[commit.encode() if isinstance(commit, str) else commit]
                 parent = c.parents[0] if c.parents else None
                 paths = _changed_paths(repo, repo[parent].tree if parent else None, c.tree)
-                versions = {rel: (self._version(repo, parent, rel), self._version(repo, c.id, rel)) for rel in paths}
-                old_format = fmt.format_of(_json_or_none(self._version(repo, c.id, "archive.json")) or {})
-                if self.version >= 2 and old_format < 2:
-                    # (a checkpoint from before the upgrade: its changes as format 2 would have made them,
-                    # so taking back "Added a note" takes the note's own file away)
-                    versions = self._as_format2(versions)
-                    paths = sorted(versions)
-                refs = set(self._refs_of(repo, paths, (c.id, parent)))
                 for rel in paths:
-                    was, made = versions[rel]                       # before the checkpoint, as it left it
-                    if fmt.note_id_of(rel):
-                        for side in (was, made):
-                            refs.update(r for r in ((_json_or_none(side) or {}).get("refs") or []) if isinstance(r, str))
+                    was = self._version(repo, parent, rel)          # before the checkpoint
+                    made = self._version(repo, c.id, rel)           # as the checkpoint left it
                     now = _read_bytes(self._abs(rel))
                     if now == made or rel.startswith("files/") or not rel.endswith(".json"):
                         target = was
@@ -1548,26 +916,9 @@ class Library:
             finally:
                 repo.close()
             self._forget_keys()
-            self._notes = None
             msg = message or f"Undid: {c.message.decode('utf-8', 'replace').strip()}"
-            refs = sorted(refs | set(self.pending_refs()))
             sha = self.checkpoint(msg, by=by, paths=paths)
-            return {"checkpoint": sha, "paths": paths, "refs": refs}
-
-    def _as_format2(self, versions: dict) -> dict:
-        """{path: (before, after)} of a format-1 checkpoint as format 2's files: each side migrated
-        (upgrade.migrate_objects; archive.json keeps this library's record of its upgrade)."""
-        from . import upgrade
-        up = self.meta.get("upgraded")
-        sides = []
-        for k in (0, 1):
-            objs = {rel: _json_or_none(v[k]) for rel, v in versions.items()}
-            got = upgrade.migrate_objects({r: o for r, o in objs.items() if o is not None}, keep_upgraded=up)
-            side = {rel: v[k] for rel, v in versions.items()}
-            side.update({rel: fmt.dumps(o).encode("utf-8") for rel, o in got.items()})
-            sides.append(side)
-        rels = set(sides[0]) | set(sides[1])
-        return {rel: (sides[0].get(rel), sides[1].get(rel)) for rel in rels if sides[0].get(rel) != sides[1].get(rel)}
+            return {"checkpoint": sha, "paths": paths, "refs": sorted({r for r in (fmt.ref_id_of(p) for p in paths) if r})}
 
     def restore_to(self, commit: str, message: str | None = None, by: str = "") -> dict:
         """The library put back as it was at a checkpoint, as a new checkpoint (nothing in between is
@@ -1589,17 +940,8 @@ class Library:
             finally:
                 repo.close()
             self._forget_keys()
-            self._notes = None
-            refs = sorted({r for r in (fmt.ref_id_of(p) for p in paths) if r})
             sha = self.checkpoint(message or f"Went back to {when}", by=by, paths=paths)
-            repo = self._repo()
-            try:
-                if sha:
-                    c = repo[sha.encode()]
-                    refs = self._refs_of(repo, _changed_paths(repo, repo[c.parents[0]].tree, c.tree), (c.id, c.parents[0]))
-            finally:
-                repo.close()
-            return {"checkpoint": sha, "paths": paths, "refs": refs}
+            return {"checkpoint": sha, "paths": paths, "refs": sorted({r for r in (fmt.ref_id_of(p) for p in paths) if r})}
 
     # Another device's checkpoints (the sync) ------------------------------------------------------------------
 
@@ -1619,29 +961,12 @@ class Library:
         checkpoint with both as parents (how "merged"); "same" / "ahead" when there's nothing to bring
         in. Changes another program made to a file it touches are kept first as their own checkpoint.
         Never asks anything and never leaves a file half merged. {"how", "checkpoint", "paths",
-        "refs", "conflicts": [{"ref", "field", ...}]}.
-
-        Formats: another device's library newer than this version knows is refused (LibraryError,
-        fmt.NEWER; this library isn't changed); one at a newer format this version knows (format 2
-        coming to a format-1 library) has this library upgraded first (upgrade.upgrade, with its
-        backup); format-1 files an older copy wrote into a format-2 library are brought to format 2
-        in a checkpoint of their own (upgrade.FOLD_MESSAGE)."""
+        "refs", "conflicts": [{"ref", "field", ...}]}."""
         from dulwich.graph import find_merge_base
 
-        from . import merge, upgrade
+        from . import merge
         theirs_b = theirs.encode() if isinstance(theirs, str) else theirs
         with self.lock():
-            repo = self._repo()
-            try:
-                their_meta = _json_or_none(self._version(repo, theirs_b, "archive.json")) or {}
-            finally:
-                repo.close()
-            if fmt.access(their_meta) != "write":
-                raise LibraryError(fmt.NEWER)
-            if fmt.format_of(their_meta) > self.version and upgrade.needed(self) and self.head() is not None:
-                upgrade.upgrade(self, scan=False)
-            was_version = self.version
-            was_upgraded = self.meta.get("upgraded")
             if self._pending:
                 self.checkpoint("Changes not yet kept", by=by)
             for _ in range(3):
@@ -1707,22 +1032,8 @@ class Library:
             finally:
                 repo.close()
             self._forget_keys()
-            self._notes = None
             self.changes += 1
-            repo = self._repo()
-            try:
-                out["refs"] = self._refs_of(repo, out["paths"], (theirs_b, base, head))
-            finally:
-                repo.close()
-            # Format-1 files an older copy of archive wrote, brought to format 2
-            if out["paths"] and was_version >= 2:
-                folded = upgrade.keep_format2(self, out["paths"], was_version, was_upgraded)
-                if folded:
-                    self._pending.update(folded)
-                    sha = self.checkpoint(upgrade.FOLD_MESSAGE, by=by)
-                    out["checkpoint"] = sha or out["checkpoint"]
-                    out["paths"] = sorted(set(out["paths"]) | set(folded))
-                    out["refs"] = sorted(set(out["refs"]) | {r for r in (fmt.ref_id_of(p) for p in folded) if r})
+            out["refs"] = sorted({r for r in (fmt.ref_id_of(p) for p in out["paths"]) if r})
             return out
 
 
@@ -1752,13 +1063,6 @@ def _write_bytes(path: str, data: bytes) -> None:
         raise
 
 
-def _json_or_none(data: bytes | None):
-    try:
-        return json.loads(data.decode("utf-8")) if data else None
-    except ValueError:
-        return None
-
-
 def _merge_bytes(rel: str, base: bytes | None, ours: bytes | None, theirs: bytes | None, merge) -> bytes | None:
     """A library file merged three ways (base: the checkpoint's; ours: now; theirs: before it)."""
     load = (lambda b: json.loads(b.decode("utf-8")) if b else None)
@@ -1766,9 +1070,16 @@ def _merge_bytes(rel: str, base: bytes | None, ours: bytes | None, theirs: bytes
         b, o, t = load(base), load(ours), load(theirs)
     except ValueError:
         return theirs
-    if rel.startswith(("refs/", "notes/", "annotations/")) or rel in ("folders.json", "labels.json", "dismissed.json") \
-            or rel in merge.COLLECTION_FILES:
-        merged, _ = merge.merge_json(rel, b, o, t)
+    if rel.startswith("refs/"):
+        merged, _ = merge.merge_ref(b, o, t)
+    elif rel == "folders.json":
+        merged = merge.merge_folders(b, o, t)
+    elif rel == "labels.json":
+        merged = merge.merge_labels(b, o, t)
+    elif rel == "dismissed.json":
+        merged = merge.merge_dismissed(b, o, t)
+    elif rel.startswith("annotations/"):
+        merged = merge.merge_annotations(b, o, t)
     else:
         merged = t
     return None if merged is None else fmt.dumps(merged).encode("utf-8")
@@ -1819,7 +1130,7 @@ def _changed_paths(repo, old_tree, new_tree) -> list[str]:
 
 
 def _commit(repo, head, root: str, paths: list[str], message: str, by: str, known: dict | None = None,
-            extra_parents: tuple = (), when: int | None = None) -> bytes | None:
+            extra_parents: tuple = ()) -> bytes | None:
     """A commit of these paths as they are in the working folder (missing: removed), on top of head;
     the index brought up to date for them. None when the tree is the same (unless extra_parents:
     a merge of another device's checkpoint, made even when the tree didn't change)."""
@@ -1889,7 +1200,7 @@ def _commit(repo, head, root: str, paths: list[str], message: str, by: str, know
     c.tree = new_root
     c.parents = ([head] if head is not None else []) + list(extra_parents)
     c.author = c.committer = who
-    c.commit_time = c.author_time = int(time.time()) if when is None else int(when)
+    c.commit_time = c.author_time = int(time.time())
     c.commit_timezone = c.author_timezone = 0
     c.encoding = b"UTF-8"
     c.message = (message.strip() + "\n").encode("utf-8")

@@ -18,7 +18,7 @@ import { WORD_HTML, GDOCS_HTML, WORD_FIGREF_HTML } from "./selftest-paste.js";
 import { tidyPastedHTML } from "./paste.js";
 import { insertDataFile, supplementOf } from "./supplement.js";
 import { Slice, Fragment } from "prosemirror-model";
-import { undo } from "prosemirror-history";
+import { undo, redo } from "prosemirror-history";
 import { searchKey } from "./search.js";
 import { rgba } from "./glass.js";
 import { paperChapters } from "./chapters.js";
@@ -27,11 +27,19 @@ import { SHOW_IN, IS_MAC, keyLabel } from "./keys.js";
 import { symbolShortcutsDialog } from "./symbolkeys.js";
 import { zoomToSlider } from "./zoom.js";
 import { findBlock, authorBlocks, blockMisplaced } from "./authorblock.js";
+import { withAuthorIds, rolesOf, withRoles } from "./credit.js";
+import { creditBlocks, findCredit, creditToText } from "./creditblock.js";
 import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
 import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
+import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
+import { panesChecks, panesScene } from "./selftest-panes.js";   // (the panes over the glass, the combo boxes)
+import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
+import * as versionsUI from "./versions.js";
+import { searchItems } from "./commandsearch.js";
+import { shownVersion } from "./versionmarks.js";
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -263,6 +271,12 @@ export async function scene(app, which) {
   if (which === "pages") {
     const pdf = await call("selftest_pdf_pages", 4);
     app.insertPicture(pdf);   // (the dialog stays open for the picture)
+  } else if (which.startsWith("panes-")) {
+    await panesScene(app, which);   // (the panes over the glass: selftest-panes.js)
+  } else if (which.startsWith("saveicons-")) {
+    await saveIconsScene(app, which);   // (Home ▸ File's buttons: selftest-saveicons.js)
+  } else if (which === "terms" || which === "terms-dialog") {
+    await termScene(app, which);   // (defined terms: the pane's tab, the box to change one: selftest-terms.js)
   } else if (which === "grammar") {
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area")), N.heading.create({ level: 1 }, t("Introduction")),
@@ -270,6 +284,32 @@ export async function scene(app, which) {
     for (let i = 0; i < 200 && app.grammar.issues.length < 3; i++) await new Promise((r) => setTimeout(r, 100));
     app.grammarPane.open();
     app.ribbon.select("grammar");
+  } else if (which === "agents" || which === "agents-dark" || which === "agents-settings") {
+    // The ribbon's AI Agents tab and the chat pane (a stand-in agent as the custom command), after one
+    // message; then Codex chosen on the ribbon (a stand-in speaking as Codex: "Edit files" greyed on
+    // the slider, the pane's line and note following); or Settings ▸ AI agents
+    await app.setTheme({ theme: which === "agents-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    const stand = await call("selftest_agent", false);
+    const codex = await call("selftest_agent", false, "codex");
+    if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
+    await call("agentchat", "settings", { agent: "custom", level: "ask", custom: { name: "Stand-in", command: stand.command }, paths: { codex: codex.path } });
+    await app.agentsPane.ctl?.reload();
+    if (which === "agents-settings") {
+      app.run("preferences");
+      await new Promise((r) => setTimeout(r, 800));
+      document.querySelector("dialog[open] .agents-slot")?.scrollIntoView({ block: "start" });
+    } else {
+      v.dispatch(v.state.tr.insertText("Leaves were sampled at two sites."));
+      app.ribbon.select("agents");
+      if (!app.agentsPane.visible) app.run("agentsPane");
+      await new Promise((r) => setTimeout(r, 500));
+      const pane = document.getElementById("agents");
+      pane.querySelector(".agentchat-input").value = "Check the Methods for missing sample sizes";
+      pane.querySelector(".agentchat-send").click();
+      for (let i = 0; i < 100 && app.agentsPane.chat.state().state !== "idle"; i++) await new Promise((r) => setTimeout(r, 100));
+      await app.agentsPane.ctl.setAgent("codex");
+      await new Promise((r) => setTimeout(r, 300));
+    }
   } else if (which === "button-tip" || which === "button-tip-dark") {
     // (a button's callout: the Review tab's Thesaurus, its name, shortcut and what it does: tips.js)
     await app.setTheme({ theme: which === "button-tip-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
@@ -309,7 +349,7 @@ export async function scene(app, which) {
       name: "shade-v2 compared with shade-v1", oldName: "shade-v1", newName: "shade-v2", view: "beside" });
     await new Promise((r) => setTimeout(r, 900));
   } else if (which === "history" || which === "history-dark" || which === "history-settings") {
-    // File ▸ History…: a document with saves, a named checkpoint and an alternate version (history,
+    // File ▸ History…: a document with saves, a named checkpoint and a draft (history,
     // history-dark); Settings ▸ History switched on (history-settings). Left open for the picture
     await app.setTheme({ theme: which === "history-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
     const t = (x) => schema.text(x), dir = await call("selftest_dir");
@@ -715,6 +755,20 @@ export async function scene(app, which) {
       { given: "Ann", family: "Smith", email: "asmith@example.ac.uk" }] };
     app.run("coauthorEmails");   // (left open for the picture)
     await new Promise((r) => setTimeout(r, 300));
+  } else if (which === "command-search" || which === "command-search-dark" || which === "command-search-recent") {
+    // Help ▸ Search Commands… (⇧⌘P: commandsearch.js, labapp's cmdsearch.js): "chan" typed, or
+    // (-recent) nothing typed, with three commands used lately on top; -dark in the dark theme
+    document.querySelector("dialog.labapp-cmdsearch")?._cmdsearch?.close();   // (the last scene's)
+    await app.setTheme({ theme: which.endsWith("-dark") ? "dark" : "light", pageWhite: false, accent: "blue" });
+    await app.sampleDocument();
+    app.prefs.recentCommands = ["trackToggle", "exportPdf", "wordCount"];
+    app.run("commandSearch");
+    await new Promise((r) => setTimeout(r, 100));
+    const input = document.querySelector("dialog.labapp-cmdsearch input");
+    if (input && which !== "command-search-recent") {
+      input.value = "chan";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "n" }));
+    }
   } else if (which === "menubar") {
     // The menus as Windows and Linux have them: a bar in the window, File open
     await app.sampleDocument();
@@ -751,6 +805,42 @@ export async function scene(app, which) {
       const r = el.getBoundingClientRect();
       el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 1, clientY: r.top + 1 }));
       await new Promise((r2) => setTimeout(r2, 600));
+    }
+  } else if (which === "cite-forms-menu" || which === "cite-forms-box" || which === "cite-forms-numbered") {
+    // Citation forms (citeforms.js): the right-click menu's forms; the Edit Citation box's forms and
+    // text before and after; -numbered: Nature's numbers with the names in the sentence
+    app.contextMenu.close();   // (the last scene's menu)
+    await app.setTheme({ theme: "light", pageWhite: false, accent: "blue" });
+    await app.setView({ layout: "print", comments: false, navigation: false });
+    if (app.prefs.citeView === "author-year") await app.setCiteView("journal");
+    app.setJournal(which === "cite-forms-numbered" ? "nature" : "genetics");
+    const t = (x) => schema.text(x);
+    app.references = [
+      { id: "ling2024", type: "article-journal", title: "Growth slows in the shoot apical meristem of long-lived trees", author: [{ family: "Ling", given: "Wei" }, { family: "Okafor", given: "Grace" }, { family: "Park", given: "Dana" }],
+        "container-title": "The Plant Cell", issued: { "date-parts": [[2024]] } },
+      { id: "darwin1859", type: "book", title: "On the Origin of Species", author: [{ family: "Darwin", given: "Charles" }], issued: { "date-parts": [[1859]] }, publisher: "John Murray" },
+      { id: "ross2021", type: "article-journal", title: "Shade and branching", author: [{ family: "Ross", given: "A." }, { family: "Kim", given: "B." }], issued: { "date-parts": [[2021]] }, "container-title": "New Phytologist" },
+    ];
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower")),
+      N.heading.create({ level: 1 }, t("Introduction")),
+      N.paragraph.create(null, [N.citation.create({ keys: ["ling2024"], form: "intext" }), t(" found that long-lived trees slow their growth from shoot to shoot "),
+        N.citation.create({ keys: ["darwin1859", "ross2021"], prefix: "see", suffix: "ch. 4" }), t(". "), N.citation.create({ keys: ["ross2021"], form: "author" }),
+        t(" saw the same in etiolated trees "), N.citation.create({ keys: ["ross2021"], form: "year" }), t(".")])]));
+    await app.refreshBibliography(true);
+    await app.refreshCitationTexts(true);
+    await new Promise((r) => setTimeout(r, 600));
+    app.scroller.scrollTop = 0;
+    let pos = null;
+    v.state.doc.descendants((n, p) => { if (n.type === N.citation && pos === null) pos = p; return pos === null; });
+    if (which === "cite-forms-menu") {
+      const el = v.nodeDOM(pos), r = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 4, clientY: (r.top + r.bottom) / 2, button: 2 }));
+      await new Promise((r2) => setTimeout(r2, 300));
+    } else if (which === "cite-forms-box") {
+      let second = null;
+      v.state.doc.descendants((n, p) => { if (n.type === N.citation && p > pos && second === null) second = p; return second === null; });
+      app.editCitation(second, { focus: "prefix" });
+      await new Promise((r2) => setTimeout(r2, 900));
     }
   } else if (which === "highlights" || which === "highlights-dark" || which === "highlights-view") {
     // Comments (yellow) and Find's matches (green, outlined), one match inside a comment: markcolours.js
@@ -801,6 +891,32 @@ export async function scene(app, which) {
       span.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 6 }));
       await new Promise((r) => setTimeout(r, 300));
     }
+  } else if (which.startsWith("versions")) {
+    // Versions (versions.js): Paper in New Phytologist, Thesis in UC Davis's dissertation; words, a
+    // paragraph and a figure only in the thesis, a sentence only in the paper. versions: all shown;
+    // -paper: the paper shown; -thesis-beside: the thesis, its pages beside; -status: the status bar's menu
+    await app.setTheme({ theme: which === "versions-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    await app.setView({ layout: which.endsWith("beside") ? "beside" : "print", pagesHidden: false, comments: false, navigation: false });
+    app.setJournal("new_phytologist");
+    const t = (x, marks) => schema.text(x, marks), only = (n) => [schema.marks.version.create({ names: [n] })];
+    const info = await call("selftest_figure", app.docId);
+    const fig = N.figure.create({ id: "fig-v", asset: info.asset, width: info.width, height: info.height, cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true },
+      N.figcaption.create(null, t("Shoots on each tree, counted in spring and in autumn.")));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses in sunflower")),
+      N.heading.create({ level: 1 }, t("Results")),
+      N.paragraph.create(null, [t("Etiolated trees grow many more shoots than their neighbours"), t(", as the first chapter showed,", only("Thesis")), t(" and the shoots branch at almost every node of the older wood.")]),
+      N.paragraph.create(null, t("The longer story: the shoots were counted twice, in spring and in autumn, and the two counts agreed within a few per cent on every tree.", only("Thesis"))),
+      N.paragraph.create(null, t("In short, the trees branch more in shade.", only("Paper"))),
+      fig.mark(only("Thesis")),
+      N.paragraph.create(null, t("Roots spread wide in sandy soil, as in healthy trees."))]));
+    app.settings.versions = { list: [{ name: "Paper", journal: "new_phytologist" }, { name: "Thesis", journal: "ucdavis_dissertation" }], shown: null, all: "new_phytologist" };
+    versionsUI.loadVersions(app);
+    if (which === "versions-paper" || which === "versions-status") versionsUI.showVersion(app, "Paper", { quiet: true });
+    if (which === "versions-thesis-beside") versionsUI.showVersion(app, "Thesis", { quiet: true });
+    app.ribbon.select("home");
+    await new Promise((r) => setTimeout(r, 900));
+    app.scroller.scrollTop = 0;
+    if (which === "versions-status") { document.querySelector(".status-version")?.click(); await new Promise((r) => setTimeout(r, 300)); }
   } else if (which === "comment-box" || which === "comment-box-wrap") {
     // A comment's reply box being typed in: two typos (does the Mac underline them there?) and the
     // grey rest of a word (boxcomplete.js); -wrap: the grey runs past the box's edge onto the next line
@@ -851,6 +967,66 @@ export async function scene(app, which) {
     box.focus();
     for (const ch of "We saw teh chromothripsis in Pistacia.") { document.execCommand("insertText", false, ch); await wait0(5); }
     await wait0(1500);
+  } else if (which === "todos" || which === "todos-package") {
+    // To-dos: comments ticked as To-do on their cards, the To-do List beside the page (one done, shown);
+    // todos-package: the Submission Package saying how many are still open, with Show them
+    app.setJournal("nature");
+    const t = (x) => schema.text(x);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade and growth in sunflower")), N.heading.create({ level: 1 }, t("Results")),
+      N.paragraph.create(null, t("Seedlings wilt by noon in the glasshouse, so the trays were watered twice a day.")),
+      N.paragraph.create(null, t("Roots spread out in the summer heat. Shoots branch at every node, and the older wood flowers first."))]));
+    await app.setView({ comments: true });
+    const still = document.createElement("style");
+    still.textContent = ".comment-card { transition: none !important; }";
+    document.head.append(still);
+    const at = (w) => { let p = null; v.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(w)) p = pos + n.text.indexOf(w); return p === null; }); return p; };
+    for (const [w, say, kind] of [["Seedlings", "Check the watering times in the glasshouse log.", "todo"], ["Roots", "Is this from the 2024 data?", ""],
+      ["Shoots", "Count the branches on the second tree.", "todo"], ["older wood", "Add the flowering dates to Table 1.", "done"]]) {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(w), at(w) + w.length)));
+      app.comments.add();
+      const id = app.comments.active;
+      app.comments.post(id, say);
+      if (kind) app.comments.setTodo(id, true);
+      if (kind === "done") app.comments.resolve(id, true);
+    }
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at("Seedlings") + 2)));
+    app.todoPane.showDone = true;
+    app.todoPane.open();
+    app.equalize();   // (as the next frame would: a hidden window doesn't draw one)
+    app.comments.render();
+    if (which === "todos-package") {
+      app.submissionPackage();   // (not waited for: the picture is of the dialog)
+      for (let i = 0; i < 80 && !document.querySelector("dialog[open] .pk-todos"); i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => setTimeout(r, 600));
+  } else if (which === "index-entry" || which === "index") {
+    // The index: Insert ▸ Index Entry on a word already in it (index-entry), and the index itself at the
+    // end, by letter, each term with its pages and sub-entries (index)
+    app.setJournal("general");
+    if (app.todoPane.visible) app.todoPane.close();
+    const t = (x) => schema.text(x), p = (x) => N.paragraph.create(null, t(x));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade avoidance in sunflower")), N.heading.create({ level: 1 }, t("Introduction")),
+      p("Auxin moves down the stem toward the roots, where it slows their growth."), p("Shoots in shade grow taller: auxin and gibberellin both rise, and the leaves turn up."),
+      N.page_break.create(), N.heading.create({ level: 1 }, t("Results")), p("Roots bend toward the auxin. Wax covers the leaves of the shaded trees."), p("Gibberellin levels doubled within a day.")]));
+    // (the entries, as Index Entry marks them: every use of a word, or one)
+    const uses = (w) => { const out = []; const re = new RegExp(`\\b${w}\\b`, "gi"); v.state.doc.descendants((n, pos) => { if (n.isText) for (const m of n.text.matchAll(re)) out.push(pos + m.index); return true; }); return out.map((f) => [f, f + w.length]); };
+    const tr = v.state.tr;
+    for (const [w, term, sub, every] of [["auxin", "auxin", "", true], ["gibberellin", "gibberellin", "", true], ["roots", "roots", "", true], ["Wax", "plant surfaces", "wax", false],
+      ["leaves", "plant surfaces", "leaves", true], ["shade", "shade avoidance", "", false]]) {
+      for (const [from, to] of every ? uses(w) : uses(w).slice(0, 1)) tr.addMark(from, to, schema.marks.indexentry.create({ term, sub }));
+    }
+    app.rawDispatch(tr);
+    if (which === "index") {
+      v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+      app.run("insertIndex");
+      await new Promise((r) => setTimeout(r, 1500));
+      document.querySelector(".prose-toc")?.scrollIntoView({ block: "center" });
+    } else {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, uses("auxin")[1][0] + 2)).scrollIntoView());
+      app.run("insertIndexEntry");   // (not waited for: the picture is of the dialog)
+      for (let i = 0; i < 80 && !document.querySelector("dialog[open] .index-entry-dialog"); i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    await new Promise((r) => setTimeout(r, 400));
   } else if (which === "comment-edit" || which === "comment-edit-box") {
     // Your own comments edited: the active card with Edit under your messages (Delete on your reply),
     // none beside Nora's, one marked "edited"; a closed card with an edit not saved yet;
@@ -917,6 +1093,13 @@ export async function scene(app, which) {
     bar.querySelector(".find-q").value = "gene";
     if (which === "find-replace") bar.querySelector(".find-r").value = "locus";
     app.runSearch();
+  } else if (which === "latex-open" || which === "latex-open-dark") {
+    // A LaTeX project folder opened (latexio.js): the document, and what prose couldn't take in
+    await app.setTheme({ theme: which === "latex-open-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    app.dropFiles([files.folder]);
+    for (let i = 0; i < 300 && !document.querySelector("dialog[open] .latex-left"); i++) await new Promise((r) => setTimeout(r, 50));
   }
 }
 
@@ -2181,8 +2364,9 @@ export async function runSelfTest(app) {
     // (its arrow at the top of the strip, at the same height as with the pages shown)
     const a1 = arrow.getBoundingClientRect();
     r.stripArrow = (Math.abs(a1.top - a0.top) <= 1 && a1.left >= d.left - 1 && a1.right <= d.right + 1) || JSON.stringify({ a0, a1, d });
-    // (the text has the window: as wide as it less the strip, its dotted page marks, nothing to scroll sideways)
-    r.fills = app.scroller.offsetWidth >= main.clientWidth - d.width - 1 && document.querySelectorAll(".pb-draft").length === app.pageCount - 1
+    // (the text has the window: as wide as it less the strip (and, over the glass, the glass left of
+    // it), its dotted page marks, nothing to scroll sideways)
+    r.fills = app.scroller.offsetWidth >= main.clientWidth - d.width - (parseFloat(getComputedStyle(main).paddingLeft) || 0) - 1 && document.querySelectorAll(".pb-draft").length === app.pageCount - 1
       && !document.querySelector(".pb-print") && app.scroller.scrollWidth <= app.scroller.clientWidth + 1 && v.dom.offsetWidth >= col0;
     // (and in the window's middle: hidden pages leave the column centred on screen, comments or not)
     const mid = () => { const m = main.getBoundingClientRect(); return m.left + m.width / 2; };
@@ -2869,6 +3053,204 @@ export async function runSelfTest(app) {
   const historySwitch = async (on) => { await call("history", "set_settings", { changes: { enabled: on } }); await app.historyChanged(); if (on) await historyImported(); };
   const fileItems = () => app.menuSpec()[0].items.filter((x) => x && x.title);
 
+  // AI agents (agentspane.js, on labapp's shared chat): on by default, its own ribbon tab; switched off,
+  // nowhere; a stand-in agent (labapp's fake agent, a custom command in the scratch folder: never a real agent)
+  await check("AI agents: on by default, the ribbon's AI Agents tab beside the others (Chat Pane ⌥⌘I, the agent picker, the slider, New Conversation, Stop, Settings), View ▸ AI Agents and command search have it, the chat's code loaded at the start; the pane is compact and in step with the ribbon both ways; a stand-in agent answers in the document's folder (a document never saved: save it first), the pane says when the agent changed the open document's file and a save asks first; switched off in Settings, all of it goes (tab, menus, search, pane, controller) and the chat answers only that it's off; on again, it's back", async () => {
+    const r = {};
+    const inMenus = () => JSON.stringify(app.menuSpec()).includes('"agentsPane"');
+    const inRibbon = () => app.ribbon.tabs.some((t) => t.id === "agents") && !!document.querySelector('.ribbon-tab[data-tab="agents"]');
+    const inSearch = () => searchItems(app.menuSpec()).some((i) => i.id === "agentsPane");
+    const pane = () => document.getElementById("agents");
+    const sheet = () => document.querySelector('link[href*="agentchat"]');
+    const rb = (name) => document.querySelector(`#ribbon .ribbon-btn[data-tip-name="${name}"]`);
+    const until = async (cond, ms = 10000) => { for (let i = 0; i < ms / 50; i++) { try { if (await cond()) return true; } catch { /* not yet */ } await wait(50); } return false; };
+    const tabWas = app.ribbon.current;
+    try {
+      // On by default: the tab after View, before the objects' tabs; the menus and command search; the chat's code loaded at the start
+      r.onPrefs = app.prefs.agents === true && app.agentsShown && !!app.agentsPane.ctl;
+      const order = app.ribbon.tabs.filter((t) => !t.object).map((t) => t.id);
+      r.tab = inRibbon() && order.at(-1) === "agents" && order.at(-2) === "view"
+        && document.querySelector('.ribbon-tab[data-tab="agents"]').textContent === "AI Agents";
+      r.menus = inMenus() && inSearch() && searchItems(app.menuSpec()).some((i) => i.id === "agentsSettings");
+      r.loaded = await until(async () => (await call("selftest_agents_imported")) === true && app.agentsPane.snapshot().ready !== false);
+      // What the tab holds; the old View ▸ Show button is gone
+      app.ribbon.select("agents");
+      r.controls = !!document.querySelector("#ribbon .agentchat-picker") && !!document.querySelector("#ribbon .agentchat-slider")
+        && rb("Chat Pane")?.dataset.tipKeys === "⌥⌘I" && !!rb("New Conversation") && !!rb("Settings") && rb("Stop")?.disabled === true;
+      app.ribbon.select("view");
+      r.noOldButton = !document.querySelector('#ribbon [data-tip-name="AI Agents"]');
+      // Settings ▸ AI agents: its switch, on; the agents and the custom command (a stand-in)
+      const stand = await call("selftest_agent", false);
+      let p = app.run("preferences");
+      let dlg = await settleDialog();
+      let sw = dlg?.querySelector(".agents-slot .agents-switch");
+      r.settingsOn = !!sw && sw.checked && await until(() => dlg.querySelector(".agents-custom-command"));
+      dlg.querySelector(".agents-custom-name").value = "Stand-in";
+      const line = dlg.querySelector(".agents-custom-command");
+      line.value = stand.command;
+      line.dispatchEvent(new Event("change"));
+      r.settingsList = await until(() => /Found: /.test(dlg.querySelector(".agents-custom")?.textContent || "")) && dlg.querySelectorAll(".agents-row").length === 3;
+      clickIn(dlg, "Cancel");
+      await p;
+      // The ribbon's picker has the stand-in (Settings told it); chosen there
+      app.ribbon.select("agents");
+      const picker = () => document.querySelector("#ribbon .agentchat-picker");
+      r.picker = await until(() => [...picker().options].some((o) => o.value === "custom" && o.textContent === "Stand-in"));
+      picker().value = "custom";
+      picker().dispatchEvent(new Event("change"));
+      await until(() => app.agentsPane.snapshot().agent === "custom");
+      // The pane: compact (no picker or slider of its own), its line saying which agent and what it may do
+      await ensureSaved("agents-alone");
+      if (app.dirty) await app.save(false);
+      app.run("agentsPane");
+      const words = () => pane()?.querySelector(".agentchat-summary-words")?.textContent || "";
+      r.pane = await until(() => words() === "Stand-in · It may: Ask me first")
+        && getComputedStyle(pane()).display === "flex" && pane().offsetWidth > 200 && !!sheet() && app.agentsPane.visible
+        && !pane().querySelector(".agentchat-picker") && !pane().querySelector(".agentchat-slider") && !pane().querySelector(".agentchat-new");
+      app.ribbon.select("agents");
+      r.paneTicked = await until(() => rb("Chat Pane")?.classList.contains("on"), 3000);
+      // In step: the ribbon's slider moves, the pane's line follows; the pane's Change… shows the ribbon's tab
+      const slider = document.querySelector("#ribbon .agentchat-slider");
+      slider.value = "0";
+      slider.dispatchEvent(new Event("input"));
+      slider.dispatchEvent(new Event("change"));
+      r.syncLevel = await until(() => words() === "Stand-in · It may: Look only") && (await call("prefs_get")).agentChatLevel === "look";
+      slider.value = "1";
+      slider.dispatchEvent(new Event("change"));
+      await until(() => words() === "Stand-in · It may: Ask me first");
+      app.ribbon.select("home");
+      pane().querySelector(".agentchat-change").click();
+      r.change = app.ribbon.current === "agents";
+      // A message from the pane: the ribbon's Stop on while it works, off after; the answer, in the document's folder
+      let stopSeen = false;
+      const off = app.agentsPane.ctl.subscribe(() => { if (app.agentsPane.snapshot().running) stopSeen ||= app.agentsPane.snapshot().canStop; });
+      const input = pane().querySelector(".agentchat-input");
+      input.value = "hello there";
+      pane().querySelector(".agentchat-send").click();
+      r.reply = await until(() => /HELLO/.test(app.agentsPane.chat.text()) && /THERE/.test(app.agentsPane.chat.text()) && app.agentsPane.chat.state().state === "idle");
+      off();
+      await wait(120);
+      r.stop = stopSeen && rb("Stop")?.disabled === true && rb("New Conversation")?.disabled === false;
+      r.folder = (pane().querySelector(".agentchat-start")?.getAttribute("title") || "").replace(/\\/g, "/") === app.path.replace(/\\/g, "/").replace(/\/[^/]*$/, "");
+      // An agent that changes the open document's file: the pane says so; prose's copy stays, and a save asks first
+      const editor = await call("selftest_agent", true);
+      await call("agentchat", "settings", { custom: { name: "Stand-in", command: editor.command } });
+      rb("New Conversation").click();   // (from the ribbon: the pane's conversation goes)
+      r.newConversation = await until(() => pane().querySelector(".agentchat-log").childElementCount === 0 && rb("New Conversation").disabled === true);
+      const stampWas = app.fileStamp;
+      input.value = "change it";
+      pane().querySelector(".agentchat-send").click();
+      r.notice = await until(() => !pane().querySelector(".ag-notice").hidden)
+        && /changed “.*” on disk/.test(pane().querySelector(".ag-notice").textContent)
+        && [...pane().querySelectorAll(".ag-notice button")].some((b) => b.textContent === "Compare…");
+      r.kept = app.fileStamp === stampWas;
+      endText("Typed while the agent worked.");
+      p = app.save(false);
+      dlg = await settleDialog();
+      r.asks = !!dlg && /has changed since you opened it/.test(dlg.textContent);
+      clickIn(dlg, "Cancel");
+      await p;
+      r.notSaved = app.dirty === true;
+      await app.save(false, null, true);   // (Replace It: the document as typed here)
+      // A document never saved: the pane says to save it first, and no message goes (not to the home folder)
+      const pathWas = app.path;
+      app.path = null;
+      app.agentsPane.follow();
+      r.unsaved = !pane().querySelector(".agentchat-blocked").hidden && /Save the document first/.test(pane().querySelector(".agentchat-blocked").textContent)
+        && pane().querySelector(".agentchat-send").disabled && pane().querySelector(".agentchat-where").textContent === ""
+        && /Save the document first/.test((await call("agentchat", "send", { text: "hi", context: { app: "prose", folder: dir } })).error || "");
+      app.path = pathWas;
+      app.agentsPane.follow();
+      r.savedAgain = pane().querySelector(".agentchat-blocked").hidden && !pane().querySelector(".agentchat-send").disabled
+        && /^In /.test(pane().querySelector(".agentchat-where").textContent);
+      // Off (Settings): everything of it gone, the ribbon back on Home
+      app.ribbon.select("agents");
+      p = app.run("preferences");
+      dlg = await settleDialog();
+      sw = dlg?.querySelector(".agents-slot .agents-switch");
+      r.settingsChecked = !!sw && sw.checked;
+      sw.click();
+      await until(() => !pane());
+      clickIn(dlg, "Cancel");
+      await p;
+      r.offAgain = !pane() && !sheet() && !document.body.classList.contains("show-agents") && !inMenus() && !inRibbon() && !inSearch()
+        && !document.querySelector("#ribbon .agentchat-slider") && app.ribbon.current !== "agents" && app.agentsPane.ctl === null
+        && JSON.stringify(await call("agentchat", "state")) === '{"on":false}' && (await call("prefs_get")).agentsChosen === true;
+      app.run("agentsPane");
+      app.run("agentsNew");
+      await wait(60);
+      r.offRun = !pane();
+      // On again: the tab is back
+      await call("prefs_set", { agents: true });
+      await app.agentsChanged();
+      r.onAgain = inRibbon() && inMenus() && !!app.agentsPane.ctl;
+    } finally {
+      if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
+      if (app.agentsPane?.visible) app.run("agentsPane");   // (the pane closed again: the checks after it have the room they had)
+      app.ribbon.select(tabWas);
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("AI agents: the open document's file changed by the agent, the pane's Reopen from Disk opens the file's version here; with unsaved changes it asks first (Cancel keeps them; Discard My Changes is said so), and nothing is reopened unasked", async () => {
+    const r = {};
+    const pane = () => document.getElementById("agents");
+    const until = async (cond, ms = 10000) => { for (let i = 0; i < ms / 50; i++) { try { if (await cond()) return true; } catch { /* not yet */ } await wait(50); } return false; };
+    const reopenBtn = () => [...(pane()?.querySelectorAll(".ag-notice button") || [])].find((b) => b.textContent === "Reopen from Disk");
+    const text = () => v.state.doc.textContent;
+    const tabWas = app.ribbon.current;
+    try {
+      // On, with the stand-in that changes the open document's file (its time: the content as saved)
+      await call("prefs_set", { agents: true });
+      await app.agentsChanged();
+      const editor = await call("selftest_agent", true);
+      await call("agentchat", "settings", { agent: "custom", custom: { name: "Stand-in", command: editor.command } });
+      await ensureSaved("agents-reopen-alone");
+      endText("Saved before the agent.");
+      await app.save(false);
+      const changed = async () => {
+        if (!app.agentsPane.visible) app.run("agentsPane");
+        await until(() => pane()?.querySelector(".agentchat-input"));
+        app.run("agentsNew");
+        await wait(150);
+        pane().querySelector(".agentchat-input").value = "change it";
+        pane().querySelector(".agentchat-send").click();
+        return until(() => !pane().querySelector(".ag-notice").hidden && !!reopenBtn());
+      };
+      // Unsaved changes: asked first; Cancel keeps them and reopens nothing
+      r.notice = await changed();
+      endText("Typed after the agent.");
+      const stampWas = app.fileStamp;
+      reopenBtn().click();
+      let dlg = await settleDialog();
+      const labels = [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].map((b) => b.textContent.trim());
+      r.asks = !!dlg && /Reopen “.*” from disk\?/.test(dlg.textContent) && /aren't saved/.test(dlg.textContent)
+        && ["Cancel", "Compare…", "Discard My Changes", "Save My Version as a Copy…"].every((l) => labels.includes(l));
+      clickIn(dlg, "Cancel");
+      await wait(300);
+      r.cancelKeeps = app.dirty && /Typed after the agent\./.test(text()) && app.fileStamp === stampWas && !pane().querySelector(".ag-notice").hidden;
+      // Discard My Changes: the file's version in, nothing unsaved, the editor's stamp the file's
+      reopenBtn().click();
+      dlg = await settleDialog();
+      clickIn(dlg, "Discard My Changes");
+      r.discarded = await until(() => !app.dirty && !/Typed after the agent\./.test(text()) && /Saved before the agent\./.test(text()));
+      const disk = await call("document_stamp", app.path);
+      r.stamp = !!disk && app.fileStamp === disk && pane().querySelector(".ag-notice").hidden;
+      // Nothing unsaved: reopened at once, no question
+      r.notice2 = await changed();
+      reopenBtn().click();
+      await wait(200);
+      r.noQuestion = !dialogOpen();
+      r.reopened = await until(async () => app.fileStamp === (await call("document_stamp", app.path)) && !app.dirty && /Saved before the agent\./.test(text()));
+    } finally {
+      for (const d of document.querySelectorAll("dialog[open]")) clickIn(d, "Cancel");
+      if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
+      if (app.agentsPane?.visible) app.run("agentsPane");   // (the pane closed again: the checks after it have the room they had)
+      app.ribbon.select(tabWas);
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
   await check("History: offered once to someone with versions kept before it (never set); turned on, it brings them in with their ids and dates, and the File menu has Save Checkpoint… (⌥⌘S) and History… (⇧⌘H) in place of Name This Version and Browse Versions", async () => {
     const r = {};
     await ensureSaved("history-offer-alone");   // (run alone: a document with a version)
@@ -2894,8 +3276,8 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
-  await check("File ▸ History…: Save Checkpoint… keeps the document with a note; the panel lists it under its day; Restore brings it back as the newest checkpoint and saves the file (what came after stays); a new alternate version starts from an older checkpoint, switching back opens the other's newest; Open as Copy… writes a checkpoint as a new document with its history", async () => {
-    const r = {};
+  await check("File ▸ History…: Save Checkpoint… keeps the document with a note; the panel lists it under its day; Restore brings it back as the newest checkpoint and saves the file (what came after stays); a new draft starts from an older checkpoint, switching back opens the other's newest; Open as Copy… writes a checkpoint as a new document with its history", async () => {
+    const r = {}, why = {};
     await ensureSaved("history-panel-alone");
     try {
       if (!app.historyOn()) await historySwitch(true);
@@ -2929,7 +3311,8 @@ export async function runSelfTest(app) {
       r.newestStays = !!said && said !== dlg && /so it stays/.test(said.textContent);
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
-      // Restore the named one: asked first, then in the editor and saved
+      // Restore the named one: asked first, then in the editor and saved (Track Changes, on, stays on)
+      if (!isSuggestChangesEnabled(v.state)) app.run("trackToggle");
       rows().find((x) => x.dataset.id === named.id).click();
       panel().querySelector('[data-act="restore"]').click();
       let ask = null;
@@ -2941,7 +3324,9 @@ export async function runSelfTest(app) {
       r.restored = textOf().includes("History base.") && !textOf().includes("Big edit.") && !app.dirty && afterRestore[0].kind === "restore"
         && /^Restored from/.test(afterRestore[0].note || "") && afterRestore.some((e) => e.id === named.id);
       r.nothingLost = afterRestore.length === n + 1 || JSON.stringify(afterRestore.map((e) => e.kind));   // (the save after it the same: no checkpoint of its own)
-      // A new alternate version from the save with "Big edit." in it
+      r.trackingStays = isSuggestChangesEnabled(v.state);
+      if (r.trackingStays) app.run("trackToggle");
+      // A new draft from the save with "Big edit." in it
       const bigEdit = afterRestore[1];
       await untilTrue(() => rows().some((x) => x.dataset.id === bigEdit.id) && rows().length === afterRestore.length);
       rows().find((x) => x.dataset.id === bigEdit.id).click();
@@ -2954,19 +3339,26 @@ export async function runSelfTest(app) {
       r.alternate = listed.versions.length === 2 && listed.versions.find((x) => x.current)?.name === "Long version" && textOf().includes("Big edit.");
       await untilTrue(() => panel().querySelector(".labapp-history-version")?.selectedOptions[0]?.textContent.startsWith("Long version"));
       // A name already taken: History's words, in prose's message
+      why.shown = panel().querySelector(".labapp-history-version")?.selectedOptions[0]?.textContent;
       panel().querySelector('[data-act="renameversion"]').click();
       await untilTrue(() => (ask = topDialog()) !== dlg);
+      why.ask = ask?.querySelector("input")?.value;
       ask.querySelector("input").value = "Main";
+      const t0 = Date.now();
       clickIn(ask, "OK");
-      await untilTrue(() => (said = topDialog()) !== dlg && said !== ask && /already a version/.test(said.textContent));
-      r.nameTaken = !!said && /already a version called/.test(said.textContent);
+      await untilTrue(() => (said = topDialog()) !== dlg && said !== ask && /already a draft/.test(said.textContent));
+      why.ms = Date.now() - t0;
+      why.said = (said?.textContent || "").slice(0, 120);
+      r.nameTaken = !!said && /already a draft called/.test(said.textContent);
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
       clickIn(dlg, "Close");
       await p;
       endText("Only in the long version.");
       await app.save(false);
-      // Back to Main: chosen in the panel, then Switch to This Version
+      // The draft that's open, in the status bar (not for Main)
+      r.draftShown = await untilTrue(() => /Draft: Long version/.test(document.querySelector("#status .status-draft")?.textContent || ""));
+      // Back to Main: chosen in the panel, then Switch to This Draft
       p = app.openHistory();
       dlg = await settleDialog();
       await untilTrue(() => panel()?.querySelector(".labapp-history-version"));
@@ -2977,6 +3369,7 @@ export async function runSelfTest(app) {
       panel().querySelector('[data-act="switch"]').click();
       await untilTrue(() => !textOf().includes("Big edit.") && !app.dirty);
       listed = await call("history", "list", { doc: uid });
+      r.draftGone = await untilTrue(() => !document.querySelector("#status .status-draft"));
       r.switchedBack = textOf().includes("History base.") && !textOf().includes("Only in the long version.") && listed.current === "v1"
         && (await call("history", "list", { doc: uid, version: listed.versions.find((x) => x.name === "Long version").id })).entries[0].words > 0;
       // Open as Copy… of the named checkpoint: a new document (here: the self-test's one window), its history the original's up to it
@@ -2993,6 +3386,269 @@ export async function runSelfTest(app) {
     } finally {
       app.historyCopyPathForTest = null;
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, why });
+  });
+
+  await check("History: after a Restore, Undo Restore stays in the status bar once the panel is closed and brings the document back; with History off the panel still looks back and restores, but drafts wait for it to be on; the size notice shows in the status bar with its Settings button", async () => {
+    const r = {};
+    await ensureSaved("history-undo-alone");
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      endText("Undo base.");
+      await app.save(false);
+      const uid = app.settings.id;
+      const base = (await call("history", "list", { doc: uid })).entries[0];
+      endText("Undo later.");
+      await app.save(false);
+      // Restore the base in the panel, then close it: Undo Restore in the status bar
+      let p = app.openHistory();
+      let dlg = await settleDialog();
+      const panel = () => dlg.querySelector(".labapp-history");
+      const rows = () => [...(panel()?.querySelectorAll(".labapp-history-row") || [])];
+      await untilTrue(() => rows().some((x) => x.dataset.id === base.id));
+      rows().find((x) => x.dataset.id === base.id).click();
+      panel().querySelector('[data-act="restore"]').click();
+      let ask = null;
+      await untilTrue(() => (ask = topDialog()) !== dlg);
+      clickIn(ask, "OK");
+      await untilTrue(() => !textOf().includes("Undo later.") && !app.dirty);
+      r.inPanel = await untilTrue(() => !!panel().querySelector('[data-act="undorestore"]'));
+      clickIn(dlg, "Close");
+      await p;
+      const undo = () => document.querySelector('#status .status-history [data-act="go"]');
+      r.inStatus = await untilTrue(() => /Undo Restore/.test(undo()?.textContent || ""));
+      undo()?.click();
+      r.undone = await untilTrue(() => textOf().includes("Undo later.") && !app.dirty) && !undo();
+      // History off: the panel looks and restores; New Draft… is refused with History's words
+      await historySwitch(false);
+      p = app.openHistory();
+      dlg = await settleDialog();
+      await untilTrue(() => rows().length >= 2);
+      r.offShown = /History is off/.test(panel()?.textContent || "") && !!panel().querySelector('[data-act="restore"]');
+      r.offNoDrafts = !panel().querySelector('[data-act="newversion"]') && !!panel().querySelector('[data-act="settings"]');
+      clickIn(dlg, "Close");
+      await p;
+      // The size notice (as HistoryService gives it): in the status bar, its button opening Settings ▸ History
+      app.showHistoryNotice({ kind: "size", text: "History now takes 2.1 GB on this computer, more than the 2 GB set in Settings ▸ History.", action: "settings" });
+      const go = document.querySelector('#status .status-history [data-act="go"]');
+      r.sizeShown = /Settings ▸ History/.test(go?.textContent || "");
+      go?.click();
+      r.settings = await untilTrue(() => !!document.querySelector("dialog[open] .history-slot .labapp-history-settings"));
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "Done") || clickIn(d, "OK");
+      app.dirty = false;
+    } finally {
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
+      if (app.el.historyNotices) app.el.historyNotices.replaceChildren();
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("History ▸ Combine…: another draft's changes come into the open one, tracked under the draft's name, from the checkpoint both came from; Undo Combine in the panel and then the status bar brings it back; File ▸ Combine with a Copy… does the same for a Save As copy; refused while History is off", async () => {
+    const r = {};
+    await ensureSaved("history-combine-alone");
+    // (what's tracked as inserted by one name: words, or whole paragraphs, marked on the paragraph)
+    const tracked = (author) => { const out = []; v.state.doc.descendants((n) => { if (n.marks.some((m) => m.type.name === "insertion" && m.attrs.author === author)) { out.push(n.isText ? n.text : n.textContent); return false; } return true; }); return out.join(""); };
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      endText("Combine base.");
+      await app.save(false);
+      const uid = app.settings.id, origPath = app.path;
+      // (a draft "Long version" with a paragraph of its own; Main changed on its own since)
+      await call("history", "new_version", { doc: uid, name: "Combined draft" });
+      endText("Only in the long version.");
+      await app.save(false);
+      const vid = (await call("history", "list", { doc: uid })).current;
+      await app.historyLoad(await call("history", "switch_version", { doc: uid, version: "v1" }));
+      endText("Main's own edit.");
+      await app.save(false);
+      // Combine… on the long version, in the panel
+      let p = app.openHistory();
+      let dlg = await settleDialog();
+      const panel = () => dlg.querySelector(".labapp-history");
+      await untilTrue(() => panel()?.querySelector(".labapp-history-version"));
+      r.noButtonOnMain = !panel().querySelector('[data-act="combine"]');
+      const sel = panel().querySelector(".labapp-history-version");
+      sel.value = vid;
+      sel.dispatchEvent(new Event("change"));
+      await untilTrue(() => panel().querySelector('[data-act="combine"]'));
+      panel().querySelector('[data-act="combine"]').click();
+      let said = null;
+      await untilTrue(() => (said = topDialog()) !== dlg && /Combined/.test(said?.textContent || ""), 60000);
+      r.report = /Combined draft/.test(said?.textContent || "") && /Undo Combine/.test(said.textContent);
+      clickIn(said, "OK");
+      await untilTrue(() => topDialog() === dlg);
+      r.combined = (textOf().includes("Main's own edit.") && /Only in the long version\./.test(tracked("Combined draft")) && !app.dirty) || JSON.stringify([textOf().slice(-120), tracked("Combined draft"), app.dirty]);
+      const listed = await call("history", "list", { doc: uid });
+      r.kept = listed.entries[0].kind === "combine" && /Combined with the draft “Combined draft”/.test(listed.entries[0].note || "") && listed.current === "v1";
+      r.undoInPanel = await untilTrue(() => /Undo Combine/.test(panel().querySelector('[data-act="undorestore"]')?.textContent || ""));
+      clickIn(dlg, "Close");
+      await p;
+      const undo = () => document.querySelector('#status .status-history [data-act="go"]');
+      r.undoInStatus = await untilTrue(() => /Undo Combine/.test(undo()?.textContent || ""));
+      undo()?.click();
+      r.undone = await untilTrue(() => !textOf().includes("Only in the long version.") && textOf().includes("Main's own edit.") && !app.dirty);
+      // File ▸ Combine with a Copy…: a Save As copy, changed, combined back into the original
+      r.menu = fileItems().some((x) => x.title === "Combine with a Copy…") && fileItems().some((x) => x.title === "Export with History…");
+      const copyPath = `${dir}/history-combine-copy.pwf`;
+      await call("selftest_next_save", copyPath);
+      await app.save(true);
+      r.copySaved = samePath(app.path, copyPath) && app.settings.id !== uid;
+      endText("Written in the copy.");
+      await app.save(false);
+      await app.openPath(origPath);
+      app.historyCopyPathForTest = copyPath;
+      p = app.run("combineCopy");
+      // (the report found by its words, given time: on a slow machine combining takes a while)
+      const report = () => [...document.querySelectorAll("dialog[open]")].find((d) => /Combined/.test(d.textContent) && /history-combine-copy/.test(d.textContent));
+      r.copyReport = await untilTrue(() => !!report(), 60000);
+      clickIn(report(), "OK");
+      await Promise.race([p, wait(60000)]);
+      r.copyCombined = (/Written in the copy\./.test(tracked("history-combine-copy")) && textOf().includes("Main's own edit.")) || JSON.stringify([textOf().slice(-120), tracked("history-combine-copy")]);
+      r.copyUndo = /Undo Combine/.test(undo()?.textContent || "");
+      // History off: Combine with a Copy… greyed in the File menu, the line after it saying why and
+      // opening Settings ▸ History (Export with History… works either way); run anyway, it offers to turn it on first
+      r.onEnabled = fileItems().find((x) => x.title === "Combine with a Copy…")?.enabled !== false && !fileItems().some((x) => /^History Is Off/.test(x.title));
+      await historySwitch(false);
+      const offItems = fileItems();
+      r.offGreyed = offItems.find((x) => x.title === "Combine with a Copy…")?.enabled === false && offItems.find((x) => x.title === "Export with History…")?.enabled !== false
+        && !searchItems(app.menuSpec()).some((x) => x.id === "combineCopy");
+      const why = offItems.find((x) => x.title === "History Is Off: Settings ▸ History…");
+      r.offWhy = !!why && offItems.indexOf(why) > offItems.findIndex((x) => x.title === "Combine with a Copy…");
+      if (why) {
+        app.run(why.action);
+        r.offSettings = await untilTrue(() => !!document.querySelector("dialog[open] .history-slot"), 30000);
+        const sdlg = document.querySelector("dialog[open] .history-slot")?.closest("dialog");
+        clickIn(sdlg, "Cancel");
+        await untilTrue(() => !document.querySelector("dialog[open] .history-slot"), 30000);
+      }
+      // (the offer found by its words: on a slow machine Settings may still be closing)
+      p = app.historyCombineCopy();
+      const offer = () => [...document.querySelectorAll("dialog[open]")].find((d) => /Combining is kept by History/.test(d.textContent));
+      r.offAsked = await untilTrue(() => !!offer(), 30000) && /Turn On History/.test(offer().textContent);
+      clickIn(offer(), "Cancel");
+      r.offRefused = (await Promise.race([p, wait(30000).then(() => "still asking")])) === null && !app.historyOn();
+    } finally {
+      app.historyCopyPathForTest = null;
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "OK");
+      if (app.el.historyNotices) app.el.historyNotices.replaceChildren();
+      app.dirty = false;
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("File ▸ Export with History…: the document saved, then a copy of its file with its whole history inside; opened with History off, prose offers to turn it on and brings the history in (its named checkpoint and drafts there); opened again, nothing more", async () => {
+    const r = {};
+    // (a document of its own: not one the checks before left open, whose last save may still be landing)
+    await app.newDocument(true);
+    app.path = `${dir}/history-export-source.pwf`;
+    app.name = "history-export-source";
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      endText("Exported text.");
+      await app.save(false);
+      const uid = app.settings.id;
+      await call("history_checkpoint", app.docId, app.payload(v.state.doc), "Sent to Sam", app.path, app.name);
+      await call("history", "new_version", { doc: uid, name: "Short version", switch: false });
+      const out = `${dir}/history-exported.pwf`;
+      app.historyExportPathForTest = out;
+      const got = await app.exportWithHistory();
+      r.exported = !!got && samePath(got.path, out) && (await call("file_stamp", out)) !== null;
+      // (as on another computer: this one forgets the document's history, History off)
+      await call("history", "forget", { doc: uid });
+      await historySwitch(false);
+      const p = app.openPath(out);
+      const dlg = await settleDialog();
+      r.offered = /carries its history/.test(dlg?.textContent || "") && /Turn On History/.test(dlg.textContent);
+      clickIn(dlg, "Turn On History");
+      await p;
+      r.on = app.historyOn() && app.settings.id === uid && textOf().includes("Exported text.");
+      const listed = await call("history", "list", { doc: uid });
+      r.cameIn = listed.entries.some((e) => e.note === "Sent to Sam") && listed.versions.some((x) => x.name === "Short version");
+      r.said = /history came in/i.test(app.statusParts?.flash?.text || "");
+      // (opened again: nothing new, nothing asked)
+      const again = await call("history_import", out);
+      r.again = again && again.status === "unchanged";
+    } finally {
+      app.historyExportPathForTest = null;
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "Not Now");
+      app.dirty = false;
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("History's GitHub backup (a stand-in for GitHub): nothing shown while this copy isn't set up or with no account; Settings ▸ History signs in with a code, then shows the switches for backing up; the panel's foot says when it was backed up, with Back Up Now; File ▸ Restore from Backup… only while signed in; Sign Out takes it all away again", async () => {
+    const r = {};
+    await ensureSaved("history-backup-alone");
+    app.selftestNoBrowser = true;
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      await app.save(false);
+      const uid = app.settings.id;
+      // Not set up (this copy has no GitHub App: githubapp.json empty): Settings ▸ History says nothing about GitHub
+      let p = app.citationSources();
+      let dlg = null;
+      await untilTrue(() => (dlg = document.querySelector("dialog[open] .backup-slot")?.closest("dialog")));
+      await wait(400);
+      const row = () => dlg && dlg.querySelector(".backup-slot .labapp-history-account");
+      r.notSetUp = !!row() && !row().textContent.trim() && !dlg.querySelector(".backup-slot button") && !dlg.querySelector('.history-slot [data-key="backup"]');
+      clickIn(dlg, "Cancel");
+      await p;
+      await call("selftest_github", true);
+      await app.backupFollow();
+      r.noMenu = !fileItems().some((x) => x.title === "Restore from Backup…");
+      let listed = await call("history", "list", { doc: uid });
+      r.noLine = !listed.backup.available;
+      // Settings ▸ History: Sign In to GitHub…, a code, then signed in (labapp's sign-in line)
+      p = app.citationSources();
+      await untilTrue(() => (dlg = document.querySelector("dialog[open] .backup-slot")?.closest("dialog")));
+      const slot = () => dlg && dlg.querySelector(".backup-slot");
+      r.signInOffered = await untilTrue(() => slot()?.querySelector('[data-act="signin"]')?.textContent.trim() === "Sign In to GitHub…");
+      r.noSwitch = !dlg.querySelector('.history-slot [data-key="backup"]');
+      slot().querySelector('[data-act="signin"]').click();
+      r.code = await untilTrue(() => /WDJB-MJHT/.test(slot()?.textContent || "") || /Signed in to GitHub as/.test(slot()?.textContent || ""));
+      r.signedIn = await untilTrue(() => /Signed in to GitHub as selftest/.test(slot()?.textContent || ""), 8000) || slot()?.textContent || "";
+      r.switch = await untilTrue(() => !!dlg.querySelector('.history-slot [data-key="backup"]'));
+      r.menu = await untilTrue(() => fileItems().some((x) => x.title === "Restore from Backup…"));
+      clickIn(dlg, "Cancel");
+      await p;
+      // Backing up on, only when asked: the panel's foot and Back Up Now
+      await call("history", "set_settings", { changes: { backup: true, backup_when: "manual" } });
+      p = app.openHistory();
+      dlg = await settleDialog();
+      const panel = () => dlg.querySelector(".labapp-history");
+      await untilTrue(() => panel()?.querySelector('[data-act="backup"]'));
+      r.line = /Not backed up yet/.test(panel().querySelector(".labapp-history-backup")?.textContent || "");
+      panel().querySelector('[data-act="backup"]').click();
+      r.backedUp = await untilTrue(async () => (await call("history", "backup_state", { doc: uid })).last_ok, 15000);
+      const repos = (await call("selftest_github", true)).repos;
+      r.private = repos.length === 1 && repos[0].startsWith("selftest/prose-");
+      clickIn(dlg, "Close");
+      await p;
+      // Sign Out: nothing offered any more
+      p = app.citationSources();
+      await untilTrue(() => (dlg = document.querySelector("dialog[open] .backup-slot")?.closest("dialog")));
+      r.out = await untilTrue(() => slot()?.querySelector('[data-act="signout"]')) || (dlg ? slot()?.textContent : [...document.querySelectorAll("dialog[open]")].map((d) => d.textContent.slice(0, 80)).join(" | ") || "no dialog");
+      slot()?.querySelector('[data-act="signout"]')?.click();
+      const asking = () => [...document.querySelectorAll("dialog[open]")].find((d) => d !== dlg && /backups already there stay/.test(d.textContent));
+      r.outAsked = await untilTrue(() => !!asking());
+      clickIn(asking(), "Sign Out");
+      r.signedOut = await untilTrue(() => !!slot()?.querySelector('[data-act="signin"]')) && await untilTrue(() => !dlg.querySelector('.history-slot [data-key="backup"]'));
+      r.menuGone = await untilTrue(() => !fileItems().some((x) => x.title === "Restore from Backup…"));
+      clickIn(dlg, "Cancel");
+      await p;
+      listed = await call("history", "list", { doc: uid });
+      r.lineGone = !listed.backup.available;
+    } finally {
+      app.selftestNoBrowser = false;
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
+      await call("history", "set_settings", { changes: { backup: false, backup_when: "named" } }).catch(() => {});
+      await call("selftest_github", false).catch(() => {});
+      await app.backupFollow();
       await historySwitch(false);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
@@ -3087,6 +3743,9 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  // Home ▸ File: Save, Save As and (History on) Checkpoint (selftest-saveicons.js)
+  await saveIconsChecks({ check, app });
+
   await check("a Word file from Google Docs: Paperpile's citations become citations, look-alikes are chosen, replies threaded", async () => {
     const files = await call("selftest_paperpile_docx");
     app.prefs = await call("prefs_set", { bib_files: [files.bib] });
@@ -3114,6 +3773,152 @@ export async function runSelfTest(app) {
     app.prefs = await call("prefs_set", { bib_files: [] });
     const got = { offered, linked, refs, threaded, noEmptyHeading: !emptyHeading, undone, redone };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, keys: keysNow(), choices: selects.map((x) => x.value) });
+  });
+
+  // LaTeX in and out (Matthew, 2 Dec 2026: latexio.js, latexin.py, latexout.py)
+  const latexDialog = async () => {
+    let dlg = null;
+    for (let i = 0; i < 300 && !(dlg = [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector("h2")?.textContent === "Opened from LaTeX")); i++) await wait(50);
+    return dlg;
+  };
+  const latexParts = () => {
+    const got = { heads: [], cites: [], xrefs: [], figs: [], tables: [], eqs: [] };
+    v.state.doc.descendants((n) => {
+      if (n.type === N.heading) got.heads.push(n.textContent);
+      if (n.type === N.citation) got.cites.push(n.attrs.keys.join("+"));
+      if (n.type === N.xref) got.xrefs.push(`${n.attrs.target}:${n.attrs.form}`);
+      if (n.type === N.figure) got.figs.push(`${n.attrs.id}:p${n.attrs.page}:${n.attrs.asset ? "asset" : "none"}:${n.firstChild.textContent}`);
+      if (n.type === N.table_figure) got.tables.push(`${n.attrs.id}:${n.firstChild.textContent}`);
+      if (n.type === N.math_display) got.eqs.push(`${n.attrs.id}:${n.attrs.tex}`);
+      return true;
+    });
+    return got;
+  };
+  await check("a LaTeX project folder dropped on the window opens as a new document: headings, citations with refs.bib's references, the figure's page placed from its file, the table, the numbered equation and cross-references; the LaTeX files are left as they were, and what couldn't come in is listed", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.dropFiles([files.folder]);
+    const dlg = await latexDialog();
+    const said = dlg ? dlg.textContent : "";
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    const parts = latexParts();
+    const got = {
+      title: v.state.doc.firstChild.type === N.title && v.state.doc.firstChild.textContent === "Leaf shape in Pistacia",
+      authors: (app.meta.authors || []).map((a) => a.family).join(",") === "Doe,Roe",
+      heads: parts.heads.join("|") === "Introduction|Methods",
+      cites: parts.cites.join("|") === "smith2020+doe2019|smith2020",
+      refs: ["smith2020", "doe2019"].every((id) => app.references.some((r) => r.id === id)),
+      figure: parts.figs.join("|") === "fig-leaf:p2:asset:Leaf outlines.",
+      table: parts.tables.join("|") === "tbl-n:Trees measured.",
+      equation: parts.eqs.join("|") === "eq-area:A = \\pi r^2",
+      xrefs: parts.xrefs.join("|") === "fig-leaf:label|tbl-n:label|eq-area:number",
+      footnote: !!findNode(N.footnote),
+      named: app.name === "Leaf paper" && !app.path && app.dirty,
+      listed: /What prose couldn.t take in/.test(said) && said.includes("tikzpicture") && said.includes("\\todo") && said.includes("Brought in: 2 headings, 1 figure, 1 table, 1 equation"),
+      untouched: (await call("selftest_latex_project", files.folder)).hash === files.hash,
+    };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts, said: said.slice(0, 400) });
+  });
+
+  await check("File ▸ Open with an Overleaf zip: the same document, the zip only read", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.openPath(files.zip);
+    const dlg = await latexDialog();
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    const parts = latexParts();
+    const got = { dialog: !!dlg, name: app.name === "Leaf paper", figure: parts.figs.join("|") === "fig-leaf:p2:asset:Leaf outlines.",
+      cites: parts.cites.length === 2, table: parts.tables.length === 1, untouched: (await call("selftest_latex_project", files.folder)).hash === files.hash };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts });
+  });
+
+  await check("Edit ▸ Copy as LaTeX (and on the right-click menu): the selection's LaTeX on the clipboard, citations as \\citep (\\citet where one names its authors in the text), the table as booktabs, the figure as \\includegraphics of its file", async () => {
+    const files = await call("selftest_latex_project");
+    app.dirty = false;
+    const p = app.dropFiles([files.folder]);
+    (await latexDialog())?.querySelector(".dialog-buttons button.primary")?.click();
+    await p;
+    v.dispatch(v.state.tr.setSelection(new AllSelection(v.state.doc)));
+    v.focus();
+    // (right-click: the item, on while something is selected)
+    const at = v.coordsAtPos(v.state.doc.child(1).nodeSize + 3);
+    v.dom.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: at.left + 2, clientY: at.top + 4 }));
+    await wait(40);
+    const item = [...document.querySelectorAll(".context-menu .cm-item")].find((b) => b.textContent === "Copy as LaTeX");
+    const menu = !!item && !item.disabled;
+    app.contextMenu.close();
+    const edit = app.menuSpec().find((m) => m.title === "Edit").items.some((i) => i && i.action === "copyLatex" && i.title === "Copy as LaTeX");
+    const flashed = [], flash = app.flash;
+    app.flash = (msg, ...rest) => { flashed.push(msg); return flash.call(app, msg, ...rest); };
+    try { await app.run("copyLatex"); } finally { app.flash = flash; }
+    const tex = ((await call("copied_text")) || {}).text || "";
+    // (the citation of smith2020 on its own names its authors in the text, \citet, where the document
+    // keeps a citation's form)
+    let alone = null;
+    JSON.stringify(docToPandoc(v.state.doc, {}), (k, x) => {
+      if (x && x.t === "Cite" && x.c[0].length === 1 && x.c[0][0].citationId === "smith2020") alone ||= x.c[0][0].citationMode?.t;
+      return x;
+    });
+    const got = { menu, edit, said: /^Copied as LaTeX \(\d+ lines\): paste it into your \.tex$/.test(flashed[0] || ""),
+      title: tex.startsWith("\\title{Leaf shape in \\emph{Pistacia}}"),
+      cites: tex.includes("\\citep{smith2020, doe2019}") && tex.includes(alone === "AuthorInText" ? "\\citet{smith2020}" : "\\citep{smith2020}"),
+      refs: tex.includes("Fig.~\\ref{fig-leaf}") && tex.includes("\\label{fig-leaf}"),
+      table: tex.includes("\\begin{tabular}{@{}lr@{}}\n\\toprule\nTree & Leaves \\\\\n\\midrule\nA & 12 \\\\\n\\bottomrule"),
+      figure: /\\includegraphics\[page=2[^\]]*\]\{leaf\.pdf\}/.test(tex),
+      equation: tex.includes("\\begin{equation}\nA = \\pi r^2\n\\label{eq-area}\n\\end{equation}") };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, tex: tex.slice(0, 900) });
+  });
+
+  await check("pasting text that is clearly LaTeX makes it prose's own (a heading, citations matched to your library by key, a table, a numbered equation), and ⌘Z straight after gives back the text as pasted; a Windows path with backslashes and a % paste as text", async () => {
+    const files = await call("selftest_latex_project");
+    app.prefs = await call("prefs_set", { bib_files: [files.folder + "/refs.bib"] });
+    app.dirty = false;
+    await app.newDocument(true);
+    v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create(null, schema.text("Start."))));
+    const tex = "\\section{Results}\\label{sec:res}\nLeaves grew \\citep{smith2020} as \\citet{doe2019} saw (Table~\\ref{tab:x}).\n"
+      + "\\begin{equation}\\label{eq:g}\ng = \\frac{\\Delta L}{\\Delta t}\n\\end{equation}\n"
+      + "\\begin{table}\\caption{Growth.}\\label{tab:x}\\begin{tabular}{lr}\\toprule Tree & cm\\\\ \\midrule A & 3\\\\ \\bottomrule\\end{tabular}\\end{table}\n";
+    const paste = async (text) => {
+      v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+      v.focus();
+      app.lastLatexPaste = null;
+      // (on a Mac, the clipboard itself and WebKit's own paste; elsewhere, the paste event as the web view sends it)
+      if (IS_MAC && await call("selftest_latex_clipboard", text)) {
+        try { await call("selftest_edit", "paste"); await wait(150); } finally { await call("selftest_latex_clipboard", null); }
+      } else {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        v.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+      }
+      for (let i = 0; i < 100 && !app.lastLatexPaste; i++) await wait(50);
+      await wait(100);
+    };
+    const got = {};
+    try {
+      await paste(tex);
+      const parts = latexParts();
+      got.converted = !!app.lastLatexPaste;
+      got.heading = parts.heads.join("|") === "Results";
+      got.cites = parts.cites.join("|") === "smith2020|doe2019";
+      got.refs = ["smith2020", "doe2019"].every((id) => app.references.some((r) => r.id === id));
+      got.table = parts.tables.join("|") === "tbl-x:Growth.";
+      got.equation = parts.eqs.length === 1 && parts.eqs[0].startsWith("eq-g:g = \\frac");
+      got.xref = parts.xrefs.join("|") === "tbl-x:label";
+      // ⌘Z straight after: the text as pasted
+      app.run("undo");
+      got.undone = v.state.doc.textContent.includes("\\section{Results}\\label{sec:res}") && latexParts().tables.length === 0;
+      app.run("undo");
+      got.gone = !v.state.doc.textContent.includes("\\section");
+      // Not LaTeX: as text
+      const before = app.references.length;
+      await paste("C:\\Users\\matt\\Documents and 50% of the trees");
+      got.plain = !app.lastLatexPaste && v.state.doc.textContent.includes("C:\\Users\\matt\\Documents and 50% of the trees") && app.references.length === before;
+    } finally {
+      app.prefs = await call("prefs_set", { bib_files: [] });
+    }
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, parts: latexParts(), text: v.state.doc.textContent.slice(0, 300) });
   });
 
   await check("an in-house template: File ▸ New starts with its sections (editable), in its look, and typesets", async () => {
@@ -4035,7 +4840,7 @@ export async function runSelfTest(app) {
     const undone = para().endsWith(" +-");
     app.prefs.autocorrect = false;
     type(" -->");
-    const off = para().endsWith("-->") || para().endsWith("—>");
+    const off = para().endsWith("-->") || para().endsWith("—>") || para().endsWith("–>");   // (–: LaTeX-style typing's -- )
     app.prefs.autocorrect = true;
     // Insert ▸ Symbol: search, click
     const p = app.insertSymbol();
@@ -4088,6 +4893,9 @@ export async function runSelfTest(app) {
     const got = { code: code === "samtools sort", eq: eq === "x^2", mono, drawn, prices, undone };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, text: last.textContent });
   });
+
+  // LaTeX-style typing, defined terms (selftest-terms.js)
+  await termChecks({ check, app, wait, line: w5Line, type: w5Type });
 
   await check("⌃= opens a small equation box at the cursor; what's typed there goes into the line as an equation on Return, and typing goes on after it", async () => {
     await w5Line();
@@ -4590,6 +5398,86 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, dlg: dlg && dlg.textContent });
   });
 
+  await check("Help ▸ Search Commands… (⇧⌘P; labapp's command search, shared with mosaic; Matthew, 2 Dec 2026): every command in the menus, each with its shortcut and menu, in prose's colours; a few letters find one, letters starting its words or in order too (tc: Track Changes; expdf: Export as PDF…), a menu's name too; ↓ ↑ choose, Return runs it with the keys back in the page; the ones used lately on top next time; Escape closes it; not over another dialog; ⌘/ stays Leave Out", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const r = {};
+    const box = () => document.querySelector("dialog.labapp-cmdsearch[open]");
+    const input = () => box()?.querySelector(".labapp-cmdsearch-input");
+    const type = (q) => { input().value = q; input().dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: q.slice(-1) })); };
+    const press = (key) => input()?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    const rows = () => [...(box()?.querySelectorAll(".labapp-cmdsearch-item") || [])];
+    const part = (li, what) => li?.querySelector(`.labapp-cmdsearch-${what}`)?.textContent || "";
+    const lit = () => part(box()?.querySelector('.labapp-cmdsearch-item[aria-selected="true"]'), "name");
+    // ⇧⌘P: a real key press on a Mac (through WebKit as AppKit hands it), else as the page gets it
+    v.focus();
+    const real = IS_MAC && (await realKeys([["cmd", true], ["shift", true], ["key", "P"], ["shift", false], ["cmd", false]]));
+    if (!real) v.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "P", shiftKey: true, metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 40 && !box(); i++) await wait(25);
+    r.opens = !!box() && document.activeElement === input() && !!box().closest("[data-no-symbols]");
+    // Every command in the menus, once (not Search Commands… itself)
+    const actions = new Set();
+    const walk = (items) => { for (const it of items || []) if (it && typeof it === "object" && !it.recent && !it.window) { if (it.items) walk(it.items); else if (it.action && it.enabled !== false) actions.add(it.action); } };
+    for (const m of app.menuSpec()) if (!m.window) walk(m.items);
+    actions.delete("commandSearch");
+    r.all = rows().length === actions.size && actions.size > 150;
+    // (in prose's colours and font)
+    const like = document.createElement("div");
+    like.style.cssText = "position:fixed;left:-99px;background:var(--surface);color:var(--ink);font-family:var(--ui)";
+    document.body.append(like);
+    const cs = getComputedStyle(box()), ls = getComputedStyle(like);
+    r.colours = cs.backgroundColor === ls.backgroundColor && cs.color === ls.color && cs.fontFamily === ls.fontFamily;
+    like.remove();
+    type("export pdf");
+    r.shortcut = part(rows()[0], "name") === "Export as PDF…" && part(rows()[0], "keys") === keyLabel("⌘P") && part(rows()[0], "path") === "File"
+      && !!rows()[0].querySelector("mark");
+    type("tc");
+    const tc = rows().slice(0, 3).map((li) => part(li, "name"));
+    type("expdf");
+    r.fuzzy = tc.includes("Track Changes") && part(rows()[0], "name") === "Export as PDF…";
+    type("theme dark");
+    r.menuWords = part(rows()[0], "name") === "Dark" && part(rows()[0], "path") === "View ▸ Theme";
+    type("leave out");
+    r.leaveOut = part(rows()[0], "name") === "Leave Out" && part(rows()[0], "keys") === keyLabel("⌘/");
+    type("zzqqxx");
+    r.none = rows().length === 0 && box().querySelector(".labapp-cmdsearch-empty")?.textContent === "No command matches";
+    // ↓ ↑ choose, Return runs (Zoom In), the keys back in the page
+    const zoomWas = app.zoomNow();
+    app.zoomTo(1);
+    type("zoom");
+    const first = lit();
+    press("ArrowDown");
+    const second = lit();
+    press("ArrowDown");
+    const third = lit();
+    press("ArrowUp");
+    r.choose = first === "Zoom…" && second === "Zoom In" && third === "Zoom Out" && lit() === "Zoom In";
+    press("Enter");
+    await wait(150);
+    r.ran = !box() && app.zoomNow() > 1 && v.hasFocus();
+    r.kept = (app.prefs.recentCommands || [])[0] === "zoomIn";
+    app.zoomTo(zoomWas);   // (as it was, for the checks after)
+    // Next time: the ones used lately on top; Escape closes it, the keys back in the page
+    app.run("commandSearch");
+    const heads = [...(box()?.querySelectorAll(".labapp-cmdsearch-head") || [])].map((h) => h.textContent);
+    r.recent = heads[0] === "Recently used" && part(rows()[0], "name") === "Zoom In";
+    press("Escape");
+    await wait(50);
+    r.escape = !box() && !document.querySelector("dialog.labapp-cmdsearch") && v.hasFocus();
+    // In the Help menu with its shortcut; not over another dialog
+    const help = app.menuSpec().find((m) => m.title === "Help").items[0];
+    r.menu = help?.title === "Search Commands…" && help.keys === "⇧⌘P";
+    const other = document.createElement("dialog");
+    document.body.append(other);
+    other.showModal();
+    app.run("commandSearch");
+    r.notOver = !box();
+    other.close();
+    other.remove();
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, real, rows: rows().length, actions: actions.size, tc, first, second, third, heads, fg: [cs.color, ls.color], bg: [cs.backgroundColor, ls.backgroundColor] });
+  });
+
   await check("Statements entered once go under the journal's headings; the Submission Form lists what to copy; journals are compared; items move to the supplement; figure sizes are listed", async () => {
     const top = () => [...document.querySelectorAll("dialog[open]")].at(-1);
     const until = async (cond, ms = 4000) => { for (let i = 0; i < ms / 50 && !cond(); i += 1) await wait(50); return !!cond(); };
@@ -4621,7 +5509,10 @@ export async function runSelfTest(app) {
     const heads = []; v.state.doc.forEach((n) => { if (n.type === N.heading) heads.push(n.textContent); });
     const text = v.state.doc.textContent;
     const written = heads.includes("Data availability") && heads.includes("Author contributions") && /Reads are at the SRA under PRJNA1\./.test(text)
-      && /A\.L\. conceived the study\. L\.W\. wrote the software\./.test(text) && /The authors declare no competing interests\./.test(text);
+      && /The authors declare no competing interests\./.test(text)
+      // (the roles as the CRediT block, worded as the journal asks: by author, initials; 6 Dec 2026)
+      && findCredit(v.state.doc).length === 1
+      && /A\.L\.: Conceptualization\. L\.W\.: Software\./.test(document.querySelector(".ProseMirror .prose-credit-block .cr-out")?.textContent || "");
     const kept = app.meta.statements.contributions.roles["1"][0] === "software" && app.meta.statements.competing.none === true;
     // 2. The submission form
     const forming = app.run("submissionForm");
@@ -4679,6 +5570,96 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const r = { grid, written, kept, fields, compared, sized, moved, returned };
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, heads, labels: labels.slice(0, 12), copied, rows, inSupp, mainFigs });
+  });
+
+  await check("Authors and CRediT (6 Dec 2026): a new Nature document has the author block under the title, as Nature's title block prints it; its Copy ▾ puts the names, the names with their numbers, or the whole block on the clipboard as HTML and text, and says Copied; the CRediT block ticks a role (⌘Z takes it back, ⇧⌘Z puts it back), its switch words the statement by role, and the pages print the statement once in the Author contributions and the authors once", async () => {
+    const until = async (cond, ms = 4000) => { for (let i = 0; i < ms / 50 && !cond(); i += 1) await wait(50); return !!cond(); };
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (text) => schema.text(text);
+    const r = { fresh: !!findBlock(v.state.doc) };
+    app.meta.authors = withAuthorIds([{ given: "Ana", family: "Lopez", affiliation: "1", corresponding: true, email: "ana@x.edu" }, { given: "Li", family: "Wei", affiliation: "1,2" }]);
+    app.meta.affiliations = [{ id: "1", name: "Department of Roots" }, { id: "2", name: "Department of Shoots" }];
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Roots in shade")), N.author_block.create(),
+      N.heading.create({ level: 1 }, t("Introduction")), N.paragraph.create(null, t("Bodyword roots grew.")),
+      N.heading.create({ level: 1 }, t("Author contributions")), N.credit_block.create(), N.heading.create({ level: 1 }, t("References"))]));
+    authorBlocks.refresh();
+    creditBlocks.refresh();
+    await wait(30);
+    const block = document.querySelector(".ProseMirror .prose-author-block");
+    r.shown = !!block && /Ana Lopez/.test(block.textContent) && /Nature’s title block/.test(block.getAttribute("data-note") || "");
+    // Copy ▾ ▸ Names with Affiliation Numbers
+    block.querySelector(".block-copy").click();
+    await until(() => document.querySelector(".block-copy-menu"));
+    const menu = document.querySelector(".block-copy-menu");
+    r.menu = !!menu && [...menu.querySelectorAll("button")].map((b) => b.textContent).join("|") === "Names Only|Names with Affiliation Numbers|Full Author Information";
+    menu.querySelector('[data-key="marked"]').click();
+    await until(() => block.querySelector(".block-copy.said"));
+    const copied = (await call("copied_text")) || {};
+    r.copied = copied.text === "Ana Lopez¹* and Li Wei¹,²" && /Ana Lopez<sup>1\*<\/sup> and Li Wei<sup>1,2<\/sup>/.test(copied.html || "") || JSON.stringify(copied);
+    r.said = !!block.querySelector(".block-copy.said");
+    block.querySelector(".block-copy").click();
+    await until(() => document.querySelector(".block-copy-menu"));
+    document.querySelector('.block-copy-menu [data-key="full"]').click();
+    await wait(100);
+    const full = (await call("copied_text")) || {};
+    r.full = /Department of Roots/.test(full.text || "") && /Corresponding author/.test(full.text || "") || JSON.stringify(full);
+    // The CRediT block: a tick, undone, redone; the wording by role
+    const credit = document.querySelector(".ProseMirror .prose-credit-block");
+    const box = credit && credit.querySelector(`input[data-role="conceptualization"][data-key="${app.meta.authors[0].id}"]`);
+    r.grid = !!credit && credit.querySelectorAll("input[type=checkbox]").length === 28;
+    box.click();
+    // (the block drawn again with the tick: asked for afresh)
+    const out = () => document.querySelector(".ProseMirror .prose-credit-block .cr-out")?.textContent || "";
+    await until(() => /A\.L\.: Conceptualization\./.test(out()));
+    r.ticked = rolesOf(app.meta)[0].includes("conceptualization") && /A\.L\.: Conceptualization\./.test(out()) || out();
+    undo(v.state, v.dispatch);
+    await wait(30);
+    r.undone = !rolesOf(app.meta)[0].length;
+    redo(v.state, v.dispatch);
+    await wait(30);
+    r.redone = rolesOf(app.meta)[0].includes("conceptualization");
+    const by = document.querySelector(".ProseMirror .prose-credit-block .cr-by");
+    by.value = "role";
+    by.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(30);
+    r.reworded = /Conceptualization: A\.L\./.test(document.querySelector(".ProseMirror .prose-credit-block .cr-out").textContent);
+    // The pages: the statement in the Author contributions, the authors once
+    await app.render();
+    const lines = [];
+    for (let p = 0; p < 3; p++) { try { lines.push(...(await call("selftest_page_lines", app.docId, app.lastRender.rev, p)).lines.map((l) => l.text)); } catch { break; } }
+    const text = lines.join(" ");
+    r.printed = /Conceptualization: A\.L\./.test(text) || text.slice(0, 400);
+    r.once = (text.match(/Li Wei/g) || []).length === 1 || text.slice(0, 400);
+    r.inDoc = findCredit(v.state.doc).length === 1;
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("Authors and CRediT, opening (review 7 Dec 2026): a document opened the first time gets the author block and the CRediT block, with nothing to save; opened again once they were placed, a block taken out stays out; Make Text makes the statement ordinary text and ⌘Z puts the block back", async () => {
+    const t = (text) => schema.text(text);
+    const doc = N.doc.create(null, [N.title.create(null, t("Roots")), N.heading.create({ level: 1 }, t("Introduction")), N.paragraph.create(null, t("Text.")),
+      N.heading.create({ level: 1 }, t("Author contributions")), N.heading.create({ level: 1 }, t("References"))]);
+    const meta = { authors: withAuthorIds([{ given: "Ana", family: "Lopez" }]) };
+    const open = (settings) => app.loadResult({ docId: app.docId, path: null, name: "Blocks", pandoc: docToPandoc(doc, meta), settings }, false);
+    app.dirty = false;
+    open({ journal: "nature" });
+    await wait(30);
+    const r = { author: !!findBlock(v.state.doc), credit: findCredit(v.state.doc).length === 1, placed: app.settings.blocksPlaced === true, clean: !app.dirty };
+    // Make Text: the statement as text, ⌘Z the block again
+    app.meta.statements = { contributions: { ...withRoles(app.meta, { [app.meta.authors[0].id]: ["conceptualization"] }), mode: "credit" } };
+    creditToText(app, findCredit(v.state.doc)[0].pos);
+    r.text = !findCredit(v.state.doc).length && /A\.L\.: Conceptualization\./.test(v.state.doc.textContent);
+    undo(v.state, v.dispatch);
+    r.back = findCredit(v.state.doc).length === 1 && !/A\.L\.: Conceptualization\./.test(v.state.doc.textContent);
+    // Opened again, the blocks placed before and taken out since: they stay out
+    open({ journal: "nature", blocksPlaced: true });
+    await wait(30);
+    r.authorOut = !findBlock(v.state.doc);
+    r.creditOut = !findCredit(v.state.doc).length;
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
   await check("File ▸ Copy Co-author Emails: each author in order, ticked, with their address (none: greyed, and Add in Document Info opens it at their email box; you: unticked; an address twice: once); Copy puts “Name <address>, …” on the clipboard; New Email asks for an email to them with the title as its subject; Document Info's Copy Emails… lists the authors as typed there; no authors: Document Info offered", async () => {
@@ -5393,6 +6374,84 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, numberedAs, contents: entries("Contents"), lot: entries("List of Tables") });
   });
 
+  await check("Insert ▸ Index Entry marks a word, this use or every use, with a sub-entry if wanted; Insert ▸ Index lists each term letter by letter with its pages, an entry clicked goes there; ⌘Z takes an entry back; a left-out use isn’t listed, and the PDF has the index", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const p = (text) => N.paragraph.create(null, schema.text(text));
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Auxin moves down the stem."), p("Roots bend toward the auxin."),
+      N.page_break.create(), p("Shoots need auxin and light."), p("Wax covers the leaves.")]));
+    const textAt = (word) => { let at = null; v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.includes(word)) at = pos + n.text.indexOf(word); return at === null; }); return at; };
+    const spans = (term) => v.dom.querySelectorAll(`span.index-entry[data-term="${term}"]`).length;
+    const until = async (fn, ms = 2000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(30); } return fn(); };
+    const r = {};
+    // 1. The cursor in "auxin": Index Entry offers it, and every use of it (three: "Auxin" too)
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("auxin.") + 2)));
+    app.run("insertIndexEntry");
+    let dlg = await settleDialog();
+    r.offered = !!dlg && dlg.querySelector(".ix-term").value === "auxin" && /Every use of “auxin” \(3 places/.test(dlg.querySelector(".ix-scope").textContent);
+    if (dlg) { dlg.querySelector("input[name=ix-scope][value=every]").checked = true; dlg.querySelector(".dialog-buttons button.primary").click(); }
+    r.every = await until(() => spans("auxin") === 3, 500);
+    // 2. "Wax", this use, under a main entry with a sub-entry
+    await wait(600);   // (its own step for ⌘Z)
+    const wax = textAt("Wax");
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, wax, wax + 3)));
+    app.run("insertIndexEntry");
+    dlg = await settleDialog();
+    if (dlg) {
+      // (the main entry is needed)
+      dlg.querySelector(".ix-term").value = " ";
+      dlg.querySelector(".dialog-buttons button.primary").click();
+      await wait(50);
+      r.needsTerm = !!dialogOpen() && /Type the main entry/.test(dlg.textContent);
+      dlg.querySelector(".ix-term").value = "plant surfaces";
+      dlg.querySelector(".ix-sub").value = "wax";
+      dlg.querySelector(".dialog-buttons button.primary").click();
+    }
+    r.sub = await until(() => v.dom.querySelectorAll('span.index-entry[data-term="plant surfaces"][data-sub="wax"]').length === 1, 500);
+    // 3. ⌘Z takes it back (the auxin ones stay); Redo puts it back
+    app.run("undo");
+    await wait(50);
+    r.undo = spans("plant surfaces") === 0 && spans("auxin") === 3;
+    app.run("redo");
+    await wait(50);
+    r.redo = spans("plant surfaces") === 1;
+    // 4. The words already in the index, listed in the dialog with Remove
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("Auxin") + 1)));
+    app.run("insertIndexEntry");
+    dlg = await settleDialog();
+    r.already = !!dlg && [...dlg.querySelectorAll(".ix-here-row span")].map((e) => e.textContent).join() === "auxin" && !!dlg.querySelector(".ix-here-row .ix-remove");
+    if (dlg) dlg.querySelector(".dialog-buttons button").click();
+    await wait(50);
+    // 5. Insert ▸ Index at the end: by letter, each term with its pages (auxin on both), a sub-entry under its term
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    app.run("insertIndex");
+    const index = () => [...document.querySelectorAll(".prose-toc")].find((el) => el.querySelector(".toc-title")?.textContent === "Index");
+    const rows = () => [...(index()?.querySelectorAll(".toc-ix-letter, .toc-entry") || [])].map((e) => (e.classList.contains("toc-ix-letter") ? `[${e.textContent}]`
+      : `${e.classList.contains("toc-ix-sub") ? "  " : ""}${e.querySelector(".toc-text").textContent}|${e.querySelector(".toc-ix-pages")?.textContent || ""}`));
+    r.listed = await until(() => { const x = rows(); return x.length === 5 && x[0] === "[A]" && /^auxin\|\S+, \S+$/.test(x[1]) && x[2] === "[P]" && x[3] === "plant surfaces|" && /^ {2}wax\|\S+$/.test(x[4]); });
+    const listedAs = rows();
+    // (an entry clicked: the cursor goes to its words)
+    index()?.querySelector(".toc-ix-sub")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    await wait(30);
+    r.went = v.state.selection.$from.parent.textContent === "Wax covers the leaves.";
+    // 6. The page-2 use left out: auxin on one page only
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, textAt("Shoots") + 2)));
+    app.run("leaveOut");
+    r.leftOut = await until(() => /^auxin\|\S+$/.test(rows()[1] || "")) && spans("auxin") === 3;
+    // 7. A PDF: the index at the end, with its pages, without the left-out use
+    const dir = await call("selftest_dir");
+    const pdf = `${dir}/index.pdf`;
+    const exporting = app.exportAs("pdf", pdf);
+    for (let i = 0; i < 900; i++) { const pnl = document.querySelector("dialog.export-panel"); if (pnl && (pnl.classList.contains("done") || pnl.classList.contains("failed"))) { pnl.querySelector(".export-ok")?.click(); break; } await wait(50); }
+    await exporting;
+    const text = (await call("selftest_pdf_text", pdf)).replace(/\s+/g, " ");
+    const tail = text.slice(text.lastIndexOf("Index"));
+    r.pdf = /auxin, \d+/.test(tail) && !/auxin, \d+, \d+/.test(tail) && /plant surfaces/.test(tail) && /wax, \d+/.test(tail) && !/Shoots/.test(text);
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, listedAs, now: rows(), tail: tail.slice(0, 300) });
+  });
+
   await check("Word Count: each part against the journal's limits (≈ where unconfirmed), limits set for the document, the status bar says what's over; citations counted or not (typed ones too), the status bar giving the main text's count", async () => {
     app.dirty = false;
     await app.newDocument(true);
@@ -5597,6 +6656,100 @@ export async function runSelfTest(app) {
     } finally {
       await call("selftest_clipboard", "restore");
     }
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("Versions: Versions… makes Paper (New Phytologist) and Thesis (UC Davis dissertation); a paragraph put only in Thesis has its name in the margin; showing Paper from the status bar greys it, drops the word count by its words and puts the pages in New Phytologist's journal without changing the text or asking the journal-switch list; Export as PDF asks which version (Paper first) and prints only that version's text, back to Paper after; In No Version leaves out", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    app.setJournal("nature");
+    const p = (text) => N.paragraph.create(null, schema.text(text));
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.heading.create({ level: 1 }, schema.text("Introduction")),
+      p("Roots spread wide in sandy soil."), p("Quokkas nibble the seedlings at dusk."), p("Leaves fall early in the orchard.")]));
+    const r = {};
+    const dialogWith = async (sel) => { for (let i = 0; i < 100; i++) { const d = document.querySelector(`dialog[open] ${sel}`); if (d) return d.closest("dialog"); await wait(50); } return null; };
+    // Versions…: two to start with, each given its journal
+    const managing = app.run("version:manage");
+    const dlg = await dialogWith(".versions-dialog");
+    const rows = dlg ? [...dlg.querySelectorAll(".version-edit")] : [];
+    r.starters = rows.map((x) => x.querySelector("input").value).join(",") === "Paper,Thesis" || rows.map((x) => x.querySelector("input").value).join(",");
+    if (rows.length === 2) { rows[0].querySelector("select").value = "new_phytologist"; rows[1].querySelector("select").value = "ucdavis_dissertation"; }
+    dlg?.querySelector(".dialog-buttons button.primary").click();
+    await managing;
+    r.made = JSON.stringify(app.settings.versions) === JSON.stringify({ list: [{ name: "Paper", journal: "new_phytologist" }, { name: "Thesis", journal: "ucdavis_dissertation" }], shown: null, all: "nature" })
+      || JSON.stringify(app.settings.versions);
+    // Format ▸ Version ▸ Only in Thesis, the cursor in the paragraph
+    let at = null;
+    v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.startsWith("Quokkas")) at = pos + 3; return at === null; });
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+    app.run("version:only:Thesis");
+    await wait(200);
+    const para = () => [...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Quokkas"));
+    const tag = para()?.querySelector(".version-tag");
+    const span = para()?.querySelector(".in-version");
+    r.tag = !!tag && tag.textContent === "Thesis" && !!span && tag.getBoundingClientRect().right <= span.getBoundingClientRect().left + 1;
+    app.updateStatus();
+    await wait(1100);
+    const section = () => Number((/^Introduction: ([\d,]+) words/.exec(document.querySelector(".status-words").textContent) || [, "-1"])[1].replace(/,/g, ""));
+    const words = section();
+    // The status bar's Version button ▸ Paper: a view (the same text, not marked as changed, no list of journal changes)
+    const before = v.state.doc;
+    app.dirty = false;
+    const button = document.querySelector(".status-version");
+    r.button = !!button && button.textContent === "All Versions";
+    button?.click();
+    await wait(200);
+    const item = [...document.querySelectorAll(".context-menu .cm-item")].find((b) => b.textContent.includes("Paper (New Phytologist)"));
+    r.menu = !!item;
+    item?.click();
+    await wait(600);
+    r.shown = shownVersion() === "Paper" && app.settings.journal === "new_phytologist" && document.querySelector(".status-version")?.textContent === "Version: Paper"
+      && document.querySelector(".status-journal")?.textContent === app.info.journals.new_phytologist.name;
+    r.view = v.state.doc === before && !app.dirty && !document.querySelector("dialog[open]");
+    const out = para()?.querySelector(".version-out");
+    const plain = [...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Roots"));
+    r.grey = !!out && getComputedStyle(out).color !== getComputedStyle(plain).color;
+    app.updateStatus();
+    await wait(1100);
+    r.count = section() === words - 6 || `${words} → ${section()}`;
+    // Export as PDF: which version? (Paper first); then Thesis, in its journal, and back to Paper
+    const dir = await call("selftest_dir");
+    const exportIn = async (name, file) => {
+      const exporting = app.exportAs("pdf", `${dir}/${file}`);
+      const ask = await dialogWith(".version-choice");
+      const preset = ask?.querySelector("input:checked")?.value;
+      const radio = ask ? [...ask.querySelectorAll("input[name=version]")].find((x) => x.value === name) : null;
+      if (radio) radio.checked = true;
+      ask?.querySelector(".dialog-buttons button.primary").click();
+      let during = null;
+      for (let i = 0; i < 900; i++) {
+        const pnl = document.querySelector("dialog.export-panel");
+        if (pnl && during === null) during = `${shownVersion()}|${app.settings.journal}`;
+        if (pnl && (pnl.classList.contains("done") || pnl.classList.contains("failed"))) { pnl.querySelector(".export-ok")?.click(); break; }
+        await wait(50);
+      }
+      await exporting;
+      return { preset, during, text: (await call("selftest_pdf_text", `${dir}/${file}`)).replace(/\s+/g, " ") };
+    };
+    const paper = await exportIn("Paper", "versions-paper.pdf");
+    r.asked = paper.preset === "Paper" || paper.preset;
+    r.paperPdf = (/Roots spread wide/.test(paper.text) && !/Quokka/.test(paper.text)) || paper.text.slice(0, 200);
+    const thesis = await exportIn("Thesis", "versions-thesis.pdf");
+    r.thesisPdf = (/Quokkas nibble/.test(thesis.text) && /Roots spread wide/.test(thesis.text)) || thesis.text.slice(0, 200);
+    r.inItsJournal = thesis.during === "Thesis|ucdavis_dissertation" || thesis.during;
+    r.back = shownVersion() === "Paper" && app.settings.journal === "new_phytologist" && v.state.doc === before;
+    // In No Version: Leave Out's mark
+    v.state.doc.descendants((n, pos) => { if (n.isText && n.text.startsWith("Leaves")) at = pos + 2; return true; });
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+    app.run("version:none");
+    await wait(100);
+    r.none = !![...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Leaves"))?.querySelector(".leftout");
+    // View ▸ Version ▸ All Versions: back in the document's journal
+    app.run("version:show:");
+    await wait(300);
+    r.all = shownVersion() === null && app.settings.journal === "nature" && !v.dom.querySelector(".version-out");
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
@@ -6712,7 +7865,8 @@ export async function runSelfTest(app) {
     const done = app.changeJournal("nature");
     const dlg = await settleDialog();
     const items = dlg ? [...dlg.querySelectorAll(".switch-item span")].map((x) => x.textContent) : [];
-    const listed = items.some((t) => t.startsWith("Take out the author block under the title")) && items.some((t) => t.startsWith("Move the “Abstract” section"))
+    // (the author block stays: Nature's title block prints what it shows, 6 Dec 2026)
+    const listed = !items.some((t) => t.startsWith("Take out the author block under the title")) && items.some((t) => t.startsWith("Move the “Abstract” section"))
       && items.some((t) => /^Put the 2 typed figure references/.test(t));   // (ours, and the starter's "(Figure 1)")
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
     await done;
@@ -6737,7 +7891,7 @@ export async function runSelfTest(app) {
     const headless = [...v.dom.querySelectorAll(".prose-headless")].some((e) => e.textContent.startsWith("Introduction"));
     app.prefs.last_journal = "nature";
     app.dirty = false;
-    const got = { listed, authorsGone, boxed, noSection: !section, linked, journal, sectionItems, renamed, ordered, added, greyed, headless };
+    const got = { listed, authorsGone, boxed, noSection: !section, linked, journal, sectionItems, renamed, ordered, added, greyed, headless, blockKept: !!findBlock(doc) };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, items, heads });
   });
 
@@ -6954,6 +8108,71 @@ export async function runSelfTest(app) {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("A comment ticked as To-do: tagged on its card and in the To-do List; Check for Submission lists it as an error, with Done; the Submission Package says it’s still open, with Show them, and can still be made; Done in the list closes it", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const shown = !!app.prefs.view?.comments;
+    await app.setView({ comments: true });
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.heading.create({ level: 1 }, schema.text("Introduction")),
+      N.paragraph.create(null, schema.text("Seedlings wilt by noon in the glasshouse."))]));
+    let at = null;
+    v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.startsWith("Seedlings")) at = pos; return at === null; });
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at, at + 9)));
+    const r = {};
+    // 1. Review ▸ New To-do: a comment on the words, ticked as a to-do
+    app.run("newTodo");
+    const id = app.comments.active;
+    app.comments.post(id, "Check the watering times.");
+    await wait(100);
+    const card = () => document.querySelector(`.comment-card[data-id="${id}"]`);
+    const box = () => card()?.querySelector(".comment-todo-box input");
+    r.card = !!card() && card().classList.contains("todo") && card().querySelector(".comment-todo-tag")?.textContent === "To-do" && !!box()?.checked
+      && card().querySelector(".comment-actions .resolve")?.textContent === "Done";
+    // (unticked on its card, it's a comment again; ticked, a to-do)
+    box()?.click();
+    await wait(50);
+    r.untick = !app.comments.threads[id]?.todo && !card().classList.contains("todo") && app.openTodos().length === 0;
+    box()?.click();
+    await wait(50);
+    r.tick = app.comments.threads[id]?.todo === true && app.openTodos().length === 1;
+    r.saved = app.comments.data().comments[id]?.todo === true;   // (kept with the document's comments)
+    // 2. Check for Submission: an error, with Go To and Done
+    app.checkPane.open();
+    await wait(80);
+    const item = [...document.querySelectorAll("#check .ck-item")].find((x) => x.querySelector("p").textContent.startsWith("To-do still open: “Check the watering times.” (on “Seedlings”)"));
+    r.check = !!item && item.classList.contains("ck-error") && ["Go To", "Done"].every((b) => [...item.querySelectorAll("button")].some((x) => x.textContent === b));
+    app.checkPane.close();
+    // 3. The Submission Package: how many are open, with Show them; Make the Package still there
+    const making = app.submissionPackage();
+    const dlg = await settleDialog();
+    const line = dlg && dlg.querySelector(".pk-todos");
+    r.package = !!line && line.textContent.startsWith("1 to-do still open. Show them") && !!dlg.querySelector(".dialog-buttons button.primary") && !dlg.querySelector(".dialog-buttons button.primary").disabled;
+    if (line) line.querySelector(".pk-todos-show").click();
+    else if (dlg) dlg.querySelector(".dialog-buttons button").click();
+    await making;
+    // 4. Show them: the To-do List, with it in
+    const pane = document.getElementById("todopane");
+    r.list = !dialogOpen() && app.todoPane.visible && pane.getBoundingClientRect().width > 100
+      && pane.querySelector(".td-summary").textContent === "1 to-do still open" && pane.querySelector(".td-item .td-text")?.textContent === "Check the watering times.";
+    // 5. Done ticked in the list: resolved, off Check for Submission, and the package says nothing
+    pane.querySelector(".td-item .td-done input")?.click();
+    await wait(80);
+    r.done = !!app.comments.threads[id]?.resolved && app.openTodos().length === 0 && !app.checkIssues().some((i) => i.text.startsWith("To-do still open"))
+      && pane.querySelector(".td-summary").textContent === "Nothing left to do";
+    const again = app.submissionPackage();
+    const dlg2 = await settleDialog();
+    r.packageClear = !!dlg2 && !dlg2.querySelector(".pk-todos");
+    if (dlg2) dlg2.querySelector(".dialog-buttons button").click();
+    await again;
+    app.todoPane.close();
+    app.comments.remove(id);
+    if (!shown) await app.setView({ comments: false });
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, item: item?.textContent, pk: line?.textContent, summary: pane.querySelector(".td-summary").textContent });
   });
 
   await check("Check for Submission and the Submission Package: what Nature would send back, with Go To and Fix; a first submission’s files in a folder", async () => {
@@ -7537,6 +8756,74 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { numbered, apa, genetics, back };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, now: document.querySelector("sup.citation")?.textContent });
+  });
+
+  await check("Citation forms: a citation's right-click menu puts the author in the sentence, “Doe and Roe (2021)”, in the text and on the pages; the Edit Citation box adds text before and after, “(see Doe and Roe 2021, Fig. 3)”; ⌘Z puts it back; a numbered journal prints “Doe and Roe [1]” and switching back keeps the form; Word gets it too", async () => {
+    // (citeforms.js; the pages and exports: citeforms.lua)
+    const until = async (cond, ms = 4000) => { for (let i = 0; i < ms / 50 && !cond(); i += 1) await wait(50); return !!cond(); };
+    app.prefs.last_journal = "genetics";
+    app.dirty = false;
+    await app.newDocument(true);
+    const keys = app.addReferences([{ key: "doe2021cf", authors: "Doe", year: "2021", title: "Shoot forms",
+      csl: { id: "doe2021cf", type: "article-journal", title: "Shoot forms", author: [{ family: "Doe", given: "J." }, { family: "Roe", given: "K." }], issued: { "date-parts": [[2021]] }, "container-title": "Journal of Tests" } }]);
+    endText("Branching follows shade, as ");
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    cmd.insertInline(N.citation.create({ keys }))(v.state, v.dispatch);
+    v.dispatch(v.state.tr.insertText(" showed."));
+    let pos = null;
+    v.state.doc.descendants((n, p) => { if (n.type === N.citation) pos = p; return pos === null; });
+    const el = () => v.nodeDOM(pos);
+    const attrs = () => v.state.doc.nodeAt(pos).attrs;
+    await app.refreshCitationTexts(true);
+    const bracket = await until(() => el()?.textContent === "(Doe and Roe 2021)");
+    // Right-click it: the four forms, the bracket ticked; Author in the Sentence
+    const r = el().getBoundingClientRect();
+    el().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 4, clientY: (r.top + r.bottom) / 2, button: 2 }));
+    await until(() => !!document.querySelector(".context-menu"));
+    const items = [...document.querySelectorAll(".context-menu .cm-item")];
+    const item = (words) => items.find((b) => b.textContent.includes(words));
+    const menu = ["Author in the Sentence: Doe and Roe (2021)", "In Brackets: (Doe and Roe, 2021)", "Year Only: (2021)", "Author Only: Doe and Roe", "Text Before and After…"].every((w) => !!item(w))
+      && item("In Brackets")?.querySelector(".cm-tick")?.textContent === "✓";
+    item("Author in the Sentence")?.click();
+    const intext = attrs().form === "intext" && await until(() => el()?.textContent === "Doe and Roe (2021)");
+    // The pages beside
+    await app.render();
+    const pageText = async () => ((await call("selftest_page_lines", app.docId, app.pageMap.rev, 0)).lines || []).map((l) => l.text).join(" ");
+    const pages = (await pageText()).includes("as Doe and Roe (2021) showed.");
+    // Edit Citation: straight to the text before (the menu's Text Before and After…), the bracket again
+    const done = app.editCitation(pos, { focus: "prefix" });
+    await until(() => !!document.querySelector(".prose-dialog .cite-forms"));
+    const box = document.querySelector(".prose-dialog .cite-forms");
+    const pre = box.querySelector(".cf-prefix"), post = box.querySelector(".cf-suffix");
+    const focused = document.activeElement === pre && box.querySelector("input[value=intext]").checked;
+    pre.value = "see"; pre.dispatchEvent(new Event("input"));
+    post.value = "Fig. 3"; post.dispatchEvent(new Event("input"));
+    box.querySelector("input[value=normal]").click();
+    const reads = box.querySelector(".cf-reads").textContent === "Reads: (see Doe and Roe, 2021, Fig. 3)";
+    [...document.querySelectorAll(".prose-dialog .dialog-buttons button")].find((b) => b.textContent === "OK")?.click();
+    await done;
+    const a = attrs();
+    const edited = a.form === "normal" && a.prefix === "see" && a.suffix === "Fig. 3" && a.keys.join() === keys.join()
+      && await until(() => el()?.textContent === "(see Doe and Roe 2021, Fig. 3)");
+    // ⌘Z: back in the sentence
+    undo(v.state, v.dispatch);
+    const undone = attrs().form === "intext" && !attrs().prefix && await until(() => el()?.textContent === "Doe and Roe (2021)");
+    // A numbered journal: the names, then its number; back again, still in the sentence
+    app.setJournal("plos_genetics");
+    const numbered = await until(() => el()?.textContent === "Doe and Roe1" && !!el().querySelector(".cite-n"));
+    await app.render();
+    const numberedPages = (await pageText()).includes("as Doe and Roe [1] showed.");
+    app.setJournal("genetics");
+    const kept = attrs().form === "intext" && await until(() => el()?.textContent === "Doe and Roe (2021)");
+    // Word
+    const doc = v.state.doc, path = `${dir}/selftest-citeforms.docx`;
+    const out = await call("export", app.docId, "docx", docToPandoc(doc, app.meta), app.renderSettings(doc), app.citedReferences(doc), "selftest", path);
+    const back = out ? await call("import_word", path) : null;
+    const word = !!back && JSON.stringify(back.pandoc.blocks).includes('"Doe"},{"t":"Space"},{"t":"Str","c":"and"},{"t":"Space"},{"t":"Str","c":"Roe"},{"t":"Space"},{"t":"Str","c":"(2021)"}');
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    const got = { bracket, menu, intext, pages, focused, reads, edited, undone, numbered, numberedPages, kept, word };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, now: el()?.textContent, page: await pageText() });
   });
 
   await check("The mini toolbar over a mouse selection (Bold, highlighter), none for a keyboard one or with View ▸ Mini Toolbar off; the ribbon’s highlighter palette; pasted highlights and colours, not black", async () => {
@@ -8650,6 +9937,47 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  await check("Sent as Word with text left out: the named checkpoint keeps the whole document (the left-out paragraph too, so restoring it loses nothing), and Combine still compares the co-author's copy with what was sent, leaving the left-out paragraph as it is", async () => {
+    // (7 Dec 2026: the version kept was the document without what's left out, so a Restore of
+    // “Sent as Word” dropped it)
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (x, marks) => schema.text(x, marks);
+    const LO = [schema.marks.leftout.create()];
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Left out and sent")),
+      N.paragraph.create(null, t("Etiolated trees grow tall.")), N.paragraph.create(null, t("A draft sentence kept for now.", LO)),
+      N.paragraph.create(null, t("Leaves are green in spring."))]));
+    app.path = `${dir}/leftout-sent.prose`;
+    await app.save(false);
+    const r = {};
+    try {
+      await historySwitch(true);
+      const p = app.exportAs("docx", `${dir}/leftout-sent.docx`);
+      for (let i = 0; i < 600; i++) { const dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) { dlg.querySelector(".export-ok")?.click(); break; } await wait(50); }
+      await p;
+      const sent = (await call("history", "list", { doc: app.settings.id })).entries.find((e) => e.named && e.note === "Sent as Word");
+      const keptGot = sent ? await call("version_pandoc", app.docId, app.settings.id, sent.id) : { pandoc: {} };
+      const kept = JSON.stringify(keptGot.pandoc);
+      r.whole = kept.includes("draft") && kept.includes("Etiolated");
+      r.versionKept = "sentVersion" in keptGot && keptGot.sentVersion === null;   // (no Layout versions: all of it was sent)
+      const theirs = await call("selftest_coauthor", `${dir}/leftout-sent.docx`, "grow tall", "grow very tall", "leftout-nora.docx");
+      const done = app.combineFiles([theirs], { author: "Nora" });
+      const dlg = await settleDialog();
+      r.found = !!dlg && /compared with the version it was made from/.test(dlg.textContent);
+      dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      await done;
+      const texts = [];
+      v.state.doc.forEach((n) => texts.push(n.textContent));
+      r.text = texts[1] === "Etiolated trees grow very tall." && texts[2] === "A draft sentence kept for now." && texts[3] === "Leaves are green in spring.";
+      let deleted = false;
+      v.state.doc.descendants((n) => { if (n.isText && n.text.includes("draft") && n.marks.some((m) => m.type.name === "deletion")) deleted = true; return true; });
+      r.notDeleted = !deleted;
+      app.dirty = false;
+      return Object.values(r).every(Boolean) || JSON.stringify({ ...r, texts });
+    } finally { await historySwitch(false); }
+  });
+
   await check("Combine with several co-authors' Word copies of one paragraph: edits to different words all come in, tracked under each one's name; the same words both tracked, with a note naming both", async () => {
     // (26 Nov 2026: Matthew asked how two co-authors' copies merge; a paragraph both changed used to
     // keep the first's and put the second's in a comment)
@@ -9059,6 +10387,9 @@ export async function runSelfTest(app) {
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
+
+  // The panes over the glass (labapp panes.css), the combo boxes (selftest-panes.js)
+  await panesChecks({ check, app });
 
   await check("A code box from ``` (house style keeps out of it); Find with Word's wildcards, Replace with a group; Name This Version, in Browse Versions by its name", async () => {
     app.prefs.last_journal = "nature";

@@ -57,20 +57,58 @@
 - **Everything a writer expects.** A ribbon that follows what you select, Track Changes and comments, Find and
   Replace, styles, tables, equations, a thesaurus, and grammar and spelling checks. Paste from Word
   and Google Docs, and copy back into Word.
+- **Every command a few letters away.** ⇧⌘P (Ctrl+Shift+P on Windows and Linux, or Help ▸ Search
+  Commands…) opens command search: type a few letters, such as "track" or just "tc" for Track
+  Changes, and Return runs the command. Each one shows its keyboard shortcut and the menu it's in,
+  and the ones you used last are at the top. mosaic has the same, on the same keys.
+- **Habits from LaTeX.** Name a piece of text once, "*Prunus dulcis* UCB-1" as `\ucb`, and type
+  `\ucb` for it: change it once and every use follows, italics and all (Insert ▸ Defined Term…; keep
+  your favourites in My Terms for other documents). Type `--` for an en dash, `---` for an em dash,
+  ``` `` ``` and `''` for curly quotes, `\-` for a hyphenation point and `~` between two characters
+  for a non-breaking space ("Fig.~2"). Backspace straight after puts back what you typed.
+- **LaTeX in and out.** **File ▸ Open** a .tex file or the zip Overleaf downloads (or drag the
+  project's folder onto the window): it opens as a new document with its headings, citations,
+  figures, tables, equations and the .bib's references, and prose lists what it couldn't take in.
+  Your LaTeX files are never changed. **Edit ▸ Copy as LaTeX** copies a selection for your .tex
+  (\citep and \citet citations, booktabs tables, \includegraphics figures), and LaTeX you paste
+  becomes prose's own text (⌘Z straight after gives it back as you pasted it).
 - **Leave Out without deleting.** ⌘/ (Format ▸ Leave Out) leaves out the paragraph you're in, or
   exactly what you've selected, a whole figure or table included. It stays in your document, light
   grey with a % in the margin, but it isn't printed, exported, counted or numbered, and a reference
   cited only there isn't in the reference list. ⌘/ again puts it back.
+- **One document, several versions.** Keep a Paper and a Thesis (any names) in one document, each
+  with its own journal or template. **Format ▸ Version** puts a sentence, a paragraph or a figure in
+  one version only; the status bar's Version button (or **View ▸ Version**) shows one version, the
+  rest of the text greyed and the pages beside in that version's journal, without changing a word.
+  Exports and the Submission Package ask which version to make. Text in no version is left out.
 - **Your co-authors one step away.** **File ▸ Copy Co-author Emails** lists every author in
   Document Info with their email: copy the addresses into your mail app, or start a new email to
   them there with the manuscript's title as the subject.
+- **Authors and CRediT roles from one list.** Every journal shows the author block under the title,
+  made from Document Info as that journal prints it; its **Copy** menu puts the names, the names
+  with their affiliation numbers, or the whole block on the clipboard, formatted and as plain text.
+  The Author contributions get a **CRediT block**: tick each author's roles in a grid, and the
+  statement prints in the journal's wording (by author or by role, initials or full names), follows
+  the author list as it changes, and copies like the authors.
+- **To-dos on your comments.** Tick **To-do** on a comment's card (or Review ▸ New To-do) for
+  something still to do. **Review ▸ To-do List** shows the open ones beside the page, in the order
+  they come in the document: click one to go there, tick **Done** when it's done. Check for Submission
+  lists any still open, and the Submission Package says how many are left (it can still be made).
 - **Citations from your library.** Search Zotero, Paperpile or a BibTeX file as you write; check
   references against Crossref and PubMed, and find preprints that have since been published.
+- **Citations that read the way your sentence needs.** Right-click a citation to put the author in
+  the sentence ("Smith et al. (2020) showed"), keep it in brackets, or show the year or the author
+  alone; Edit Citation adds words before and after it, such as "see" or "Fig. 3". Each citation
+  keeps its form in every journal, on the pages and in the PDF, Word and LaTeX.
 - **Figures placed exactly as they are.** PDFs from R or [mosaic](https://github.com/matthewwdavis/mosaic)
   go in as they are, cropped to their drawing, with legends lettered the journal's way. Place a mosaic
   document (.mff) itself and its figures follow it: when mosaic saves a changed R plot, the manuscript
   shows it too, and the journal's panel labels go on a copy beside your file. Replace Figure File puts
   every figure onto a new PDF or mosaic document at once, and one ⌘Z puts them back.
+- **An index.** **Insert ▸ Index Entry** puts the word you're in, or the words you've selected, in
+  the index: this use or every use, under a main entry, with a sub-entry if you like. **Insert ▸
+  Index** puts the index where you want it, letter by letter with page numbers, on the pages and in
+  the PDF, the LaTeX export and the Word file. Text you've left out makes no entries.
 - **Ready to submit.** **Check for Submission** lists what the journal would send back (word
   limits, missing statements, figures never cited); then export the journal's own LaTeX template,
   a Word file laid out like its pages, a PDF, or a whole submission package: the files the journal

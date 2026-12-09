@@ -9,10 +9,12 @@ import { fontStack } from "./fonts.js";
 import { Schema } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
 import { addSuggestionMarks } from "@handlewithcare/prosemirror-suggest-changes";
+import { TERM_NODE } from "./termnode.js";   // (a defined term's use: terms.js)
 
 const SUGGESTIONS = "insertion modification deletion";
-// (and Leave Out on a whole block: a figure, table or equation left out, leaveout.js)
-const BLOCK_MARKS = `${SUGGESTIONS} leftout`;
+// (and Leave Out on a whole block: a figure, table or equation left out, leaveout.js; or in some
+// versions only, versions.js)
+const BLOCK_MARKS = `${SUGGESTIONS} leftout version`;
 
 // A paragraph's alignment from pasted HTML: prose's own (data-align), else centred or right-aligned
 // text from Word or Google Docs (their left and justified are the document's own)
@@ -30,7 +32,7 @@ const nodes = {
   // The Supplementary Information, where there is one, comes last: in the document (supplement), or
   // in a file of its own the document links to (supplement_link). A supplement's own file holds only it.
   // (info: Document Info as it stands, for the editor's history: app.commitInfo, authorblock.js)
-  doc: { content: "title? abstract? (block+ (supplement | supplement_link)? | supplement)", marks: BLOCK_MARKS, attrs: { info: { default: null } } },
+  doc: { content: "title? abstract? (block+ (supplement | supplement_link)? | supplement)", marks: BLOCK_MARKS, attrs: { info: { default: null }, credit: { default: null } } },
 
   // The title and abstract sit at the top of the document but are written into its metadata
   title: {
@@ -63,7 +65,7 @@ const nodes = {
   // it is (bash, R, python…), for the reader
   code_block: {
     group: "block", content: "text*", code: true, defining: true,
-    marks: `${SUGGESTIONS} comment lineref leftout`,
+    marks: `${SUGGESTIONS} comment lineref leftout version`,
     attrs: { lang: { default: "" } },
     parseDOM: [{ tag: "pre", preserveWhitespace: "full", getAttrs: (dom) => ({ lang: dom.dataset.lang || "" }) }],
     toDOM: (node) => ["pre", { class: "code-box", "data-lang": node.attrs.lang || "", spellcheck: "false" }, ["code", 0]],
@@ -257,6 +259,13 @@ const nodes = {
     parseDOM: [{ tag: "div.prose-author-block" }],
     toDOM: () => ["div", { class: "prose-author-block" }],
   },
+  // The CRediT statement in the Author contributions section, made from the authors' ticked roles
+  // (credit.js); read-only text, drawn by its node view as the grid of tick boxes
+  credit_block: {
+    group: "block", atom: true, selectable: true, draggable: false,
+    parseDOM: [{ tag: "div.prose-credit-block" }],
+    toDOM: () => ["div", { class: "prose-credit-block" }],
+  },
   page_break: {
     group: "block", atom: true, selectable: true,
     parseDOM: [{ tag: "div.page-break" }],
@@ -280,15 +289,17 @@ const nodes = {
     parseDOM: [{ tag: "span.math-inline", getAttrs: (dom) => ({ tex: dom.dataset.tex || "" }) }],
     toDOM: (node) => ["span", { class: "math-inline", "data-tex": node.attrs.tex }],
   },
-  // A citation of one or more references (citation keys in the document's reference list).
-  // suffixes: words after a paper, by its key (", p. 4": a quotation dragged from archive with its
-  // page, or a Word file's citation with its page), pandoc's citation suffix
+  // A citation of one or more references (citation keys in the document's reference list). form: how
+  // it reads, "normal" (the usual bracket), "intext" (author in the sentence), "year", "author";
+  // prefix, suffix: its text before and after ("see", "Fig. 3"): citeforms.js
   citation: {
     group: "inline", inline: true, atom: true,
-    attrs: { keys: { default: [] }, suffixes: { default: {} } },
-    parseDOM: [{ tag: "span.citation", getAttrs: (dom) => ({ keys: JSON.parse(dom.dataset.keys || "[]"), suffixes: JSON.parse(dom.dataset.suffixes || "{}") }) }],
+    attrs: { keys: { default: [] }, form: { default: "normal" }, prefix: { default: "" }, suffix: { default: "" } },
+    parseDOM: [{ tag: "span.citation", getAttrs: (dom) => ({ keys: JSON.parse(dom.dataset.keys || "[]"), form: dom.dataset.form || "normal",
+      prefix: dom.dataset.prefix || "", suffix: dom.dataset.suffix || "" }) }],
     toDOM: (node) => ["span", { class: "citation", "data-keys": JSON.stringify(node.attrs.keys),
-      ...(Object.keys(node.attrs.suffixes || {}).length ? { "data-suffixes": JSON.stringify(node.attrs.suffixes) } : {}) }],
+      ...(node.attrs.form !== "normal" ? { "data-form": node.attrs.form } : {}),
+      ...(node.attrs.prefix ? { "data-prefix": node.attrs.prefix } : {}), ...(node.attrs.suffix ? { "data-suffix": node.attrs.suffix } : {}) }],
   },
   // A cross-reference to a figure, table, equation, supplementary item or heading ("Fig. 2",
   // "Supplementary Table 3", "Section 2.3"), numbered as the document changes. form: "label" (Fig. 2),
@@ -341,6 +352,8 @@ const nodes = {
     parseDOM: [{ tag: "span.linked-value", getAttrs: (dom) => ({ source: dom.dataset.source || "", name: dom.dataset.name || "", text: dom.textContent || "" }) }],
     toDOM: (node) => ["span", { class: "linked-value", "data-source": node.attrs.source, "data-name": node.attrs.name }, node.attrs.text || "?"],
   },
+  // A defined term's use (Insert ▸ Defined Term, \name typed): its definition's text, following it (terms.js)
+  term: TERM_NODE,
   // In a Response to Reviewers: where a passage of its manuscript is, by its line numbers ("lines
   // 212–230"), kept up to date (anchor: the passage's lineref mark there; lines: as last worked out)
   linecite: {
@@ -358,6 +371,10 @@ const nodes = {
 };
 
 // 2. Marks (their order is how they nest: earlier wraps later)
+// (a version mark's names, from pasted HTML: prose's own)
+function versionNames(dom) {
+  try { const v = JSON.parse(dom.dataset.versions); return Array.isArray(v) && v.length && v.every((x) => typeof x === "string") ? { names: v } : false; } catch { return false; }
+}
 const baseMarks = {
   // Leave Out (Format ▸ Leave Out, ⌘/: leaveout.js): text kept in the document, shown grey, that no
   // export, page or count has. On a whole block (a figure, table or equation: the mark on the block
@@ -365,6 +382,14 @@ const baseMarks = {
   leftout: {
     parseDOM: [{ tag: "span.leftout" }, { tag: "div.leftout-block" }],
     toDOM: (mark, inline) => (inline ? ["span", { class: "leftout" }, 0] : ["div", { class: "leftout-block" }, 0]),
+  },
+  // Versions (View ▸ Version, Format ▸ Version: versions.js, versionmarks.js): text, or a whole figure,
+  // table or equation, in only some of the document's versions ("Paper", "Thesis"), by name; text
+  // without it is in every version
+  version: {
+    attrs: { names: { default: [] } },
+    parseDOM: [{ tag: "span[data-versions]", getAttrs: versionNames }, { tag: "div[data-versions]", getAttrs: versionNames }],
+    toDOM: (mark, inline) => [inline ? "span" : "div", { class: inline ? "in-version" : "in-version-block", "data-versions": JSON.stringify(mark.attrs.names) }, 0],
   },
   link: {
     attrs: { href: {}, title: { default: null } }, inclusive: false,
@@ -382,6 +407,14 @@ const baseMarks = {
     attrs: { id: {} }, excludes: "", inclusive: false,
     parseDOM: [{ tag: "span.lineref", getAttrs: (dom) => ({ id: dom.dataset.lineref }) }],
     toDOM: (mark) => ["span", { class: "lineref", "data-lineref": mark.attrs.id }, 0],
+  },
+  // An index entry (Insert ▸ Index Entry: indexentries.js): the words it's for, listed in the index
+  // under term (and sub, a sub-entry under it, or ""); several can be on the same words
+  indexentry: {
+    attrs: { term: {}, sub: { default: "" } }, excludes: "", inclusive: false,
+    parseDOM: [{ tag: "span.index-entry", getAttrs: (dom) => ({ term: dom.dataset.term || dom.textContent || "", sub: dom.dataset.sub || "" }) }],
+    toDOM: (mark) => ["span", { class: "index-entry", "data-term": mark.attrs.term, ...(mark.attrs.sub ? { "data-sub": mark.attrs.sub } : {}),
+      title: `Index: ${mark.attrs.term}${mark.attrs.sub ? ` › ${mark.attrs.sub}` : ""}` }, 0],
   },
   font: {
     attrs: { family: {} },
@@ -481,8 +514,8 @@ for (const name of ["insertion", "deletion"]) {
 const ordered = {};
 for (const name of ["leftout", "link", "insertion", "deletion", "modification"]) ordered[name] = withSuggestions[name];
 for (const [name, spec] of Object.entries(withSuggestions)) if (!(name in ordered)) ordered[name] = spec;
-// (inline code takes no other mark, but can be left out)
-ordered.code = { ...ordered.code, excludes: Object.keys(ordered).filter((n) => n !== "leftout").join(" ") };
+// (inline code takes no other mark, but can be left out, or be in some versions only)
+ordered.code = { ...ordered.code, excludes: Object.keys(ordered).filter((n) => n !== "leftout" && n !== "version").join(" ") };
 
 export const schema = new Schema({ nodes, marks: ordered });
 

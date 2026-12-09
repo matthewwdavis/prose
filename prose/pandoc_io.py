@@ -18,7 +18,9 @@ from .tools import HIDDEN
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILTER = os.path.join(HERE, "filters", "prose.lua")
 AFTER_CITEPROC = os.path.join(HERE, "filters", "after_citeproc.lua")   # (a supplement exported alone)
+CITEFORMS = os.path.join(HERE, "filters", "citeforms.lua")   # (a citation's form: just before citeproc or natbib)
 LONGWORDS = os.path.join(HERE, "filters", "longwords.lua")   # (long words given places to break: last, after the references)
+INDEX = os.path.join(HERE, "filters", "index.lua")   # (Insert ▸ Index Entry and Index: just before prose.lua)
 TEMPLATES = os.path.join(HERE, "templates")
 
 
@@ -66,6 +68,10 @@ def docx_to_json(path: str, media_dir: str) -> dict:
     plain = _without_run_in(stripped if stripped is not None else _document_xml(path))
     if plain is not None:
         stripped = plain
+    # (the CRediT statement, unchanged: a marker paragraph, the block again after pandoc's reading)
+    marked = credit_in_xml(stripped if stripped is not None else _document_xml(path))
+    if marked is not None:
+        stripped = marked
     with tempfile.TemporaryDirectory(prefix="prose-docx-") as tmp:
         src = path
         if stripped is not None:
@@ -80,6 +86,7 @@ def docx_to_json(path: str, media_dir: str) -> dict:
     if rows:
         doc.setdefault("meta", {})["prose-coauthor-details"] = {"t": "MetaList", "c": [
             {"t": "MetaMap", "c": {k: {"t": "MetaString", "c": r[k]} for k in ("name", "orcid", "email")}} for r in rows]}
+    doc["blocks"] = credit_from_word(doc.get("blocks", []))
     _numbered_equations(doc.get("blocks", []))
     _run_in_punctuation(doc.get("blocks", []))
     _figures_home(doc.get("blocks", []), figure_homes(path))
@@ -277,6 +284,102 @@ def front_matter_of(path: str) -> tuple[dict, str | None]:
     return meta, xml
 
 
+# The CRediT statement in a Word copy (prose.lua credit_block): each of its paragraphs starts with a
+# bookmark, prosecredit_<n>_<hash of its text>. Read back unchanged (the same text, no tracked change
+# in it), the paragraphs are the CRediT block again (a Div.prose-credit, live: the editor makes it
+# from the ticks); a run with a paragraph a co-author changed stays their text, so nothing they
+# wrote is lost (Combine shows it as their change).
+def credit_hash(text: str) -> str:
+    """The paragraph text's hash, as prose.lua's credit_hash (djb2 over its UTF-8 bytes)."""
+    h = 5381
+    for b in " ".join(text.split()).encode("utf-8"):
+        h = (h * 33 + b) % 4294967296
+    return f"{h:08x}"
+
+
+CREDIT_MARKER = "PROSE-CREDIT-BLOCK-7f3a"
+CREDIT_END = "PROSE-CREDIT-END-7f3a"
+
+
+def credit_in_xml(xml: str | None) -> str | None:
+    """A Word file's XML with each run of unchanged CRediT paragraphs (their bookmark's hash the
+    hash of their text, no tracked change in them) made one paragraph of CREDIT_MARKER; None when
+    there are none. pandoc drops the bookmarks, so this is read from the XML itself."""
+    import html as _html
+    if not xml or "prosecredit_" not in xml:
+        return None
+    paras = list(re.finditer(r"<w:p\b(?:(?!<w:p\b).)*?</w:p>", xml, re.S))
+    marks = []
+    for m in paras:
+        b = re.search(r'w:name="_?prosecredit_\d+_([0-9a-f]{8})"', m.group(0))
+        if not b:
+            continue
+        text = _html.unescape("".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", m.group(0))))
+        same = credit_hash(text) == b.group(1) and not re.search(r"<w:(ins|del)\b", m.group(0))
+        marks.append((m, same))
+    if not marks:
+        return None
+    out, at, k = [], 0, 0
+    while k < len(marks):
+        # (a run: paragraphs one after another, all unchanged)
+        j = k
+        while j + 1 < len(marks) and not xml[marks[j][0].end():marks[j + 1][0].start()].strip():
+            j += 1
+        run = marks[k:j + 1]
+        if all(same for _, same in run):
+            # (the paragraphs kept between two markers: the block's text, for a Word file opened as a
+            # new document, which has no ticks to make it from: credit_as_text)
+            out.append(xml[at:run[0][0].start()])
+            out.append(f'<w:p><w:r><w:t>{CREDIT_MARKER}</w:t></w:r></w:p>')
+            out.append(xml[run[0][0].start():run[-1][0].end()])
+            out.append(f'<w:p><w:r><w:t>{CREDIT_END}</w:t></w:r></w:p>')
+            at = run[-1][0].end()
+        k = j + 1
+    out.append(xml[at:])
+    return "".join(out)
+
+
+def credit_from_word(blocks: list) -> list:
+    """The blocks with each run between CRediT markers (credit_in_xml) made the CRediT block again: a
+    Div.prose-credit, live, from="word" (the editor makes it from the ticks; its paragraphs, the
+    statement as the Word file has it, are kept for credit_as_text)."""
+    def marker(b, text):
+        return isinstance(b, dict) and b.get("t") in ("Para", "Plain") and b.get("c") == [{"t": "Str", "c": text}]
+    out: list = []
+    inside = None
+    for b in blocks:
+        if marker(b, CREDIT_MARKER):
+            if inside is not None:
+                out.extend(inside)
+            inside = []
+        elif marker(b, CREDIT_END) and inside is not None:
+            out.append({"t": "Div", "c": [["", ["prose-credit"], [["live", "true"], ["from", "word"]]], inside]})
+            inside = None
+        elif marker(b, CREDIT_END):
+            continue
+        elif inside is not None:
+            inside.append(b)
+        else:
+            out.append(b)
+    if inside is not None:
+        out.extend(inside)
+    return out
+
+
+def credit_as_text(blocks: list) -> list:
+    """The blocks with each CRediT block read from a Word file (credit_from_word) back to its
+    paragraphs: a Word file opened as a new document has no ticks to make the statement from, so
+    its text stays as it is."""
+    out = []
+    for b in blocks:
+        if isinstance(b, dict) and b.get("t") == "Div" and "prose-credit" in (b["c"][0][1] or []) \
+                and ["from", "word"] in (b["c"][0][2] or []):
+            out.extend(b["c"][1])
+        else:
+            out.append(b)
+    return out
+
+
 # The author details for co-authors to fill in (prose.lua coauthor_details: a "Coauthor Details"
 # paragraph, then a table Author | ORCID | E-mail), found by the table's header row, so a copy that
 # went through Google Docs, which drops the paragraph's style, is read too
@@ -353,35 +456,62 @@ def bibliography_html(keys: list[str], references: list[dict], csl: str | None) 
     return out
 
 
-def citation_texts(citations: list[list[str]], references: list[dict], csl: str | None) -> list[str]:
-    """Each citation (its keys), in the order they come, as a style (CSL) writes it in the text:
-    "(Smith et al. 2020)", "(Smith & Lee, 2020; Jones, 2019)": HTML, for the editor. Formatted
-    together, so "2020a" and "2020b" tell two papers apart as on the pages."""
+def _words(text: str) -> list:
+    """Text as pandoc's words and spaces."""
+    out: list = []
+    for part in re.split(r"(\s+)", text):
+        if part:
+            out.append({"t": "Space"} if part.isspace() else {"t": "Str", "c": part})
+    return out
+
+
+CITE_MODES = {"intext": "AuthorInText", "author": "AuthorInText", "year": "SuppressAuthor"}
+
+
+def cite_inline(keys: list[str], form: str = "normal", prefix: str = "", suffix: str = "") -> dict:
+    """A citation as the editor writes it for pandoc (editor/src/citeforms.js citeToPandoc): its form as
+    each reference's mode (author only: Span.cite-author round it), the text before on the first
+    reference, the text after on the last (after a comma, unless it starts with punctuation)."""
+    mode = CITE_MODES.get(form, "NormalCitation")
+    cits = [{"citationId": k, "citationPrefix": [], "citationSuffix": [], "citationMode": {"t": mode},
+             "citationNoteNum": 0, "citationHash": 0} for k in keys]
+    if cits and prefix.strip():
+        cits[0]["citationPrefix"] = _words(prefix.strip())
+    if cits and suffix.strip():
+        after = suffix.strip()
+        cits[-1]["citationSuffix"] = _words(after) if re.match(r"[,;:.)\]]", after) else [{"t": "Str", "c": ","}, {"t": "Space"}, *_words(after)]
+    cite = {"t": "Cite", "c": [cits, [{"t": "Str", "c": "[@cite]"}]]}
+    return {"t": "Span", "c": [["", ["cite-author"], []], [cite]]} if form == "author" else cite
+
+
+def citation_texts(citations: list, references: list[dict], csl: str | None) -> list[str]:
+    """Each citation, in the order they come, as a style (CSL) writes it in the text: "(Smith et al.
+    2020)", "(Smith & Lee, 2020; Jones, 2019)": HTML, for the editor. A citation is its keys, or
+    {"keys", "form", "prefix", "suffix"} (its form: citeforms.lua). Formatted together, so "2020a"
+    and "2020b" tell two papers apart as on the pages."""
     import tempfile
     known = {r.get("id") for r in references}
     if not citations:
         return []
-    paras = []
-    for i, keys in enumerate(citations):
-        ks = [k for k in keys if k in known]
+    paras, cited = [], set()
+    for c in citations:
+        c = c if isinstance(c, dict) else {"keys": c}
+        ks = [k for k in c.get("keys") or [] if k in known]
+        cited.update(ks)
         if not ks:
             paras.append({"t": "Para", "c": [{"t": "Str", "c": "?"}]})
             continue
-        paras.append({"t": "Para", "c": [{"t": "Cite", "c": [[{"citationId": k, "citationPrefix": [], "citationSuffix": [],
-                                                               "citationMode": {"t": "NormalCitation"}, "citationNoteNum": i + 1,
-                                                               "citationHash": 0} for k in ks], [{"t": "Str", "c": "[@cite]"}]]}]})
-    doc = {"pandoc-api-version": [1, 23, 1], "meta": {"suppress-bibliography": {"t": "MetaBool", "c": True}}, "blocks": paras}
+        paras.append({"t": "Para", "c": [cite_inline(ks, c.get("form") or "normal", c.get("prefix") or "", c.get("suffix") or "")]})
+    doc = {"pandoc-api-version": [1, 23, 1], "meta": {"suppress-bibliography": {"t": "MetaBool", "c": True},
+                                                      "prose-cite-texts": {"t": "MetaBool", "c": True}}, "blocks": paras}
     with tempfile.TemporaryDirectory(prefix="prose-cite-") as tmp:
         refs = os.path.join(tmp, "refs.json")
         with open(refs, "w", encoding="utf-8") as fh:
-            json.dump([r for r in references if any(r.get("id") in c for c in citations)], fh)
-        args = ["-f", "json", "-t", "html", "--wrap=none", "--citeproc", f"--bibliography={refs}"] + ([f"--csl={csl}"] if csl and os.path.isfile(csl) else [])
+            json.dump([r for r in references if r.get("id") in cited], fh)
+        args = ["-f", "json", "-t", "html", "--wrap=none", f"--lua-filter={CITEFORMS}", "--citeproc", f"--bibliography={refs}"]
+        args += ([f"--csl={csl}"] if csl and os.path.isfile(csl) else []) + [f"--lua-filter={AFTER_CITEPROC}"]
         html = run(args, json.dumps(doc)).decode("utf-8")
-    out = []
-    for p in re.findall(r"<p>(.*?)</p>", html, re.S):
-        m = re.search(r'<span class="citation"[^>]*>(.*)</span>', p, re.S)
-        out.append(m.group(1).strip() if m else "?")
-    return out
+    return [p.strip() or "?" for p in re.findall(r"<p>(.*?)</p>", html, re.S)]
 
 
 def template(journal: str, name: str) -> str:
@@ -402,7 +532,7 @@ def citation_args(refs_path: str | None, csl: str | None, per_chapter: bool = Fa
     if per_chapter:
         args = ["-M", f"bibliography={refs_path}", "-M", "prose-chapter-refs=true", "-M", "prose-citeproc=true"]
         return args + (["-M", f"csl={csl}"] if csl else [])
-    args = ["--citeproc", f"--bibliography={refs_path}", "-M", "prose-citeproc=true"]
+    args = [f"--lua-filter={CITEFORMS}", "--citeproc", f"--bibliography={refs_path}", "-M", "prose-citeproc=true"]
     if csl:
         args.append(f"--csl={csl}")
     return args + [f"--lua-filter={AFTER_CITEPROC}"]
@@ -721,7 +851,7 @@ def json_to_typst(doc: dict, journal: str, variables: dict, refs_path: str | Non
     """Typst source for the pages on screen and for PDF (one template for every journal).
     numbering: headings numbered ("on") or not ("off"), as for the filter's prose-numbering."""
     doc = authors_once(with_columns(doc, journal), journal, title_block=True)
-    args =["-f", "json", "-t", "typst", f"--lua-filter={FILTER}", f"--template={typst_template(journal)}",
+    args =["-f", "json", "-t", "typst", f"--lua-filter={INDEX}", f"--lua-filter={FILTER}", f"--template={typst_template(journal)}",
             *journal_meta(journal), *thesis_args(journal), "-M", f"prose-numbering={numbering}"]
     if numbering == "on":
         args += ["-V", "numbered-headings=true"]
@@ -743,7 +873,7 @@ def json_to_docx(doc: dict, out: str, journal: str, refs_path: str | None = None
     numbered headings ("on") carry their numbers as text, as Word shows them."""
     from .journals import journal as get
     doc = authors_once(with_columns(doc, journal), journal)
-    args = ["-f", "json", "-t", "docx", f"--lua-filter={FILTER}", "-o", out, *journal_meta(journal), *thesis_args(journal),
+    args = ["-f", "json", "-t", "docx", f"--lua-filter={INDEX}", f"--lua-filter={FILTER}", "-o", out, *journal_meta(journal), *thesis_args(journal),
             "-M", f"prose-numbering={numbering}"]
     if numbering == "on":
         args.append("--number-sections")
@@ -773,8 +903,8 @@ def json_to_latex(doc: dict, journal: str, variables: dict, cwd: str | None = No
     numbered ("on", whatever the journal's class would do: as prose's pages show them) or not ("off")."""
     doc = authors_once(with_columns(doc, journal), journal, title_block=True)
     thesis = thesis_args(journal)
-    cite = citation_args(refs_path, csl, per_chapter=bool(thesis)) if refs_path else ["--natbib"]
-    args = ["-f", "json", "-t", "latex", f"--lua-filter={FILTER}", f"--template={template(journal, 'journal.latex')}", *cite,
+    cite = citation_args(refs_path, csl, per_chapter=bool(thesis)) if refs_path else [f"--lua-filter={CITEFORMS}", "--natbib"]
+    args = ["-f", "json", "-t", "latex", f"--lua-filter={INDEX}", f"--lua-filter={FILTER}", f"--template={template(journal, 'journal.latex')}", *cite,
             *journal_meta(journal), *thesis, "-M", f"prose-numbering={numbering}"]
     if thesis:   # (chapters: \\chapter)
         args.append("--top-level-division=chapter")
@@ -794,7 +924,8 @@ def json_to_latex(doc: dict, journal: str, variables: dict, cwd: str | None = No
     if pg.get("width_mm") and isinstance(pg.get("margin_mm"), dict):
         args += ["-M", "prose-text-width-mm={:g}".format(float(pg["width_mm"]) - float(pg["margin_mm"]["left"]) - float(pg["margin_mm"]["right"]))]
     args.append(f"--lua-filter={LONGWORDS}")
-    return run(args, json.dumps(doc), cwd=cwd).decode("utf-8")
+    from .indexing import with_index_package   # (an index: imakeidx in the preamble, indexing.py)
+    return with_index_package(run(args, json.dumps(doc), cwd=cwd).decode("utf-8"), bool(thesis))
 
 
 def csljson_to_bibtex(items: list[dict]) -> str:

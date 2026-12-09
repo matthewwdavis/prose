@@ -14,7 +14,7 @@ import { Mapping } from "prosemirror-transform";
 export const jumpKey = new PluginKey("pagejump");
 
 // The things shown whole when jumped to: selected as an object, not a place in their text
-const WHOLE = new Set(["figure", "table_figure", "math_display", "toc", "page_break", "data_file", "supplement_link"]);
+const WHOLE = new Set(["figure", "table_figure", "math_display", "toc", "page_break", "data_file", "supplement_link", "credit_block"]);
 
 // A render's map of places: each block's characters' positions (by the block's id: its place when the
 // pages were sent), and the changes made since (more added as the text changes: addChange)

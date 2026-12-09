@@ -15,13 +15,16 @@ import { baseName } from "./paths.js";
 import { SHOW_IN } from "./keys.js";
 import { resized } from "./awayfigs.js";
 import { AuthorBlockView } from "./authorblock.js";
+import { CreditBlockView } from "./creditblock.js";
+import { paintCitation, textKey } from "./citeforms.js";
+import { indexHtml, entryUses } from "./indexentries.js";
 
 // The views that show numbers, refreshed after every change (labels.refresh)
 export const labels = {
   views: new Set(),
   nums: null,
   citeMode: "numbers",   // or "author-date": citations as author and year (app.js refreshCitationTexts)
-  citeText: null,        // Map: a citation's keys ("a|b") -> its text as the style writes it (HTML)
+  citeText: null,        // Map: a citation's keys ("a|b"; with its form: citeforms.js textKey) -> its text as the style writes it (HTML)
   refresh(nums) {
     this.nums = nums;
     for (const v of this.views) v.label(nums);
@@ -486,18 +489,14 @@ class RefView {
     if (this.kind === "citation") {
       const keys = this.node.attrs.keys || [];
       const ay = labels.citeMode === "author-date";
-      this.dom.classList.toggle("cite-ay", ay);
-      const text = ay && labels.citeText && labels.citeText.get(keys.join("|"));
-      if (text) this.dom.innerHTML = text;
-      else if (ay) this.dom.textContent = this.ctx.citeFallback ? this.ctx.citeFallback(keys) : `(${keys.join("; ")})`;
-      else this.dom.textContent = citeLabel(keys, nums, typeof this.getPos === "function" ? this.getPos() : null);
-      // (words after a paper, its page: before the closing parenthesis, or after the number)
-      const suf = keys.map((k) => (this.node.attrs.suffixes || {})[k]).filter(Boolean).join(";");
-      if (suf) {
-        const last = this.dom.lastChild;
-        if (last && last.nodeType === 3 && /[)\]]\s*$/.test(last.textContent)) last.textContent = last.textContent.replace(/([)\]])\s*$/, `${suf}$1`);
-        else this.dom.append(document.createTextNode(suf));
-      }
+      const pos = typeof this.getPos === "function" ? this.getPos() : null;
+      // (in its form, "Smith et al. (2020)", "Smith et al.³": citeforms.js)
+      paintCitation(this.dom, this.node.attrs, {
+        ay, text: ay && labels.citeText && labels.citeText.get(textKey(this.node.attrs)),
+        labelOf: (ks) => citeLabel(ks, nums, pos),
+        refOf: (k) => (this.ctx.citeRef ? this.ctx.citeRef(k) : null),
+        fallback: (ks) => (this.ctx.citeFallback ? this.ctx.citeFallback(ks) : `(${ks.join("; ")})`),
+      });
       // (its references in full on pointing at it, a card with their DOIs to click: citepeek.js, which
       // reads its keys here. No tooltip: it came slowly, one line, and would show with the card)
       this.dom.dataset.keys = JSON.stringify(keys);
@@ -618,9 +617,9 @@ export const tocs = {
   refresh() { for (const v of this.views) v.render(); },
 };
 
-const TOC_TITLES = { contents: "Contents", figures: "List of Figures", tables: "List of Tables", abbreviations: "List of Abbreviations" };
+const TOC_TITLES = { contents: "Contents", figures: "List of Figures", tables: "List of Tables", abbreviations: "List of Abbreviations", index: "Index" };
 
-// Which lists have something in them: {figures, tables}
+// Which lists have something in them: {figures, tables, index}
 function listsWithEntries(doc) {
   const has = { figures: false, tables: false };
   doc.descendants((n) => {
@@ -628,6 +627,7 @@ function listsWithEntries(doc) {
     else if (n.type.name === "table_figure") has.tables = true;
     return !(has.figures && has.tables) && !n.isTextblock;
   });
+  has.index = entryUses(doc).length > 0;   // (a dissertation's index, as its contents list it: index.lua)
   return has;
 }
 
@@ -681,6 +681,12 @@ class TocView {
 
   render() {
     const kind = this.node.attrs.kind;
+    if (kind === "index") {
+      // (the words marked for the index, with their pages: indexentries.js)
+      const html = indexHtml(this.view.state.doc, (pos) => this.ctx.pageOf(this.view.state, pos));
+      if (html !== this.last) { this.dom.innerHTML = html; this.last = html; }
+      return;
+    }
     if (kind === "abbreviations") {
       // (the abbreviations used, spelled out: abbrev.js)
       const list = this.ctx.abbreviationList ? this.ctx.abbreviationList() : [];
@@ -744,6 +750,7 @@ export function nodeViews(ctx) {
     data_file: (n, v, p) => new DataFileView(n, v, p, ctx),
     paper_chapter: (n, v, p) => new PaperChapterView(n, v, p, ctx),
     author_block: (n, v, p) => new AuthorBlockView(n, v, p, ctx),
+    credit_block: (n, v, p) => new CreditBlockView(n, v, p, ctx),
   };
 }
 

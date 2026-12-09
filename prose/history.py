@@ -18,7 +18,7 @@ import os
 
 from . import constants, docfile, pandoc_io
 from ._labapp import historyimport
-from ._labapp.history import HistoryError, new_document_id   # noqa: F401 (the API's)
+from ._labapp.history import MAIN, HistoryError, new_document_id   # noqa: F401 (the API's)
 from ._labapp.historyservice import HistoryService
 from ._labapp.kept import read_json, same_path
 
@@ -37,14 +37,18 @@ def versions_root() -> str:
     return os.path.join(constants.SETTINGS_DIR, "versions")
 
 
-def make_service(prefs_get, prefs_set, author=None) -> HistoryService:
-    """prose's one History service: its settings in prefs["history"], its log prose's."""
+def make_service(prefs_get, prefs_set, author=None, notify=None, backup_target=None, backup_ready=None) -> HistoryService:
+    """prose's one History service: its settings in prefs["history"], its log prose's. notify(notice):
+    a quiet notice for the person (history passed the size set in Settings), from a background thread.
+    backup_target(doc): where a document's history is backed up on GitHub, or None while prose isn't
+    signed in (labapp's historybackup.Backups.target); backup_ready(): whether it's set up and signed
+    in just now (Backups.ready): until it is, nothing about backing up is offered."""
     from . import diagnostics
     return HistoryService(
         root(), "prose",
         prefs_get=lambda: prefs_get().get("history"),
         prefs_set=lambda rules: prefs_set({"history": rules}),
-        author=author, log=diagnostics.note,
+        author=author, log=diagnostics.note, notify=notify, backup_target=backup_target, backup_ready=backup_ready,
         importer=lambda store, progress: historyimport.import_prose(store, versions_root(), progress))
 
 

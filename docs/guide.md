@@ -40,6 +40,29 @@ the menus).
   as the journal has it). A journal that takes one elsewhere leaves it out of the manuscript and it
   stays with the document. Switching journals offers to put them under the new headings, and
   Check says when the document and the statements differ.
+- **CRediT roles** (a block in the Author contributions; Layout ▸ CRediT Roles puts one in). A grid
+  of the authors (Document Info's, in order) by the 14 CRediT roles, with a tick box for each.
+  Under the grid is the statement as it prints, ordinary text in the section on the pages, in the
+  PDF, LaTeX, Word and Markdown.
+  - **Wording:** as the journal asks where it says (Science and bioRxiv by role, "Conceptualization:
+    M.W.D., A.B."; Nature by author, "M.W.D.: Conceptualization, Formal analysis."), otherwise by
+    author with initials. The block's two menus change it for this document: by author or by role,
+    initials or full names. Two authors with the same initials get more letters of their names
+    ("M.Da.", "M.Do.").
+  - **It follows the authors:** moving, renaming, adding or removing an author in Document Info keeps
+    everyone's ticks (an author removed and put back, or a ⌘Z, gets theirs back). ⌘Z takes back a
+    tick. The ticks are the same ones as in Layout ▸ Statements.
+  - **Which journals have it:** journals that use CRediT, journals with no contribution system of
+    their own, and the bioRxiv template, wherever the Author contributions section has nothing typed
+    in it. A journal with a system of its own (PNAS's categories) doesn't get one, and contributions
+    you've typed are never replaced: Check for Submission offers a block beside them, or makes one
+    from roles typed one a line ("Conceptualization: M.W.D., A.B.").
+  - **Copy ▾** puts the statement on the clipboard, formatted and as plain text. **Make Text** turns
+    the block into ordinary text to edit; Delete takes it out, and it stays out when you open the
+    document again.
+  - **Word copies:** a copy that comes back with the statement as sent has the block again; one a
+    co-author changed keeps their words, as text. A Word file opened as a new document keeps the
+    statement as text.
 - **Submission Form.** Everything a submission system asks you to type in again, each with a
   **Copy** button: title, short title, the abstract as plain text, keywords, each author's name,
   email, ORCID iD and affiliation, the counts, and the statements. Emails and ORCID iDs are in
@@ -182,9 +205,20 @@ second and a callout shows its name, its keyboard shortcut and what it does;
 move straight on to the next button and its callout shows at once. A click, a key or scrolling
 takes it away. Settings ▸ Buttons turns the callouts off (the buttons' plain tooltips come back).
 
+**Command search (⇧⌘P; Ctrl+Shift+P on Windows and Linux; or Help ▸ Search Commands…)** finds any
+command in the menus by a few letters of its name. Type "word count", "dark" or "export pdf" and
+press Return to run the first one, or choose another with ↑ and ↓ (a click runs one too). The
+letters don't have to be whole words: "tc" finds Track Changes and "expdf" Export as PDF…, and the
+menu's name counts, so "theme dark" finds View ▸ Theme ▸ Dark. British and American
+spellings find each other (colour and color). Each command shows its keyboard shortcut and the menu
+it's in, a tick when it's on now, so it's also a way to learn the shortcuts. With nothing typed,
+the commands you used last are at the top, under **Recently used**, then every command, menu by
+menu. Escape closes it and puts you back where you were typing. Every command added to a menu is in
+it too. mosaic has the same command search on the same keys.
+
 | Tab | What's on it |
 |---|---|
-| Home | Bold, italic, underline, superscript, subscript; bullets and numbering; alignment and Leave Out; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
+| Home | **File**: Save (⌘S), Save As (⇧⌘S) and, while History is on, Checkpoint (⌥⌘S, Save Checkpoint…); bold, italic, underline, superscript, subscript; bullets and numbering; alignment and Leave Out; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
 | Insert | Picture, Table, Equation, Numbered Equation, Footnote, Link, Abstract, Page Break, Landscape Pages, Chapter from Paper (in a dissertation), Table from File, Value from File, Supplementary Information, Data File |
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Published Versions (cited preprints since published, from archive), Cross-reference, Abbreviations (the pane), List of Abbreviations |
@@ -442,6 +476,21 @@ Track Changes on doesn't flip tabs.
     ⌘-click each (they gather under the list), then click Insert. Return cites the gathered papers,
     or the paper marked in the list (↑ and ↓ move the mark). The list stays the same size while you
     search, so nothing moves as you aim.
+  - **How a citation reads:** right-click a citation and choose one of four forms; the menu shows how
+    each would read:
+    - **Author in the Sentence:** "Smith et al. (2020) showed…". In a journal that numbers its
+      citations: "Smith et al. [3]".
+    - **In Brackets** (the usual one): "(Smith et al., 2020)", or the journal's number.
+    - **Year Only:** "(2020)", after a name you've typed yourself.
+    - **Author Only:** "Smith et al." The paper is still cited: it stays in the reference list and
+      keeps its number.
+
+    **Text Before and After…** (also in **Edit Citation**, or double-click the citation) adds words
+    inside the brackets: "see" before and "Fig. 3" or "p. 12" after gives "(see Smith et al., 2020,
+    Fig. 3)". The words after print exactly as you type them, in every journal. Several papers in one
+    citation in the sentence read "Smith et al. (2020) and Jones (2019)". ⌘Z undoes a change of form.
+    Each citation keeps its form when you switch journal, and the pages, PDF, Word and LaTeX all
+    print it (LaTeX as natbib's `\citet`, `\citep`, `\citeyearpar` and `\citeauthor`).
   - **Add by DOI** (References ▸ Add by DOI, Insert ▸ Citation by DOI or PMID): paste a DOI, PMID or
     PMCID (or its doi.org or PubMed link). The paper's details come from doi.org or NCBI, it's cited
     at the cursor, and, ticked when Zotero is open, it goes into Zotero too.
@@ -532,7 +581,14 @@ Track Changes on doesn't flip tabs.
       typed after the front matter does the same.
   - **The authors under the title** are made from Document Info, so the order, the affiliation
     numbers and the correspondence line can't drift apart. You don't type them: they're one block
-    that follows Document Info.
+    that follows Document Info. (Every journal shows the block, not only this template: where the
+    journal prints the authors in its own title block, the block shows what that title block
+    prints, says so under it, and is printed once.)
+    - **Copy ▾** (top right of the block, when the pointer is on it): **Names Only** ("Ana López,
+      Li Wei and Sam Kerr"), **Names with Affiliation Numbers** (raised in the formatted copy,
+      superscript characters in the plain text: "Ana López¹,²*"), or **Full Author Information**
+      (the author line, the affiliations and the correspondence line). Each goes on the clipboard
+      formatted and as plain text, and the button says Copied.
     - **What it prints:** the names (in bold) in Document Info's order with their affiliation
       numbers raised (an asterisk for each corresponding author; an author can have several
       affiliations, "1,3"), the affiliations, and "\*Correspondence to:" with the corresponding authors'
@@ -641,6 +697,22 @@ Track Changes on doesn't flip tabs.
     abbreviations used with no definition (DNA, RNA, PCR and the like need none).
   - **List of Abbreviations** (References ▸ List of Abbreviations): the ones used, spelled out, for a
     dissertation's front matter.
+- **Defined terms** (Insert ▸ Defined Term…), as LaTeX's `\newcommand`: a name for a piece of text,
+  formatting and all, such as `\ucb` for "*Prunus dulcis* UCB-1". Type `\ucb` then a space or
+  punctuation and the text goes in (Settings ▸ LaTeX-style typing). Change the term once and every
+  use follows, italics included; the pages, PDF, Word and LaTeX print its text.
+  - **Making one:** select the text (with its italics) and choose Insert ▸ Defined Term… (or
+    right-click ▸ Make a Defined Term…). prose suggests a name, and offers to make the other places
+    the same text is typed into uses too. ⌘Z puts the text back. With nothing selected, Insert ▸
+    Defined Term… lists the document's terms to put one in at the cursor, or New Term….
+  - **The Defined Terms pane** (Insert ▸ Defined Terms, or the Abbreviations pane's second tab) lists each term: its name, its
+    text, how many uses, ◀ and ▶ through them, Insert, Edit…, Save to My Terms and Delete… (its uses
+    become ordinary text, reading as they did). On the page a use has a faint tint; right-click it to
+    edit the term or make that one use ordinary text.
+  - **My Terms:** terms you keep for other documents. Save to My Terms (or tick "Keep it in My Terms
+    too" when you make one), then From My Terms… in another document copies them in. Each document
+    has its own copy, so changing a term in one never changes another. A use copied into another
+    document brings its term with it.
 - **House style follows the journal** (Format ▸ House Style Follows the Journal): the small things
   each journal prints its own way, put in its way as you type, on paste, when you switch journals (a
   ticked item in the list) and from Check for Submission's Fix: P values (P or p, italic or not, spaces,
@@ -999,6 +1071,16 @@ Track Changes on doesn't flip tabs.
     …)" at the start of its first comment, and one whose words were deleted is a comment on the
     spot where they were. Combine knows a comment of yours that comes back in a co-author's copy,
     even moved, so it isn't added twice; their replies to it join its thread.
+  - **To-dos:** tick **To-do** on a comment's card (it's under the reply box on the open card) for
+    something still to do, or select words and click Review ▸ New To-do (or right-click ▸ New To-do).
+    The card says "To-do" at the top, and its Resolve button reads **Done**. **Review ▸ To-do List**
+    (Review ▸ Comments ▸ To-dos) opens a pane beside the page with the open ones, in the order they
+    come in the document, each with the words it's on: click one to go to it, tick **Done** when it's
+    done. Done is the same as Resolve, so a done to-do's card is hidden with the resolved comments;
+    **Show done** in the pane lists them, and unticking one opens it again. **Check for Submission**
+    lists each open to-do as an error, with Go To and Done. The **Submission Package** says "N to-dos
+    still open" with **Show them** (which opens the To-do List), but still makes the package if you
+    go ahead. To-dos are kept with the document's comments; in a Word file they're ordinary comments.
   - **Review ▸ Markup:** All Markup; Simple Markup (the text as if accepted, a red bar by each
     changed paragraph); No Markup; or Original (as if rejected, read only).
   - **Review ▸ Reviewers:** hide one person's changes, or accept or reject all of them at once.
@@ -1111,7 +1193,11 @@ Track Changes on doesn't flip tabs.
 - **Glass** (View ▸ Glass; the View tab's Appearance): the ribbon, the side panes, the status bar
   and the title bar are see-through, like frosted glass, so whatever is behind the window shows
   through them, blurred, as in the Mac's own apps. The page you type on and the typeset pages stay
-  solid. Menus, pop-ups and dialogs are frosted over the page under them. **Standard** is the usual;
+  solid. Each pane (Navigation, the page, the typeset pages, Check for Submission and the other tool
+  panes) stands apart as a rounded panel with a little glass between them, lit along its top and left
+  edges and shadowed along its bottom and right; a pane's heading stays solid as its list scrolls
+  under it, and the divider beside the typeset pages sits in the gap. Menus, pop-ups and dialogs
+  are frosted over the page under them. **Standard** is the usual;
   **Subtle** shows less of what's behind, **Clear** the most, and **Off** makes everything solid as
   before. However much shows through, prose keeps enough of its own colour that the ribbon's words
   stay easy to read over anything, light or dark. If you've turned on Reduce Transparency in System
@@ -1218,6 +1304,27 @@ Track Changes on doesn't flip tabs.
   stays, a highlight comes in as Word's own highlight, a citation as the text it shows ("1",
   "(Smith et al., 2020)") and a cross-reference as its label ("Fig. 2"). Pasting back into prose
   gives the same text, citations and all.
+- **LaTeX-style typing** (Settings, beside the symbol codes): `--` becomes an en dash (–) and `---` an
+  em dash (—); ``` `` ``` and `''` become curly quotes (“ ”); `\-` marks a hyphenation point (the word
+  may break there at the end of a line, with nothing shown otherwise); and `~` typed between two
+  characters with no space either side becomes a non-breaking space ("Fig.~2", "et~al."), so the two
+  stay on one line. With a space or an opening bracket before it (" ~5 cm", "(~5 cm)") the `~` stays,
+  meaning "about". `\name` then a space puts in a defined term. Backspace straight after any of them
+  puts back what you typed, and AutoCorrect's own (`-->` →, `<--` ←, `~=` ≈, `\mu` µ) keep working.
+- **Edit ▸ Copy as LaTeX** (also on the right-click menu) copies the selection as LaTeX to paste
+  into a .tex file: citations as natbib's \citep, \citet, \citeyearpar or \citeauthor (as each
+  reads) with their keys, cross-references as \ref, tables as booktabs tabulars in a table float,
+  figures as \includegraphics of their files' names (with the page and crop), and equations,
+  numbered ones with their \label. Put the figure
+  files in the LaTeX project's folder too.
+- **Pasting LaTeX:** text that is clearly LaTeX (a \section, a \cite, a \begin{…} with its
+  \end, or several commands) becomes prose's own as it's pasted: headings, emphasis, lists,
+  footnotes, tables, equations and cross-references, and citations matched by key to the document's
+  references and your libraries (a key found nowhere stays a citation, and Check for Submission
+  lists it). ⌘Z straight after gives back the text exactly as you pasted it. Text with a stray
+  backslash or % (a Windows path, "5% of trees") pastes as it is. A figure comes as its legend,
+  since its picture isn't on the clipboard: Insert ▸ Picture places it. Settings has a switch to
+  paste LaTeX as plain text.
 - **Symbols and AutoCorrect:** Insert ▸ Symbol has the symbols science writing uses, with names to
   search. Click one and it goes in at the cursor and the box closes
   (the ones you used lately are at the top next time). AutoCorrect turns `-->` into →, `+-` into ±, `<= ` into ≤ and `\alpha` into α. Backspace
@@ -1272,6 +1379,31 @@ Track Changes on doesn't flip tabs.
   - With Track Changes on, words you leave out are tracked as other formatting is: shown deleted
     and inserted again, for a co-author to accept or reject. A whole figure, table or equation is
     left out directly (Undo puts it back).
+- **Versions** (Format ▸ Version, View ▸ Version, the status bar's Version button): one document
+  that prints as several, such as a paper and a thesis chapter, each in its own journal or
+  template.
+  - **Format ▸ Version ▸ Versions…** names them and gives each its journal (Paper in New
+    Phytologist, Thesis in a dissertation template); the first time it offers Paper and Thesis.
+    Text you don't put in a version is in every version.
+  - **Format ▸ Version ▸ Only in Thesis** (or right-click ▸ Version) puts the paragraph the cursor
+    is in, or exactly what's selected, or a whole figure, table or equation, in that version only.
+    **In Every Version** takes it back out of the version; **In No Version** is Leave Out. With
+    three versions or more, **In Some Versions…** ticks several.
+  - Text in some versions only has a faint tint, with the versions' names in the margin beside it.
+  - **Show a version** with the status bar's Version button or **View ▸ Version**: the text that
+    isn't in it turns light grey (as left-out text does), takes no number and isn't counted, and
+    the pages beside switch to that version's journal. This is only a view: nothing in your text
+    changes and the document isn't marked as changed. **All Versions** shows everything again.
+  - With a version shown, **Format ▸ Journal…** changes that version's journal, with the usual list
+    of changes to apply (house style, legends, panel labels). Just showing a version never makes
+    those changes.
+  - **Export as PDF, Word or LaTeX** and the **Submission Package** ask which version to make,
+    starting with the one shown, and make it from that version's text in its journal. Print
+    Preview, Check for Submission, the Submission Form and Send to Google Docs follow the version
+    shown.
+  - Renaming a version in Versions… renames it on its text too; deleting one leaves out the text
+    that was only in it (kept, in grey, so nothing is lost). Copy and paste within prose keeps
+    which versions text is in.
 - **Alignment** (Home ▸ Paragraph, ⌘L ⌘E ⌘R ⌘J): a paragraph left, centred, right or justified
   (in a figure legend ⌘L puts in the next panel label instead: see Panel labels in legends).
   Text is justified throughout unless Layout ▸ Justify Text is off (then left-aligned). The pages,
@@ -1401,6 +1533,26 @@ Track Changes on doesn't flip tabs.
   with page numbers. Each export writes its own version: in the PDF, in LaTeX, and as
   Word's TOC fields. Each button stays lit while the document has one; click it again to take it
   out (⌘Z puts it back).
+- **An index** (Insert ▸ Index Entry, Insert ▸ Index; on the References tab, Mark Entry, with Index
+  behind its arrow):
+  - **Index Entry** (or right-click ▸ Index Entry… on selected words) puts the word you're in, or the
+    words you've selected, in the index. Type the **main entry** it's listed under (it starts as the
+    words themselves) and, if you like, a **sub-entry** listed under it ("hormones", then "abscisic
+    acid"). Choose **This use** or **Every use** of the words in the document (whole words, capitals
+    or not). The words get a faint dotted underline. Opened on words already in the index, the
+    dialog lists their entries, each with **Remove** (just here) and **Remove Every Use**. Marking
+    isn't a tracked change; ⌘Z takes it back.
+  - **Insert ▸ Index** puts the index where the cursor is (at the end, usually; a dissertation's
+    goes in its contents): each main entry in alphabetical order under its letter, with the pages
+    its words are on (three or more pages in a row as a range, 4–6), and its sub-entries under it.
+    Click an entry to go to its words. Click the button again to take the index out (⌘Z puts it back).
+  - On the pages and in the PDF it's in two columns, with the page numbers as printed. The LaTeX
+    export marks each entry with \index and puts \printindex where the index goes (the package's
+    PDF has it already sorted). The Word file marks each entry with Word's XE field and puts an INDEX
+    field where the index goes, filled in with the entries: Word adds the page numbers when it
+    updates the fields (it asks when the file opens; say Yes).
+  - Words you've left out (⌘/) make no entries, and a heading's entry is listed for the page the
+    heading is on.
 - **The references you cite** show as the journal lists them, in its style and numbering:
   - under the References heading (read-only there; the exports make their own list);
   - in the References pane (References ▸ Reference List, View ▸ References), where each entry shows
@@ -1498,7 +1650,7 @@ Track Changes on doesn't flip tabs.
     write, in order.
   - **Customise…** shows every choice: the manuscript's formats, line numbers and double spacing,
     figures in it or as files of their own (PDF or TIFF, resolution, file names such as Fig1 or
-    Smith_Fig1), tables in the text or at the end, the Supplementary Information (one file or each
+    Smith_Fig1: type a pattern, or ▾ beside it for the usual ones), tables in the text or at the end, the Supplementary Information (one file or each
     item its own, PDF or Word, long tables as spreadsheets), Extended Data figures, the marked-up
     copies, the blinded manuscript, the cover letter and the data files. Each starts as the journal
     asks, with what it asks written beside it. A choice that differs is marked **(changed)**, here
@@ -1558,6 +1710,8 @@ Track Changes on doesn't flip tabs.
 - **Dragging files onto the window:**
   - a Word file (.docx) or prose document opens: in that window if it's blank, otherwise in a
     window of its own;
+  - a LaTeX project's folder, its main .tex or an Overleaf zip opens as a new document (From
+    LaTeX, below);
   - a picture (PDF, SVG, PNG, JPEG, TIFF, GIF, WebP, BMP, HEIC) is placed as a figure where it's
     dropped (for a PDF of several pages, choose which).
   A blank prose says so, with Open a Document…, until you type.
@@ -1590,6 +1744,27 @@ Track Changes on doesn't flip tabs.
   goes, since prose makes the list.
 - **A highlight dragged from archive** goes in as a quotation, in quotation marks, followed by its
   citation with the page ("“…” (Okafor et al., 2019, p. 4)").
+- **From LaTeX:** File ▸ Open takes a .tex file or the zip Overleaf downloads (Menu ▸ Download ▸
+  Source). Choose the project's main .tex and prose reads the whole folder; dragging the folder onto
+  the window works too. It opens as a new prose document, and your LaTeX files are never changed (a
+  zip is only read). It brings in:
+  - the title, authors and abstract, headings, lists, footnotes and emphasis, with the files that
+    \input and \include bring in;
+  - citations (\cite, \citep, \citet and the rest, with their "see" and page notes) and every
+    reference in the project's .bib files, so the ones not cited yet are there to cite. A key the
+    .bib doesn't have is looked up in your libraries (References ▸ Sources);
+  - figures from the project's files at their true size, cropped to their drawing as Insert ▸ Picture
+    does (\includegraphics' page= is kept), with their legends; tables with their captions; and
+    equations, numbered ones with their numbers;
+  - \ref, \eqref, \autoref and \cref to figures, tables, equations and sections, as cross-references
+    ("Fig. 1").
+  A box then says what came in and lists what prose couldn't take in, each with an example and the
+  file and line it's on: drawings (TikZ), commands of your own it doesn't know (their words are
+  kept), a figure or .bib file that isn't in the project, a reference to a label that isn't there
+  (shown as ??), a reference list typed out with thebibliography. Layout commands (\vspace,
+  \newpage, \clearpage …) are dropped without a mention, since the journal sets the layout. A
+  figure from a folder remembers its file, as one placed with Insert ▸ Picture does; one from a zip
+  doesn't, since the zip isn't kept. The first Save asks where to keep the prose document.
 - **Renaming:** double-click the document's name at the top of the window (or File ▸ Rename…)
   to rename its file. Right-click the name for Rename…, Show in Finder, Copy File Path and the
   folders the file is in, as in mosaic.
@@ -1622,8 +1797,8 @@ Track Changes on doesn't flip tabs.
   has none of them in it.
   - **Checkpoints:** one each time you save, and one every 10 minutes while you have unsaved
     changes (every 5, 10 or 30 minutes, or never: Settings ▸ History). **File ▸ Save Checkpoint…**
-    (⌥⌘S) saves the document and keeps it with a note ("Sent to Sam for comments"); a checkpoint
-    with a note stays until you delete it. Older ones are thinned out: every one from the last
+    (⌥⌘S, or Checkpoint on the Home tab, there while History is on) saves the document and keeps
+    it with a note ("Sent to Sam for comments"); a checkpoint with a note stays until you delete it. Older ones are thinned out: every one from the last
     hour, then one an hour for a day, one a day for a month, one a week for a year, and one a month
     after that (each step is a setting). If a checkpoint can't be kept (a full disk), the save still
     happens and prose says so.
@@ -1637,13 +1812,53 @@ Track Changes on doesn't flip tabs.
     window of its own: side by side (the older on the left, see Review ▸ Compare) or as tracked
     changes. **Name…** names a checkpoint;
     **Delete…** removes one (asked first; the newest, which is the document as it is, stays).
-  - **Alternate versions:** **New Alternate Version…** starts another line of the document from the
-    checkpoint you choose (a shorter abstract, a version for another journal) and opens it; the
-    version open before stays as it was. Choose a version in the History panel to see its
-    checkpoints, and **Switch to This Version** to open it. **Rename…** renames one; **Delete
-    Version…** removes one you aren't in (**Bring Back a Version…** brings it back for 30 days).
-    Before Restore or a switch, your unsaved changes are kept as a checkpoint.
-  - **Renamed, moved or copied:** a renamed or moved file keeps its History. **Save As** gives the
+  - **Undo Restore:** after a restore, **Undo Restore** (in the panel, and in the status bar once the
+    panel is closed) brings back the document as it was just before, as a new checkpoint again.
+    Restoring clears ⌘Z's steps: Undo Restore is how a restore is taken back. Restoring a “Sent as
+    Word” or “Sent to Google Docs” copy kept between 2 and 7 December 2026, or opening one with Open
+    as Copy…, says so when it may be missing text you had left out (prose kept only what was sent
+    then).
+  - **Drafts:** **New Draft…** starts another line of the document from the checkpoint you choose (a
+    shorter abstract, a draft for another journal) and opens it; the draft open before stays as it
+    was. Choose a draft in the History panel to see its checkpoints, and **Switch to This Draft** to
+    open it. **Rename Draft…** renames one; **Delete Draft…** removes one you aren't in (**Bring Back
+    a Draft…** brings it back for 30 days). The status bar says which draft is open when it isn't
+    the first (Main); click it for History. Before Restore or a switch, the document as it is
+    (unsaved changes too) is kept as a checkpoint. (Drafts are History's; Layout's Versions, text
+    in some versions of a document only, are something else.)
+  - **Combine:** **Combine…** in the History panel, with another draft chosen, brings that draft's
+    changes into the draft that's open; **File ▸ Combine with a Copy…** does the same for a copy of
+    this document (made with Save As, Open as Copy, or in the Finder and saved since): choose its
+    file. prose finds the checkpoint both came from, so only what changed on the other side since
+    comes in, tracked under the draft's or copy's name (Review ▸ Accept or Reject), as Review ▸
+    Combine does with a co-author's copy: where both changed the same words, both are tracked side by
+    side with a note to keep one. Comments, figures, tables and references come in with their text;
+    Document Info (authors, affiliations, keywords) and settings (the journal, Layout versions) come
+    from the other side where only it changed them, and stay as yours where both did (the report says
+    which). Text the other side only left out, put back, or moved between Layout versions, its words
+    the same, stays as it is here. **Undo Combine** (in the panel, then the status bar) brings back
+    the document as it was. Combining needs History on: while it's off, Combine with a Copy… (and
+    Restore from Backup…) are greyed in the File menu, and the line after them, **History Is Off:
+    Settings ▸ History…**, opens the setting.
+  - **Export with History…** (File menu) saves the document, then a copy of its file with its whole
+    history inside: every draft, the named checkpoints, deleted drafts still kept. It opens like any
+    document. Opened on another computer, its history comes into History there (with History off,
+    prose offers to turn it on first): a draft that went another way here comes in as a draft of its
+    own (“… (imported)”), and opening it twice adds nothing. Saved there, it's an ordinary file again.
+  - **Backing up to GitHub** (Settings ▸ History, once prose's GitHub sign-in is ready there; off,
+    and nothing is sent, until you sign in and turn it on): sign in to GitHub with a code, and each document's history is kept in a private
+    backup of its own on your GitHub account, after each named checkpoint, once a day, or only when
+    you ask (**Back Up Now** in the History panel, whose foot says when it was last backed up, or
+    why not). The backup is named after the document when it's first made (prose-leaf-paper-…) and
+    stays that if you rename the document or the backup; one deleted on GitHub is made again. Figures
+    over 99 MB go to GitHub's large-file storage (1 GB free, then GitHub charges). **File ▸ Restore
+    from Backup…** (once signed in) brings a document's backup in, on a new computer, or another
+    computer's checkpoints before this one backs up again, and opens it. Sign Out of GitHub stops it;
+    the backups stay on GitHub.
+  - **History off:** what History kept stays, and File ▸ History… still shows it: you can look back,
+    Restore (and Undo Restore) and Open as Copy, but nothing new is kept, and naming, deleting and
+    drafts wait until it's on again.
+  - **Renamed, moved or copied:** a renamed or moved file (File ▸ Rename… too) keeps its History. **Save As** gives the
     new document a History that starts with the original's. A copy made in the Finder, the first
     time it's saved, gets a History of its own that starts with the original's, or shares the
     original's, or starts empty, or prose asks (Settings ▸ History).
@@ -1653,12 +1868,15 @@ Track Changes on doesn't flip tabs.
     once to turn History on. While History is on, File ▸ Name This Version and Browse Versions give
     way to Save Checkpoint… and History…; turned off, they're back, and what History kept stays.
   - **Google Docs and Word:** the copy that a Word file or Google Doc is made from ("Sent as Word",
-    "Sent to Google Docs") is a named checkpoint, and Combine finds it again by the id stamped in
-    the file, including copies sent before History was turned on.
+    "Sent to Google Docs") is a named checkpoint of the whole document (left-out text too), kept
+    with the Layout version sent, and Combine finds it again by the id stamped in the file,
+    including copies sent before History was turned on. A copy made in the Finder and never saved
+    is saved first, so the checkpoint is its own.
   - **Room:** the History panel and Settings ▸ History say how much space History takes. A figure
-    used by many checkpoints, or by several documents, is stored once. Settings ▸ History says so
-    when all of it passes 2 GB (a setting), and **Clean Up Now** thins out every document's
-    checkpoints by the rules and frees the room nothing uses any more.
+    used by many checkpoints, or by several documents, is stored once. When all of it passes 2 GB
+    (a setting), the status bar says so once, with a button for Settings ▸ History; **Keep history
+    compact** (on) packs it tighter once a day, and **Clean Up Now** thins out
+    every document's checkpoints by the rules and frees the room nothing uses any more.
   - **Pages and figures drawn one at a time:** prose draws the pages and the pictures of your
     figures one after another inside, never two at once, however fast you scroll through a long
     document full of figures. (Drawing two at once is what made prose quit unexpectedly before
@@ -1863,6 +2081,7 @@ Updates says where things stand and when it last looked.
 
 | Keys | Does |
 |---|---|
+| ⇧⌘P | Command search: find any command by a few letters, Return runs it |
 | ⌘B ⌘I ⌘U | Bold, italic, underline |
 | ⇧⌘X | Strikethrough |
 | ⇧⌘+ / ⌘= | Superscript / subscript |

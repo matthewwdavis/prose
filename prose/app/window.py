@@ -85,6 +85,10 @@ def run_app(document: str | None = None) -> int:
         downloaded update starts installing (updates.py)."""
         if not left.acquire(blocking=False):
             return
+        try:   # (AI agents still working, if Settings ▸ AI agents is on: stopped, with whatever they started)
+            api._stop_agents()
+        except Exception as exc:   # noqa: BLE001 (the update still starts)
+            print(f"The AI agents couldn't all be stopped: {exc}", file=sys.stderr, flush=True)
         try:
             api.updater.stop()
             api.updater.on_quit()
@@ -207,12 +211,14 @@ def run_app(document: str | None = None) -> int:
 
     def make_window(path: str | None = None, kind: str = "open", first: bool = False):
         """A window with its editor: this document (kind "open"), this Word file imported
-        ("import"), a new document with its journal to choose ("new"), else a blank document.
+        ("import"), this LaTeX manuscript ("latex"), a new document with its journal to choose ("new"), else a blank document.
         Its number goes with the editor's every request."""
         win = api._reserve_window()
         query = {"win": win}
         if path and kind == "import":
             query["import"] = path
+        elif path and kind == "latex":   # (a LaTeX manuscript opened as a new document: latexio.js)
+            query["latex"] = path
         elif path:
             query["open"] = path
         elif kind == "new":
@@ -675,6 +681,12 @@ def run_app(document: str | None = None) -> int:
     from .. import recovery
     leaving()
     api.close_all()
+    # (History's background work, a save's checkpoint upkeep or a backup, stopped where it safely can
+    # and its store closed, at most about 5 s; False, something still going, ends with prose)
+    try:
+        api.history_service.close()
+    except Exception:   # noqa: BLE001 (quitting goes on)
+        pass
     if not api.restart_asked:
         recovery.discard_all_mine()
     if instance is not None:

@@ -16,7 +16,18 @@ const tip = (el, name, keys = "", desc = "") => {
   el.dataset.tipDesc = desc && desc !== name ? desc : "";
 };
 
+// A stroke icon on the 24-unit grid: lines 1.7 wide with round ends and corners (Home ▸ File's)
+const strokeIcon = (d) => `<svg viewBox="0 0 24 24"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Home ▸ File: Save, a disk (mosaic's drawing, as it is); Save As, the disk with a pencil; Save
+// Checkpoint, the disk with a bookmark (History's). The two are cut back at the lower right for theirs
+export const SAVE_PATHS = {
+  save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
+  saveAs: "M12 20H5V4h11l3 3v4M8 4v5h7V4M8 20v-6h4v6M14 21.5l.7-2.8 5.6-5.6 2.1 2.1-5.6 5.6z",
+  checkpoint: "M12 20H5V4h11l3 3v4M8 4v5h7V4M8 20v-6h4v6M15 13h6v9l-3-2.2-3 2.2z",
+};
+
 export const ICONS = {
+  save: strokeIcon(SAVE_PATHS.save), saveAs: strokeIcon(SAVE_PATHS.saveAs), checkpoint: strokeIcon(SAVE_PATHS.checkpoint),
   check: '<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 3.5h6v3H9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8.5 13.2l2.5 2.5 4.6-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   package: '<svg viewBox="0 0 24 24"><path d="M4 7.5l8-4 8 4v9l-8 4-8-4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4 7.5l8 4 8-4M12 11.5v9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
   // (Leave Out: leaveout.js)
@@ -44,6 +55,9 @@ export const ICONS = {
   bullets: '<svg viewBox="0 0 20 20"><circle cx="4" cy="5" r="1.6"/><circle cx="4" cy="10" r="1.6"/><circle cx="4" cy="15" r="1.6"/><path d="M8 5h9M8 10h9M8 15h9" stroke="currentColor" stroke-width="1.6"/></svg>',
   numbers: '<svg viewBox="0 0 20 20"><text x="1" y="7" font-size="6">1</text><text x="1" y="12.5" font-size="6">2</text><text x="1" y="18" font-size="6">3</text><path d="M8 5h9M8 10h9M8 15h9" stroke="currentColor" stroke-width="1.6"/></svg>',
   headnum: '<svg viewBox="0 0 24 24"><text x="1" y="9.5" font-size="8" font-weight="700" fill="currentColor">1</text><path d="M8 6.5h14" stroke="currentColor" stroke-width="2.2"/><text x="3" y="20" font-size="7" fill="currentColor">1.1</text><path d="M14 17.5h8" stroke="currentColor" stroke-width="1.5"/></svg>',
+  // (the To-do List: a comment with a box to tick; Mark Entry: words with a tag, for the index)
+  todo: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="8" y="7.5" width="6" height="6" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M9.4 10.4l1.4 1.4 3.6-3.8" fill="none" stroke="#1d6b34" stroke-width="1.5"/></svg>',
+  indexEntry: '<svg viewBox="0 0 24 24"><path d="M3 18h9" stroke="currentColor" stroke-width="1.5" stroke-dasharray="1.5 1.5"/><path d="M4 15l3-9 3 9M5 12h4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M14 5h6v8l-3-2-3 2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
   toc: '<svg viewBox="0 0 24 24"><path d="M3 5h12M3 10h9M6 15h9M6 20h7" stroke="currentColor" stroke-width="1.6"/><path d="M17 5h4M14 10h7M17 15h4M15 20h6" stroke="currentColor" stroke-width="1.4" stroke-dasharray="1 2"/></svg>',
   wordcount: '<svg viewBox="0 0 24 24"><text x="12" y="10" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor">ABC</text><text x="12" y="20.5" text-anchor="middle" font-size="8" fill="currentColor">123</text></svg>',
   compare: '<svg viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="8" height="17" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="13.5" y="3.5" width="8" height="17" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.5 8h4M4.5 11h4M15.5 8h4M15.5 11h4" stroke="currentColor" stroke-width="1.2"/><path d="M4.5 14h4" stroke="#c8352c" stroke-width="1.6"/><path d="M15.5 14h4" stroke="#1f6fd1" stroke-width="1.6"/></svg>',
@@ -93,6 +107,12 @@ export const ICONS = {
   track: '<svg viewBox="0 0 24 24"><path d="M4 18l4-1 10-10-3-3L5 14z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 21h18" stroke="currentColor" stroke-width="1.5"/></svg>',
   accept: '✓', reject: '✕', acceptAll: '✓✓', rejectAll: '✕✕', prev: '↑', next: '↓',
   comment: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+  // (View ▸ AI Agents, only while Settings ▸ AI agents is on: agentspane.js)
+  agents: '<svg viewBox="0 0 24 24"><path d="M3.5 6h11v9H8l-4.5 3.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M18 3.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9zM18 12l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z" fill="currentColor"/></svg>',
+  // (the AI Agents tab's: a new conversation, Stop, its settings)
+  agentNew: '<svg viewBox="0 0 24 24"><path d="M3.5 6h10v8.5H8l-4.5 3.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M18 4.5v7M14.5 8h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  agentStop: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="8.6" y="8.6" width="6.8" height="6.8" rx="1.2" fill="currentColor"/></svg>',
+  agentSettings: '<svg viewBox="0 0 24 24"><path d="M4 7.5h3M11.6 7.5H20M4 16.5h8.4M17 16.5h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="9.3" cy="7.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="14.7" cy="16.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
   beside: '<svg viewBox="0 0 24 24"><path d="M3 6h8M3 9.5h8M3 13h8M3 16.5h6" stroke="currentColor" stroke-width="1.4"/><rect x="14" y="3" width="7.5" height="10" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="14" y="15" width="7.5" height="6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2 1.4"/></svg>',
   print: '<svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="8" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="6" y="13.5" width="12" height="8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
   pages: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="9" height="12" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="12" y="8" width="9" height="12" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
@@ -163,6 +183,9 @@ export class Ribbon {
   }
 
   render() {
+    // (a tab that has gone, AI Agents switched off say: back to the first)
+    if (!this.tabs.some((t) => t.id === this.current)) this.current = this.tabs[0].id;
+    if (!this.tabs.some((t) => t.id === this.own)) this.own = this.tabs[0].id;
     this.el.innerHTML = '<div class="ribbon-tabs"></div><div class="ribbon-body"></div>';
     this.drawTabs();
     this.select(this.current, "auto");
@@ -236,6 +259,17 @@ export class Ribbon {
   // (size: "small", icon only; "medium", icon and name side by side; "large", the name under it). A
   // button with more (Accept: Accept All) has an arrow beside it for those, in the compact ribbon
   addItem(row, it, size) {
+    // A part the app keeps current itself (the AI Agents tab's picker and slider: agentspane.js): the
+    // same element put back each time the tab is drawn; tall, it takes both rows of the compact ribbon
+    if (it.type === "element") {
+      const el = it.el();
+      if (!el) return null;
+      el.classList.add("ribbon-element");
+      el.classList.toggle("tall", !!it.tall);
+      row.appendChild(el);
+      this.buttons.push({ el, element: it });
+      return el;
+    }
     if (it.type === "select") {
       const sel = document.createElement("select");
       sel.className = "ribbon-select";
@@ -379,6 +413,7 @@ export class Ribbon {
     this.lastState = state;
     let looks = null;   // (the styles gallery's, worked out once)
     for (const b of this.buttons) {
+      if (b.element) continue;   // (it keeps itself current)
       if (b.select) {
         if (b.shown) b.el.hidden = !b.shown(state);
         if (document.activeElement !== b.el) this.fillSelect(b.el, b.select, state);
@@ -399,7 +434,7 @@ export class Ribbon {
     }
     // (a group whose buttons are all hidden goes too: a dissertation's, in a paper)
     for (const g of this.el.querySelectorAll(".ribbon-group")) {
-      const bs = [...g.querySelectorAll("button, select")];
+      const bs = [...g.querySelectorAll("button, select, .ribbon-element")];
       g.hidden = bs.length > 0 && bs.every((x) => x.hidden);
     }
   }

@@ -28,7 +28,9 @@ export function wordHTML(wrap, shown = []) {
   for (const el of wrap.querySelectorAll(".citation, .xref")) {
     const s = shown[i++];
     if (!s || !s.text || el.textContent) continue;
-    if (s.sup) {
+    // (a citation in a form: its names on the line, its number raised, citeforms.js)
+    if (s.html) el.innerHTML = s.html;
+    else if (s.sup) {
       const sup = doc.createElement("sup");
       sup.textContent = s.text;
       el.replaceChildren(sup);
@@ -53,6 +55,9 @@ export function shownAtoms(view, from, to) {
     if (t !== "citation" && t !== "xref") return true;
     const dom = view.nodeDOM(pos);
     const text = dom ? dom.textContent.trim() : "";
+    // (a citation read as words, author and year or a form's names: on the line, as the page shows it)
+    const words = !!dom && dom.classList && (dom.classList.contains("cite-ay") || dom.classList.contains("cite-words"));
+    if (words) { out.push({ text, sup: false, html: dom.classList.contains("cite-words") ? dom.innerHTML : null }); return false; }
     out.push({ text, sup: !!dom && (dom.nodeName === "SUP" || (dom.querySelector && !!dom.querySelector("sup")) || getComputedStyle(dom).verticalAlign === "super") });
     return false;
   });

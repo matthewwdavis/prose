@@ -14,16 +14,22 @@
 //                    a heading's text or page: Span.xref-text / Span.xref-page round it
 //   numbered maths   Para [Span #eq-x [Math DisplayMath]]
 //   page breaks      Div.pagebreak     landscape pages  Div.landscape
-//   contents lists   Div.toc (kind=contents|figures|tables)
+//   contents lists   Div.toc (kind=contents|figures|tables|abbreviations|index)
+//   index entries    Span.indexentry (term, sub) round the words an entry is for (indexentries.js)
 //   alignment        Div.prose-align (align=left|center|right|justify) around a paragraph or heading
 //   chapters         Div.paper-chapter (link: its file and parts, as JSON) round a chapter from a paper
 //   left out         Span.leftout round text left out (Format ▸ Leave Out: leaveout.js), Div.leftout round a
 //                    whole block; saved only: the pages and exports (opts.leaveOut) leave them out
+//   versions         Span.version (versions: a JSON list of names) round text in some versions only
+//                    (versions.js), Div.version round a whole block; saved only: the pages and exports
+//                    are made from the version shown, with none (versionmarks.js resolveVersion)
 //   code boxes       CodeBlock (lang as its class); one with tracked changes in it, Div.code-box
 //   tables           Div #tbl-x (source: the file it's linked to, as JSON) [Table, Div.table-notes
 //                    [Div.table-note #tn-x [Para [Span.tnote-label [Superscript], …]]]]; a note's
 //                    marker Span.tnote-ref (note) [Superscript label]; a number from R's values file
 //                    Span.linked-value (source, name) [its text]
+//   defined terms    Span.prose-term (name) [its text, formatted]: a use of a defined term (terms.js);
+//                    the pages and exports print its text
 //   panel labels     in a legend, the label's text as the journal writes it (saved: read back by
 //                    legends.js); an export puts it in Span.prose-panel-label (panel, sub); a legend's
 //                    prompt is Span.prose-prompt (kind, panel), saved only (panels.js)
@@ -32,6 +38,7 @@ import { HIGHLIGHT_HEX, hexOf } from "./colors.js";
 import { plainAbstract } from "./frontmatter.js";
 import { typedAuthors } from "./switching.js";
 import { blockPandoc, coauthorPandoc } from "./authorblock.js";
+import { creditPandoc, wordingOf, creditParagraphs, DEFAULT_WORDING } from "./credit.js";
 import { Mark } from "prosemirror-model";
 import { TableMap } from "prosemirror-tables";
 import { legendTitleEnd, panelStarts } from "./legends.js";
@@ -42,6 +49,10 @@ import { referencedNumbers, referencedGone } from "./numbering.js";
 import { portableTex } from "./mathtex.js";
 import { writtenOut } from "./figrefs.js";
 import { leftOut, allLeftOut, cutsOf, keptPieces, goneNode, markLeftOut } from "./leaveout.js";
+import { citeToPandoc, citeFromPandoc } from "./citeforms.js";
+import { runsFromNodes } from "./terms.js";
+import { markVersion, readNames } from "./versionmarks.js";
+import { indexWrappers } from "./indexentries.js";
 
 export const API_VERSION = [1, 23, 1];
 const XREF = /^(fig|tbl|eq|sfig|stbl|seq|sdata|snote|sec)-/;
@@ -61,7 +72,7 @@ export function textToInlines(text) {
   return out;
 }
 
-const WRAPPERS = ["leftout", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
+const WRAPPERS = ["leftout", "version", "indexentry", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
 const PANDOC_NAME = {
   strong: "Strong", em: "Emph", underline: "Underline", strikeout: "Strikeout",
   smallcaps: "SmallCaps", superscript: "Superscript", subscript: "Subscript",
@@ -78,6 +89,11 @@ function chainFor(marks) {
         make: (c) => ({ t: "Link", c: [attr(), c, [m.attrs.href, m.attrs.title || ""]] }) });
     } else if (name === "leftout") {
       chain.push({ key: "leftout", make: (c) => ({ t: "Span", c: [attr("", ["leftout"], []), c] }) });
+    } else if (name === "version") {
+      const names = JSON.stringify(m.attrs.names);
+      chain.push({ key: `version:${names}`, make: (c) => ({ t: "Span", c: [attr("", ["version"], [["versions", names]]), c] }) });
+    } else if (name === "indexentry") {
+      chain.push(...indexWrappers(marks));   // (Insert ▸ Index Entry: Span.indexentry, indexentries.js)
     } else if (name === "insertion" || name === "deletion") {
       const kv = [];
       if (m.attrs.author) kv.push(["author", m.attrs.author]);
@@ -119,29 +135,9 @@ function buildInlines(leaves) {
   return realize(root);
 }
 
-function citationObject(id, mode = "NormalCitation", suffix = "") {
-  return { citationId: id, citationPrefix: [], citationSuffix: suffixInlines(suffix), citationMode: { t: mode },
+function citationObject(id, mode = "NormalCitation") {
+  return { citationId: id, citationPrefix: [], citationSuffix: [], citationMode: { t: mode },
     citationNoteNum: 0, citationHash: 0 };
-}
-
-// A citation's suffix (", p. 4") as pandoc's inlines, and back
-export function suffixInlines(text) {
-  const out = [];
-  const s = String(text || "");
-  if (!s.trim()) return out;
-  if (/^\s/.test(s)) out.push({ t: "Space" });
-  s.trim().split(/\s+/).forEach((w, i) => { if (i) out.push({ t: "Space" }); out.push({ t: "Str", c: w }); });
-  return out;
-}
-
-export function suffixText(inlines) {
-  let s = "";
-  for (const x of inlines || []) {
-    if (x.t === "Str") s += x.c;
-    else if (x.t === "Space" || x.t === "SoftBreak") s += " ";
-    else if (x.c && Array.isArray(x.c)) s += suffixText(Array.isArray(x.c[1]) ? x.c[1] : x.c.filter((y) => y && y.t));
-  }
-  return s.replace(/\s+$/, "");
 }
 
 // A comment's start or end marker; for Word, the start carries the comment's text and author. With
@@ -227,6 +223,11 @@ function inlinesOf(node, ctx, titleEnd = 0, panels = null) {
       case "value":
         items = [{ t: "Span", c: [attr("", ["linked-value"], [["source", child.attrs.source || ""], ["name", child.attrs.name || ""]]), textToInlines(child.attrs.text || "?")] }];
         break;
+      case "term":
+        // (a defined term: its text, formatted as defined, terms.js)
+        items = [{ t: "Span", c: [attr("", ["prose-term"], [["name", child.attrs.name || ""]]),
+          buildInlines((child.attrs.runs || []).map((r) => ({ chain: chainFor((r.marks || []).filter((n) => schema.marks[n]).map((n) => schema.marks[n].create())), items: textToInlines(r.text || "") })))] }];
+        break;
       case "text": {
         textAt = leaves.length;
         let text = child.text;
@@ -268,13 +269,10 @@ function inlinesOf(node, ctx, titleEnd = 0, panels = null) {
       case "math_inline":
         items = [{ t: "Math", c: [{ t: "InlineMath" }, portableTex(child.attrs.tex)] }];
         break;
-      case "citation": {
-        const keys = child.attrs.keys || [];
-        const suf = child.attrs.suffixes || {};
-        items = [{ t: "Cite", c: [keys.map((k) => citationObject(k, "NormalCitation", suf[k] || "")),
-          [Str(`[${keys.map((k) => "@" + k + (suf[k] || "")).join("; ")}]`)]] }];
+      case "citation":
+        // (its form, text before and after: citeforms.js)
+        items = [citeToPandoc(child.attrs, textToInlines)];
         break;
-      }
       case "xref": {
         // (its form: the number alone is pandoc's suppressed author, -@fig-x; the first of several,
         // "Figs. 2", a Span.xref-plural round it. Its panel letters written out after it, as text,
@@ -470,7 +468,7 @@ function blockToPandoc(node, pos, ctx, tight = false) {
   // (left out: not on the pages or in an export, nor a list or quote left with nothing in it)
   if (ctx.leaveOut && (leftOut(node) || (node.isTextblock && allLeftOut(node)) || (!node.isLeaf && !node.inlineContent && goneNode(node)))) return [];
   const out = [];
-  const textlike = node.isTextblock || ["figure", "math_display", "table_figure", "page_break", "toc", "data_file", "supplement_link"].includes(node.type.name);
+  const textlike = node.isTextblock || ["figure", "math_display", "table_figure", "page_break", "toc", "data_file", "supplement_link", "credit_block"].includes(node.type.name);
   if (ctx.markers && textlike) {
     out.push(marker(pos));
     ctx.blocks.push({ id: pos, ...blockText(node, pos, ctx) });
@@ -572,6 +570,11 @@ function blockToPandoc(node, pos, ctx, tight = false) {
     case "page_break":
       out.push({ t: "Div", c: [attr("", ["pagebreak"]), []] });
       break;
+    case "credit_block":
+      // (the CRediT statement the ticks make, worded as the journal asks or as the block's switch
+      // says: ordinary paragraphs in the section, credit.js)
+      out.push(creditPandoc(ctx.meta || {}, wordingOf(ctx.meta || {}, ctx.creditForms || {})));
+      break;
     case "landscape":
       out.push({ t: "Div", c: [attr("", ["landscape"]), kids(node, pos)] });
       break;
@@ -602,7 +605,16 @@ function blockToPandoc(node, pos, ctx, tight = false) {
     default:
       break;
   }
-  return leftOutBlock(node, trackedBlock(node, out, ctx), ctx);
+  return versionBlock(node, leftOutBlock(node, trackedBlock(node, out, ctx), ctx), ctx);
+}
+
+// A whole block in some versions only (the mark on the block: versions.js), as saved: in a
+// Div.version with their names (the pages' marker stays outside)
+function versionBlock(node, out, ctx) {
+  const m = node.isInline ? null : node.marks.find((x) => x.type.name === "version");
+  if (!m || ctx.leaveOut) return out;
+  const lead = ctx.markers && out.length && out[0].t === "RawBlock" ? [out[0]] : [];
+  return [...lead, { t: "Div", c: [attr("", ["version"], [["versions", JSON.stringify(m.attrs.names)]]), out.slice(lead.length)] }];
 }
 
 // A whole block left out (the mark on the block: a figure, table, equation), as saved: in a
@@ -677,7 +689,9 @@ export function docToPandoc(doc, meta = {}, opts = {}) {
     // (what's left out, left out: the pages' and exports', not a saved document's: leaveout.js)
     leaveOut: !!opts.leaveOut,
     // (table notes' letters, or the journal's symbols: tablenotes.js)
-    tnotes: noteLabels(doc, opts.tableNotes || noteStyle()) };
+    tnotes: noteLabels(doc, opts.tableNotes || noteStyle()),
+    // (the document's information and the journal's forms, for the CRediT block's statement: credit.js)
+    meta, creditForms: opts.creditForms || null };
   const pmeta = {};
   // (opts.meta: what an export adds that the document doesn't keep: a cover letter's letterhead, date and addressee)
   for (const [k, v] of Object.entries({ ...meta, ...(opts.meta || {}) })) if (v !== undefined && v !== null && v !== "") pmeta[k] = toMetaValue(v);
@@ -828,9 +842,7 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
             out.push(schema.nodes.xref.create({ target: id, form: number ? "number" : "label" }, null, withComments(marks)));
           });
         } else if (ids.length) {
-          const suffixes = {};
-          for (const c of el.c[0]) { const t = suffixText(c.citationSuffix); if (t) suffixes[c.citationId] = t; }
-          out.push(schema.nodes.citation.create({ keys: ids, suffixes }, null, withComments(marks)));
+          out.push(schema.nodes.citation.create(citeFromPandoc(el.c[0], stringify), null, withComments(marks)));
         }
         break;
       }
@@ -853,6 +865,9 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
         if (form && cite && XREF.test(cite.citationId)) {
           // (the first of several references, "Figs. 2"; a heading's text or page)
           out.push(schema.nodes.xref.create({ target: cite.citationId, form }, null, withComments(marks)));
+        } else if (classes.includes("cite-author") && content.length === 1 && content[0].t === "Cite" && !content[0].c[0].some((c) => XREF.test(c.citationId))) {
+          // (a citation as its author only: citeforms.js)
+          out.push(schema.nodes.citation.create(citeFromPandoc(content[0].c[0], stringify, true), null, withComments(marks)));
         } else if (classes.includes("lineref-start")) {
           ctx.openLr = ctx.openLr || new Set();
           ctx.openLr.add(String(kvGet(kv, "lr-id") ?? ident));
@@ -870,6 +885,9 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           out.push(schema.nodes.legend_prompt.create({ kind: kvGet(kv, "kind") || "panel", panel: kvGet(kv, "panel") || "" }, null, withComments(marks)));
         } else if (classes.includes("linked-value")) {
           out.push(schema.nodes.value.create({ source: kvGet(kv, "source") || "", name: kvGet(kv, "name") || "", text: stringify(content) }, null, withComments(marks)));
+        } else if (classes.includes("prose-term")) {
+          // (a defined term's use: terms.js)
+          out.push(schema.nodes.term.create({ name: kvGet(kv, "name") || "", runs: runsFromNodes(inlineNodes(content, { ...ctx, open: new Set(), openLr: null })) }, null, withComments(marks)));
         } else if (classes.includes("comment-start")) {
           const id = markerId();
           ctx.comments[id] = { id, author: kvGet(kv, "author") || "", date: kvGet(kv, "date") || "", text: stringify(content) };
@@ -878,6 +896,11 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           ctx.open.delete(markerId());
         } else if (classes.includes("leftout")) {
           wrap(content, "leftout");   // (Format ▸ Leave Out: leaveout.js)
+        } else if (classes.includes("version") && readNames(kvGet(kv, "versions"))) {
+          wrap(content, "version", { names: readNames(kvGet(kv, "versions")) });   // (in some versions only: versions.js)
+        } else if (classes.includes("indexentry")) {
+          // (Insert ▸ Index Entry: indexentries.js)
+          wrap(content, "indexentry", { term: kvGet(kv, "term") || stringify(content), sub: kvGet(kv, "sub") || "" });
         } else if (classes.includes("insertion") || classes.includes("deletion")) {
           const name = classes.includes("insertion") ? "insertion" : "deletion";
           const sid = kvGet(kv, "sid");
@@ -1034,6 +1057,9 @@ function blockNodes(el, ctx) {
       const [[id, classes, kv], blocks] = el.c;
       // (a whole block left out: Format ▸ Leave Out, leaveout.js)
       if (classes.includes("leftout")) return blocks.flatMap((b) => blockNodes(b, ctx)).map(markLeftOut);
+      // (a whole block in some versions only: versions.js)
+      const vnames = classes.includes("version") ? readNames(Object.fromEntries(kv || []).versions) : null;
+      if (vnames) return blocks.flatMap((b) => blockNodes(b, ctx)).map((n) => markVersion(n, vnames));
       if (classes.includes("insertion") || classes.includes("deletion")) {
         const name = classes.includes("insertion") ? "insertion" : "deletion";
         const kvs = Object.fromEntries(kv || []);
@@ -1058,6 +1084,15 @@ function blockNodes(el, ctx) {
       if (classes.includes("pagebreak")) return [schema.nodes.page_break.create()];
       // (the author block, made from Document Info again; a co-author table that came back is read by pandoc_io.py)
       if (classes.includes("prose-authors") && kvGet(kv || [], "live") === "true") return [schema.nodes.author_block.create()];
+      // (the CRediT block, made from the ticks again: its text was the statement as last written. A
+      // block whose document came without the ticks (its information lost or edited by hand) keeps
+      // that text, as ordinary paragraphs, rather than printing nothing; a Word copy's is the block
+      // whatever its information, for Combine to compare with the document's own: pandoc_io.py)
+      if (classes.includes("prose-credit") && kvGet(kv || [], "live") === "true") {
+        const text = blocks.filter((b) => (b.t === "Para" || b.t === "Plain") && stringify(b.c).trim());
+        if (text.length && !ctx.creditPrints && kvGet(kv || [], "from") !== "word") return text.flatMap((b) => blockNodes(b, ctx));
+        return [schema.nodes.credit_block.create()];
+      }
       if (classes.includes("prose-coauthor-details")) return [];
       if (classes.includes("code-box")) {
         // (a code box with tracked changes or comments in it: its text, the marks kept)
@@ -1113,6 +1148,8 @@ function blockNodes(el, ctx) {
 export function pandocToDoc(pd) {
   const ctx = { open: new Set(), comments: {}, nextSuggestion: 1 };
   const m = pd.meta || {};
+  // (whether the document's information makes a CRediT statement: a block without it keeps its text)
+  ctx.creditPrints = creditParagraphs({ authors: fromMetaValue(m.authors) || [], statements: fromMetaValue(m.statements) || {} }, DEFAULT_WORDING).length > 0;
   const content = [];
   if (m.title) {
     const inl = m.title.t === "MetaInlines" ? m.title.c : textToInlines(String(fromMetaValue(m.title) || ""));

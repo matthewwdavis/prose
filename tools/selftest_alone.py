@@ -32,9 +32,16 @@ SELFTEST = os.path.join(ROOT, "editor", "src", "selftest.js")
 
 
 def check_names(path: str = SELFTEST) -> list[str]:
-    """Every check's name, in order (each is a plain string: await check("…", …))."""
+    """Every check's name, in order (each is a plain string: await check("…", …)); then those kept in
+    modules of their own beside it (selftest-terms.js)."""
     with open(path, encoding="utf-8") as fh:
         src = fh.read()
+    if path == SELFTEST:
+        folder = os.path.dirname(path)
+        for name in sorted(os.listdir(folder)):
+            if name.startswith("selftest-") and name.endswith(".js"):
+                with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                    src += "\n" + fh.read()
     return [json.loads(f'"{m.group(1)}"') for m in re.finditer(r'await check\("((?:[^"\\]|\\.)*)"', src)]
 
 

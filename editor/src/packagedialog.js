@@ -5,6 +5,7 @@
 // marked "(changed)" and kept with the document (package.js). Check for Submission first, with what's
 // left to fix; the versions of the document made here and sent to prose/exporting.py.
 
+import { openLine } from "./todos.js";
 import { EditorState } from "prosemirror-state";
 import { schema } from "./schema.js";
 import { docToPandoc, pandocToDoc } from "./pandoc.js";
@@ -16,6 +17,7 @@ import { updateValues } from "./datalinks.js";
 import { withoutLeftOut } from "./leaveout.js";
 import { fieldValues, placeholdersLeft, MANUSCRIPT } from "./letter.js";
 import { openDialog, message, esc } from "./dialogs.js";
+import { comboField } from "./combofield.js";
 import {
   STAGE_NAME, LABELS, journalOptions, withKept, applies, changedKeys, keptFor, keptAfter, withKeptChoices, asksText, changedLines,
   askSentences, variantFlags, inventoryFor, planOf, fileRows, namesLike,
@@ -182,11 +184,22 @@ function controlHTML(key, j, ctx) {
     return `<span class="pk-label">${LABELS[key]}</span><select class="pk-dpi">${[300, 600, 1200].map((d) => `<option value="${d}">${d} dpi</option>`).join("")}</select>`;
   }
   if (key in PATTERN_KEYS) {
-    return `<span class="pk-label">${LABELS[key]}</span><input type="text" class="pk-pattern" list="${name}-list" spellcheck="false">
-      <datalist id="${name}-list">${PATTERN_KEYS[key].map((p) => `<option value="${esc(p)}">`).join("")}</datalist><span class="pk-example"></span>`;
+    // (a field to type a pattern in, with ▾ for the usual ones: patternBox, once the row is made)
+    return `<span class="pk-label">${LABELS[key]}</span><span class="pk-pattern-box" data-for="${name}"></span><span class="pk-example"></span>`;
   }
   if (key in CHOICES) return `<span class="pk-label">${LABELS[key]}</span><span class="pk-choices">${radios(CHOICES[key])}</span>`;
   return `<label class="check"><input type="checkbox" class="pk-bool"> ${esc(LABELS[key])}</label>`;
+}
+
+// A file-name pattern's field: type one, or ▾ for the usual ones (all of them, whatever the field
+// holds: a <datalist> listed only those matching it). A pattern chosen or typed is read as a change
+// of the row; typing is read as it goes, as before
+function patternBox(row, key) {
+  const holder = row.querySelector(".pk-pattern-box");
+  const c = comboField({ choices: PATTERN_KEYS[key], className: "pk-pattern", label: LABELS[key], title: `${LABELS[key]}: type a pattern, or ▾ for the usual ones`,
+    choicesTip: "The usual patterns to choose from", onSet: () => row.dispatchEvent(new Event("change")) });
+  c.field.combo = c;
+  holder.replaceWith(c.el);
 }
 
 // A choice's control set from the choices
@@ -202,7 +215,7 @@ function fill(row, key, opts) {
     const sel = row.querySelector("select");
     if (![...sel.options].some((o) => Number(o.value) === v)) sel.insertAdjacentHTML("beforeend", `<option value="${v}">${v} dpi</option>`);
     sel.value = String(v);
-  } else if (key in PATTERN_KEYS) row.querySelector(".pk-pattern").value = v;
+  } else if (key in PATTERN_KEYS) row.querySelector(".pk-pattern").combo.setValue(v);
   else if (key in CHOICES) for (const r of row.querySelectorAll("input[type=radio]")) r.checked = r.value === v;
   else row.querySelector(".pk-bool").checked = !!v;
 }
@@ -231,6 +244,7 @@ export async function submissionPackage(app) {
   const relabel = issues.find((i) => i.fix && i.fix.key === "relabelFigures");
   const errors = issues.filter((i) => i.severity === "error").length, warnings = issues.filter((i) => i.severity === "warning").length;
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const todos = app.openTodos ? app.openTodos().length : 0;   // (warned of, never blocking: todos.js)
   let g = await gather(app, j);
   const ctx = contextOf(app, j, g);
   // (the choices kept with the document for this journal, the stage it was last made for)
@@ -245,6 +259,7 @@ export async function submissionPackage(app) {
   body.innerHTML = `<p class="pk-check ${errors ? "bad" : warnings ? "meh" : "good"}">${errors || warnings
     ? `Check for Submission: ${[errors ? plural(errors, "error") : "", warnings ? plural(warnings, "warning") : ""].filter(Boolean).join(", ")}. <a href="#" class="pk-show">Show them</a>`
     : "Check for Submission: nothing to fix."}</p>
+    ${todos ? `<p class="pk-todos">${esc(openLine(todos))}. <a href="#" class="pk-todos-show">Show them</a> (the package can still be made)</p>` : ""}
     <div class="pk-stage"><label class="radio"><input type="radio" name="pk-stage" value="first"> First submission</label>
     <label class="radio"><input type="radio" name="pk-stage" value="revision"> Revision</label></div>
     <div class="pk-summary">
@@ -261,6 +276,7 @@ export async function submissionPackage(app) {
       <p class="pk-reset-line"><button type="button" class="pk-reset">Back to ${esc(j.name)}’s rules</button></p>
     </div>`;
   const rows = new Map([...body.querySelectorAll(".pk-row")].map((r) => [r.dataset.key, r]));
+  for (const [key, row] of rows) if (key in PATTERN_KEYS) patternBox(row, key);
   const stageBox = (v) => body.querySelector(`input[name=pk-stage][value=${v}]`);
   stageBox(stage).checked = true;
   let toggle = null;
@@ -350,12 +366,14 @@ export async function submissionPackage(app) {
   }, 0);
 
   const show = body.querySelector(".pk-show");
-  let showIssues = false;
+  let showIssues = false, showTodos = false;
   const ok = await openDialog({ title: `Submission Package for ${j.name}`, body, width: 600,
     buttons: [{ label: "Cancel", value: false }, { label: "Make the Package", value: true, primary: true }],
     onOpen: (dlg) => {
       dlg.classList.add("package-dialog");
       if (show) show.onclick = (e) => { e.preventDefault(); showIssues = true; dlg.querySelector(".dialog-buttons button").click(); };
+      const showT = body.querySelector(".pk-todos-show");
+      if (showT) showT.onclick = (e) => { e.preventDefault(); showTodos = true; dlg.querySelector(".dialog-buttons button").click(); };
       // (Customise… swaps the summary for every choice; Back returns to it)
       toggle = document.createElement("button");
       toggle.type = "button";
@@ -389,6 +407,7 @@ export async function submissionPackage(app) {
     if (JSON.stringify(all) !== JSON.stringify(was)) { app.settings.package = all; app.markDirty(); }
   };
   if (showIssues) { keep(); app.checkPane.open(); return null; }
+  if (showTodos) { keep(); app.todoPane.open(); return null; }
   if (!ok) return null;
   keep();
   const opts = optsAt(stage), defaults = defaultsAt(stage);

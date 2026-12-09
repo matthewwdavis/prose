@@ -289,6 +289,7 @@ def fold(lib, preprint_id: str, paper_id: str, by: str = "", when: str | None = 
             other = lib.get(rel[k]) if rel.get(k) and rel.get(k) != paper_id else None
             if other is not None and (other.get("related") or {}).get(back) == preprint_id:
                 lib.change(other["id"], related={back: paper_id})
+        lib.purge(preprint_id)
         if moved:
             ann_paper["annotations"] = list(ann_paper.get("annotations") or []) + copy.deepcopy(moved)
             lib.write_annotations(paper_id, ann_paper)
@@ -296,8 +297,7 @@ def fold(lib, preprint_id: str, paper_id: str, by: str = "", when: str | None = 
         for k in ("aliases", "folders", "labels", "notes", "attachments", "flags"):
             out[k] = merged[k]
         out["related"] = related
-        lib._save_ref(out)   # (before the preprint goes: in format 2 its notes are on the paper first, so they stay)
-        lib.purge(preprint_id)
+        lib._save_ref(out)
         lib._forget_keys()
         return lib.get(paper_id)
 
@@ -334,9 +334,7 @@ def separate(lib, paper_id: str, key_or_id: str, by: str = "") -> dict:
         paper["aliases"] = [a for a in paper.get("aliases") or [] if a not in g["aliases"]]
         paper["folders"] = [f for f in paper.get("folders") or [] if f not in g["folders"]]
         paper["labels"] = [x for x in paper.get("labels") or [] if x not in g["labels"]]
-        # (its notes stay on the paper until the preprint has them again: taken off their last
-        # reference in between, they would go to the Trash and come back changed)
-        paper_notes = [n for n in paper.get("notes") or [] if n.get("id") not in g["notes"]]
+        paper["notes"] = [n for n in paper.get("notes") or [] if n.get("id") not in g["notes"]]
         paper["attachments"] = [a for a in paper.get("attachments") or [] if a.get("id") not in g["attachments"]]
         flags = dict(paper.get("flags") or {})
         before, theirs = gave.get("flags") or {}, kept.get("flags") or {}
@@ -367,10 +365,6 @@ def separate(lib, paper_id: str, key_or_id: str, by: str = "") -> dict:
         pre["related"] = {**(pre.get("related") or {}), "published_as": paper_id}
         lib._save_ref(pre)
         lib._forget_keys()
-        if g["notes"]:
-            paper = lib.get(paper_id)
-            paper["notes"] = paper_notes
-            lib._save_ref(paper, touch=False)
         # Its highlights back
         if g["annotations"]:
             ann = lib.annotations(paper_id)

@@ -129,6 +129,7 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 #menubar .menubar-top { border: 0; background: none; padding: 3px 9px; border-radius: 4px; font: 12.5px var(--ui); color: var(--ink); cursor: default; }
 #menubar .menubar-top:hover, #menubar .menubar-top:focus { background: var(--overlay-hover); outline: none; }
 .context-menu .cm-tick { display: inline-block; width: 1.1em; color: var(--accent); }
+.context-menu .cm-tick + span { flex: 1; margin-left: -18px; text-align: left; }   /* (a ticked item's name just right of its tick, not pushed apart from it) */
 
 /* 1. Ribbon */
 #ribbon { background: var(--chrome); border-bottom: 1px solid var(--line-color); user-select: none; }
@@ -146,6 +147,9 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-group:last-child { border-right: 0; }
 .ribbon-items { display: flex; align-items: flex-start; gap: 2px; }
 .ribbon-items.small { flex-wrap: wrap; max-width: 170px; gap: 3px; }
+/* (in a narrow window three buttons a row at the least, Paragraph's three rows, and the ribbon scrolls
+   sideways after that: squeezed to one a row, the ribbon was some 300 px tall) */
+.ribbon-items.small:not(.rows) { min-width: 90px; }
 .ribbon-group-label { font-size: 11px; color: var(--ink-2); text-align: center; padding-top: 3px; }
 .ribbon-btn { border: 1px solid transparent; background: none; border-radius: 6px; cursor: default; display: flex; align-items: center; justify-content: center; }
 .ribbon-btn.large { flex-direction: column; min-width: 58px; padding: 4px 6px; gap: 3px; height: 62px; }
@@ -176,6 +180,13 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-body.compact .style-gallery { grid-row: span 2; }
 .ribbon-body.compact .style-chip { width: 84px; height: 56px; }
 .ribbon-more .ribbon-split-arrow { height: 26px; }
+/* A part the app keeps current itself (the AI Agents tab's agent picker and slider: labapp's agentchat.js):
+   a tall one takes both rows of the compact ribbon; in the full ribbon, as tall as the big buttons */
+.ribbon-body.compact .ribbon-element.tall { grid-row: span 2; align-self: center; }
+.ribbon-items > .ribbon-element.tall { align-self: center; }
+.ribbon-element.agentchat-picker { height: 24px; width: 150px; }
+#ribbon .agentchat-level-ribbon { --agentchat-panel: var(--surface); color: var(--ink); }
+#ribbon .agentchat-level-ribbon .agentchat-level-label { color: var(--ink-2); }
 .style-gallery { display: flex; gap: 4px; }
 .style-chip { width: 92px; height: 58px; border: 1px solid var(--line-color); background: var(--surface); border-radius: 6px; font-family: "Times New Roman", Times, serif; font-size: 13px; cursor: default; overflow: hidden; }
 .style-chip:hover { border-color: var(--accent-line); }
@@ -252,7 +263,7 @@ body.beside-dragging #scroller, body.beside-resizing #scroller { overflow-x: hid
 body.beside-dragging #scroller { flex: none; }
 body.beside-dragging #main { background: var(--page); }
 body.beside-dragging #pages-divider { position: absolute; top: 0; bottom: 0; z-index: 6; }
-body.layout-beside.beside-dragging #preview { position: absolute; top: 0; bottom: 0; right: 0; z-index: 6; overflow-x: hidden; }
+body.layout-beside.beside-dragging #preview { position: absolute; top: var(--pane-gap, 0px); bottom: var(--pane-gap, 0px); right: var(--pane-gap, 0px); z-index: 6; overflow-x: hidden; }   /* (inside the row's padding over the glass: labapp panes.css) */
 .beside-shield { position: fixed; inset: 0; z-index: 10000; cursor: col-resize; -webkit-user-select: none; user-select: none; }
 body.layout-beside #preview { width: 45%; border-left: none; padding: 0 16px 16px; overflow: auto; }
 body.layout-beside.beside-narrow #preview { padding: 10px; }
@@ -416,6 +427,9 @@ sup.tnote-ref.missing::after { color: var(--del); }
 /* A number from R's values file: shaded like a field in Word */
 .linked-value { background: rgba(120, 120, 135, .14); border-radius: 2px; }
 .linked-value.missing { background: transparent; text-decoration: underline wavy var(--del); }
+/* (a defined term's use, terms.js: a faint tint, as a linked value's; its text is its definition's) */
+.ProseMirror .term { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 2px; }
+.ProseMirror .term.ProseMirror-selectednode { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); }
 .ProseMirror table { border-collapse: collapse; width: 100%; font-size: .95em; border-top: 1.5px solid var(--rule-strong); border-bottom: 1.5px solid var(--rule-strong); }
 .ProseMirror th, .ProseMirror td { padding: 3px 6px; vertical-align: top; text-align: left; border-bottom: .5px solid var(--rule-soft); position: relative; }
 .ProseMirror th { border-bottom: 1px solid var(--rule-strong); font-weight: bold; }
@@ -446,6 +460,9 @@ dialog.prose-dialog.eq-keyboard-open:not(.dialog-moved) { margin-top: 12px; max-
 .xref { color: var(--link); cursor: pointer; border-bottom: 1px dotted var(--accent-line); }
 sup.citation { color: var(--link); cursor: pointer; font-size: .7em; }
 sup.citation.cite-ay { vertical-align: baseline; font-size: 1em; }   /* (author and year: View ▸ Citations While Writing) */
+/* (a numbered citation in a form: its names on the line, its number raised: citeforms.js) */
+sup.citation.cite-words { vertical-align: baseline; font-size: 1em; }
+sup.citation .cite-n { font-size: .7em; vertical-align: super; line-height: 0; }
 .xref.selected, sup.citation.selected { background: var(--accent-soft); }
 /* (a figure reference's panel letters: part of it, "Fig. 2b"; and the panel they name, flashed when followed) */
 .xref .xref-letters { font-style: inherit; }
@@ -494,6 +511,25 @@ body.layout-beside .leftout-pct { left: calc(32px - 1.6em); }
 .ProseMirror .leftout-block::before { content: "%"; position: absolute; left: -1.6em; top: 0; font-style: normal; font-weight: normal; color: var(--ink-3); user-select: none; -webkit-user-select: none; pointer-events: none; }
 .ProseMirror ol > li.leftout-item { list-style-type: none; }
 .ProseMirror li.leftout-item::marker { color: var(--ink-faint); }
+
+/* Versions (View ▸ Version, Format ▸ Version: versions.js): text in some versions only has a faint
+   tint, and the versions' names sit in the page's margin beside its paragraph (left of Leave Out's
+   %); outside the version shown it's greyed as left-out text is, a figure, table or equation faded */
+.ProseMirror .in-version { background-color: var(--accent-faint); border-radius: 2px; }
+.ProseMirror .version-out, .ProseMirror .version-out * { color: var(--ink-faint) !important; }
+.ProseMirror .version-out :is(.math-inline, img, mark.hl) { opacity: .55; }
+.ProseMirror .version-out .footnote::after { counter-increment: none; content: "*"; }
+.ProseMirror .version-out-block { opacity: .45; }
+.version-tag { position: absolute; left: calc(var(--ml, 25mm) - 30px); transform: translateX(-100%); max-width: calc(var(--ml, 25mm) - 36px); box-sizing: border-box;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .3em; padding: 0 4px; border: 1px solid var(--accent-line); border-radius: 3px;
+  background: var(--accent-faint); color: var(--accent-ink); font: 500 9px/14px var(--ui); font-style: normal; text-indent: 0; letter-spacing: .02em;
+  user-select: none; -webkit-user-select: none; pointer-events: none; }
+/* (beside the pages: its right end 11px into the column's narrow margin, left of the %, the name
+   reaching into the room left of the column, --beside-ml: beside.js placeColumn) */
+body.layout-beside .version-tag { left: 11px; max-width: min(96px, calc(var(--beside-ml, 0px) + 33px)); padding: 0 3px; }
+.ProseMirror :is(h2, h3, h4):has(> .version-tag) { position: relative; }
+.ProseMirror :is(pre.code-box, .table-figure.linked, h2, h3, h4) .version-tag { left: -30px; }
+.ProseMirror :is(td, th) .version-tag { left: -4px; }
 .comment-card { position: absolute; left: 0; width: 100%; background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px; padding: 8px 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); font-size: 12.5px; transition: top .12s; }
 /* (the active card, level with its words: a thick yellow edge, over any card it overlaps) */
 .comment-card.active { border-color: var(--comment-line); box-shadow: inset 4px 0 0 var(--comment-line), 0 2px 10px rgba(0, 0, 0, .12); z-index: 2; }
@@ -604,6 +640,10 @@ body.layout-print .ProseMirror { background: var(--page); }
 .update-view .update-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 #status .zoom { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 #status .status-parts { display: contents; }
+/* History's notices (the size notice, a restore's Undo Restore): labapp's history.css, in the status bar */
+#status .status-history:empty { display: none; }
+#status .status-history .labapp-history-toast { padding: 1px 8px; }
+#status .status-history button { border: 0; background: none; padding: 1px 6px; border-radius: 4px; color: var(--accent-ink); }
 #status .zoom-track { position: relative; display: flex; align-items: center; }
 #status .zoom-track input { width: 110px; margin: 0; accent-color: var(--accent); }
 #status .zoom-mark { position: absolute; left: 50%; top: -1px; width: 7px; height: 5px; margin-left: -3.5px; cursor: pointer; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; border-top: 4px solid var(--ink-2); box-sizing: border-box; }
@@ -626,6 +666,13 @@ dialog.prose-dialog p { margin: 0 0 8px; color: var(--ink); }
 .dialog-buttons button, .prose-dialog button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 6px; padding: 5px 14px; }
 .dialog-buttons button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .prose-dialog input[type=text], .prose-dialog input[type=search], .prose-dialog input:not([type]) { width: 100%; padding: 6px 8px; border: 1px solid var(--line-color); border-radius: 6px; font: inherit; }
+/* A field with ▾ for every choice (combofield.js: labapp's combo box): the field and its ▾ in one
+   box, as the dialogs' other fields; the box takes the focus ring */
+.combo-field { display: inline-flex; align-items: stretch; box-sizing: border-box; vertical-align: baseline; border: 1px solid var(--line-color); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.combo-field input.labapp-zoombox-field, .combo-field input.labapp-zoombox-field:focus { flex: 1; width: auto; min-width: 0; padding: 6px 2px 6px 8px; border: none;
+  border-radius: 6px 0 0 6px; background: transparent; box-shadow: none; text-align: left; color: inherit; outline: none; }
+.combo-field .labapp-zoombox-arrow { height: auto; width: 18px; margin: 0; padding: 0; border: 0; border-radius: 0 6px 6px 0; color: var(--ink-2); }
+.combo-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-veil); }
 .field { display: block; margin-bottom: 8px; color: var(--ink-2); font-size: 12px; }
 .field input { margin-top: 4px; color: var(--ink); }
 .hint, .muted { color: var(--ink-2); font-size: 12px; }
@@ -696,6 +743,17 @@ label.ce-row:hover { background: var(--hover); }
 .cite-empty { padding: 12px; color: var(--ink-2); }
 .cite-chosen { margin-top: 8px; font-size: 12px; min-height: 1.6em; white-space: nowrap; overflow-x: auto; }
 .cite-chosen .chip { background: var(--accent-soft); border-radius: 10px; padding: 1px 8px; margin-right: 4px; cursor: pointer; }
+/* Edit Citation: how it reads, and its text before and after (citeforms.js) */
+.cite-picker.cite-editing .cite-results { height: min(30vh, 280px); }
+.cite-forms { margin-top: 8px; border-top: 1px solid var(--line-soft); padding-top: 8px; font-size: 12.5px; }
+.cite-forms .cf-head { font-weight: 600; margin-bottom: 4px; }
+.cite-forms .cf-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+.cite-forms .cf-choice { display: flex; align-items: baseline; gap: 5px; min-width: 0; white-space: nowrap; }
+.cite-forms .cf-example { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; }
+.cite-forms .cf-text { display: flex; gap: 12px; margin-top: 8px; }
+.cite-forms .cf-text label { flex: 1; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cite-forms .cf-text input { flex: 1; min-width: 0; }
+.cite-forms .cf-reads { margin-top: 6px; min-height: 1.3em; }
 .xref-row { display: block; padding: 5px 2px; }
 .fatal { position: fixed; inset: 40% 20% auto; background: var(--surface); border: 1px solid var(--del); padding: 16px; border-radius: 8px; }
 
@@ -870,6 +928,9 @@ label.ce-row:hover { background: var(--hover); }
 .context-menu .cm-item { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 24px;
   padding: 3px 10px; border: 0; border-radius: 4px; background: none; font: inherit; color: inherit; text-align: left; cursor: default; }
 .context-menu .cm-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (a ticked choice, a citation's form: its name beside its tick, not pushed to the right) */
+.context-menu .cm-item .cm-tick { flex: none; }
+.context-menu .cm-item .cm-tick + span { flex: 1; margin-left: -18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .context-menu .cm-item:not([disabled]):hover, .context-menu .cm-item:not([disabled]):focus { background: var(--accent); color: var(--on-accent); outline: none; }
 .context-menu .cm-item:not([disabled]):hover .cm-keys, .context-menu .cm-item:not([disabled]):focus .cm-keys { color: rgba(255, 255, 255, .85); }
 .context-menu .cm-item[disabled] { color: var(--ink-3); }
@@ -1041,6 +1102,73 @@ body.show-check #check { display: flex; flex-direction: column; }
 #check .ck-actions button { font: 12px var(--ui); padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); cursor: pointer; }
 #check .ck-actions button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
 #check .ck-clear { color: var(--ink-2); line-height: 1.4; }
+/* The To-do List (Review ▸ To-do List: todopane.js), beside the page as Check for Submission is */
+#todopane { width: 320px; flex: none; overflow-y: auto; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
+body.show-todos #todopane { display: flex; flex-direction: column; }
+#todopane .td-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); position: sticky; top: 0; z-index: 1; }
+#todopane .td-title { flex: 1; font-weight: 600; }
+#todopane .td-new { font: 12px var(--ui); padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); cursor: pointer; }
+#todopane .td-close { border: 0; background: none; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+#todopane .td-summary { padding: 8px 12px; font-weight: 600; border-bottom: 1px solid var(--line-color); }
+#todopane .td-summary.meh { color: var(--warn); background: var(--warn-soft); }
+#todopane .td-summary.good { color: var(--good); background: var(--good-soft); }
+#todopane .td-body { padding: 8px 12px 16px; }
+#todopane .td-item { display: flex; gap: 8px; align-items: flex-start; border-left: 3px solid var(--warn-line); padding: 4px 0 6px 9px; margin: 0 0 10px; }
+#todopane .td-item.done { border-color: var(--ink-3); opacity: .75; }
+#todopane .td-item.done .td-text { text-decoration: line-through; }
+#todopane .td-done { flex: none; display: flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--ink-2); cursor: pointer; padding-top: 1px; }
+#todopane .td-words { flex: 1; min-width: 0; cursor: pointer; }
+#todopane .td-words:hover .td-text { color: var(--accent); }
+#todopane .td-text { margin: 0 0 2px; line-height: 1.35; overflow-wrap: anywhere; }
+#todopane .td-on { margin: 0; font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+/* The AI agents pane (View ▸ AI Agents: agentspane.js), beside the page as the To-do List is; made
+   only while Settings ▸ AI agents is on. The chat inside is labapp's (agentchat.css), in prose's colours */
+#agents { width: 360px; flex: none; min-height: 0; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink);
+  --agentchat-panel: var(--chrome); --agentchat-line: var(--line-color); --agentchat-field-bg: var(--surface); --agentchat-user-bg: var(--accent-strong); --agentchat-user-ink: var(--on-accent); }
+body.show-agents #agents { display: flex; flex-direction: column; }
+#agents .ag-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); }
+#agents .ag-title { flex: 1; font-weight: 600; }
+#agents .ag-close { border: 0; background: none; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+#agents .ag-notice { padding: 8px 12px; border-bottom: 1px solid var(--line-color); color: var(--warn); background: var(--warn-soft); line-height: 1.4; }
+#agents .ag-notice[hidden] { display: none; }
+#agents .ag-notice p { margin: 0 0 6px; }
+#agents .ag-notice-buttons { display: flex; gap: 6px; justify-content: flex-end; }
+#agents .ag-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Settings ▸ AI agents */
+.agents-settings .agents-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.agents-settings .agents-row p, .agents-settings .agents-custom p { margin: 2px 0; }
+.agents-settings .agents-path, .agents-settings .agents-custom input { width: 100%; box-sizing: border-box; margin: 2px 0; }
+.agents-settings .agents-custom { margin-top: 10px; }
+.agents-settings .agents-custom-title { font-weight: 600; }
+.agents-settings .agents-contract { font-size: 11.5px; margin: 4px 0; padding-left: 18px; }
+.agents-settings .agents-contract li { margin: 2px 0; }
+.agents-settings .agents-activity { margin-top: 8px; }
+.agents-settings .agents-entry { margin: 2px 0; font-size: 12px; }
+#todopane .td-show-done { font: 12px var(--ui); margin: 4px 0 10px; padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); cursor: pointer; }
+#todopane .td-clear { color: var(--ink-2); line-height: 1.4; }
+/* A comment ticked as To-do: tagged, its Resolve reads Done (todos.js) */
+.comment-card.todo:not(.resolved) { border-left: 3px solid var(--warn-line); }
+.comment-todo-tag { display: inline-block; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; color: var(--warn); background: var(--warn-soft); border-radius: 4px; padding: 0 5px; margin-bottom: 4px; }
+.comment-card.resolved .comment-todo-tag { color: var(--ink-2); background: var(--surface-2); }
+/* (the To-do box on a line of its own over the buttons: beside them, a card in the narrow column beside the pages ran out of room) */
+.comment-card .comment-actions { flex-wrap: wrap; row-gap: 5px; }
+.comment-actions .comment-todo-box { flex: 0 0 100%; display: flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 11.5px; color: var(--ink-2); cursor: pointer; }
+.comment-actions .comment-todo-box input { margin: 0; }
+/* Words marked for the index (Insert ▸ Index Entry: indexentries.js): a faint dotted line under them */
+.ProseMirror span.index-entry { text-decoration: underline dotted var(--ink-3); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+body.markup-original .ProseMirror span.index-entry { text-decoration: none; }
+/* The index in the editor (Insert ▸ Index): a letter over each group, sub-entries indented */
+.prose-toc .toc-ix { column-count: 2; column-gap: 2em; }
+.prose-toc .toc-ix-letter { font-weight: bold; margin: .6em 0 .15em; break-after: avoid; }
+.prose-toc .toc-ix-group:first-child .toc-ix-letter { margin-top: 0; }
+.prose-toc .toc-ix-group { break-inside: avoid; }
+.prose-toc .toc-ix .toc-entry { display: block; break-inside: avoid; padding-left: 1.2em; text-indent: -1.2em; }
+.prose-toc .toc-ix .toc-text { white-space: normal; }
+.prose-toc .toc-ix .toc-ix-pages::before { content: ", "; }
+.prose-toc .toc-ix .toc-ix-sub { padding-left: 2.2em; }
+.index-entry-dialog .ix-scope { margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.index-entry-dialog .ix-here-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+.index-entry-dialog .ix-here-row span { flex: 1; }
 
 /* 29. The Submission Package dialog */
 .package h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 12px 0 4px; }
@@ -1048,6 +1176,7 @@ body.show-check #check { display: flex; flex-direction: column; }
 .package .pk-check.bad { color: var(--bad); background: var(--bad-soft); }
 .package .pk-check.meh { color: var(--warn); background: var(--warn-soft); }
 .package .pk-check.good { color: var(--good); background: var(--good-soft); }
+.package .pk-todos { margin: 0 0 6px; padding: 6px 9px; border-radius: 6px; color: var(--warn); background: var(--warn-soft); }
 .package .pk-formats { display: flex; gap: 14px; }
 .package .pk-blind { margin-top: 10px; line-height: 1.35; }
 .package .pk-what { color: var(--ink-2); line-height: 1.4; margin: 12px 0 0; }
@@ -1069,7 +1198,8 @@ body.show-check #check { display: flex; flex-direction: column; }
 .package .pk-label { color: var(--ink-2); font-size: 12px; flex: 0 0 100%; }
 .package .pk-choices, .package .pk-sformats, .package .pk-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .package .pk-sub { padding-left: 22px; flex: 0 0 100%; }
-.package .pk-ctl input.pk-pattern { width: 170px; padding: 3px 6px; }
+.package .pk-ctl .combo-field { width: 170px; }
+.package .pk-ctl .combo-field input.pk-pattern { padding: 3px 2px 3px 6px; }
 .package .pk-example { color: var(--ink-2); font-size: 11.5px; }
 .package .pk-asks-for { color: var(--ink-2); font-size: 11.5px; line-height: 1.35; }
 .package .pk-row.changed .pk-asks-for { color: var(--ink); }
@@ -1333,6 +1463,45 @@ body.show-grammar #grammar { display: block; }
 .ProseMirror .prose-author-block .ab-orcids-title { font-weight: 600; margin-bottom: 2px; }
 .ProseMirror .prose-author-block .ab-orcid b { font-weight: 500; color: var(--ink-2); }
 .ProseMirror .prose-author-block .ab-orcid:hover { color: var(--accent); }
+/* The blocks' Copy button and its menu (copymenu.js): the button shows on hover or focus */
+.ProseMirror .prose-author-block { position: relative; }
+.ProseMirror .block-copy { position: absolute; top: -2px; right: 0; font: 11px var(--ui); padding: 1px 7px; border: 1px solid var(--line-color);
+  border-radius: 4px; background: var(--surface); color: var(--ink-2); cursor: pointer; opacity: 0; transition: opacity .12s; z-index: 1; }
+.ProseMirror .prose-author-block:hover .block-copy, .ProseMirror .prose-author-block .block-copy:focus, .ProseMirror .block-copy.said { opacity: 1; }
+.ProseMirror .block-copy:hover { color: var(--accent); border-color: var(--accent-line); }
+.ProseMirror .block-copy.said { color: var(--accent-ink); background: var(--accent-soft); }
+.block-copy-menu { position: fixed; z-index: 80; display: flex; flex-direction: column; min-width: 220px; padding: 4px; background: var(--menu);
+  border: 1px solid var(--menu-border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); font: 13px var(--ui); }
+.block-copy-menu button { text-align: left; padding: 4px 10px; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.block-copy-menu button:hover, .block-copy-menu button:focus { background: var(--accent); color: var(--on-accent); outline: none; }
+/* (a journal that prints the authors in its own title block: the block shows it, said under it) */
+.ProseMirror .prose-author-block.ab-title-block::after { content: attr(data-note); display: block; font: 11px var(--ui); color: var(--ink-3);
+  margin-top: 2px; user-select: none; pointer-events: none; }
+/* The CRediT block (creditblock.js): the grid of the authors by the roles, the statement as printed */
+.ProseMirror .prose-credit-block { margin: 0 0 var(--para, 1.1em); padding: 6px 8px 4px; border: 1px solid var(--line-soft); border-radius: 4px;
+  background: var(--surface-2); user-select: none; -webkit-user-select: none; font-size: .92em; }
+.ProseMirror .prose-credit-block.selected { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ProseMirror .prose-credit-block .cr-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 12px var(--ui); color: var(--ink-2); margin-bottom: 4px; }
+.ProseMirror .prose-credit-block .cr-title { font-weight: 600; flex: 1; }
+.ProseMirror .prose-credit-block .cr-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ProseMirror .prose-credit-block .cr-switch { display: inline-flex; gap: 4px; }
+.ProseMirror .prose-credit-block select { font: 11px var(--ui); }
+.ProseMirror .prose-credit-block .block-copy, .ProseMirror .prose-credit-block .cr-text { position: static; opacity: 1; font: 11px var(--ui); padding: 1px 7px;
+  border: 1px solid var(--line-color); border-radius: 4px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.ProseMirror .prose-credit-block .cr-text:hover { color: var(--accent); border-color: var(--accent-line); }
+.ProseMirror .prose-credit-block .cr-grid-wrap { overflow-x: auto; }
+.ProseMirror .prose-credit-block .cr-grid { border-collapse: collapse; font: 12px var(--ui); margin: 0; }
+.ProseMirror .prose-credit-block .cr-grid th, .ProseMirror .prose-credit-block .cr-grid td { padding: 0 6px; text-align: center; border: 0; line-height: 1.5; }
+.ProseMirror .prose-credit-block .cr-grid td.cr-role { text-align: left; white-space: nowrap; color: var(--ink-2); }
+.ProseMirror .prose-credit-block .cr-grid th.cr-author { cursor: pointer; font-weight: 600; white-space: nowrap; }
+.ProseMirror .prose-credit-block .cr-grid th.cr-author:hover { color: var(--accent); }
+.ProseMirror .prose-credit-block .cr-grid tr:hover td { background: var(--hover); }
+.ProseMirror .prose-credit-block .cr-grid input { margin: 1px 0; }
+.ProseMirror .prose-credit-block .cr-out { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--line-soft); }
+.ProseMirror .prose-credit-block .cr-printed { margin: 0 0 .3em; }
+.ProseMirror .prose-credit-block .cr-none, .ProseMirror .prose-credit-block .cr-empty { color: var(--ink-3); font-style: italic; }
+.ProseMirror .prose-credit-block .cr-note { font: 11px var(--ui); color: var(--warn); margin: 2px 0 0; }
+.ProseMirror .prose-credit-block .cr-info { color: var(--accent); text-decoration: underline; cursor: pointer; }
 .author-note { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); z-index: 60; max-width: 560px; padding: 10px 14px;
   background: var(--chrome); color: var(--ink); border: 1px solid var(--line-color); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); font: 13px/1.4 var(--ui); }
 .author-note .an-text { margin: 0 0 6px; }
@@ -1392,6 +1561,29 @@ body.show-abbrev #abbrevpane { display: flex; flex-direction: column; }
 .abbr-offer { position: fixed; z-index: 900; display: flex; align-items: center; gap: 8px; max-width: 380px; padding: 8px 10px; font: 12.5px var(--ui); color: var(--ink);
   background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); }
 .abbr-offer span { flex: 1; line-height: 1.35; }
+/* (its Defined Terms tab, and the term boxes: termspane.js) */
+#abbrevpane .ab-tabs { display: flex; gap: 2px; }
+#abbrevpane .ab-tab { border: 0; background: none; font: 600 13px var(--ui); color: var(--ink-2); padding: 2px 8px; border-radius: 6px; cursor: pointer; }
+#abbrevpane .ab-tab.on { color: var(--ink); background: var(--surface); box-shadow: 0 0 0 1px var(--line-color); }
+#abbrevpane .ab-page[hidden], #abbrevpane .ab-edit[hidden] { display: none; }
+#abbrevpane .tm-actions { display: flex; gap: 6px; margin: 8px 12px 0; }
+#abbrevpane .tm-list { padding: 4px 12px 16px; }
+#abbrevpane .tm-name, .term-pick .tm-name, .term-mine .tm-name { font-family: var(--mono, Menlo, monospace); font-size: 12px; }
+#abbrevpane .tm-buttons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+#abbrevpane .tm-buttons button { font-size: 11.5px; padding: 1px 8px; }
+.term-dialog .tm-name-row { display: flex; align-items: center; gap: 2px; }
+.term-dialog .tm-slash { font: 14px var(--mono, Menlo, monospace); color: var(--ink-2); }
+.term-dialog .tm-name { flex: 1; font-family: var(--mono, Menlo, monospace); }
+.term-dialog .tm-tools { display: flex; gap: 3px; margin: 4px 0; }
+.term-dialog .tm-tools button { min-width: 28px; padding: 1px 6px; }
+.term-dialog .tm-text { min-height: 1.6em; padding: 5px 7px; border: 1px solid var(--line-color); border-radius: 6px; background: var(--surface); color: var(--ink); font: 14px var(--serif, Georgia, serif); outline: none; }
+.term-dialog .tm-text:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.term-pick .tm-pick-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; }
+.term-pick .tm-pick { text-align: left; padding: 5px 8px; }
+.term-mine .tm-mine-list { max-height: 300px; overflow: auto; }
+.term-mine .tm-mine-row { display: flex; align-items: center; gap: 6px; }
+.term-mine .tm-mine-row label { flex: 1; }
+.term-mine .tm-forget { border: 0; background: none; color: var(--ink-2); cursor: pointer; }
 
 /* 40. Side by Side (Review ▸ Side by Side, Compare… ▸ side by side: sidebyside.js): a document's
    tracked changes as two versions next to each other, over the ribbon and the page. Both panes draw

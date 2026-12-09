@@ -107,7 +107,7 @@ export class RefPane {
     const { at } = citedInOrder(this.app.view.state.doc);
     const n = this.entries.length;
     const missing = [...at.keys()].filter((k) => !this.entries.some((e) => e.id === k));
-    this.el.innerHTML = `<header><h2>References</h2><button class="rp-close" title="Close" aria-label="Close">×</button></header>
+    this.el.innerHTML = `<header class="labapp-pane-head"><h2>References</h2><button class="rp-close" title="Close" aria-label="Close">×</button></header>
       <p class="rp-summary">${n ? `${n} reference${n === 1 ? "" : "s"} cited, in ${this.app.prefs.citeView === "author-year" && this.app.journal().citation_format !== "author-date" ? "APA’s order (author–year while writing)" : `${esc(this.app.journal().name)}’s order`}` : "No references cited yet."}</p>
       <ol class="rp-list">${this.entries.map((e) => {
         const times = (at.get(e.id) || []).length;

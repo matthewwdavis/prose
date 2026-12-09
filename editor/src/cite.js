@@ -12,6 +12,7 @@
 import { call } from "./rpc.js";
 import { openDialog, esc } from "./dialogs.js";
 import { samePaper } from "./citesearch.js";
+import { formPanel } from "./citeforms.js";
 import { sourceLine } from "./archivelink.js";
 
 // What a click on a row does: "insert" (a plain click: cite it, with any gathered) or "gather"
@@ -20,7 +21,10 @@ export function clickAction(e) {
   return e && (e.metaKey || e.ctrlKey || e.shiftKey) ? "gather" : "insert";
 }
 
-export function citationPicker(app, preselected = []) {
+// opts (Edit Citation): form, the citation's {form, prefix, suffix}, shown to change (citeforms.js
+// formPanel, with ctx: citeContext's); focus: "prefix" to start in its text before. The papers
+// chosen then come back with .form, the form chosen
+export function citationPicker(app, preselected = [], opts = {}) {
   const body = document.createElement("div");
   body.className = "cite-picker";
   body.innerHTML = `<input type="search" placeholder="Search by author, title, year, journal or DOI" autocomplete="off">
@@ -36,12 +40,20 @@ export function citationPicker(app, preselected = []) {
   let finish = null;      // (openDialog's: closes it with a value)
   let pressed = null;     // (the paper the mouse button went down on)
   let marked = 0;         // (the row Return cites when none are gathered)
+  // (Edit Citation: how it reads, and its text before and after; a paper just chosen shows by its own details)
+  const forms = opts.form ? formPanel(opts.form, { ...opts.ctx, refOf: (k) => opts.ctx.refOf(k) || (chosen.get(k) || {}).csl }, opts.focus) : null;
+  if (forms) {
+    body.insertBefore(forms.el, body.querySelector(".cite-hint"));
+    body.classList.add("cite-editing");
+    body.querySelector(".cite-hint").textContent = "Click a paper to add it and finish. ⌘-click to add or take out papers, then OK.";
+  }
 
   const showChosen = () => {
     chosenEl.innerHTML = chosen.size
       ? `Citing: ${[...chosen.values()].map((c) => `<span class="chip" data-key="${esc(c.key)}">${esc(c.authors || c.key)} ${esc(c.year)} ✕</span>`).join(" ")}`
       : "";
     for (const chip of chosenEl.querySelectorAll(".chip")) chip.onclick = () => { chosen.delete(chip.dataset.key); showChosen(); paintChosen(); };
+    if (forms) forms.setKeys([...chosen.keys()]);
   };
   const paintChosen = () => { for (const r of results.querySelectorAll(".cite-row")) r.classList.toggle("chosen", chosen.has(r.dataset.key)); };
   const rows = () => [...results.querySelectorAll(".cite-row")];
@@ -144,13 +156,14 @@ export function citationPicker(app, preselected = []) {
   };
 
   const done = openDialog({
-    title: "Insert Citation",
+    title: forms ? "Edit Citation" : "Insert Citation",
     body,
     width: 620,
-    buttons: [{ label: "Cancel", value: null }, { label: "Insert", value: () => (chosen.size ? [...chosen.values()] : rows()[marked] ? [rows()[marked].__item] : []), primary: true }],
+    buttons: [{ label: "Cancel", value: null }, { label: forms ? "OK" : "Insert", value: () => (chosen.size ? [...chosen.values()] : rows()[marked] ? [rows()[marked].__item] : []), primary: true }],
     onOpen: (dlg, close) => {
       finish = close;
       input.focus();
+      if (forms) forms.focus();
       // (Return in the search box: the gathered papers, else the marked one)
       dlg.addEventListener("keydown", async (e) => {
         if (e.key !== "Enter" || e.target !== input) return;
@@ -161,5 +174,8 @@ export function citationPicker(app, preselected = []) {
       }, true);
     },
   });
-  return done.finally(() => window.removeEventListener("mouseup", onUp, true));
+  return done.then((items) => {
+    if (items && forms) items.form = forms.value();
+    return items;
+  }).finally(() => window.removeEventListener("mouseup", onUp, true));
 }
