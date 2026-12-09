@@ -155,6 +155,14 @@ test("Settings: the switch for pasting LaTeX, on unless turned off", () => {
   assert.deepEqual(latexPasteFromSettings(body), { latexPaste: false });
 });
 
+test("Settings: the LaTeX paste switch names the undo key as the system does (Ctrl+Z on Windows and Linux, ⌘Z on a Mac)", () => {
+  const off = latexPasteSetting({}, false), mac = latexPasteSetting({}, true);
+  assert.match(off, /Ctrl\+Z straight after gives back the text as pasted/);
+  assert.doesNotMatch(off, /⌘/);
+  assert.match(mac, /⌘Z straight after gives back the text as pasted/);
+  assert.equal(latexPasteSetting({}), latexPasteSetting({}, keyLabel("⌘Z") === "⌘Z"));
+});
+
 test("Copy as LaTeX: the selection as a document of its own (words from a paragraph, a figure, the title)", () => {
   const fig = N.figure.create({ id: "fig-a", asset: "abc.pdf", width: 80, height: 40, original: "/x/main_figures.pdf" }, N.figcaption.create(null, t("Growth.")));
   const doc = N.doc.create(null, [N.title.create(null, t("Leaf shape")), p("Trees grow ", N.citation.create({ keys: ["smith2020"] }), " fast."), fig]);
