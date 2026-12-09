@@ -80,7 +80,8 @@ def test_export_writes_the_carrier(api, tmp_path):
     path = export(api, tmp_path)
     got = carrier.read_docx(path)
     assert [c["source"] for c in got["citations"]] == ["control", "control", "control"]
-    assert [c["text"] for c in got["citations"]] == ["1", "2", "see 1,2"]
+    # (the text after as typed, the page in the citation's own text: citeforms.lua; in the sentence, the name before it)
+    assert [c["text"] for c in got["citations"]] == ["1, p.\u00a04", "Jones2", "see 1,2"]
     first, second, third = (c["citation"] for c in got["citations"])
     assert first["i"] == [{"k": "smith2020", "a": "r-smith", "lib": "lib-1", "doi": "10.5555/smith.2020", "loc": "4"}]
     assert second["i"] == [{"k": "jones2019", "pmid": "123", "f": "text"}]
@@ -193,3 +194,57 @@ def test_cross_references_and_documents_without_citations_are_left_alone(api, tm
     same, data = exporting.carrier_links(pd, REFS)
     assert data is None and same["blocks"][0]["c"][0]["t"] == "Cite"
     assert exporting.word_carrier(str(tmp_path / "none.docx"), None) == 0
+
+
+def through_the_editor(pd, tmp_path):
+    """pandoc's document as the editor takes it in and gives it out again (editor/src/pandoc.js
+    pandocToDoc, docToPandoc): what a Word file's citations are once opened, then exported."""
+    js = """
+import { pandocToDoc, docToPandoc } from %s;
+let s = ""; for await (const c of process.stdin) s += c;
+process.stdout.write(JSON.stringify(docToPandoc(pandocToDoc(JSON.parse(s)).doc, {})));
+""" % json.dumps("file://" + os.path.join(ROOT, "editor", "src", "pandoc.js"))
+    script = tmp_path / "editor.mjs"
+    script.write_text(js)
+    return json.loads(subprocess.run([NODE, str(script)], input=json.dumps(pd), capture_output=True, text=True, check=True).stdout)
+
+
+@pytest.mark.skipif(not os.path.isdir(os.path.join(ROOT, "editor", "node_modules")), reason="the editor's packages (npm install in editor/)")
+def test_each_papers_own_page_comes_back_and_goes_out_again(api, tmp_path):
+    """A citation of several papers each with its own page (as archive's Word add-in writes one, and
+    prose's export of it): read in, through the editor (its citation keeps every paper's page:
+    citeforms.js each), and out to Word again with each page on its paper."""
+    from prose import exporting
+    from prose._labapp.references import carrier
+    # A Word file with one citation of three papers: pages 3 and 12 (chapter) on the first two, 5 on the last, "see" before
+    path = export(api, tmp_path, md="Nothing cited here.\n")
+    cit = {"id": "1", "i": [{"k": "smith2020", "doi": "10.5555/smith.2020", "loc": "3", "pre": "see"},
+                            {"k": "Okafor2019-ab", "doi": "10.5555/okafor.2019", "loc": "12", "lb": "chapter"},
+                            {"k": "jones2019", "pmid": "123", "loc": "5"}]}
+    okafor = {"id": "Okafor2019-ab", "type": "article-journal", "title": "Selection on genomes", "author": [{"family": "Okafor", "given": "A."}],
+              "issued": {"date-parts": [[2019]]}, "DOI": "10.5555/okafor.2019"}
+    link = carrier.link(cit)
+    with zipfile.ZipFile(path) as z:
+        files = {i.filename: z.read(i.filename) for i in z.infolist()}
+    rels = files["word/_rels/document.xml.rels"].decode().replace(
+        "</Relationships>", f'<Relationship Id="rId777" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{link.replace("&", "&amp;")}" TargetMode="External"/></Relationships>')
+    sdt = carrier.citation_sdt('<w:hyperlink r:id="rId777"><w:r><w:t xml:space="preserve">(see Smith, 2020, p. 3; Okafor, 2019, chap. 12; Jones, 2019, p. 5)</w:t></w:r></w:hyperlink>', 5)
+    files["word/document.xml"] = files["word/document.xml"].decode().replace("</w:t></w:r></w:p>", "</w:t></w:r>" + sdt + "</w:p>", 1).encode()
+    files["word/_rels/document.xml.rels"] = rels.encode()
+    files["customXml/item1.xml"] = carrier.part_xml(carrier.part_data("apa", "en-GB", {"Okafor2019-ab": okafor}, {"1": cit})).encode()
+    word = str(tmp_path / "from-word.docx")
+    with zipfile.ZipFile(word, "w") as z:
+        for n, b in files.items():
+            z.writestr(n, b)
+    back = word_into(api, word, REFS)
+    pages = [json.loads(c[3]) for c in cites(back["pandoc"])[0]]
+    assert [p and text_of({"blocks": [{"t": "Para", "c": p}]}) for p in pages] == [", p. 3", ", chap. 12", ", p. 5"]
+    # Through the editor, as opening the file and exporting it again does
+    edited = through_the_editor(back["pandoc"], tmp_path)
+    assert cites(edited) == cites(back["pandoc"])
+    out = str(tmp_path / "again.docx")
+    ws = api.workspace(api.new_document()["docId"])
+    exporting.export_docx(ws, edited, {"journal": "nature", "cites": True}, back["references"], out)
+    items = carrier.read_docx(out)["citations"][0]["citation"]["i"]
+    assert [(it["k"], it.get("loc"), it.get("lb"), it.get("pre")) for it in items] == [
+        ("smith2020", "3", None, "see"), ("Okafor2019-ab", "12", "chapter", None), ("jones2019", "5", None, None)]

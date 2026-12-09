@@ -121,3 +121,36 @@ def test_a_dissertations_chapters(refs_path):
     got = _lines(typ)
     assert got["D"] == "Lee and Park" and "PROSECITESFX" not in typ
     assert got["A"].startswith("Smith et al") and "see" in got["B"] and "Fig. 3" in got["B"]
+
+
+def test_a_paper_of_several_with_its_own_page(refs_path):
+    """A citation of several papers, each with its own page (archive's Word add-in, a Word file prose
+    wrote: the editor's citeforms.js each): every page printed where it belongs, on the pages, in the
+    editor's text, and in LaTeX; none read by citeproc as a locator a numbered style leaves out."""
+    each = {"smith2020": {"suffix": "p. 3"}, "jones2019": {"prefix": "also"}}
+    cite = pandoc_io.cite_inline(["smith2020", "jones2019"], "normal", "see", "p. 5", each)
+    assert [c["citationSuffix"] for c in cite["c"][0]] == [[S(","), SP, S("p."), SP, S("3")], [S(","), SP, S("p."), SP, S("5")]]
+    assert [c["citationPrefix"] for c in cite["c"][0]] == [[S("see")], [S("also")]]
+    blocks = [{"t": "Para", "c": [S("G:"), SP, cite, SP, S("end.")]},
+              {"t": "Para", "c": [S("H:"), SP, pandoc_io.cite_inline(["smith2020", "jones2019"], "intext", "", "p. 5", each), SP, S("end.")]}]
+
+    def lines(text):
+        return {m.group(1): m.group(2) for m in (re.match(r"^([GH]):\s?(.*?)\s*end\.$", ln.strip()) for ln in text.splitlines()) if m}
+
+    def typst(journal):
+        return pandoc_io.json_to_typst(_doc(blocks), journal, {}, refs_path=refs_path, csl=journals.journal(journal)["csl"])
+    assert lines(typst("genetics")) == {"G": "\\(see Smith et al. 2020, p. 3\\; also Jones 2019, p. 5)",
+                                        "H": "Smith et al. (2020, p. 3) and also Jones (2019, p. 5)"}
+    n = typst("nature")
+    assert "PROSECITESFX" not in n
+    got = lines(n)
+    assert "p. 3" in got["G"] and "p. 5" in got["G"] and got["G"].index("p. 3") < got["G"].index("p. 5")
+    assert got["H"] == "Smith et al.#super[1, p. 3] and also Jones#super[2, p. 5]"
+    # The editor's text, as the pages have it
+    cits = [{"keys": ["smith2020", "jones2019"], "prefix": "see", "suffix": "p. 5", "each": each},
+            {"keys": ["smith2020", "jones2019"], "form": "intext", "suffix": "p. 5", "each": each}]
+    assert pandoc_io.citation_texts(cits, REFS, journals.journal("genetics")["csl"]) == [
+        "(see Smith et al. 2020, p. 3; also Jones 2019, p. 5)", "Smith et al. (2020, p. 3) and also Jones (2019, p. 5)"]
+    # LaTeX's natbib: each paper's own page in its own \citet
+    tex = lines(pandoc_io.json_to_latex(_doc(blocks), "genetics", {}))
+    assert tex["H"] == "\\citet[p. 3]{smith2020} and also \\citet[p. 5]{jones2019}"

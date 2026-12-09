@@ -50,7 +50,7 @@ import { comboField, fontChoices, sameFont } from "./combofield.js";   // (a fie
 import { fontStack, setFallbacks } from "./fonts.js";
 import { altRequests, withAlts } from "./figalt.js";
 import { citationPicker } from "./cite.js";
-import { describe as citeDescribe, formOf as citeFormOf, textKey as citeTextKey, citeContext, shownWords as citeWords, ownStep } from "./citeforms.js";
+import { describe as citeDescribe, formOf as citeFormOf, textKey as citeTextKey, citeContext, shownWords as citeWords, ownStep, eachRenamed } from "./citeforms.js";
 import { searchEntries } from "./citesearch.js";
 import { copiedForWord } from "./copyword.js";
 import { searchPlugin, searchKey, setSearch, findNext, findFirst, replaceCurrent, replaceAll, revealRange, replaceToggle } from "./search.js";
@@ -6378,7 +6378,7 @@ export class App {
     this.view.state.doc.descendants((n, pos) => {
       if (n.type === N.citation && n.attrs.keys.some((k) => drop.includes(k))) {
         const next = [...new Set(n.attrs.keys.map((k) => (drop.includes(k) ? keep : k)))];
-        tr.setNodeMarkup(pos, null, { ...n.attrs, keys: next });
+        tr.setNodeMarkup(pos, null, { ...n.attrs, keys: next, each: eachRenamed(n.attrs.each, (k) => (drop.includes(k) ? keep : k)) });
       }
       return true;
     });

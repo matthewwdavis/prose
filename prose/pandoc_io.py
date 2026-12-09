@@ -468,18 +468,30 @@ def _words(text: str) -> list:
 CITE_MODES = {"intext": "AuthorInText", "author": "AuthorInText", "year": "SuppressAuthor"}
 
 
-def cite_inline(keys: list[str], form: str = "normal", prefix: str = "", suffix: str = "") -> dict:
+def cite_inline(keys: list[str], form: str = "normal", prefix: str = "", suffix: str = "", each: dict | None = None) -> dict:
     """A citation as the editor writes it for pandoc (editor/src/citeforms.js citeToPandoc): its form as
     each reference's mode (author only: Span.cite-author round it), the text before on the first
-    reference, the text after on the last (after a comma, unless it starts with punctuation)."""
+    reference, the text after on the last (after a comma, unless it starts with punctuation); each:
+    {key: {"prefix", "suffix"}}, a paper's own text before and after between the first and the last."""
     mode = CITE_MODES.get(form, "NormalCitation")
     cits = [{"citationId": k, "citationPrefix": [], "citationSuffix": [], "citationMode": {"t": mode},
              "citationNoteNum": 0, "citationHash": 0} for k in keys]
+
+    def after(text: str) -> list:
+        text = text.strip()
+        return _words(text) if re.match(r"[,;:.)\]]", text) else [{"t": "Str", "c": ","}, {"t": "Space"}, *_words(text)]
     if cits and prefix.strip():
         cits[0]["citationPrefix"] = _words(prefix.strip())
     if cits and suffix.strip():
-        after = suffix.strip()
-        cits[-1]["citationSuffix"] = _words(after) if re.match(r"[,;:.)\]]", after) else [{"t": "Str", "c": ","}, {"t": "Space"}, *_words(after)]
+        cits[-1]["citationSuffix"] = after(suffix)
+    for i, c in enumerate(cits):
+        own = (each or {}).get(c["citationId"]) if isinstance(each, dict) else None
+        if not isinstance(own, dict):
+            continue
+        if i > 0 and str(own.get("prefix") or "").strip():
+            c["citationPrefix"] = _words(str(own["prefix"]).strip())
+        if i < len(cits) - 1 and str(own.get("suffix") or "").strip():
+            c["citationSuffix"] = after(str(own["suffix"]))
     cite = {"t": "Cite", "c": [cits, [{"t": "Str", "c": "[@cite]"}]]}
     return {"t": "Span", "c": [["", ["cite-author"], []], [cite]]} if form == "author" else cite
 
@@ -487,7 +499,7 @@ def cite_inline(keys: list[str], form: str = "normal", prefix: str = "", suffix:
 def citation_texts(citations: list, references: list[dict], csl: str | None) -> list[str]:
     """Each citation, in the order they come, as a style (CSL) writes it in the text: "(Smith et al.
     2020)", "(Smith & Lee, 2020; Jones, 2019)": HTML, for the editor. A citation is its keys, or
-    {"keys", "form", "prefix", "suffix"} (its form: citeforms.lua). Formatted together, so "2020a"
+    {"keys", "form", "prefix", "suffix", "each"} (its form: citeforms.lua). Formatted together, so "2020a"
     and "2020b" tell two papers apart as on the pages."""
     import tempfile
     known = {r.get("id") for r in references}
@@ -501,7 +513,7 @@ def citation_texts(citations: list, references: list[dict], csl: str | None) -> 
         if not ks:
             paras.append({"t": "Para", "c": [{"t": "Str", "c": "?"}]})
             continue
-        paras.append({"t": "Para", "c": [cite_inline(ks, c.get("form") or "normal", c.get("prefix") or "", c.get("suffix") or "")]})
+        paras.append({"t": "Para", "c": [cite_inline(ks, c.get("form") or "normal", c.get("prefix") or "", c.get("suffix") or "", c.get("each"))]})
     doc = {"pandoc-api-version": [1, 23, 1], "meta": {"suppress-bibliography": {"t": "MetaBool", "c": True},
                                                       "prose-cite-texts": {"t": "MetaBool", "c": True}}, "blocks": paras}
     with tempfile.TemporaryDirectory(prefix="prose-cite-") as tmp:

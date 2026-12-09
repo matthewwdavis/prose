@@ -28,6 +28,7 @@
 import { call } from "./rpc.js";
 import { openDialog, message, ask, esc } from "./dialogs.js";
 import { schema } from "./schema.js";
+import { eachRenamed } from "./citeforms.js";
 import { closeHistory, undo as historyUndo } from "prosemirror-history";
 import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
 
@@ -104,6 +105,12 @@ export function noticeText(r) {
 }
 
 // A citation's keys with some swapped ({old: new}): each new key where its old one was, none twice
+// A citation's attrs with its keys swapped, each paper's own text (citeforms.js each) going with it
+export function swapAttrs(attrs, map) {
+  const has = (k) => Object.prototype.hasOwnProperty.call(map, k);
+  return { ...attrs, keys: swapKeys(attrs.keys, map), each: eachRenamed(attrs.each, (k) => (has(k) ? map[k] : k)) };
+}
+
 export function swapKeys(keys, map) {
   const out = [];
   for (const k of keys || []) {
@@ -434,7 +441,7 @@ export class ArchiveLink {
       if (hit) {
         const keys = app.addReferences(ArchiveLink.items(items));
         const map = Object.fromEntries(mine.map((k, i) => [k, i === 0 ? keys : []]));
-        const tr = app.view.state.tr.setNodeMarkup(hit.pos, null, { ...hit.node.attrs, keys: swapKeys(hit.node.attrs.keys, map) });
+        const tr = app.view.state.tr.setNodeMarkup(hit.pos, null, swapAttrs(hit.node.attrs, map));
         app.view.dispatch(closeHistory(tr));
         this.lastSent = { incoming: items.map((it) => it.id), keys, pos: hit.pos };
         app.markDirty?.();
@@ -493,7 +500,7 @@ export class ArchiveLink {
     if (!hit) { app.flash("That citation isn't in the document any more", 5000); return null; }
     const keys = app.addReferences(pairs.map((p) => ({ key: p.preprint.key, csl: { ...p.preprint.entry, id: p.preprint.key } })));
     const map = Object.fromEntries(pairs.map((p, i) => [p.paper, keys[i]]));
-    app.view.dispatch(closeHistory(app.view.state.tr.setNodeMarkup(hit.pos, null, { ...hit.node.attrs, keys: swapKeys(hit.node.attrs.keys, map) })));
+    app.view.dispatch(closeHistory(app.view.state.tr.setNodeMarkup(hit.pos, null, swapAttrs(hit.node.attrs, map))));
     app.markDirty?.();
     app.flash(pairs.length === 1 ? "Cited the preprint instead" : "Cited the preprints instead", 5000);
     return keys;
@@ -592,7 +599,7 @@ export class ArchiveLink {
     let tr = view.state.tr, n = 0;
     view.state.doc.descendants((node, pos) => {
       if (node.type === schema.nodes.citation && (node.attrs.keys || []).some((k) => k in map) && !node.marks.some((m) => m.type.name === "deletion")) {
-        tr = tr.setNodeMarkup(tr.mapping.map(pos), null, { ...node.attrs, keys: swapKeys(node.attrs.keys, map) });
+        tr = tr.setNodeMarkup(tr.mapping.map(pos), null, swapAttrs(node.attrs, map));
         n++;
       }
       return true;

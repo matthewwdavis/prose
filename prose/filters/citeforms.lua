@@ -7,7 +7,8 @@ citeforms.lua: how a citation reads in the sentence (natbib's set), on the pages
   author only             Smith et al.           Smith et al.      \citeauthor     Span.cite-author round it
 
 with text before and after inside it, "(see Smith et al., 2020, Fig. 3)": the prefix on the first
-reference, the suffix on the last (the editor's citeforms.js writes them so).
+reference, the suffix on the last (the editor's citeforms.js writes them so); a paper of several may
+have its own between them ("(Smith et al., 2020, p. 3; Jones, 2019, p. 5)": citeforms.js each).
 
 Run as a filter just before pandoc's citeproc (pandoc_io.citation_args), and before LaTeX's own
 natbib citations (json_to_latex). It returns the filter and, for after_citeproc.lua and prose.lua (a
@@ -178,15 +179,18 @@ local function convert(el, form, ctx)
   if form == "intext" then
     local parts = {}
     for i, cit in ipairs(cits) do
-      local sfx = i == #cits and hold(suffix) or {}
+      local sfx = hold(cit.suffix)
+      -- (a paper's own text before it, after the first)
+      local p = pandoc.Inlines({})
+      if i > 1 and #cit.prefix > 0 then p:extend(cit.prefix); p:insert(pandoc.Space()) end
       if ctx.numbered and not ctx.natbib then
-        local p = pandoc.Inlines(M.names(ctx.refs[cit.id], cit.id))
+        p:extend(pandoc.Inlines(M.names(ctx.refs[cit.id], cit.id)))
         p:insert(pandoc.Space())
         p:insert(cite(cit, "NormalCitation", {}, sfx))
-        parts[#parts + 1] = p
       else
-        parts[#parts + 1] = pandoc.Inlines({ cite(cit, "AuthorInText", {}, sfx) })
+        p:insert(cite(cit, "AuthorInText", {}, sfx))
       end
+      parts[#parts + 1] = p
     end
     local out = before_text(pandoc.Inlines({}))
     out:extend(joined(parts))
@@ -200,7 +204,9 @@ local function convert(el, form, ctx)
     before_text(out)
     for i, cit in ipairs(cits) do
       if i > 1 then out:extend({ pandoc.Str(";"), pandoc.Space() }) end
+      if i > 1 and #cit.prefix > 0 then out:extend(cit.prefix); out:insert(pandoc.Space()) end
       out:insert(pandoc.Str(year(ctx.refs[cit.id])))
+      if i < #cits then out:extend(cit.suffix) end
     end
     out:extend(suffix)
     out:insert(pandoc.Str(")"))
@@ -208,7 +214,9 @@ local function convert(el, form, ctx)
   end
   -- The usual bracket, and year only in an author-year style: citeproc's, the text after held back
   el.content = { pandoc.Str(DONE) }
-  if #suffix > 0 then last.suffix = hold(suffix) end
+  for _, cit in ipairs(cits) do
+    if #cit.suffix > 0 then cit.suffix = hold(cit.suffix) end
+  end
   el.citations = cits
   return pandoc.Inlines({ el })
 end
@@ -273,7 +281,12 @@ end
 
 local function put_back(list, held)
   local out, changed = pandoc.Inlines({}), false
-  for _, el in ipairs(list) do
+  local queue = pandoc.List({})
+  for _, el in ipairs(list) do queue:insert(el) end
+  local i = 0
+  while i < #queue do
+    i = i + 1
+    local el = queue[i]
     local s, e, n = nil, nil, nil
     if el.t == "Str" then s, e, n = el.text:find(SFX .. "(%l+)X") end
     local sfx = n and held[number(n)]
@@ -295,7 +308,8 @@ local function put_back(list, held)
       end
       if s > 1 then out:insert(pandoc.Str(el.text:sub(1, s - 1))) end
       out:extend(sfx)
-      if e < #el.text then out:insert(pandoc.Str(el.text:sub(e + 1))) end
+      -- (the rest of the word looked at again: a second paper's text may be in it)
+      if e < #el.text then queue:insert(i + 1, pandoc.Str(el.text:sub(e + 1))) end
     else
       out:insert(el)
     end

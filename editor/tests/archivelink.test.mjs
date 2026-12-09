@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.location ||= { pathname: "/ui/index.html", search: "" };
-const { archiveUrls, keysOfCitationText, freeKey, sameArchive, noticeText, sourceLine, ArchiveLink, swapKeys, publishedText, publishedLine, swappedText } = await import("../src/archivelink.js");
+const { archiveUrls, keysOfCitationText, freeKey, sameArchive, noticeText, sourceLine, ArchiveLink, swapKeys, swapAttrs, publishedText, publishedLine, swappedText } = await import("../src/archivelink.js");
 
 const LIB = "0b6f6a52-3b0e-4c47-9d5e-2f9a1c3e7d10";
 
@@ -90,6 +90,10 @@ test("a citation's keys with a preprint swapped for its paper", () => {
   assert.deepEqual(swapKeys(["paper", "pre"], { pre: "paper" }), ["paper"]);   // (the paper cited there already: once)
   assert.deepEqual(swapKeys(["x", "y"], { x: ["p", "q"], y: [] }), ["p", "q"]);   // (archive's replaces: several for one)
   assert.deepEqual(swapKeys(["a"], {}), ["a"]);
+  // (a paper's own page goes with it to its new key: citeforms.js each)
+  assert.deepEqual(swapAttrs({ keys: ["pre", "b"], form: "normal", prefix: "", suffix: "p. 5", each: { pre: { prefix: "", suffix: "p. 3" } } }, { pre: "paper" }),
+    { keys: ["paper", "b"], form: "normal", prefix: "", suffix: "p. 5", each: { paper: { prefix: "", suffix: "p. 3" } } });
+  assert.equal(swapAttrs({ keys: ["a"], each: null }, { a: "b" }).each, null);
   assert.deepEqual(swapKeys([], { a: "b" }), []);
 });
 

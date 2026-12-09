@@ -18,6 +18,15 @@ const BLOCK_MARKS = `${SUGGESTIONS} leftout version`;
 
 // A paragraph's alignment from pasted HTML: prose's own (data-align), else centred or right-aligned
 // text from Word or Google Docs (their left and justified are the document's own)
+// A citation's data-each (copy and paste): its papers' own texts, or null
+function citeEach(text) {
+  if (!text) return null;
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  } catch { return null; }
+}
+
 const ALIGNS = ["left", "center", "right", "justify"];
 function alignOf(dom) {
   const own = dom.getAttribute("data-align");
@@ -294,12 +303,14 @@ const nodes = {
   // prefix, suffix: its text before and after ("see", "Fig. 3"): citeforms.js
   citation: {
     group: "inline", inline: true, atom: true,
-    attrs: { keys: { default: [] }, form: { default: "normal" }, prefix: { default: "" }, suffix: { default: "" } },
+    // (each: a paper's own text before and after, besides prefix on the first and suffix on the last: citeforms.js)
+    attrs: { keys: { default: [] }, form: { default: "normal" }, prefix: { default: "" }, suffix: { default: "" }, each: { default: null } },
     parseDOM: [{ tag: "span.citation", getAttrs: (dom) => ({ keys: JSON.parse(dom.dataset.keys || "[]"), form: dom.dataset.form || "normal",
-      prefix: dom.dataset.prefix || "", suffix: dom.dataset.suffix || "" }) }],
+      prefix: dom.dataset.prefix || "", suffix: dom.dataset.suffix || "", ...(dom.dataset.each ? { each: citeEach(dom.dataset.each) } : {}) }) }],
     toDOM: (node) => ["span", { class: "citation", "data-keys": JSON.stringify(node.attrs.keys),
       ...(node.attrs.form !== "normal" ? { "data-form": node.attrs.form } : {}),
-      ...(node.attrs.prefix ? { "data-prefix": node.attrs.prefix } : {}), ...(node.attrs.suffix ? { "data-suffix": node.attrs.suffix } : {}) }],
+      ...(node.attrs.prefix ? { "data-prefix": node.attrs.prefix } : {}), ...(node.attrs.suffix ? { "data-suffix": node.attrs.suffix } : {}),
+      ...(node.attrs.each ? { "data-each": JSON.stringify(node.attrs.each) } : {}) }],
   },
   // A cross-reference to a figure, table, equation, supplementary item or heading ("Fig. 2",
   // "Supplementary Table 3", "Section 2.3"), numbered as the document changes. form: "label" (Fig. 2),

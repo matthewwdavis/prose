@@ -11,6 +11,11 @@
 // SuppressAuthor, NormalCitation), the text before on the first reference, the text after on the
 // last (after a comma); author only, Span.cite-author round it. The pages and every export:
 // prose/filters/citeforms.lua; the editor's author–year text: pandoc_io.citation_texts.
+//
+// A paper of several may have its own page or text (archive's Word add-in, a Word file prose wrote:
+// "(Smith, 2020, p. 3; Jones, 2019, p. 5)"): each, {key: {prefix, suffix}}, holds the texts the
+// citation's own prefix (first paper) and suffix (last paper) don't, so they come back from pandoc and
+// go out again as they were (null: none, as every citation had before).
 
 import { NodeSelection } from "prosemirror-state";
 import { closeHistory } from "prosemirror-history";
@@ -30,24 +35,60 @@ export function formOf(attrs) {
   return { form, prefix: String((attrs && attrs.prefix) || "").trim(), suffix: String((attrs && attrs.suffix) || "").trim() };
 }
 
+// A paper's own texts, besides the citation's prefix and suffix: {key: {prefix, suffix}}, tidied (null: none)
+export function eachOf(attrs) {
+  const each = attrs && attrs.each;
+  if (!each || typeof each !== "object") return null;
+  const out = {};
+  for (const k of attrs.keys || []) {
+    const e = each[k];
+    if (!e || typeof e !== "object") continue;
+    const prefix = String(e.prefix || "").trim(), suffix = String(e.suffix || "").trim();
+    if (prefix || suffix) out[k] = { prefix, suffix };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// each with its papers' keys changed (rename(key): the new key, or several: the texts go with the first)
+export function eachRenamed(each, rename) {
+  if (!each || typeof each !== "object") return null;
+  const out = {};
+  for (const [k, v] of Object.entries(each)) {
+    const n = rename(k);
+    const to = Array.isArray(n) ? n[0] : n;
+    if (to && !out[to]) out[to] = v;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// The text before and after one paper of several (i: its place): the citation's own on the first and
+// last, the paper's own (each) between
+function partOf(attrs, i) {
+  const keys = attrs.keys || [];
+  const { prefix, suffix } = formOf(attrs);
+  const own = (eachOf(attrs) || {})[keys[i]] || { prefix: "", suffix: "" };
+  return { prefix: i === 0 ? prefix : own.prefix, suffix: i === keys.length - 1 ? suffix : own.suffix };
+}
+
 // The usual bracket with nothing before or after: as every citation was before forms
 export function isPlain(attrs) {
   const f = formOf(attrs);
-  return f.form === "normal" && !f.prefix && !f.suffix;
+  return f.form === "normal" && !f.prefix && !f.suffix && !eachOf(attrs);
 }
 
 // Its text's key in the editor's author–year texts (labels.citeText): its keys ("a|b"), its form too when it has one
 export function textKey(attrs) {
   const keys = (attrs.keys || []).join("|");
   if (isPlain(attrs)) return keys;
-  const f = formOf(attrs);
-  return JSON.stringify([keys, f.form, f.prefix, f.suffix]);
+  const f = formOf(attrs), each = eachOf(attrs);
+  return JSON.stringify(each ? [keys, f.form, f.prefix, f.suffix, each] : [keys, f.form, f.prefix, f.suffix]);
 }
 
 // What citation_texts takes for it: its keys, else its keys with its form
 export function describe(attrs) {
   if (isPlain(attrs)) return attrs.keys || [];
-  return { keys: attrs.keys || [], ...formOf(attrs) };
+  const each = eachOf(attrs);
+  return { keys: attrs.keys || [], ...formOf(attrs), ...(each ? { each } : {}) };
 }
 
 // The text after as it follows the number or year: "Fig. 3" after a comma, "; also" as it is
@@ -60,9 +101,23 @@ export function citeToPandoc(attrs, words) {
   const { form, prefix, suffix } = formOf(attrs);
   const keys = attrs.keys || [];
   const cits = keys.map((k) => ({ citationId: k, citationPrefix: [], citationSuffix: [], citationMode: { t: MODE[form] }, citationNoteNum: 0, citationHash: 0 }));
+  const after = (s) => (OWN_PUNCT.test(s) ? words(s) : [{ t: "Str", c: "," }, { t: "Space" }, ...words(s)]);
   if (cits.length && prefix) cits[0].citationPrefix = words(prefix);
-  if (cits.length && suffix) cits[cits.length - 1].citationSuffix = OWN_PUNCT.test(suffix) ? words(suffix) : [{ t: "Str", c: "," }, { t: "Space" }, ...words(suffix)];
-  const marked = keys.map((k) => (form === "year" ? "-@" : "@") + k).join("; ");
+  if (cits.length && suffix) cits[cits.length - 1].citationSuffix = after(suffix);
+  // (a paper's own text before or after, between the first and the last: each)
+  const each = eachOf(attrs);
+  if (each) {
+    cits.forEach((c, i) => {
+      const own = each[c.citationId];
+      if (!own) return;
+      if (i > 0 && own.prefix) c.citationPrefix = words(own.prefix);
+      if (i < cits.length - 1 && own.suffix) c.citationSuffix = after(own.suffix);
+    });
+  }
+  const marked = keys.map((k, i) => {
+    const part = each ? partOf(attrs, i) : { prefix: "", suffix: "" };
+    return `${i > 0 && part.prefix ? `${part.prefix} ` : ""}${form === "year" ? "-@" : "@"}${k}${i < keys.length - 1 ? afterText(part.suffix) : ""}`;
+  }).join("; ");
   const text = form === "intext" || form === "author" ? marked : `[${prefix ? `${prefix} ` : ""}${marked}${afterText(suffix)}]`;
   const cite = { t: "Cite", c: [cits, [{ t: "Str", c: text }]] };
   return form === "author" ? { t: "Span", c: [["", ["cite-author"], []], [cite]] } : cite;
@@ -75,8 +130,15 @@ export function citeFromPandoc(citations, stringify, author = false) {
   const only = (m) => modes.size === 1 && modes.has(m);
   const form = author ? "author" : only("AuthorInText") ? "intext" : only("SuppressAuthor") ? "year" : "normal";
   const prefix = citations.length ? stringify(citations[0].citationPrefix || []).trim() : "";
-  const suffix = citations.length ? stringify(citations[citations.length - 1].citationSuffix || []).trim().replace(/^,\s*/, "") : "";
-  return { keys, form, prefix, suffix };
+  const after = (c) => stringify(c.citationSuffix || []).trim().replace(/^,\s*/, "");
+  const suffix = citations.length ? after(citations[citations.length - 1]) : "";
+  // (a paper's own text between the first and the last, kept: each)
+  const each = {};
+  citations.forEach((c, i) => {
+    const own = { prefix: i > 0 ? stringify(c.citationPrefix || []).trim() : "", suffix: i < citations.length - 1 ? after(c) : "" };
+    if (own.prefix || own.suffix) each[c.citationId] = own;
+  });
+  return Object.keys(each).length ? { keys, form, prefix, suffix, each } : { keys, form, prefix, suffix };
 }
 
 // 3. Names and years from the references (CSL JSON)
@@ -111,15 +173,22 @@ export function numberedView(attrs, labelOf, refOf) {
   const keys = attrs.keys || [];
   const names = keys.map((k) => shortNames(refOf(k), k));
   const raised = (t) => `<sup class="cite-n">${escHTML(t)}</sup>`;
+  // (a paper's own text before and after, between the first and the last: each)
+  const each = eachOf(attrs);
+  const inner = (i) => (each ? partOf(attrs, i) : { prefix: "", suffix: "" });
+  const pre = (i) => (i > 0 && inner(i).prefix ? `${inner(i).prefix} ` : "");
+  const post = (i) => (i < keys.length - 1 ? afterText(inner(i).suffix) : afterText(suffix));
   if (form === "author") return { html: escHTML(joinParts(names, true)), words: true };
   if (form === "year") {
-    return { html: escHTML(`(${prefix ? `${prefix} ` : ""}${keys.map((k) => yearOf(refOf(k))).join("; ")}${afterText(suffix)})`), words: true };
+    return { html: escHTML(`(${prefix ? `${prefix} ` : ""}${keys.map((k, i) => `${pre(i)}${yearOf(refOf(k))}${i < keys.length - 1 ? post(i) : ""}`).join("; ")}${afterText(suffix)})`), words: true };
   }
   if (form === "intext") {
-    const parts = keys.map((k, i) => `${escHTML(names[i])}${raised(labelOf([k]) + (i === keys.length - 1 ? afterText(suffix) : ""))}`);
+    const parts = keys.map((k, i) => `${escHTML(pre(i) + names[i])}${raised(labelOf([k]) + post(i))}`);
     return { html: `${prefix ? `${escHTML(prefix)} ` : ""}${joinParts(parts)}`, words: true };
   }
-  return { html: escHTML(`${prefix ? `${prefix} ` : ""}${labelOf(keys)}${afterText(suffix)}`), words: false };
+  // (each paper's number of its own where one has its own page: "1, p. 3, 2, p. 5")
+  const numbers = each ? keys.map((k, i) => `${pre(i)}${labelOf([k])}${i < keys.length - 1 ? post(i) : ""}`).join(", ") : labelOf(keys);
+  return { html: escHTML(`${prefix ? `${prefix} ` : ""}${numbers}${afterText(suffix)}`), words: false };
 }
 
 // In an author–year journal, while the style's own text is on its way (and the menu's examples)
@@ -128,10 +197,15 @@ export function authorYearText(attrs, refOf) {
   const keys = attrs.keys || [];
   const before = prefix ? `${prefix} ` : "";
   const names = (k) => shortNames(refOf(k), k);
+  // (a paper's own text before and after, between the first and the last: each)
+  const each = eachOf(attrs);
+  const inner = (i) => (each ? partOf(attrs, i) : { prefix: "", suffix: "" });
+  const pre = (i) => (i > 0 && inner(i).prefix ? `${inner(i).prefix} ` : "");
+  const post = (i) => (i < keys.length - 1 ? afterText(inner(i).suffix) : "");
   if (form === "author") return joinParts(keys.map(names), true);
-  if (form === "year") return `(${before}${keys.map((k) => yearOf(refOf(k))).join("; ")}${afterText(suffix)})`;
-  if (form === "intext") return `${before}${joinParts(keys.map((k, i) => `${names(k)} (${yearOf(refOf(k))}${i === keys.length - 1 ? afterText(suffix) : ""})`))}`;
-  return `(${before}${keys.map((k) => `${names(k)}, ${yearOf(refOf(k))}`).join("; ")}${afterText(suffix)})`;
+  if (form === "year") return `(${before}${keys.map((k, i) => `${pre(i)}${yearOf(refOf(k))}${post(i)}`).join("; ")}${afterText(suffix)})`;
+  if (form === "intext") return `${before}${joinParts(keys.map((k, i) => `${pre(i)}${names(k)} (${yearOf(refOf(k))}${i === keys.length - 1 ? afterText(suffix) : post(i)})`))}`;
+  return `(${before}${keys.map((k, i) => `${pre(i)}${names(k)}, ${yearOf(refOf(k))}${post(i)}`).join("; ")}${afterText(suffix)})`;
 }
 
 // Each form as this citation would read in it, as text: the menu's and the Edit Citation box's
