@@ -480,10 +480,30 @@
     },
     "mosaic_name": "Nature",
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": "author",
+      "names": "initials"
+     }
     },
     "citation_format": "numeric",
-    "author_url": "https://www.nature.com/nature/for-authors/formatting-guide"
+    "author_url": "https://www.nature.com/nature/for-authors/formatting-guide",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": {
+      "groups": 1,
+      "note": "Nature Portfolio journals mark one set of co-authors who contributed equally, and one set who jointly supervised the work"
+     },
+     "status": "stated"
+    }
    },
    "heredity": {
     "key": "heredity",
@@ -876,10 +896,30 @@
     },
     "mosaic_name": "Heredity",
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": "author",
+      "names": "initials"
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://www.nature.com/hdy/authors-and-referees/gta"
+    "author_url": "https://www.nature.com/hdy/authors-and-referees/gta",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": {
+      "groups": 1,
+      "note": "Nature Portfolio journals mark one set of co-authors who contributed equally, and one set who jointly supervised the work"
+     },
+     "status": "stated"
+    }
    },
    "genome_biology": {
     "key": "genome_biology",
@@ -1302,10 +1342,27 @@
     },
     "mosaic_name": "Genome Biology",
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": "author",
+      "names": "initials"
+     }
     },
     "citation_format": "numeric",
-    "author_url": "https://link.springer.com/journal/13059/submission-guidelines"
+    "author_url": "https://link.springer.com/journal/13059/submission-guidelines",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "{names} contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "genome_research": {
     "key": "genome_research",
@@ -1700,10 +1757,22 @@
     },
     "mosaic_name": "Genome Research",
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://genome.cshlp.org/site/misc/ifora_mspreparation.xhtml"
+    "author_url": "https://genome.cshlp.org/site/misc/ifora_mspreparation.xhtml",
+    "equal": {
+     "marks": "numbers",
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "genetics": {
     "key": "genetics",
@@ -2109,10 +2178,27 @@
     },
     "mosaic_name": "Genetics",
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://academic.oup.com/genetics/pages/author-guidelines"
+    "author_url": "https://academic.oup.com/genetics/pages/author-guidelines",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "stated"
+    }
    },
    "g3": {
     "key": "g3",
@@ -2513,10 +2599,27 @@
     },
     "mosaic_name": "G3",
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://academic.oup.com/g3journal/pages/author-guidelines"
+    "author_url": "https://academic.oup.com/g3journal/pages/author-guidelines",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "cell": {
     "key": "cell",
@@ -2972,10 +3075,22 @@
     },
     "mosaic_name": "Cell",
     "statements": {
-     "contributions": "credit_list"
+     "contributions": "credit_list",
+     "credit": {
+      "system": "credit",
+      "by": "role",
+      "names": "initials"
+     }
     },
     "citation_format": "numeric",
-    "author_url": "https://www.cell.com/cell/information-for-authors/final-submission"
+    "author_url": "https://www.cell.com/cell/information-for-authors/final-submission",
+    "equal": {
+     "marks": "numbers",
+     "text": "These authors contributed equally",
+     "place": "after",
+     "limit": null,
+     "status": "stated"
+    }
    },
    "molecular_plant": {
     "key": "molecular_plant",
@@ -3372,10 +3487,22 @@
     },
     "mosaic_name": "Molecular Plant",
     "statements": {
-     "contributions": "credit_list"
+     "contributions": "credit_list",
+     "credit": {
+      "system": "credit",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://www.cell.com/molecular-plant/authors"
+    "author_url": "https://www.cell.com/molecular-plant/authors",
+    "equal": {
+     "marks": "numbers",
+     "text": "These authors contributed equally to this article.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "science": {
     "key": "science",
@@ -3756,10 +3883,27 @@
     },
     "mosaic_name": "Science",
     "statements": {
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "credit",
+      "by": "role",
+      "names": "initials"
+     }
     },
     "citation_format": "numeric",
-    "author_url": "https://www.science.org/content/page/instructions-authors-new-research-articles"
+    "author_url": "https://www.science.org/content/page/instructions-authors-new-research-articles",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "stated"
+    }
    },
    "pnas": {
     "key": "pnas",
@@ -4151,10 +4295,27 @@
     },
     "mosaic_name": "PNAS",
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "other",
+      "by": "role",
+      "names": "initials"
+     }
     },
     "citation_format": "numeric",
-    "author_url": "https://www.pnas.org/author-center/submitting-your-manuscript"
+    "author_url": "https://www.pnas.org/author-center/submitting-your-manuscript",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "{initials} contributed equally to this work.",
+     "place": "before",
+     "limit": null,
+     "status": "stated"
+    }
    },
    "plos_genetics": {
     "key": "plos_genetics",
@@ -4549,10 +4710,28 @@
     "mosaic_name": "PLOS Genetics",
     "statements": {
      "contributions": "credit_list",
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "credit",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "numeric",
-    "author_url": "https://journals.plos.org/plosgenetics/s/submission-guidelines"
+    "author_url": "https://journals.plos.org/plosgenetics/s/submission-guidelines",
+    "equal": {
+     "marks": [
+      "☯",
+      "‡"
+     ],
+     "text": [
+      "These authors contributed equally to this work.",
+      "These authors also contributed equally to this work."
+     ],
+     "place": "before",
+     "limit": null,
+     "status": "stated"
+    }
    },
    "new_phytologist": {
     "key": "new_phytologist",
@@ -4962,10 +5141,27 @@
     },
     "mosaic_name": "New Phytologist",
     "statements": {
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://nph.onlinelibrary.wiley.com/hub/journal/14698137/about/author-guidelines"
+    "author_url": "https://nph.onlinelibrary.wiley.com/hub/journal/14698137/about/author-guidelines",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "plant_journal": {
     "key": "plant_journal",
@@ -5373,10 +5569,27 @@
     },
     "mosaic_name": "The Plant Journal",
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://onlinelibrary.wiley.com/page/journal/1365313x/homepage/forauthors.html"
+    "author_url": "https://onlinelibrary.wiley.com/page/journal/1365313x/homepage/forauthors.html",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "plant_cell": {
     "key": "plant_cell",
@@ -5783,10 +5996,26 @@
     "mosaic_name": "Plant Cell",
     "statements": {
      "contributions": "credit_list",
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "credit",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://academic.oup.com/plcell/pages/author-guidelines"
+    "author_url": "https://academic.oup.com/plcell/pages/author-guidelines",
+    "equal": {
+     "marks": [
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "mbe": {
     "key": "mbe",
@@ -6159,10 +6388,27 @@
     },
     "mosaic_name": "Molecular Biology and Evolution",
     "statements": {
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "author-date",
-    "author_url": "https://academic.oup.com/mbe/pages/author-guidelines"
+    "author_url": "https://academic.oup.com/mbe/pages/author-guidelines",
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "horticulture_research": {
     "key": "horticulture_research",
@@ -6538,10 +6784,26 @@
     },
     "mosaic_name": "Horticulture Research",
     "statements": {
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "citation_format": "numeric",
-    "author_url": "https://academic.oup.com/hr/pages/general-instructions"
+    "author_url": "https://academic.oup.com/hr/pages/general-instructions",
+    "equal": {
+     "marks": [
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "print"
+    }
    },
    "biorxiv_monroe": {
     "key": "biorxiv_monroe",
@@ -6892,9 +7154,27 @@
     "starter": true,
     "word_limits": null,
     "mosaic_name": "bioRxiv",
-    "statements": {},
+    "statements": {
+     "credit": {
+      "system": "credit",
+      "by": "role",
+      "names": "initials"
+     }
+    },
     "citation_format": "numeric",
-    "author_url": null
+    "author_url": null,
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "none"
+    }
    },
    "cover_letter": {
     "key": "cover_letter",
@@ -7132,9 +7412,27 @@
     "starter": false,
     "word_limits": null,
     "mosaic_name": null,
-    "statements": {},
+    "statements": {
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
+    },
     "citation_format": "numeric",
-    "author_url": null
+    "author_url": null,
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "general"
+    }
    },
    "ucdavis_dissertation": {
     "key": "ucdavis_dissertation",
@@ -7381,9 +7679,27 @@
     "starter": true,
     "word_limits": null,
     "mosaic_name": null,
-    "statements": {},
+    "statements": {
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
+    },
     "citation_format": "numeric",
-    "author_url": null
+    "author_url": null,
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "general"
+    }
    },
    "general": {
     "key": "general",
@@ -7624,9 +7940,27 @@
     "starter": false,
     "word_limits": null,
     "mosaic_name": null,
-    "statements": {},
+    "statements": {
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
+    },
     "citation_format": "numeric",
-    "author_url": null
+    "author_url": null,
+    "equal": {
+     "marks": [
+      "†",
+      "‡",
+      "§",
+      "¶"
+     ],
+     "text": "These authors contributed equally to this work.",
+     "place": "after",
+     "limit": null,
+     "status": "general"
+    }
    }
   },
   "journals": {
@@ -28740,7 +29074,12 @@
      "anonymised": "optional"
     },
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": "author",
+      "names": "initials"
+     }
     },
     "figure_refs": {
      "main": [
@@ -29450,7 +29789,12 @@
      "anonymised": "required"
     },
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": "author",
+      "names": "initials"
+     }
     },
     "figure_refs": {
      "main": [
@@ -30116,7 +30460,12 @@
      "anonymised": "no"
     },
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": "author",
+      "names": "initials"
+     }
     },
     "figure_refs": {
      "main": [
@@ -30786,7 +31135,12 @@
      "from": "unconfirmed"
     },
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -31465,7 +31819,12 @@
      "from": "unconfirmed"
     },
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -32259,7 +32618,12 @@
      "from": "unconfirmed"
     },
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -33056,7 +33420,12 @@
      "anonymised": "no"
     },
     "statements": {
-     "contributions": "credit_list"
+     "contributions": "credit_list",
+     "credit": {
+      "system": "credit",
+      "by": "role",
+      "names": "initials"
+     }
     },
     "figure_refs": {
      "main": [
@@ -33732,7 +34101,12 @@
      "anonymised": "no"
     },
     "statements": {
-     "contributions": "credit_list"
+     "contributions": "credit_list",
+     "credit": {
+      "system": "credit",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -34392,7 +34766,12 @@
      "from": "unconfirmed"
     },
     "statements": {
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "credit",
+      "by": "role",
+      "names": "initials"
+     }
     },
     "figure_refs": {
      "main": [
@@ -35046,7 +35425,12 @@
      "anonymised": "no"
     },
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "other",
+      "by": "role",
+      "names": "initials"
+     }
     },
     "figure_refs": {
      "main": [
@@ -35995,7 +36379,12 @@
     },
     "statements": {
      "contributions": "credit_list",
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "credit",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -36840,7 +37229,12 @@
      "from": "unconfirmed"
     },
     "statements": {
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -37805,7 +38199,12 @@
      "from": "unconfirmed"
     },
     "statements": {
-     "ai": "methods"
+     "ai": "methods",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -38752,7 +39151,12 @@
     },
     "statements": {
      "contributions": "credit_list",
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "credit",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -39547,7 +39951,12 @@
      "from": "unconfirmed"
     },
     "statements": {
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -40411,7 +40820,12 @@
      "alt_text": true
     },
     "statements": {
-     "ai": "acknowledgements"
+     "ai": "acknowledgements",
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
     },
     "figure_refs": {
      "main": [
@@ -41270,7 +41684,13 @@
      },
      "anonymised": "no"
     },
-    "statements": {},
+    "statements": {
+     "credit": {
+      "system": "credit",
+      "by": "role",
+      "names": "initials"
+     }
+    },
     "figure_refs": {
      "main": [
       "Fig.",
@@ -41624,7 +42044,13 @@
      },
      "anonymised": "no"
     },
-    "statements": {},
+    "statements": {
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
+    },
     "figure_refs": {
      "main": [
       "Figure",
@@ -41962,7 +42388,13 @@
      },
      "anonymised": "no"
     },
-    "statements": {},
+    "statements": {
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
+    },
     "figure_refs": {
      "main": [
       "Figure",
@@ -42301,7 +42733,13 @@
      },
      "anonymised": "no"
     },
-    "statements": {},
+    "statements": {
+     "credit": {
+      "system": "none",
+      "by": null,
+      "names": null
+     }
+    },
     "figure_refs": {
      "main": [
       "Figure",
