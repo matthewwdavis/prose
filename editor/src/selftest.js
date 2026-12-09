@@ -1124,7 +1124,7 @@ export async function runSelfTest(app) {
     const dialogs = [...document.querySelectorAll("dialog[open]")].map((d) => (d.querySelector("h2")?.textContent || d.textContent).trim().slice(0, 60));
     return `waiting for ${calls.length ? calls.join(", ") : "no call into Python"}; dialogs open: ${dialogs.length ? dialogs.join(" | ") : "none"}`;
   };
-  // (and the dialogs it left open closed, as Cancel would, so the next check starts clean)
+  // (and the dialogs a failed or stuck check left open closed, as Cancel would, so the next check starts clean)
   const closeDialogs = () => {
     for (const d of document.querySelectorAll("dialog[open]")) {
       const buttons = [...d.querySelectorAll(".dialog-buttons button")];
@@ -1168,15 +1168,16 @@ export async function runSelfTest(app) {
     const unfocused = () => (document.hasFocus() ? "" : " (the window didn't have the keyboard focus)");
     try {
       const ok = await Promise.race([Promise.resolve().then(fn), stuck]);
-      if (ok === STUCK) {
-        results.push({ name, ok: false, error: `didn't finish in ${CHECK_LIMIT / 1000} s: ${stuckWith()}${first}` });
-        closeDialogs();
-      } else results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first + unfocused() } : ok !== false ? { name, ok: true } : { name, ok: false, detail: first + unfocused() });
+      if (ok === STUCK) results.push({ name, ok: false, error: `didn't finish in ${CHECK_LIMIT / 1000} s: ${stuckWith()}${first}` });
+      else results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first + unfocused() } : ok !== false ? { name, ok: true } : { name, ok: false, detail: first + unfocused() });
     } catch (e) {
       results.push({ name, ok: false, error: e.message + first + unfocused() });
     } finally {
       clearTimeout(timer);
     }
+    // (a check that failed may have left a dialog open, which the next would take for its own, and
+    // whose modality keeps the focus from the window behind it: closed)
+    if (!results.at(-1).ok) closeDialogs();
     tidy();
   };
   // The opening checks write one document step by step; these are the steps later checks build on
@@ -9129,6 +9130,7 @@ export async function runSelfTest(app) {
     const r = {};
     r.insertTidy = insertTab.includes("Picture") && insertTab.includes("Table") && !insertTab.includes("Crop") && !insertTab.includes("Merge Cells");
     r.figure = (await click(NodeSelection.create(v.state.doc, at0.figure))) === "picture" && tabs().includes("picture");
+    const figSeen = { tab: app.ribbon.current, sel: v.state.selection.node?.type.name || v.state.selection.$from.parent.type.name, tabs: tabs() };
     r.pictureTools = ["Crop", "To the Drawing", "Whole Page", "Replace Picture", "Choose Page", "Alt Text", "Relabel"].every((l) => !!button(l));
     // A clicked figure stays selected (a moment later WebKit reports the selection around it again,
     // which ProseMirror read as its legend's text); a click in the legend then puts the cursor there
@@ -9212,7 +9214,7 @@ export async function runSelfTest(app) {
     app.ribbon.select("home");
     delete app.comments.threads.cRibbon;
     app.dirty = false;
-    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, current: app.ribbon.current, tabs: tabs(), box: [Math.round(box.left), Math.round(box.top), Math.round(box.height)] });
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, figSeen, current: app.ribbon.current, tabs: tabs(), box: [Math.round(box.left), Math.round(box.top), Math.round(box.height)] });
   });
 
   await check("Supplementary Information: numbered on its own and named in the journal's way (Nature's Extended Data, PLOS's S1 Fig), moved in and out by its figures, a data file in it, in the Cross-reference box, exported as a file of its own, and kept in a file of its own, linked", async () => {
@@ -9982,10 +9984,12 @@ export async function runSelfTest(app) {
     const on = track.classList.contains("on");
     over(track);
     await wait(850);
-    r.track = showing() === `Track Changes${keyLabel("⇧⌘E")}Turn it ${on ? "off" : "on"}` && box.getBoundingClientRect().bottom <= track.getBoundingClientRect().top + 1;
+    const trackSaid = showing();
+    r.track = trackSaid === `Track Changes${keyLabel("⇧⌘E")}Turn it ${on ? "off" : "on"}` && box.getBoundingClientRect().bottom <= track.getBoundingClientRect().top + 1;
     // A click: gone
     track.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    r.click = showing() === "";
+    const clickSaid = showing();
+    r.click = clickSaid === "";
     out(track);
     // A ribbon button's shortcut from the menus (Zoom In: ⌘+)
     document.querySelector('.ribbon-tab[data-tab="view"]')?.click();
@@ -10003,7 +10007,7 @@ export async function runSelfTest(app) {
     out(bold2);
     app.prefs.buttonTips = wasOn;
     app.dirty = false;
-    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, now: showing(), boldTitle });
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, now: showing(), boldTitle, trackSaid, clickSaid, trackBox: [Math.round(box.getBoundingClientRect().bottom), Math.round(track.getBoundingClientRect().top)] });
   });
 
   await check("Tables and numbers linked to R: a table from a CSV and a number from a values file; R writes them again and, with Track Changes on, the changes show as R's; the table's cells locked; Table ▸ Note letters its note", async () => {
