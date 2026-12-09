@@ -6060,8 +6060,22 @@ export class App {
 
   async setTheme(changes) {
     try { this.prefs = await call("prefs_set", changes); } catch { this.prefs = { ...this.prefs, ...changes }; }
+    const sent = this.appearanceSent;
     this.applyTheme();
     await this.glassReady;
+    // (Match the System after a theme that set the window light or dark: the window's own light or dark
+    // comes back a moment later, and the day or night theme is read from it, so it's read again then;
+    // until then the theme in use, its menu tick and data-ui-theme were the forced one's)
+    if (sent !== this.appearanceSent && (this.prefs.theme || "system") === "system") {
+      await new Promise((done) => {
+        let mq = null;
+        const end = () => { clearTimeout(timer); try { mq?.removeEventListener("change", end); } catch { /* an old web view */ } done(); };
+        const timer = setTimeout(end, 600);
+        try { mq = matchMedia("(prefers-color-scheme: dark)"); mq.addEventListener("change", end); } catch { end(); }
+      });
+      this.applyTheme();
+      await this.glassReady;
+    }
     this.refreshUI();
     this.buildMenus?.();
     if (this.themeGalleryBox?.isConnected) this.themeGalleryBox.refresh();   // (Settings' gallery, open while the menu chose)
