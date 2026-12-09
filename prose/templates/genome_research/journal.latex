@@ -88,9 +88,18 @@ $if(csl-refs)$
 \newcommand{\CSLIndent}[1]{\hspace{\cslhangindent}#1}
 $endif$
 
+% A corresponding author's e-mail link, kept in a command of its own that authblk copies without
+% expanding (it expands \author's text several times, which would break the link of an address
+% with an underscore)
+\makeatletter
+\newcount\prose@nmail
+\def\prosemail#1{\global\advance\prose@nmail\@ne
+  \expandafter\protected\expandafter\gdef\csname prose@mail@\the\prose@nmail\endcsname{\href{mailto:#1}{#1}}%
+  \xdef\prosemaillast{\expandafter\noexpand\csname prose@mail@\the\prose@nmail\endcsname}}
+\makeatother
 \title{$title$}
 $for(authors)$
-\author[$it.affiliation$]{$it.given$ $it.family$$if(it.corresponding)$\thanks{Corresponding author$if(it.email)$: \href{mailto:$it.email$}{$it.email$}$endif$}$endif$}
+$if(it.corresponding)$$if(it.email)$\prosemail{$it.email$}$endif$$endif$\author[$it.affiliation$]{$it.given$ $it.family$$if(it.corresponding)$\thanks{Corresponding author$if(it.email)$: \prosemaillast$endif$}$endif$}
 $endfor$
 $for(affiliations)$
 \affil[$it.id$]{$it.name$}
