@@ -4326,6 +4326,9 @@ export async function runSelfTest(app) {
     for (const layout of ["print", "beside"]) {
       await app.setView({ layout });
       await wait(400);
+      // (the pages typeset for the 160 paragraphs first: Print Layout's sheets laid out after them moved
+      // the text down under a match already shown, on a slower machine, the CI's on Linux, 9 Dec 2026)
+      await settle();
       // The cursor well down the document, the window at the top: typing finds the next one after the cursor
       let at100 = 0;
       v.state.doc.forEach((n, pos, i) => { if (i === first + 100) at100 = pos + 1; });
@@ -7604,9 +7607,13 @@ export async function runSelfTest(app) {
       app.followedOnPages = null;
       const span = spans[id];
       if (scroll) { span.scrollIntoView({ block: "center" }); await wait(250); }
-      const b = span.getBoundingClientRect();
+      // (the middle of its first line: a reference that breaks over two lines, as one may with another
+      // system's fonts, has its bounding box's middle on neither)
+      const b = span.getClientRects()[0] || span.getBoundingClientRect();
       const before = textPlace(app, at(id)), paneBefore = Math.round(pane.scrollTop);
-      seen[`${id}Click`] = await clickAt(b.left + b.width / 2, b.top + b.height / 2);
+      const x = b.left + b.width / 2, y = b.top + b.height / 2, under = document.elementFromPoint(x, y);
+      seen[`${id}Click`] = await clickAt(x, y);
+      if (!span.contains(under)) seen[`${id}Under`] = { at: [Math.round(x), Math.round(y)], el: under ? `${under.tagName}.${under.className}` : null, lines: span.getClientRects().length };
       const went = await until(() => !!app.followedOnPages && v.state.selection.from > at(id), 3000);
       // (the text at once, its panel still lit)
       const text = textPlace(app, at(id));
