@@ -1115,6 +1115,26 @@ export async function runSelfTest(app) {
   // checks are kept as they come (seen), so a later check can run an earlier one; one naming a check
   // there isn't (a step renamed) fails the run. (27 Nov 2026: 31 checks passed only after others)
   const seen = new Map(), ran = new Set(), unknown = [];
+  // Parts of a check that can't be tried on this machine, each said with why (never left out
+  // silently): listed in the result as "skipped", which the CI's log prints (tools/ci_selftest.py)
+  const skipped = [];
+  let running = "";
+  const skipPart = (what, why) => skipped.push({ name: running, what, why });
+  // Whether this window gets focus and blur events. Chromium (Linux's Qt, Windows' WebView2) sends
+  // none to a page without the keyboard focus, as a test machine's window may be (the CI's Xvfb
+  // screen has no window manager to give it); WebKit sends them all the same
+  // (the probe in the open dialog, if there's one: outside a modal dialog nothing takes the focus)
+  const focusEventsCome = () => {
+    const probe = document.createElement("input");
+    probe.style.cssText = "position:fixed;left:-99px;top:0;width:10px";
+    let got = false;
+    probe.addEventListener("focus", () => { got = true; });
+    (document.querySelector("dialog[open]") || document.body).append(probe);
+    probe.focus();
+    probe.remove();
+    return got;
+  };
+  const NO_FOCUS = "the window hasn't the keyboard focus here, so focus and blur events don't come (a test machine's screen with no window manager)";
   // A check's time limit, and what a check stuck past it was waiting for: the calls into Python not
   // answered (with how long they'd waited) and the dialogs open
   const CHECK_LIMIT = 180000, STUCK = Symbol("stuck");
@@ -1157,6 +1177,7 @@ export async function runSelfTest(app) {
     const failed = [];
     await before(after, name, failed);
     document.body.dataset.selftestAt = name;   // which check is running, should one hang
+    running = name;
     ran.add(name);
     const first = failed.length ? ` (the checks it builds on failed first: ${failed.join("; ")})` : "";
     // (a check that hasn't finished in CHECK_LIMIT fails, saying what it was waiting for, and the run
@@ -4510,6 +4531,7 @@ export async function runSelfTest(app) {
     const r = {};
     const field = document.querySelector("#status .zoom-pct input"), arrow = document.querySelector("#status .zoom-pct button");
     if (!field || !arrow) return "no zoom box in the status bar";
+    const focusOK = focusEventsCome();
     const press = (key) => field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     const type = (text, key = "Enter") => {
       field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
@@ -4534,8 +4556,14 @@ export async function runSelfTest(app) {
     r.words = app.zoomNow() === 0.33 && field.value === "33%";
     type("120", null);
     r.whileTyping = app.zoomNow() === 0.33;
-    field.blur();
-    r.away = app.zoomNow() === 1.2 && field.value === "120%";
+    // (a click elsewhere: the box's blur, which comes only to a window with the keyboard focus)
+    if (focusOK) {
+      field.blur();
+      r.away = app.zoomNow() === 1.2 && field.value === "120%";
+    } else {
+      skipPart("a click elsewhere sets the zoom typed", NO_FOCUS);
+      app.zoomTo(1.2);
+    }
     // ▾: the list, 120% isn't one of its zooms; at 75% it's ticked
     app.zoomTo(0.75);
     arrow.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
@@ -10201,7 +10229,7 @@ export async function runSelfTest(app) {
   });
 
   // The panes over the glass (labapp panes.css), the combo boxes (selftest-panes.js)
-  await panesChecks({ check, app });
+  await panesChecks({ check, app, focusEventsCome, skipPart, NO_FOCUS });
 
   await check("A code box from ``` (house style keeps out of it); Find with Word's wildcards, Replace with a group; Name This Version, in Browse Versions by its name", async () => {
     app.prefs.last_journal = "nature";
@@ -11053,5 +11081,5 @@ export async function runSelfTest(app) {
   if (unknown.length) results.push({ name: "Every step a check builds on is a check (after: STEP's names)", ok: false, detail: unknown.join("; ") });
   const failed = results.filter((r) => !r.ok);
   app.singleWindow = false;
-  return { passed: results.length - failed.length, total: results.length, failed, errors: window.__proseErrors };
+  return { passed: results.length - failed.length, total: results.length, failed, skipped, errors: window.__proseErrors };
 }
