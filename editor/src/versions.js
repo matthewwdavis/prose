@@ -23,7 +23,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import { CellSelection } from "prosemirror-tables";
 import { isSuggestChangesEnabled, suggestChangesKey, transformToSuggestionTransaction } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
-import { WHOLE, addRange, leftOut } from "./leaveout.js";
+import { WHOLE, addRange, leftOut, leaveOutKey } from "./leaveout.js";
 import { shownVersion, setShownVersion, versionsOf, hasVersionMarks, namesUsed } from "./versionmarks.js";
 import { openDialog, message, esc } from "./dialogs.js";
 
@@ -459,6 +459,20 @@ export function contextItem(app, at) {
 // is (a figure, table or equation faded), the name still beside it
 export const versionsKey = new PluginKey("versions");
 
+// A tag's names shortened, for a margin too narrow for them (beside the pages in a narrow window):
+// each name its shortest beginning that no other version in the document starts with ("Paper",
+// "Thesis": "P", "T"; "Paper", "Proposal": "Pa", "Pr")
+export function shortNames(names, all = names) {
+  const others = [...new Set([...all, ...names])];
+  return names.map((n) => {
+    for (let k = 1; k < n.length; k++) {
+      const head = n.slice(0, k).toLowerCase();
+      if (!others.some((o) => o !== n && o.toLowerCase().startsWith(head))) return n.slice(0, k);
+    }
+    return n;
+  });
+}
+
 const tagWidget = (names) => () => {
   const el = document.createElement("span");
   el.className = "version-tag";
@@ -466,8 +480,22 @@ const tagWidget = (names) => () => {
   el.setAttribute("aria-hidden", "true");
   el.title = `In ${names.join(" and ")} only`;
   el.textContent = names.join(" · ");
+  el.dataset.full = el.textContent;
+  el.dataset.names = JSON.stringify(names);
   return el;
 };
+
+// Each tag in full where its margin has room, else shortened (shortNames), rather than cut off with
+// "…": after the tags are drawn, and when the margin beside the pages changes (beside.js placeColumn).
+// Shortened among the names of all the tags there
+export function fitVersionTags(root) {
+  const tags = [...(root || document).querySelectorAll(".version-tag[data-full]")];
+  const all = [...new Set(tags.flatMap((el) => JSON.parse(el.dataset.names || "[]")))];
+  for (const el of tags) {
+    if (el.textContent !== el.dataset.full) el.textContent = el.dataset.full;
+    if (el.scrollWidth > el.clientWidth + 0.5) el.textContent = shortNames(JSON.parse(el.dataset.names || "[]"), all).join(" · ");
+  }
+}
 
 export function versionDecorations(doc, name = shownVersion()) {
   if (!hasVersionMarks(doc)) return DecorationSet.empty;
@@ -502,11 +530,26 @@ export function versionsPlugin() {
       apply: (tr, old) => (tr.docChanged || tr.getMeta(versionsKey) ? versionDecorations(tr.doc) : old),
     },
     props: { decorations: (state) => versionsKey.getState(state) },
+    // (the tags fitted to their margin once drawn)
+    view: () => {
+      let drawn = null, frame = 0;
+      return {
+        update: (view) => {
+          const set = versionsKey.getState(view.state);
+          if (set === drawn || typeof requestAnimationFrame !== "function") return;
+          drawn = set;
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(() => fitVersionTags(view.dom));
+        },
+        destroy: () => { if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame); },
+      };
+    },
   });
 }
 
 // (drawn again for the version now shown)
 function redraw(app) {
   const v = app.view;
-  if (v) v.dispatch(v.state.tr.setMeta(versionsKey, true).setMeta("addToHistory", false).setMeta("noDirty", true));
+  // (and the lists numbered again for it: leaveout.js)
+  if (v) v.dispatch(v.state.tr.setMeta(versionsKey, true).setMeta(leaveOutKey, true).setMeta("addToHistory", false).setMeta("noDirty", true));
 }

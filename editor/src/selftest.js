@@ -6582,6 +6582,48 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
+  // A version shown, in the window (versions "Not done"): a numbered list counts only its items, and a
+  // tag too long for its margin is shortened to the names' first letters, not cut off with "…"
+  await check("Versions in the window: a numbered list skips the items not in the version shown; a tag in a narrow margin shortened (T), in full again with room", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    app.setJournal("nature");
+    const r = {};
+    const only = (names) => [schema.marks.version.create({ names })];
+    const li = (text, marks = []) => N.list_item.create(null, [N.paragraph.create(null, schema.text(text, marks))]);
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.ordered_list.create(null, [li("Roots"), li("Quokkas", only(["Thesis"])), li("Leaves")]),
+      N.paragraph.create(null, schema.text("Shade trees grow tall.", only(["Paper", "Thesis"])))]));
+    app.settings.versions = { list: [{ name: "Paper", journal: "nature" }, { name: "Thesis", journal: "nature" }], shown: null, all: "nature" };
+    versionsUI.showVersion(app, "Paper", { quiet: true });
+    await wait(300);
+    const items = [...v.dom.querySelectorAll("ol > li")];
+    r.list = items.length === 3 && items[1].classList.contains("version-out-item") && getComputedStyle(items[1]).listStyleType === "none"
+      && items[2].getAttribute("value") === "2" || items.map((x) => `${x.className}|${x.getAttribute("value")}`).join(",");
+    versionsUI.showVersion(app, null, { quiet: true });
+    await wait(300);
+    r.allAgain = ![...v.dom.querySelectorAll("ol > li")].some((x) => x.classList.contains("version-out-item") || x.getAttribute("value")) || "numbers left";
+    const tag = [...v.dom.querySelectorAll(".version-tag")].find((x) => x.dataset.full === "Thesis");
+    const both = [...v.dom.querySelectorAll(".version-tag")].find((x) => x.dataset.full === "Paper · Thesis");
+    r.full = !!tag && tag.textContent === "Thesis" && !!both && both.textContent === "Paper · Thesis";
+    if (tag && both) {
+      tag.style.maxWidth = "18px";
+      both.style.maxWidth = "36px";
+      versionsUI.fitVersionTags(v.dom);
+      r.short = (tag.textContent === "T" && both.textContent === "P · T") || `${tag.textContent}|${both.textContent}`;
+      tag.style.maxWidth = "200px";
+      both.style.maxWidth = "200px";
+      versionsUI.fitVersionTags(v.dom);
+      r.back = (tag.textContent === "Thesis" && both.textContent === "Paper · Thesis") || `${tag.textContent}|${both.textContent}`;
+      tag.style.maxWidth = "";
+      both.style.maxWidth = "";
+      versionsUI.fitVersionTags(v.dom);
+    }
+    app.settings.versions = null;
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
   await check("Under a heading named \"Main text\" the status bar gives one main-text count, the same as Word Count's Main text row (with its characters); bioRxiv doesn't say how it counts its main text, so Methods stay out of it until Word Count's switch puts them in (kept with the document), and then the heading's own words follow", async () => {
     // (Matthew, 22 Nov 2026: his draft's status bar read "Main text: N words · main text M", two different
     // counts; 26 Nov 2026: a real draft read 8,411 words, with Methods, for 3,363 under its heading)
@@ -9429,6 +9471,45 @@ export async function runSelfTest(app) {
     r.back = app.settings.font == null && page().getPropertyValue("--size") === "12pt" && status().includes("Nature");
     app.settings.font = null;
     app.settings.styles = {};
+    app.applyGeometry();
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  // Layout ▸ Theme and a journal switch's "Use the journal's fonts in place of your own" change the
+  // document's settings as one step in the history (docstyles.js SettingsStep): ⌘Z takes each back
+  // whole, ⇧⌘Z puts it back
+  await check("Undo settings: Layout ▸ Theme, and a switch's use-the-journal's-fonts row, are each one step ⌘Z takes back and ⇧⌘Z puts back", async () => {
+    const r = {};
+    app.prefs.last_journal = "general";
+    app.dirty = false;
+    await app.newDocument(true);
+    app.useForStyle("size", 9);   // (a style of his own first: the theme keeps it, undo leaves it)
+    const own = JSON.stringify(app.settings.styles);
+    app.setDocTheme("modern");
+    r.theme = app.settings.docTheme === "modern" && !!app.settings.look && app.el.page.style.getPropertyValue("--h1-color") === "#1f4e8c";
+    undo(v.state, v.dispatch);
+    r.undone = !app.settings.docTheme && !app.settings.look && JSON.stringify(app.settings.styles) === own && !app.el.page.style.getPropertyValue("--h1-color");
+    redo(v.state, v.dispatch);
+    r.redone = app.settings.docTheme === "modern" && app.el.page.style.getPropertyValue("--h1-color") === "#1f4e8c";
+    app.setDocTheme("classic");
+    // The switch to Cell with its "Use Cell's fonts" row ticked, then ⌘Z: his own fonts again
+    app.setWholeFont({ font: app.settings.styles?.normal?.font || "Arial", size: 11 });
+    const styles = JSON.stringify(app.settings.styles), font = JSON.stringify(app.settings.font);
+    const switching = app.changeJournal("cell");
+    const sw = await settleDialog();
+    const row = sw && [...sw.querySelectorAll(".switch-item")].find((x) => x.textContent.includes("in place of your own"));
+    if (row && !row.querySelector("input").checked) row.querySelector("input").click();
+    if (sw) sw.querySelector(".dialog-buttons button.primary").click();
+    await switching;
+    r.reset = !!row && app.settings.journal === "cell" && !app.settings.font && !Object.keys(app.settings.styles || {}).length;
+    undo(v.state, v.dispatch);
+    r.back = JSON.stringify(app.settings.styles) === styles && JSON.stringify(app.settings.font) === font
+      && app.el.page.style.getPropertyValue("--size") === "11pt";
+    app.settings.font = null;
+    app.settings.styles = {};
+    app.settings.docTheme = null;
+    app.settings.look = null;
     app.applyGeometry();
     app.dirty = false;
     return Object.values(r).every(Boolean) || JSON.stringify(r);

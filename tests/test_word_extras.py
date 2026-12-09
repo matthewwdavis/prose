@@ -10,7 +10,7 @@ import zipfile
 import pytest
 
 from test_compare import api, compare, sample_doc   # noqa: F401 (pytest fixture)
-from test_word_layout import TOOL, export, laid_out, paragraphs, sections, style_of, ws   # noqa: F401 (pytest fixture)
+from test_word_layout import TOOL, TW, export, laid_out, paragraphs, sections, style_of, ws   # noqa: F401 (pytest fixture)
 
 
 def doc_xml(z):
@@ -298,6 +298,71 @@ def test_running_feet_for_wiley_and_pnas(ws, tmp_path):
     odd = part_text(header_parts(z)["word/footerProseOdd.xml"])
     today = datetime.date.today()
     assert odd.startswith("PNAS " + f"{today:%B} {today.day}, {today.year}") and "pnas.org" in part_text(header_parts(z)["word/footerProseEven.xml"])
+
+
+def _tab_stops(xml):
+    """Each running line's tab stops (twips from the page's margin, as Word measures them) and indents."""
+    out = []
+    for p in re.findall(r"<w:p\b[^>]*>.*?</w:p>", xml, re.S):
+        tabs = [(v, int(pos)) for v, pos in re.findall(r'<w:tab w:val="(\w+)" w:pos="(-?\d+)"/>', p)]
+        ind = re.search(r'<w:ind w:left="(-?\d+)" w:right="(-?\d+)"', p)
+        out.append((tabs, (int(ind.group(1)), int(ind.group(2))) if ind else (0, 0)))
+    return out
+
+
+@pytest.mark.parametrize("key", [k for k in laid_out() if k in ("plos_genetics", "new_phytologist", "plant_journal", "pnas", "mbe", "genetics")])
+def test_running_parts_sit_where_the_class_puts_them_against_the_text(ws, tmp_path, key):
+    """Word measures a tab stop from the page's margin, not from the paragraph's indent: a running
+    line that starts in the margin (PLOS's foot, its rule from the page's left edge) put its page
+    number against the paper's right edge. Each right-aligned part ends where the class ends it, at
+    the text's right edge (plus the class's offset), and nothing lies past the paper."""
+    from prose import exporting
+    running = exporting.running_for(exporting.layout_for(key))
+    z = export(ws, tmp_path, key)
+    sp = sections(z)[-1]
+    width = int(re.search(r'<w:pgSz\b[^>]*w:w="(\d+)"', sp).group(1))
+    left, right = (int(re.search(rf'<w:pgMar\b[^>]*w:{s}="(\d+)"', sp).group(1)) for s in ("left", "right"))
+    text = width - left - right
+    parts = header_parts(z)
+    for variant, lines in running.items():
+        for kind in ("header", "footer"):
+            mine = [ln for ln in lines if ln["where"] == kind]
+            got = _tab_stops(parts[f"word/{kind}Prose{variant.title()}.xml"])
+            for ln, (tabs, (ind_l, ind_r)) in zip(mine, got):
+                want = [round(float(p["offset_mm"]) * 1440 / 25.4) for p in ln["parts"] if p["align"] == "right"]
+                rights = [pos for v, pos in tabs if v == "right"]
+                assert [abs(pos - (text + w)) <= 2 for pos, w in zip(rights, want)] == [True] * len(want), (key, variant, kind, rights, text, want)
+                assert all(-left <= pos <= text + right for _v, pos in tabs), (key, variant, kind, tabs)
+                assert ind_l >= -left and ind_r >= -right, (key, variant, kind)
+
+
+@pytest.mark.parametrize("key", ["new_phytologist", "plant_journal", "plos_genetics", "pnas", "mbe", "genetics"])
+def test_running_heads_keep_the_class_s_distance_from_the_text(ws, tmp_path, key):
+    """The class measures its running heads and feet from its own page's edge, but Word's page has the
+    Typeset Pages' margins: Wiley's foot sat 3 mm from the paper's bottom edge (the class's 276 mm
+    page with a 17 mm margin) on A4 with 25 mm. They now keep the class's distance from the text
+    (moved with the margin), never nearer the paper's edge than 4 mm."""
+    from prose import exporting
+    layout = exporting.word_layout_of({"journal": key}, key)
+    running = exporting.running_for(layout)
+    z = export(ws, tmp_path, key)
+    sp = sections(z)[-1]
+    mar = {s: int(re.search(rf'<w:pgMar\b[^>]*w:{s}="(\d+)"', sp).group(1)) / TW for s in ("top", "bottom", "header", "footer")}
+    cls = layout["page"]["margins_mm"]
+    pt = 25.4 / 72
+    for kind, edge in (("header", "top"), ("footer", "bottom")):
+        lines = [ln for v in running.values() for ln in v if ln["where"] == kind]
+        if not lines:
+            continue
+        if kind == "header":
+            at = min(ln["baseline_mm"] - exporting.ASCENT * ln["size"] * pt for ln in lines)
+        else:
+            at = min(ln["baseline_mm"] - exporting.DESCENT * ln["size"] * pt for ln in lines)
+        want = max(4.0, at + mar[edge] - cls[edge])
+        assert abs(mar[kind] - want) <= 0.2, (key, kind, round(mar[kind], 2), round(want, 2))
+        assert mar[kind] >= 4.0 - 0.05, (key, kind)
+    if key in ("new_phytologist", "plant_journal"):
+        assert mar["footer"] > 10, "Wiley's foot no longer 3 mm from the paper's edge"
 
 
 def test_review_copy_without_a_running_head_gets_none(ws, tmp_path):

@@ -87,6 +87,17 @@ export function resolveVersion(doc, name = shown) {
 // wordcount.js); with all versions shown, the document itself (its version marks change no count)
 export const viewOf = (doc) => (shown == null || !doc ? doc : resolveVersion(doc, shown));
 
+// What isn't in the version shown, for a walk over the document (refs.js citedInOrder, so the
+// reference list in the window has only the version's references, as its pages do): (node, pos) =>
+// true for a node out of it, or null with all versions shown. Text left out in every version isn't
+// counted here (Leave Out's own)
+export function outOfShown(doc) {
+  const view = viewOf(doc);
+  if (!view || view === doc) return null;
+  const out = (n) => n.marks.some((m) => m.type === LO);
+  return (node, pos) => { const v = view.nodeAt(pos); return !!v && out(v) && !out(node); };
+}
+
 // (the pages and every export: leaveout.js withoutLeftOut and printedDoc)
 setAsPrinted((doc) => resolveVersion(doc, shown));
 

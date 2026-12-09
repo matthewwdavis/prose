@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo, redo, undoDepth } from "prosemirror-history";
 import { schema } from "../src/schema.js";
-import { STYLE_NAMES, styleKey, styleDefault, styleChange, stylesOf, withStyle, StyleStep } from "../src/docstyles.js";
+import { STYLE_NAMES, styleKey, styleDefault, styleChange, stylesOf, withStyle, StyleStep, settingsChange, settingsOf, SettingsStep } from "../src/docstyles.js";
 
 const N = schema.nodes;
 const t = (s) => schema.text(s);
@@ -95,4 +95,41 @@ test("withStyle and the step's JSON", () => {
   const step = new StyleStep("caption", null, { size: 8 });
   assert.deepEqual(StyleStep.fromJSON(schema, step.toJSON()), step);
   assert.equal(stylesOf(EditorState.create({ schema, doc: doc() }).tr.insertText("x", 2), {}), null, "a change to the text changes no style");
+});
+
+// Layout ▸ Theme and a journal switch's "Use the journal's fonts in place of your own" change several
+// settings at once: one undo step each, as a style change is (legend-style "Left")
+test("a theme (styles, theme and look together) is one undo step; redo puts it back", () => {
+  let state = at("Body text.", [history()]);
+  const settings = { styles: { caption: { size: 8 } }, docTheme: null, look: null, font: null, journal: "general" };
+  const run = (tr) => { const next = settingsOf(tr, settings); if (next) Object.assign(settings, next); state = state.apply(tr); };
+  const modern = { styles: { normal: { font: "Helvetica" }, h1: { font: "Helvetica" }, caption: { size: 8 } }, docTheme: "modern", look: { "h1-color": "#1f4e8c" } };
+  run(settingsChange(state, settings, modern));
+  assert.deepEqual([settings.docTheme, settings.look, settings.styles.normal], ["modern", { "h1-color": "#1f4e8c" }, { font: "Helvetica" }]);
+  assert.equal(undoDepth(state), 1);
+  undo(state, run);
+  assert.deepEqual(settings, { styles: { caption: { size: 8 } }, docTheme: null, look: null, font: null, journal: "general" }, "back to Classic and his own Legend size in one step");
+  redo(state, run);
+  assert.equal(settings.docTheme, "modern");
+  assert.deepEqual(settings.styles, modern.styles);
+});
+
+test("the journal's fonts in place of your own: one undo step gives your styles and whole-document font back", () => {
+  let state = at("Body text.", [history()]);
+  const settings = { styles: { normal: { font: "Arial" }, caption: { size: 8 } }, font: { font: "Arial", size: 11 } };
+  const run = (tr) => { const next = settingsOf(tr, settings); if (next) Object.assign(settings, next); state = state.apply(tr); };
+  run(settingsChange(state, settings, { styles: {}, font: null }));
+  assert.deepEqual(settings, { styles: {}, font: null });
+  undo(state, run);
+  assert.deepEqual(settings, { styles: { normal: { font: "Arial" }, caption: { size: 8 } }, font: { font: "Arial", size: 11 } });
+});
+
+test("settings steps: nothing to change makes none; a style step and its JSON go the same way", () => {
+  const state = at("Body text.");
+  assert.equal(settingsChange(state, { styles: {}, font: null }, { styles: {}, font: null }), null);
+  const step = new SettingsStep({ docTheme: null }, { docTheme: "modern" });
+  assert.deepEqual(SettingsStep.fromJSON(schema, step.toJSON()), step);
+  assert.deepEqual(settingsOf(styleChange(state, { h1: { size: 14 } }, "caption", { size: 8 }), { styles: { h1: { size: 14 } } }),
+    { styles: { h1: { size: 14 }, caption: { size: 8 } } });
+  assert.equal(settingsOf(state.tr.insertText("x", 2), {}), null);
 });

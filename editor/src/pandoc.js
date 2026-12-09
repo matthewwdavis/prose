@@ -53,6 +53,8 @@ import { citeToPandoc, citeFromPandoc } from "./citeforms.js";
 import { runsFromNodes } from "./terms.js";
 import { markVersion, readNames } from "./versionmarks.js";
 import { indexWrappers } from "./indexentries.js";
+import { Transform } from "prosemirror-transform";
+import { commentSpans, locate } from "./anchors.js";
 
 export const API_VERSION = [1, 23, 1];
 const XREF = /^(fig|tbl|eq|sfig|stbl|seq|sdata|snote|sec)-/;
@@ -892,8 +894,14 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           const id = markerId();
           ctx.comments[id] = { id, author: kvGet(kv, "author") || "", date: kvGet(kv, "date") || "", text: stringify(content) };
           ctx.open.add(id);
+          (ctx.startedAt = ctx.startedAt || new Map()).set(id, { out, at: out.length });
         } else if (classes.includes("comment-end")) {
-          ctx.open.delete(markerId());
+          const id = markerId();
+          // (a comment on no words, its end straight after its start, as Word can make: a placeholder
+          // carrying it, which pandocToDoc takes out again, keeping its place)
+          const started = ctx.startedAt && ctx.startedAt.get(id);
+          if (started && started.out === out && started.at === out.length) out.push(schema.text(NO_WORDS, [schema.marks.comment.create({ id })]));
+          ctx.open.delete(id);
         } else if (classes.includes("leftout")) {
           wrap(content, "leftout");   // (Format ▸ Leave Out: leaveout.js)
         } else if (classes.includes("version") && readNames(kvGet(kv, "versions"))) {
@@ -1144,7 +1152,32 @@ function blockNodes(el, ctx) {
   }
 }
 
-// A pandoc document as the editor's: {doc, meta, comments (from Word), nextSuggestion}
+// A comment on no words (its place only), while a document is read in: a character Word text doesn't use
+const NO_WORDS = "\uE000";
+
+// The comments on no words taken out of a document just read in: each such comment's place (anchors.js
+// locate, as a detached comment's is saved) in comments[id].at
+function placeWordless(doc, comments) {
+  const found = [];
+  doc.descendants((node, pos) => {
+    if (!node.isText) return true;
+    for (let i = node.text.indexOf(NO_WORDS); i >= 0; i = node.text.indexOf(NO_WORDS, i + 1)) {
+      found.push({ pos: pos + i, ids: node.marks.filter((m) => m.type === schema.marks.comment).map((m) => String(m.attrs.id)) });
+    }
+    return false;
+  });
+  if (!found.length) return doc;
+  const tr = new Transform(doc);
+  for (const f of [...found].reverse()) tr.delete(f.pos, f.pos + 1);
+  const spans = commentSpans(tr.doc);
+  found.forEach((f, k) => {
+    for (const id of f.ids) if (comments[id] && !spans.has(id) && !comments[id].at) comments[id].at = locate(tr.doc, f.pos - k);
+  });
+  return tr.doc;
+}
+
+// A pandoc document as the editor's: {doc, meta, comments (from Word; a comment on no words with its
+// place, at: it comes in as a detached comment, comments.js load), nextSuggestion}
 export function pandocToDoc(pd) {
   const ctx = { open: new Set(), comments: {}, nextSuggestion: 1 };
   const m = pd.meta || {};
@@ -1186,6 +1219,6 @@ export function pandocToDoc(pd) {
     });
     delete meta.author;
   }
-  const doc = schema.nodes.doc.createChecked(null, content);
+  const doc = placeWordless(schema.nodes.doc.createChecked(null, content), ctx.comments);
   return { doc, meta, comments: ctx.comments, nextSuggestion: ctx.nextSuggestion };
 }
