@@ -282,27 +282,30 @@ export async function scene(app, which) {
     app.grammarPane.open();
     app.ribbon.select("grammar");
   } else if (which === "agents" || which === "agents-dark" || which === "agents-settings") {
-    // The AI agents pane (switched on, a stand-in agent as the custom command), after one message;
-    // or Settings ▸ AI agents, on
+    // The ribbon's AI Agents tab and the chat pane (a stand-in agent as the custom command), after one
+    // message; then Codex chosen on the ribbon (a stand-in speaking as Codex: "Edit files" greyed on
+    // the slider, the pane's line and note following); or Settings ▸ AI agents
     await app.setTheme({ theme: which === "agents-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
     const stand = await call("selftest_agent", false);
-    await call("prefs_set", { agents: true });
-    await app.agentsChanged();
-    await call("agentchat", "settings", { agent: "custom", custom: { name: "Stand-in", command: stand.command } });
+    const codex = await call("selftest_agent", false, "codex");
+    if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
+    await call("agentchat", "settings", { agent: "custom", level: "ask", custom: { name: "Stand-in", command: stand.command }, paths: { codex: codex.path } });
+    await app.agentsPane.ctl?.reload();
     if (which === "agents-settings") {
       app.run("preferences");
       await new Promise((r) => setTimeout(r, 800));
       document.querySelector("dialog[open] .agents-slot")?.scrollIntoView({ block: "start" });
     } else {
       v.dispatch(v.state.tr.insertText("Leaves were sampled at two sites."));
-      app.ribbon.select("view");
-      app.run("agentsPane");
+      app.ribbon.select("agents");
+      if (!app.agentsPane.visible) app.run("agentsPane");
       await new Promise((r) => setTimeout(r, 500));
       const pane = document.getElementById("agents");
       pane.querySelector(".agentchat-input").value = "Check the Methods for missing sample sizes";
       pane.querySelector(".agentchat-send").click();
       for (let i = 0; i < 100 && app.agentsPane.chat.state().state !== "idle"; i++) await new Promise((r) => setTimeout(r, 100));
-      app.agentsPane.showNotice("changed");
+      await app.agentsPane.ctl.setAgent("codex");
+      await new Promise((r) => setTimeout(r, 300));
     }
   } else if (which === "button-tip" || which === "button-tip-dark") {
     // (a button's callout: the Review tab's Thesaurus, its name, shortcut and what it does: tips.js)
@@ -3047,65 +3050,90 @@ export async function runSelfTest(app) {
   const historySwitch = async (on) => { await call("history", "set_settings", { changes: { enabled: on } }); await app.historyChanged(); if (on) await historyImported(); };
   const fileItems = () => app.menuSpec()[0].items.filter((x) => x && x.title);
 
-  // AI agents (agentspane.js, on labapp's shared chat): off by default and then nowhere; on, a stand-in
-  // agent (labapp's fake agent, a custom command in the scratch folder: never a real agent)
-  await check("AI agents: off by default, nothing of it shows (no pane, View menu item, ribbon button or command-search entry) and no agent code is loaded; switched on in Settings ▸ AI agents, View ▸ AI Agents (⌥⌘I) opens the pane, a stand-in agent answers in the document's folder (a document never saved: save it first), the pane says when the agent changed the open document's file and a save asks first; switched off, it's all gone again", async () => {
+  // AI agents (agentspane.js, on labapp's shared chat): on by default, its own ribbon tab; switched off,
+  // nowhere; a stand-in agent (labapp's fake agent, a custom command in the scratch folder: never a real agent)
+  await check("AI agents: on by default, the ribbon's AI Agents tab beside the others (Chat Pane ⌥⌘I, the agent picker, the slider, New Conversation, Stop, Settings), View ▸ AI Agents and command search have it, the chat's code loaded at the start; the pane is compact and in step with the ribbon both ways; a stand-in agent answers in the document's folder (a document never saved: save it first), the pane says when the agent changed the open document's file and a save asks first; switched off in Settings, all of it goes (tab, menus, search, pane, controller) and the chat answers only that it's off; on again, it's back", async () => {
     const r = {};
     const inMenus = () => JSON.stringify(app.menuSpec()).includes('"agentsPane"');
-    const inRibbon = () => JSON.stringify(app.ribbon.tabs).includes('"agentsPane"');
+    const inRibbon = () => app.ribbon.tabs.some((t) => t.id === "agents") && !!document.querySelector('.ribbon-tab[data-tab="agents"]');
     const inSearch = () => searchItems(app.menuSpec()).some((i) => i.id === "agentsPane");
     const pane = () => document.getElementById("agents");
     const sheet = () => document.querySelector('link[href*="agentchat"]');
+    const rb = (name) => document.querySelector(`#ribbon .ribbon-btn[data-tip-name="${name}"]`);
     const until = async (cond, ms = 10000) => { for (let i = 0; i < ms / 50; i++) { try { if (await cond()) return true; } catch { /* not yet */ } await wait(50); } return false; };
     const tabWas = app.ribbon.current;
     try {
-      // Off: as prose always was
-      r.offPrefs = app.prefs.agents === false && !app.agentsShown;
-      r.offMenus = !inMenus() && !inRibbon() && !inSearch();
-      r.offPane = !pane() && !sheet() && !document.body.classList.contains("show-agents");
-      app.run("agentsPane");
-      await wait(60);
-      r.offRun = !pane();
-      r.offState = JSON.stringify(await call("agentchat", "state")) === '{"on":false}';
-      r.offImported = (await call("selftest_agents_imported")) === false;
-      // Settings ▸ AI agents: its switch, off; turned on, the agents and the custom command
+      // On by default: the tab after View, before the objects' tabs; the menus and command search; the chat's code loaded at the start
+      r.onPrefs = app.prefs.agents === true && app.agentsShown && !!app.agentsPane.ctl;
+      const order = app.ribbon.tabs.filter((t) => !t.object).map((t) => t.id);
+      r.tab = inRibbon() && order.at(-1) === "agents" && order.at(-2) === "view"
+        && document.querySelector('.ribbon-tab[data-tab="agents"]').textContent === "AI Agents";
+      r.menus = inMenus() && inSearch() && searchItems(app.menuSpec()).some((i) => i.id === "agentsSettings");
+      r.loaded = await until(async () => (await call("selftest_agents_imported")) === true && app.agentsPane.snapshot().ready !== false);
+      // What the tab holds; the old View ▸ Show button is gone
+      app.ribbon.select("agents");
+      r.controls = !!document.querySelector("#ribbon .agentchat-picker") && !!document.querySelector("#ribbon .agentchat-slider")
+        && rb("Chat Pane")?.dataset.tipKeys === "⌥⌘I" && !!rb("New Conversation") && !!rb("Settings") && rb("Stop")?.disabled === true;
+      app.ribbon.select("view");
+      r.noOldButton = !document.querySelector('#ribbon [data-tip-name="AI Agents"]');
+      // Settings ▸ AI agents: its switch, on; the agents and the custom command (a stand-in)
       const stand = await call("selftest_agent", false);
       let p = app.run("preferences");
       let dlg = await settleDialog();
       let sw = dlg?.querySelector(".agents-slot .agents-switch");
-      r.settingsOff = !!sw && !sw.checked && dlg.querySelector(".agents-more").childElementCount === 0;
-      sw.click();
-      await until(() => dlg.querySelector(".agents-custom-command"));
+      r.settingsOn = !!sw && sw.checked && await until(() => dlg.querySelector(".agents-custom-command"));
       dlg.querySelector(".agents-custom-name").value = "Stand-in";
       const line = dlg.querySelector(".agents-custom-command");
       line.value = stand.command;
       line.dispatchEvent(new Event("change"));
-      r.settingsOn = await until(() => /Found: /.test(dlg.querySelector(".agents-custom")?.textContent || "")) && dlg.querySelectorAll(".agents-row").length === 3;
+      r.settingsList = await until(() => /Found: /.test(dlg.querySelector(".agents-custom")?.textContent || "")) && dlg.querySelectorAll(".agents-row").length === 3;
       clickIn(dlg, "Cancel");
       await p;
-      r.on = app.prefs.agents === true && app.agentsShown && inMenus() && inRibbon() && inSearch();
-      const item = app.menuSpec().find((m) => m.title === "View").items.find((x) => x && x.action === "agentsPane");
-      r.menu = item?.title === "AI Agents" && item.keys === "⌥⌘I";
-      app.ribbon.select("view");
-      const btn = document.querySelector('#ribbon [data-tip-name="AI Agents"]');
-      r.button = !!btn && btn.dataset.tipKeys === "⌥⌘I" && (btn.dataset.tipDesc || "").length > 20;
-      // The pane, with the chat: a message, and the stand-in's answer, in the document's folder
+      // The ribbon's picker has the stand-in (Settings told it); chosen there
+      app.ribbon.select("agents");
+      const picker = () => document.querySelector("#ribbon .agentchat-picker");
+      r.picker = await until(() => [...picker().options].some((o) => o.value === "custom" && o.textContent === "Stand-in"));
+      picker().value = "custom";
+      picker().dispatchEvent(new Event("change"));
+      await until(() => app.agentsPane.snapshot().agent === "custom");
+      // The pane: compact (no picker or slider of its own), its line saying which agent and what it may do
       await ensureSaved("agents-alone");
       if (app.dirty) await app.save(false);
       app.run("agentsPane");
-      r.pane = await until(() => [...(pane()?.querySelectorAll(".agentchat-picker option") || [])].some((o) => o.textContent === "Stand-in"))
-        && getComputedStyle(pane()).display === "flex" && pane().offsetWidth > 200 && !!sheet() && app.agentsPane.visible;
+      const words = () => pane()?.querySelector(".agentchat-summary-words")?.textContent || "";
+      r.pane = await until(() => words() === "Stand-in · It may: Ask me first")
+        && getComputedStyle(pane()).display === "flex" && pane().offsetWidth > 200 && !!sheet() && app.agentsPane.visible
+        && !pane().querySelector(".agentchat-picker") && !pane().querySelector(".agentchat-slider") && !pane().querySelector(".agentchat-new");
+      app.ribbon.select("agents");
+      r.paneTicked = await until(() => rb("Chat Pane")?.classList.contains("on"), 3000);
+      // In step: the ribbon's slider moves, the pane's line follows; the pane's Change… shows the ribbon's tab
+      const slider = document.querySelector("#ribbon .agentchat-slider");
+      slider.value = "0";
+      slider.dispatchEvent(new Event("input"));
+      slider.dispatchEvent(new Event("change"));
+      r.syncLevel = await until(() => words() === "Stand-in · It may: Look only") && (await call("prefs_get")).agentChatLevel === "look";
+      slider.value = "1";
+      slider.dispatchEvent(new Event("change"));
+      await until(() => words() === "Stand-in · It may: Ask me first");
+      app.ribbon.select("home");
+      pane().querySelector(".agentchat-change").click();
+      r.change = app.ribbon.current === "agents";
+      // A message from the pane: the ribbon's Stop on while it works, off after; the answer, in the document's folder
+      let stopSeen = false;
+      const off = app.agentsPane.ctl.subscribe(() => { if (app.agentsPane.snapshot().running) stopSeen ||= app.agentsPane.snapshot().canStop; });
       const input = pane().querySelector(".agentchat-input");
       input.value = "hello there";
       pane().querySelector(".agentchat-send").click();
       r.reply = await until(() => /HELLO/.test(app.agentsPane.chat.text()) && /THERE/.test(app.agentsPane.chat.text()) && app.agentsPane.chat.state().state === "idle");
+      off();
+      await wait(120);
+      r.stop = stopSeen && rb("Stop")?.disabled === true && rb("New Conversation")?.disabled === false;
       r.folder = (pane().querySelector(".agentchat-start")?.getAttribute("title") || "").replace(/\\/g, "/") === app.path.replace(/\\/g, "/").replace(/\/[^/]*$/, "");
-      r.imported = (await call("selftest_agents_imported")) === true;
       // An agent that changes the open document's file: the pane says so; prose's copy stays, and a save asks first
       const editor = await call("selftest_agent", true);
       await call("agentchat", "settings", { custom: { name: "Stand-in", command: editor.command } });
-      pane().querySelector(".agentchat-new").click();
-      await wait(150);
+      rb("New Conversation").click();   // (from the ribbon: the pane's conversation goes)
+      r.newConversation = await until(() => pane().querySelector(".agentchat-log").childElementCount === 0 && rb("New Conversation").disabled === true);
       const stampWas = app.fileStamp;
       input.value = "change it";
       pane().querySelector(".agentchat-send").click();
@@ -3132,7 +3160,8 @@ export async function runSelfTest(app) {
       app.agentsPane.follow();
       r.savedAgain = pane().querySelector(".agentchat-blocked").hidden && !pane().querySelector(".agentchat-send").disabled
         && /^In /.test(pane().querySelector(".agentchat-where").textContent);
-      // Off again (Settings): everything of it gone
+      // Off (Settings): everything of it gone, the ribbon back on Home
+      app.ribbon.select("agents");
       p = app.run("preferences");
       dlg = await settleDialog();
       sw = dlg?.querySelector(".agents-slot .agents-switch");
@@ -3142,9 +3171,18 @@ export async function runSelfTest(app) {
       clickIn(dlg, "Cancel");
       await p;
       r.offAgain = !pane() && !sheet() && !document.body.classList.contains("show-agents") && !inMenus() && !inRibbon() && !inSearch()
-        && JSON.stringify(await call("agentchat", "state")) === '{"on":false}';
+        && !document.querySelector("#ribbon .agentchat-slider") && app.ribbon.current !== "agents" && app.agentsPane.ctl === null
+        && JSON.stringify(await call("agentchat", "state")) === '{"on":false}' && (await call("prefs_get")).agentsChosen === true;
+      app.run("agentsPane");
+      app.run("agentsNew");
+      await wait(60);
+      r.offRun = !pane();
+      // On again: the tab is back
+      await call("prefs_set", { agents: true });
+      await app.agentsChanged();
+      r.onAgain = inRibbon() && inMenus() && !!app.agentsPane.ctl;
     } finally {
-      if (app.prefs.agents) { await call("prefs_set", { agents: false }); await app.agentsChanged(); }
+      if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
       app.ribbon.select(tabWas);
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
@@ -3168,8 +3206,8 @@ export async function runSelfTest(app) {
       await app.save(false);
       const changed = async () => {
         if (!app.agentsPane.visible) app.run("agentsPane");
-        await until(() => pane()?.querySelector(".agentchat-new"));
-        pane().querySelector(".agentchat-new").click();
+        await until(() => pane()?.querySelector(".agentchat-input"));
+        app.run("agentsNew");
         await wait(150);
         pane().querySelector(".agentchat-input").value = "change it";
         pane().querySelector(".agentchat-send").click();
@@ -3202,7 +3240,7 @@ export async function runSelfTest(app) {
       r.reopened = await until(async () => app.fileStamp === (await call("document_stamp", app.path)) && !app.dirty && /Saved before the agent\./.test(text()));
     } finally {
       for (const d of document.querySelectorAll("dialog[open]")) clickIn(d, "Cancel");
-      if (app.prefs.agents) { await call("prefs_set", { agents: false }); await app.agentsChanged(); }
+      if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
       app.ribbon.select(tabWas);
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);

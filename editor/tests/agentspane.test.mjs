@@ -1,10 +1,11 @@
-// The AI agents pane (agentspane.js, on labapp's web/agentchat.js): off by default, and off there's
-// nothing of it (no menu item, ribbon button, command-search entry, pane or style sheet; no call);
-// on, the pane mounts the chat with what's open, and says when the agent changed the open document's
-// file on disk. On a small stand-in for the page (no browser); the real window: selftest.js.
+// AI agents (agentspane.js, on labapp's web/agentchat.js): on by default since 8 Dec 2026, with the
+// ribbon's AI Agents tab and its controls drawn from one controller shared with the pane; switched
+// off there's nothing of it (no ribbon tab, menu items, command-search entries, pane or style sheet;
+// no call); on, the pane mounts the chat with what's open, and says when the agent changed the open
+// document's file on disk. On a small stand-in for the page (no browser); the real window: selftest.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AgentsPane, agentSettings, agentsOn, menuItems, ribbonItems, contextOf, diskChange, noticeWords, worthChecking, contractPoints, reopenQuestion, KEYS, ACTION } from "../src/agentspane.js";
+import { AgentsPane, agentSettings, agentsOn, menuItems, ribbonTab, contextOf, diskChange, noticeWords, worthChecking, contractPoints, reopenQuestion, KEYS, ACTION, ACTIONS, TAB } from "../src/agentspane.js";
 import { searchItems } from "../src/commandsearch.js";
 
 // A stand-in page: what the pane, its settings and labapp's chat use ------------------------------------------------
@@ -95,8 +96,10 @@ function setup({ on = true, stamp = "100:5", path = "/Users/me/Papers/Draft/pape
   };
   const sel = { empty: false, from: 1, to: 8 };
   const app = {
-    prefs: { agents: on }, path, name: "paper", fileStamp: stamp,
+    prefs: { agents: on }, path, name: "paper", fileStamp: stamp, selected: [], controlsChanged: 0, menusChanged: 0,
     view: { state: { selection: sel, doc: { textBetween: () => "Methods" } }, focus() {} },
+    ribbon: { select(id) { app.selected.push(id); } },
+    agentsControlsChanged() { app.controlsChanged++; }, agentsMenusChanged() { app.menusChanged++; },
     flash: (t) => flashed.push(t), compareWith: (p) => compared.push(p), run() {}, layoutSoon() {}, refreshUI() {},
     thesaurus: { visible: true, closed: 0, close() { this.visible = false; this.closed++; } },
   };
@@ -106,14 +109,17 @@ function setup({ on = true, stamp = "100:5", path = "/Users/me/Papers/Draft/pape
 
 // Off ---------------------------------------------------------------------------------------------------------------
 
-test("off (the default): no menu item, ribbon button or command-search entry; the pane never opens and nothing is called", async () => {
-  assert.equal(agentsOn({}), false);
+test("on by default; switched off: no ribbon tab, menu item or command-search entry; the pane never opens and nothing is called", async () => {
+  assert.equal(agentsOn({}), true, "on unless the person turned it off");
+  assert.equal(agentsOn({ agents: true }), true);
   assert.equal(agentsOn({ agents: false }), false);
-  assert.deepEqual(menuItems(false, true), []);
-  assert.deepEqual(ribbonItems(false, () => ({})), []);
+  assert.equal(agentsOn(null), false);
+  assert.deepEqual(menuItems(false, { visible: true }), []);
+  assert.equal(ribbonTab(false, () => ({}), {}), null);
   const spec = [{ title: "View", items: [{ title: "References Pane", action: "refsPane" }, ...menuItems(false)] }];
   assert.ok(!searchItems(spec).some((i) => i.id === ACTION));
   const { doc, pane, calls, app } = setup({ on: false });
+  assert.equal(pane.start(), null);
   assert.equal(pane.open(), false);
   pane.toggle();
   await settle();
@@ -137,15 +143,82 @@ test("Settings ▸ AI agents off: just the switch, unticked, and no call until i
 
 // On ----------------------------------------------------------------------------------------------------------------
 
-test("on: View ▸ AI Agents (⌥⌘I), ticked while the pane shows; the ribbon's button; found by command search", () => {
-  assert.deepEqual(menuItems(true, true), [{ title: "AI Agents", action: ACTION, keys: KEYS, check: true }]);
-  const made = ribbonItems(true, (label, icon, action, extra) => ({ label, icon, action, ...extra }), () => true);
-  assert.equal(made.length, 1);
-  assert.equal(made[0].label, "AI Agents");
-  assert.equal(made[0].keys, "⌥⌘I");
-  assert.ok(made[0].title.length > 20 && made[0].active());
-  const items = searchItems([{ title: "View", items: menuItems(true) }]);
-  assert.equal(items.find((i) => i.id === ACTION).keys, "⌥⌘I");
+test("on: the ribbon's AI Agents tab (Chat Pane ⌥⌘I, agent picker, slider, New Conversation, Stop, Settings); View ▸ AI Agents; found by command search", () => {
+  const [menu] = menuItems(true, { visible: true, canNew: false, canStop: true });
+  assert.equal(menu.title, "AI Agents");
+  assert.deepEqual(menu.items.map((i) => (i === "-" ? "-" : [i.title, i.action])), [["Chat Pane", ACTION], ["New Agent Conversation", ACTIONS.newConversation],
+    ["Stop the Agent", ACTIONS.stop], "-", ["AI Agents Settings…", ACTIONS.settings]]);
+  assert.equal(menu.items[0].keys, "⌥⌘I");
+  assert.equal(menu.items[0].check, true);
+  assert.equal(menu.items[1].enabled, false);
+  assert.equal(menu.items[2].enabled, true);
+  const pane = { visible: true, snapshot: () => ({ canNew: true, canStop: false }), picker: () => "PICKER", slider: () => "SLIDER" };
+  const tab = ribbonTab(true, (label, icon, action, extra) => ({ label, icon, action, ...extra }), pane);
+  assert.equal(tab.id, TAB);
+  assert.equal(tab.name, "AI Agents");
+  assert.ok(!tab.object, "an ordinary tab, beside the others");
+  const items = tab.groups.flatMap((g) => g.items);
+  assert.deepEqual(items.map((i) => i.action || i.id), [ACTION, "agentPicker", "agentLevel", ACTIONS.newConversation, ACTIONS.stop, ACTIONS.settings]);
+  assert.equal(items[0].keys, "⌥⌘I");
+  assert.ok(items[0].active());
+  assert.equal(items[1].el(), "PICKER");
+  assert.equal(items[2].el(), "SLIDER");
+  assert.ok(items[2].tall);
+  assert.equal(items[3].enabled(), true);
+  assert.equal(items[4].enabled(), false);
+  for (const it of items.filter((x) => x.action)) assert.ok(it.title && it.title.length > 15, it.label);
+  const found = searchItems([{ title: "View", items: menuItems(true, { canNew: true, canStop: true }) }]);
+  assert.equal(found.find((i) => i.id === ACTION).keys, "⌥⌘I");
+  for (const a of Object.values(ACTIONS)) assert.ok(found.some((i) => i.id === a), a);
+  // (greyed, New Conversation and Stop aren't offered: nothing to start afresh, nothing to stop)
+  const idle = searchItems([{ title: "View", items: menuItems(true) }]);
+  assert.ok(!idle.some((i) => i.id === ACTIONS.stop) && idle.some((i) => i.id === ACTIONS.settings));
+});
+
+test("one controller for the ribbon and the pane: made at the start, the agents asked for at once without waiting; the pane is compact; switched off, all of it goes", async () => {
+  const { doc, pane, calls, app } = setup();
+  const ctl = pane.start();
+  assert.ok(ctl && pane.start() === ctl, "one controller");
+  await settle();
+  assert.deepEqual(calls[0], ["agentchat", "state", { wait: false }]);
+  assert.ok(doc.getElementById("agentchat-css"), "its style sheet, for the ribbon's slider");
+  assert.equal(doc.getElementById("agents"), null, "no pane until it's opened");
+  // The ribbon's picker and slider: the same elements each time the tab is drawn
+  const picker = pane.picker(), slider = pane.slider();
+  assert.equal(pane.picker(), picker);
+  assert.ok(picker.classList.contains("agentchat-picker") && picker.classList.contains("ribbon-select"));
+  assert.equal(picker.value, "custom");
+  assert.ok(slider.classList.contains("agentchat-level-ribbon"));
+  assert.equal(slider.byClass("agentchat-level-name")[0].textContent, "Ask me first");
+  // The pane: the chat, no picker or slider of its own, one line saying which agent and what it may do
+  pane.open();
+  await settle();
+  const el = doc.getElementById("agents");
+  assert.equal(el.byClass("agentchat-picker").length, 0);
+  assert.equal(el.byClass("agentchat-slider").length, 0);
+  assert.equal(el.byClass("agentchat-summary-words")[0].textContent, "Stand-in · It may: Ask me first");
+  await el.byClass("agentchat-change")[0].click();
+  assert.deepEqual(app.selected, [TAB]);
+  // A message, then New Conversation from the ribbon: the pane's conversation goes; the buttons followed
+  el.byClass("agentchat-input")[0].value = "hello";
+  await el.byClass("agentchat-send")[0].click();
+  await settle();
+  assert.ok(calls.some(([m, a]) => m === "agentchat" && a === "send"));
+  assert.ok(app.controlsChanged > 0 && app.menusChanged > 0);
+  assert.equal(pane.snapshot().canNew, true);
+  await pane.newConversation();
+  assert.equal(el.byClass("agentchat-log")[0].childNodes.length, 0);
+  assert.equal(pane.snapshot().canNew, false);
+  // Off: the controller ended, the ribbon's parts, the pane and the style sheet gone; no more calls
+  pane.destroy();
+  assert.equal(pane.ctl, null);
+  assert.equal(picker.parentNode, null);
+  assert.equal(doc.getElementById("agents"), null);
+  assert.equal(doc.getElementById("agentchat-css"), null);
+  const n = calls.length;
+  await settle();
+  assert.equal(calls.length, n);
+  assert.deepEqual(pane.snapshot(), { canNew: false, canStop: false, running: false });
 });
 
 test("Settings ▸ AI agents: the switch saves at once and the menus follow; on, the agents and the custom command show", async () => {
@@ -189,7 +262,7 @@ test("on: the pane opens beside the page (before the typeset pages), mounts the 
   assert.ok(doc.getElementById("agentchat-css"));
   assert.ok(doc.body.classList.contains("show-agents") && pane.visible);
   assert.equal(el.byClass("labapp-agentchat").length, 1);
-  assert.deepEqual(calls[0], ["agentchat", "state", {}]);
+  assert.deepEqual(calls[0], ["agentchat", "state", { wait: false }]);
   assert.equal(app.thesaurus.closed, 1);
   pane.close();
   assert.ok(!pane.visible && doc.getElementById("agents"), "closed, it's kept (with its conversation)");
@@ -296,7 +369,7 @@ test("only agentspane.js reaches the chat; the page itself has nothing of it; no
   assert.ok(!/agentchat|id="agents"/.test(html), "the page has no AI agents pane or style sheet of its own");
   // (app.js: the menu item, ribbon button, key and menu tick each only while it's on)
   const app = readFileSync(new URL("app.js", src), "utf8");
-  for (const used of ["agentsMenuItems(agentsOn(this.prefs)", "agentsRibbonItems(agentsOn(this.prefs)", "\"Mod-Alt-i\": () => (agentsOn(this.prefs)",
+  for (const used of ["agentsMenuItems(agentsOn(this.prefs)", "agentsRibbonTab(agentsOn(this.prefs)", "\"Mod-Alt-i\": () => (agentsOn(this.prefs)",
     "...(agentsOn(this.prefs) ? { [AGENTS_ACTION]"]) assert.ok(app.includes(used), used);
 });
 

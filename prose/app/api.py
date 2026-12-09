@@ -18,8 +18,9 @@ from .. import __version__, datalinks, docfile, exporting, journalfigs, journals
 from .. import latexin, latexout
 from .. import backup as doc_backup
 from .. import history as doc_history
-# (the AI agents pane's switch, Settings ▸ AI agents, off by default: _labapp/agentchat.py imports no
-# agent code; the chat itself, _labapp/agents/cli, is imported on the first call made while it's on)
+# (AI agents' switch, Settings ▸ AI agents, on by default since 8 Dec 2026: _labapp/agentchat.py imports
+# no agent code; the chat itself, _labapp/agents/cli, is imported on the first call made while it's
+# on, the page's first look at the start; switched off, never)
 from .._labapp import agentchat
 from .. import pictures as picture_files
 from ..citations import Citations
@@ -37,7 +38,8 @@ AGENTS_SAVE_FIRST = "Save the document first: the agent works in the document’
 DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent": [],
                  "view": {"layout": "beside", "layoutVersion": 2, "pagesFraction": 0.45, "pagesHidden": False, "pages": True,
                           "navigation": True, "comments": True, "zoom": 1.0, "markup": "all"},
-                 # (AI agents: the switch, "agents", False, and the pane's own settings; read only by it)
+                 # (AI agents: the switch, "agents", on by default, "agentsChosen" (the person set it), and the
+                 # pane's own settings; read only by it)
                  **agentchat.PREFS}
 
 
@@ -141,9 +143,10 @@ class Api(agentchat.AgentChatApi):
         self._updater = None                   # updates.Updater, made when first needed
         self.restart_asked = False             # Restart Now: closing keeps the recovery copies
         self._recovered_at: dict[str, float] = {}   # (when each document's recovery copy was last kept)
-        # AI agents (View ▸ AI Agents, only while Settings ▸ AI agents is on): the one method the page
-        # calls is agentchat(action, payload), labapp's; off, it answers only that it's off. The
-        # self-test never looks for the agent programs on this computer: only a stand-in it names
+        # AI agents (the ribbon's AI Agents tab, on unless Settings ▸ AI agents is off): the one method
+        # the page calls is agentchat(action, payload), labapp's; off, it answers only that it's off.
+        # The page's first look starts the search for the programs in the background (never holding
+        # up the window). The self-test never looks for them on this computer: only a stand-in it names
         smoke = bool(os.environ.get("PROSE_SMOKE"))
         self._agentchat_gate = agentchat.Gate(self.prefs_get, self.prefs_set, app="prose", folder=SETTINGS_DIR,
                                               **({"search": False, "shell": False} if smoke else {}))
@@ -291,6 +294,7 @@ class Api(agentchat.AgentChatApi):
     def prefs_get(self) -> dict:
         if self._prefs is None:
             prefs = json.loads(json.dumps(DEFAULT_PREFS))
+            saved = {}
             try:
                 with open(PREFS_FILE, encoding="utf-8") as fh:
                     saved = json.load(fh)
@@ -298,14 +302,18 @@ class Api(agentchat.AgentChatApi):
                 saved_view = saved.get("view") if isinstance(saved.get("view"), dict) else {}
                 prefs["view"].update(saved_view)
                 _view_moved(prefs["view"], saved_view)
-            except (OSError, ValueError):
-                pass
+            except (OSError, ValueError, AttributeError):
+                saved = {}
+            # (AI agents: on unless the person turned it off. prose saved "agents": false with every
+            # other setting while off was the default, so that alone isn't a choice: _labapp/agentchat.py)
+            agentchat.settle(prefs, saved, SETTINGS_DIR)
             self._prefs = prefs
         return self._prefs
 
     def prefs_set(self, changes: dict) -> dict:
         # (one change at a time: each window's requests come on threads of their own; and a temporary
         # file of its own, so another prose running at once can't write over it half-way)
+        changes = agentchat.chosen(changes)   # (Settings ▸ AI agents' switch: the person's own, kept at every start)
         with self._prefs_lock:
             prefs = self.prefs_get()
             for k, v in changes.items():
@@ -331,8 +339,9 @@ class Api(agentchat.AgentChatApi):
                 macwriting.apply(self)
             except Exception as exc:   # noqa: BLE001 (the next start has it)
                 print(f"Couldn't change the Mac's writing help: {exc}", file=sys.stderr, flush=True)
-        if KEY_AGENTS in changes and not changes[KEY_AGENTS] and getattr(self, "_agentchat_gate", None) is not None:
-            self._agentchat_gate.switched(False)   # (Settings ▸ AI agents off: every agent stopped now)
+        if KEY_AGENTS in changes and getattr(self, "_agentchat_gate", None) is not None:
+            # (Settings ▸ AI agents off: every agent stopped now; on: the programs looked for, in the background)
+            self._agentchat_gate.switched(bool(changes[KEY_AGENTS]))
         return prefs
 
     def mac_accent_menu(self) -> bool | None:
@@ -2566,12 +2575,13 @@ class Api(agentchat.AgentChatApi):
         os.makedirs(path, exist_ok=True)
         return path
 
-    def selftest_agent(self, edits: bool = False) -> dict:
+    def selftest_agent(self, edits: bool = False, name: str = "myagent") -> dict:
         """A stand-in agent program for the AI agents pane's self-check, in the scratch folder, as its
         custom command: labapp's fake agent (tests/data/fake_agent.py, run as "myagent": it says the
         message back in capitals), or (edits) one that changes the open document's file, named at the
         top of the message, as an agent editing it would (its time only: the content stays). No real
-        agent is ever run. {"command", "imported"}: imported, whether any agent code is imported yet."""
+        agent is ever run. name: the stand-in's name ("codex": it speaks as Codex, for a path given to
+        Codex in Settings). {"command", "path", "imported"}: imported, whether any agent code is imported yet."""
         folder = self.selftest_dir()
         shebang = f"#!{sys.executable}\n"
         if edits:
@@ -2581,7 +2591,7 @@ class Api(agentchat.AgentChatApi):
                     "if m and os.path.isfile(m.group(1)):\n    t = time.time() + 5\n    os.utime(m.group(1), (t, t))\n"
                     "    print('CHANGED ' + os.path.basename(m.group(1)))\nelse:\n    print('NO DOCUMENT')\n")
         else:
-            path = os.path.join(folder, "myagent")
+            path = os.path.join(folder, name if name in ("myagent", "claude", "codex", "gemini") else "myagent")
             src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests", "data", "fake_agent.py")
             with open(src, encoding="utf-8") as fh:
                 body = fh.read()
@@ -2589,10 +2599,11 @@ class Api(agentchat.AgentChatApi):
             fh.write(shebang + body)
         os.chmod(path, 0o755)
         import shlex
-        return {"command": shlex.quote(path), "imported": self.selftest_agents_imported()}
+        return {"command": shlex.quote(path), "path": path, "imported": self.selftest_agents_imported()}
 
     def selftest_agents_imported(self) -> bool:
-        """Whether any of the AI agents' code is imported (none until the pane is used while it's on)."""
+        """Whether any of the AI agents' code is imported (on, from the page's first look at the start;
+        switched off, none)."""
         return any(m.endswith("_labapp.agents") or "_labapp.agents." in m for m in sys.modules)
 
     def selftest_guidelines_page(self, html: str) -> str:

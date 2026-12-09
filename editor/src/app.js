@@ -62,8 +62,9 @@ import { compareDocs } from "./compare.js";
 import { SideBySide } from "./sidebyside.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
-// (the AI agents pane and Settings ▸ AI agents, only while that's on: agentspane.js, on labapp's shared chat)
-import { AgentsPane, agentsOn, agentSettings, menuItems as agentsMenuItems, ribbonItems as agentsRibbonItems, ACTION as AGENTS_ACTION } from "./agentspane.js";
+// (AI agents: the ribbon's AI Agents tab, the chat pane and Settings ▸ AI agents, only while that's on:
+// agentspane.js, on labapp's shared chat)
+import { AgentsPane, agentsOn, agentSettings, menuItems as agentsMenuItems, ribbonTab as agentsRibbonTab, ACTION as AGENTS_ACTION, ACTIONS as AGENTS_ACTIONS, TAB as AGENTS_TAB } from "./agentspane.js";
 import { CheckPane } from "./checkpane.js";
 // (to-dos on comments and the To-do List; the index and its entries: todos.js, indexentries.js)
 import { TodoPane } from "./todopane.js";
@@ -383,7 +384,8 @@ export class App {
     this.todoPane = new TodoPane(this);
     this.abbrevPane = new AbbrevPane(this, document.getElementById("abbrevpane"));
     this.refPane = new RefPane(this, document.getElementById("refpane"));
-    // (AI agents: nothing of it in the page, no call made, until it's switched on and opened)
+    // (AI agents, on by default: its ribbon tab, and the chat in a pane once opened; switched off in
+    // Settings, nothing of it in the page and no call made)
     this.agentsPane = new AgentsPane(this, { call, confirm: confirmBox, choose: (q) => openDialog(q) });
     this.agentsShown = agentsOn(this.prefs);
     // (a citation's references in full on pointing at it, their DOIs to click: citepeek.js)
@@ -491,6 +493,8 @@ export class App {
       compact: () => this.prefs.ribbonCompact !== false,   // (View ▸ Compact Ribbon, the default)
       menu: (items, x, y) => this.contextMenu.show(items, x, y),
     });
+    // (on: the agent programs looked for at once, in the background in Python: the window never waits)
+    if (this.agentsShown) this.agentsPane.start();
     this.watchInput();
     this.beside = new PagesBeside(this);   // (Pages Beside: the divider, the pane's width, the pages kept in step: beside.js)
     this.minibar = new MiniBar(this);
@@ -1065,7 +1069,10 @@ export class App {
       markupNone: () => this.setView({ markup: "none" }), markupOriginal: () => this.setView({ markup: "original" }),
       reviewers: () => this.reviewersDialog(), compare: () => this.compareWith(), sideBySide: () => this.toggleSideBySide(), responseToReviewers: () => this.responseToReviewers(),
       thesaurus: () => this.thesaurus.toggle(),
-      [AGENTS_ACTION]: () => this.agentsPane.toggle(),   // (does nothing while Settings ▸ AI agents is off)
+      [AGENTS_ACTION]: () => this.agentsPane.toggle(),   // (these four do nothing while Settings ▸ AI agents is off)
+      [AGENTS_ACTIONS.newConversation]: () => this.agentsPane.newConversation(),
+      [AGENTS_ACTIONS.stop]: () => this.agentsPane.stop(),
+      [AGENTS_ACTIONS.settings]: () => this.agentsPane.openSettings(),
       checkSubmission: () => { if (this.refPane.visible) this.refPane.close(); if (this.grammarPane.visible) this.grammarPane.close(); this.checkPane.toggle(); }, submissionPackage: () => this.submissionPackage(),
       viewPrint: () => this.setView({ layout: "print" }), viewBeside: () => this.setView({ layout: "beside" }),
       togglePages: () => this.togglePages(), toggleNav: () => this.setView({ navigation: !this.prefs.view.navigation }),
@@ -1930,12 +1937,21 @@ export class App {
     const on = agentsOn(this.prefs);
     if (on === this.agentsShown) return;
     this.agentsShown = on;
-    if (!on) this.agentsPane.destroy();
+    if (on) this.agentsPane.start();
+    else this.agentsPane.destroy();
+    // (the AI Agents tab comes or goes; showing when it went, the ribbon goes back to Home)
+    if (!on && this.ribbon.current === AGENTS_TAB) { this.ribbon.current = "home"; if (this.ribbon.own === AGENTS_TAB) this.ribbon.own = "home"; }
     this.ribbon.tabs = this.ribbonTabs();
     this.ribbon.render();
     this.buildMenus();
     this.refreshUI();
   }
+
+  // The AI agents' controller changed (agentspane.js): the ribbon's New Conversation and Stop follow;
+  // the menus when what they grey changed
+  agentsControlsChanged() { this.refreshUI(); }
+
+  agentsMenusChanged() { if (this.agentsShown) this.buildMenus(); }
 
   // (a window coming to the front: History may have been switched in another)
   historyMenusFollow() {
@@ -7473,9 +7489,9 @@ export class App {
     body.querySelector(".history-slot").appendChild(historyBox.el);
     // (and its GitHub backup: signing in, after which History's switches for it show: backupSettings)
     this.backupSettings(body.querySelector(".backup-slot"), historyBox);
-    // (Settings ▸ AI agents: the switch, off by default, kept at once as History's; while it's on, the
+    // (Settings ▸ AI agents: the switch, on by default, kept at once as History's; while it's on, the
     // agent programs and the custom command, labapp's: agentspane.js)
-    const agentsBox = agentSettings(document, { call, on: agentsOn(this.prefs), switched: () => this.agentsChanged() });
+    const agentsBox = agentSettings(document, { call, on: agentsOn(this.prefs), switched: () => this.agentsChanged(), changed: () => this.agentsPane.ctl?.reload() });
     body.querySelector(".agents-slot").appendChild(agentsBox.el);
     const ok = await openDialog({ title: "Settings", body, width: 560, buttons: [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] });
     await this.historyChanged();   // (switched on or off there: the File menu follows)
@@ -8249,8 +8265,7 @@ export class App {
           R("Print Layout", "print", "viewPrint", { active: () => this.layoutNow() === "print", title: "Pages as sheets of paper" })] },
         { name: "Show", items: [R("Typeset Pages", "pages", "togglePages", { active: () => this.typesetPagesShown(), title: "Show or hide the typeset pages (in Pages Beside: hidden, the text has the window to itself)" }), R("Navigation Pane", "nav", "toggleNav", { active: () => this.prefs.view.navigation }),
           R("References", "reflist", "refsPane", { title: "The references cited, as the journal lists them", active: () => this.refPane.visible }),
-          R("Print Preview", "printPreview", "printPreview", { keys: "⌥⌘P", title: "The pages as they'll print, filling the window" }),
-          ...agentsRibbonItems(agentsOn(this.prefs), R, () => this.agentsPane.visible)] },   // (only while Settings ▸ AI agents is on)
+          R("Print Preview", "printPreview", "printPreview", { keys: "⌥⌘P", title: "The pages as they'll print, filling the window" })] },
         { name: "Ribbon", items: [R("Compact Ribbon", "compactRibbon", "toggleRibbonCompact", { active: () => this.prefs.ribbonCompact !== false,
           title: "Buttons with their names beside them, in two rows (off: the full ribbon, big buttons with their names under them)" }),
           R("Auto-Switch Tabs", "autoTabs", "toggleRibbonAuto", { active: () => this.prefs.ribbonAuto !== false,
@@ -8272,6 +8287,8 @@ export class App {
           [{ type: "select", title: "The colour of Find's matches in the text (the one it's on is stronger)", width: "150px", options: () => Object.entries(MARK_COLOURS).map(([k, c]) => [k, `${c.name} search`]),
             value: () => markKey(this.prefs.findColour, FIND_DEFAULT), change: (v) => this.setMarkColour("find", v) }]] },
       ] },
+      // AI Agents: only while Settings ▸ AI agents is on (agentspane.js)
+      ...[agentsRibbonTab(agentsOn(this.prefs), R, this.agentsPane)].filter(Boolean),
       // The objects' tabs: shown while one is selected (ribbonctx.js), at the end in colour
       { id: "picture", name: "Picture", object: true, title: "The selected figure's tools", groups: [
         { name: "Crop", items: [
@@ -8377,7 +8394,8 @@ export class App {
         { title: "Print Layout", action: "viewPrint", check: this.layoutNow() === "print" }, "-",
         { title: "Typeset Pages", action: "togglePages", check: this.typesetPagesShown() }, { title: "Navigation Pane", action: "toggleNav", check: !!v.navigation },
         { title: "Comments", action: "toggleComments", check: !!v.comments }, { title: "References Pane", action: "refsPane", check: !!this.refPane && this.refPane.visible },
-        ...agentsMenuItems(agentsOn(this.prefs), !!this.agentsPane && this.agentsPane.visible),   // (only while Settings ▸ AI agents is on)
+        // (View ▸ AI Agents: the chat pane, New Conversation, Stop, Settings; only while Settings ▸ AI agents is on)
+        ...agentsMenuItems(agentsOn(this.prefs), { visible: !!this.agentsPane && this.agentsPane.visible, ...(this.agentsPane ? this.agentsPane.snapshot() : {}) }),
         versions.viewMenu(this),   // (Version: all, or one: versions.js)
         { title: "Citations While Writing", items: [{ title: "As the Journal Prints Them", action: "citeViewJournal", check: this.prefs.citeView !== "author-year" },
           { title: "Author–Year", action: "citeViewAuthorYear", check: this.prefs.citeView === "author-year" }] },
