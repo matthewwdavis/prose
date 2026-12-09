@@ -2102,3 +2102,8 @@ Updates says where things stand and when it last looked.
     (`prose/templates/genome_research/SOURCE.md` lists what to check).
   - Word's equations pasted from Word are left out (prose says how many): retype them with Insert ▸
     Equation.
+  - **Columns end unevenly on the typeset pages and in the PDF.** Typst, which sets them, fills the
+    left column before the right and has no way to even them out. So the Index's two columns, and
+    the last page of a two-column template's main text (bioRxiv's), can have a shorter right
+    column, or an empty one. The Word file evens them (Word does), and the LaTeX package as LaTeX
+    does (it doesn't even out the main text either).
