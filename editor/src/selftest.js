@@ -40,6 +40,7 @@ import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // 
 import * as versionsUI from "./versions.js";
 import { searchItems } from "./commandsearch.js";
 import { shownVersion } from "./versionmarks.js";
+import { dialogOf, withinLimit, cancelDialogs } from "./selftest-wait.js";   // (waits that end)
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1121,6 +1122,10 @@ export async function runSelfTest(app) {
     app.contextMenu?.close?.();
     if (app.printPreview?.open) app.printPreview.close();
   };
+  // (a check that hasn't finished in CHECK_LIMIT_S fails, its dialogs cancelled so what it awaits lets
+  // go: one hung check (a dialog no one answers) mustn't stop the whole run; selftest-wait.js)
+  const CHECK_LIMIT_S = 600;
+  const limited = (fn) => withinLimit(fn, CHECK_LIMIT_S * 1000, { onTimeout: () => cancelDialogs() });
   const before = async (after, forName, failed) => {
     for (const p of after) {
       if (ran.has(p)) continue;
@@ -1129,7 +1134,8 @@ export async function runSelfTest(app) {
       await before(step.after, p, failed);
       ran.add(p);
       document.body.dataset.selftestAt = `${forName} (first: ${p})`;
-      try { const ok = await step.fn(); if (ok !== true) failed.push(p); } catch { failed.push(p); }
+      const got = await limited(step.fn);
+      if (got.timedOut || got.error || got.value !== true) failed.push(p);
       tidy();
     }
   };
@@ -1142,12 +1148,11 @@ export async function runSelfTest(app) {
     document.body.dataset.selftestAt = name;   // which check is running, should one hang
     ran.add(name);
     const first = failed.length ? ` (the checks it builds on failed first: ${failed.join("; ")})` : "";
-    try {
-      const ok = await fn();
-      results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first } : ok !== false ? { name, ok: true } : { name, ok: false, ...(first ? { detail: first } : {}) });
-    } catch (e) {
-      results.push({ name, ok: false, error: e.message + first });
-    }
+    const got = await limited(fn);
+    const ok = got.value;
+    if (got.timedOut) results.push({ name, ok: false, error: `didn't finish in ${CHECK_LIMIT_S} s (its dialogs cancelled, the run going on)${first}` });
+    else if (got.error) results.push({ name, ok: false, error: (got.error?.message ?? String(got.error)) + first });
+    else results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first } : ok !== false ? { name, ok: true } : { name, ok: false, ...(first ? { detail: first } : {}) });
     tidy();
   };
   // The opening checks write one document step by step; these are the steps later checks build on
@@ -2862,7 +2867,9 @@ export async function runSelfTest(app) {
 
   // Crash protection and the file's name: rename, recovery copies, versions
   const dialogOpen = () => document.querySelector("dialog[open]");
-  const settleDialog = async () => { for (let i = 0; i < 40 && !dialogOpen(); i++) await wait(25); return dialogOpen(); };
+  // (the dialog an action opens: given the action's promise, waited for until it opens or the action
+  // has finished, not a fixed second, which a busy Mac can overrun before the dialog comes)
+  const settleDialog = (done = null) => dialogOf(dialogOpen, done);
   // (a file's path as prose gives it back: Windows' "\" between folders, where these checks write "/")
   const samePath = (a, b) => !!a && !!b && a.replace(/\\/g, "/") === b.replace(/\\/g, "/");
   const pathEnds = (a, tail) => !!a && a.replace(/\\/g, "/").endsWith(tail);
@@ -2927,7 +2934,7 @@ export async function runSelfTest(app) {
     await app.save(false);
     const kept = samePath(app.path, `${dir}/ext-old.prose`) && !app.dirty && !(await call("selftest_exists", `${dir}/ext-old.pwf`));
     const p = app.rename();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(p);
     const ending = dlg?.querySelector(".rename-row .note")?.textContent;
     [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Cancel")?.click();
     await p;
@@ -2962,7 +2969,7 @@ export async function runSelfTest(app) {
     const gone = !(await call("selftest_recovery_exists", app.docId)) && !textOf().includes("Recovered words.");
     const entry = (await call("recovery_left")).find((e) => e.session === session);
     const p = app.restoreRecovery(entry);
-    const msg = await settleDialog();
+    const msg = await settleDialog(p);
     const told = !!msg && msg.textContent.includes("prose kept");
     msg?.querySelector("button.primary")?.click();
     await p;
@@ -2988,7 +2995,7 @@ export async function runSelfTest(app) {
     await app.save(false);
     // The check again (5 and 30 seconds after start-up): the copy is offered
     const p = app.recoveryRecheck();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(p);
     const row = dlg && [...dlg.querySelectorAll(".recovery-actions")][0];
     const order = row ? [...row.querySelectorAll("button")].map((b) => b.textContent.trim()) : [];
     const primaryOpen = !!row && row.querySelector("button.primary")?.textContent.trim() === "Open";
@@ -3027,7 +3034,7 @@ export async function runSelfTest(app) {
     const now = (await call("versions_list", app.settings.id)).versions.length === vs.length + 1;
     // Browse Versions ▸ Delete… on the oldest: asked first, then gone (the last saved has no Delete)
     const browsing = app.browseVersions();
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(browsing);
     const rows = [...(dlg?.querySelectorAll(".version-row") || [])];
     const lastHasNone = rows.length > 1 && !rows[0].querySelector('[data-act="delete"]');
     rows[rows.length - 1]?.querySelector('[data-act="delete"]')?.click();
@@ -3261,7 +3268,7 @@ export async function runSelfTest(app) {
     r.offMenu = offMenu.includes("Browse Versions…") && offMenu.includes("Name This Version…") && offMenu.includes("History…") && offMenu.includes("Save Checkpoint…");
     try {
       const p = app.offerHistory();
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(p);
       r.offered = !!dlg && /Turn On History/.test(dlg.textContent) && /earlier version/.test(dlg.textContent);
       clickIn(dlg, "Turn On History");
       r.on = (await p) === true && app.historyOn();
@@ -3562,7 +3569,7 @@ export async function runSelfTest(app) {
       await call("history", "forget", { doc: uid });
       await historySwitch(false);
       const p = app.openPath(out);
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(p);
       r.offered = /carries its history/.test(dlg?.textContent || "") && /Turn On History/.test(dlg.textContent);
       clickIn(dlg, "Turn On History");
       await p;
@@ -3668,7 +3675,7 @@ export async function runSelfTest(app) {
       endText("Not saved yet.");
       const name = app.name;
       const p = app.openHistory();
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(p);
       const panel = () => dlg.querySelector(".labapp-history");
       const rows = () => [...(panel()?.querySelectorAll(".labapp-history-row") || [])];
       await untilTrue(() => rows().length >= 2);
@@ -3714,7 +3721,7 @@ export async function runSelfTest(app) {
     const r = {};
     try {
       const p = app.citationSources();
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(p);
       const box = dlg?.querySelector(".history-slot .labapp-history-settings");
       await untilTrue(() => box?.querySelector('[data-key="enabled"]'));
       const keys = [...box.querySelectorAll("[data-key]")].map((x) => x.dataset.key);
@@ -5057,7 +5064,7 @@ export async function runSelfTest(app) {
   await check("Help ▸ Report a Problem: a report file (the version, the system, switches and choices, the log's end; nothing of the documents), and the editor's errors in the log", async () => {
     await call("log_error", "selftest: an error in the page, for the log");
     const making = app.reportProblem();
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(making);
     const asked = !!dlg && /None of your documents go in it/.test(dlg.textContent) && !!dlg.querySelector(".pr-notes");
     if (dlg) { dlg.querySelector(".pr-notes").value = "The self-test's report."; dlg.querySelector(".dialog-buttons button.primary").click(); }
     await wait(300);
@@ -5073,7 +5080,7 @@ export async function runSelfTest(app) {
   await check("Help ▸ Cite prose copies the reference (APA, this version) and shows it with the title in italics; Copy BibTeX and Copy RIS copy those", async () => {
     const info = await call("hello");
     const opening = app.run("citeProse");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(opening);
     const ref = dlg && dlg.querySelector(".cite-ref");
     const first = await call("copied_text");
     const press = async (label) => {
@@ -5187,7 +5194,7 @@ export async function runSelfTest(app) {
     const keepPrefs = { updates: app.prefs.updates || "auto", update_channel: app.prefs.update_channel || "stable" };
     await upd.fake({ staged: upd.v9, update: upd.v9, previous: { version: "9.9.8", notes: "", prerelease: false } });
     const opening = app.run("preferences");
-    await settleDialog();
+    await settleDialog(opening);
     const dlg = upd.top();
     const sel = dlg && dlg.querySelector(".upd-mode"), test = dlg && dlg.querySelector(".upd-test");
     const view = dlg && dlg.querySelector(".update-view");
@@ -5218,7 +5225,7 @@ export async function runSelfTest(app) {
     const help = app.menuSpec().find((m) => m.title === "Help").items.some((i) => i && i.action === "checkForUpdates");
     const where = IS_MAC ? !help : help;
     const opening = app.run("checkForUpdates");
-    await settleDialog();
+    await settleDialog(opening);
     const dlg = document.querySelector("dialog[open]");
     const said = !!dlg && dlg.querySelector("h2").textContent === "Check for Updates" && /source folder/.test(dlg.textContent);
     dlg?.querySelector(".dialog-buttons button.primary")?.click();
@@ -5847,7 +5854,7 @@ export async function runSelfTest(app) {
   await check("My Journals: a journal of your own, built from the form, is listed, lays out the pages, has a LaTeX wrapper, and goes when deleted", async () => {
     const fill = (dlg, name, value) => { const el = dlg.querySelector(`[name=${name}]`); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
     const opening = app.myJournals();
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(opening);
     const listed = !!dlg && /My journals/.test(dlg.querySelector("h2").textContent);
     [...dlg.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Add a Journal…").click();
     await wait(200);
@@ -5887,7 +5894,7 @@ export async function runSelfTest(app) {
   });
 
   // Making a journal easily (journalcreate.js): from its reference style, from its author guidelines
-  const myJournalsDialog = async () => { const opening = app.myJournals(); const dlg = await settleDialog(); return { opening, dlg }; };
+  const myJournalsDialog = async () => { const opening = app.myJournals(); const dlg = await settleDialog(opening); return { opening, dlg }; };
   const press = async (dlg, label) => { [...dlg.querySelectorAll("button")].find((b) => b.textContent.trim() === label).click(); await wait(250); return settleDialog(); };
   const typeIn = (el, value) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
 
@@ -6031,7 +6038,7 @@ export async function runSelfTest(app) {
     await wait(300);
     const used = app.journal().label === "Fig." && app.settings.journalVersion === "1.0.0" && app.journal().figure_widths_mm["double column"] === 174;
     const picker = app.chooseJournalOnce(key, "Journal", "Use This Journal");
-    const pdlg = await settleDialog();
+    const pdlg = await settleDialog(picker);
     const badge = !!pdlg.querySelector(`.journal-row input[value="${key}"]`)?.closest(".journal-row").querySelector(".journal-badge-community");
     [...pdlg.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Cancel").click();
     await picker;
@@ -6893,7 +6900,7 @@ export async function runSelfTest(app) {
     app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Alpha beta gamma."), p("Second paragraph.")]));
     app.name = "compare-a";
     const done = app.compareWith(`${dir}/compare-b.prose`);
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     const asked = !!dlg.querySelector(".compare-ask") && dlg.querySelector(".cmp-author").value === "compare-b";
     dlg.querySelector(".dialog-buttons button.primary").click();
     await done;
@@ -6926,7 +6933,7 @@ export async function runSelfTest(app) {
     app.name = "beside-a";
     const before = app.prefs.compareView || "tracked";
     const done = app.compareWith(`${dir}/beside-b.prose`);
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     const radios = [...dlg.querySelectorAll('input[name="cmp-view"]')];
     const asked = radios.length === 2 && radios.find((r) => r.checked)?.value === before;
     radios.find((r) => r.value === "beside").checked = true;
@@ -6972,7 +6979,7 @@ export async function runSelfTest(app) {
     app.dirty = false;
     await app.newDocument(true);
     const none = app.toggleSideBySide();
-    const told = await settleDialog();
+    const told = await settleDialog(none);
     const said = !!told && /no tracked changes/.test(told.textContent) && [...told.querySelectorAll(".dialog-buttons button")].some((x) => /Compare with a File/.test(x.textContent)) && !app.sideBySide;
     clickIn(told, "Cancel");
     await none;
@@ -7033,7 +7040,7 @@ export async function runSelfTest(app) {
     app.comments.post(cid, "Which cultivar?");
     app.name = "Leaf area";
     const done = app.responseToReviewers();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     const ta = dlg.querySelector(".rsp-letter");
     ta.value = "Reviewer #1 (Remarks to the Author):\n\n1. The sampling is unclear.\n\n2. More statistics, please.";
     ta.dispatchEvent(new Event("input"));
@@ -7370,7 +7377,7 @@ export async function runSelfTest(app) {
     // (each switch's list: Apply, as you'd press it)
     const switchTo = async (key) => {
       const done = app.changeJournal(key);
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
       await done;
       await wait(150);
@@ -7411,7 +7418,7 @@ export async function runSelfTest(app) {
     r.shown = await until(() => spans().join("|") === "Fig. 1b");
     // Switching to Cell: the letters with it, in Cell's way
     const done = app.changeJournal("cell");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
     await done;
     r.cell = await until(() => spans().join("|") === "Figure 1B") && para().child(1).attrs.panels === "B";
@@ -7696,7 +7703,7 @@ export async function runSelfTest(app) {
       figNode("fig-fr2a"), figNode("fig-fr2b"), N.supplement.create(null, [figNode("sfig-fr2s")])]));
     const switchTo = async (key) => {
       const done = app.changeJournal(key);
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
       await done;
       await wait(150);
@@ -7734,7 +7741,7 @@ export async function runSelfTest(app) {
     cmd.insertFigure(info)(v.state, v.dispatch);
     const figId = findNode(N.figure).n.attrs.id;
     const done = app.changeJournal("nature");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     const items = dlg ? [...dlg.querySelectorAll(".switch-item span")].map((x) => x.textContent) : [];
     // (the author block stays: Nature's title block prints what it shows, 6 Dec 2026)
     const listed = !items.some((t) => t.startsWith("Take out the author block under the title")) && items.some((t) => t.startsWith("Move the “Abstract” section"))
@@ -8019,7 +8026,7 @@ export async function runSelfTest(app) {
     app.checkPane.close();
     // 3. The Submission Package: how many are open, with Show them; Make the Package still there
     const making = app.submissionPackage();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(making);
     const line = dlg && dlg.querySelector(".pk-todos");
     r.package = !!line && line.textContent.startsWith("1 to-do still open. Show them") && !!dlg.querySelector(".dialog-buttons button.primary") && !dlg.querySelector(".dialog-buttons button.primary").disabled;
     if (line) line.querySelector(".pk-todos-show").click();
@@ -8035,7 +8042,7 @@ export async function runSelfTest(app) {
     r.done = !!app.comments.threads[id]?.resolved && app.openTodos().length === 0 && !app.checkIssues().some((i) => i.text.startsWith("To-do still open"))
       && pane.querySelector(".td-summary").textContent === "Nothing left to do";
     const again = app.submissionPackage();
-    const dlg2 = await settleDialog();
+    const dlg2 = await settleDialog(again);
     r.packageClear = !!dlg2 && !dlg2.querySelector(".pk-todos");
     if (dlg2) dlg2.querySelector(".dialog-buttons button").click();
     await again;
@@ -8068,7 +8075,7 @@ export async function runSelfTest(app) {
     // The package: first submission, Nature's preferred format ticked, made in a folder
     app.packageFolder = `${await call("selftest_dir")}/package-${Date.now()}`;
     const making = app.submissionPackage();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(making);
     const ticked = dlg ? [...dlg.querySelectorAll(".pk-formats input:checked")].map((b) => b.value).join(",") : "";
     const warned = dlg ? /error/.test(dlg.querySelector(".pk-check").textContent) : false;
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
@@ -8205,7 +8212,7 @@ export async function runSelfTest(app) {
     const pdf = await call("selftest_pdf_pages", 3);
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
     const placing = app.dropFiles([pdf]);
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(placing);
     const thumbs = dlg ? dlg.querySelectorAll(".pk-thumb") : [];
     if (thumbs.length === 3) {
       thumbs[1].dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -8216,7 +8223,7 @@ export async function runSelfTest(app) {
     const figs = () => { const out = []; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) out.push({ pos, page: n.attrs.page, height: n.attrs.height }); return true; }); return out; };
     const placed = figs().map((f) => f.page).join(",") === "2,3" && figs()[0].height !== figs()[1].height;
     const choosing = app.chooseFigurePage(figs()[0].pos);
-    dlg = await settleDialog();
+    dlg = await settleDialog(choosing);
     if (dlg) { dlg.querySelectorAll(".pk-thumb")[0].dispatchEvent(new MouseEvent("click", { bubbles: true })); dlg.querySelector(".dialog-buttons button.primary").click(); }
     await choosing;
     const rechosen = figs().map((f) => f.page).join(",") === "1,3";
@@ -8759,7 +8766,7 @@ export async function runSelfTest(app) {
     await app.fillFigureAlts();
     const alt = (fig() || {}).alt === "Two panels, a green box and a blue one.";
     const switching = app.changeJournal("cell");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(switching);
     const row = dlg ? [...dlg.querySelectorAll(".switch-item")].find((x) => x.querySelector(".switch-labels")) : null;
     const listed = !!row && row.textContent.includes("Panel labels in Cell’s style for the figure from mosaic") && row.textContent.includes("main_figures_v1_cell.mff");
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
@@ -8783,7 +8790,7 @@ export async function runSelfTest(app) {
     // The Submission Package: the relabelling offered (ticked) and done first, then the package made
     app.packageFolder = `${await call("selftest_dir")}/package-relabel-${Date.now()}`;
     const packing = app.submissionPackage();
-    const pdlg = await settleDialog();
+    const pdlg = await settleDialog(packing);
     const offered = !!pdlg && !!pdlg.querySelector(".pk-relabel input:checked");
     if (pdlg) pdlg.querySelector(".dialog-buttons button.primary").click();
     let panel = null;
@@ -8924,7 +8931,7 @@ export async function runSelfTest(app) {
     const pdf = await call("selftest_pdf_pages", 3, "replace_old.pdf");
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
     const placing = app.insertPicture(pdf);
-    let dlg = await settleDialog();
+    let dlg = await settleDialog(placing);
     if (dlg) { dlg.querySelector(".pk-all")?.click(); dlg.querySelector(".dialog-buttons button.primary").click(); }
     await placing;
     // (each legend filled from its figure first: it moves the figures after it)
@@ -9394,7 +9401,7 @@ export async function runSelfTest(app) {
     const nature = cap();
     // Switching to Cell: the row ticked, Apply: (A) and the title on a line of its own
     const switching = app.changeJournal("cell");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(switching);
     r.row = !!dlg && !!dlg.querySelector(".switch-legends:checked");
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
     await switching;
@@ -9406,7 +9413,7 @@ export async function runSelfTest(app) {
     r.panelLines = document.querySelectorAll(".ProseMirror figcaption br.legend-panel-break").length === 1;
     // Back to Nature: the same legend again
     const back = app.changeJournal("nature");
-    const dlg2 = await settleDialog();
+    const dlg2 = await settleDialog(back);
     if (dlg2) dlg2.querySelector(".dialog-buttons button.primary").click();
     await back;
     await wait(80);
@@ -9435,7 +9442,7 @@ export async function runSelfTest(app) {
     const status = () => document.querySelector("#status .status-font")?.textContent || "";
     r.nature = page().getPropertyValue("--normal-font").includes("Times New Roman") && status().startsWith("Times New Roman 12 pt · Nature");
     const opening = app.wholeFontDialog();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(opening);
     r.says = !!dlg && dlg.textContent.includes("Nature’s font is in use") && dlg.textContent.includes("12-point Times New Roman");
     if (dlg) {
       dlg.querySelector(".wf-font").value = [...dlg.querySelectorAll(".wf-font option")].some((o) => o.value === "Arial") ? "Arial" : dlg.querySelector(".wf-font option").value;
@@ -9451,19 +9458,19 @@ export async function runSelfTest(app) {
     r.rendered = !(app.statusParts.render && app.statusParts.render.error);
     // A switch keeps it: the row offering Cell's fonts is there, unticked
     const switching = app.changeJournal("cell");
-    const sw = await settleDialog();
+    const sw = await settleDialog(switching);
     const row = sw && [...sw.querySelectorAll(".switch-item")].find((x) => x.textContent.includes("in place of your own"));
     r.row = !!row && !row.querySelector("input").checked;
     if (sw) sw.querySelector(".dialog-buttons button.primary").click();
     await switching;
     r.kept = app.settings.journal === "cell" && app.settings.font?.font === font && app.settings.font?.size === 11 && page().getPropertyValue("--size") === "11pt";
     const back = app.changeJournal("nature");
-    const sw2 = await settleDialog();
+    const sw2 = await settleDialog(back);
     if (sw2) sw2.querySelector(".dialog-buttons button.primary").click();
     await back;
     // Back to Nature's font
     const again = app.wholeFontDialog();
-    const dlg2 = await settleDialog();
+    const dlg2 = await settleDialog(again);
     const journalBtn = dlg2 && [...dlg2.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Use Nature’s Font");
     r.button = !!journalBtn;
     if (journalBtn) journalBtn.click(); else if (dlg2) dlg2.querySelector(".dialog-buttons button:not(.primary)").click();
@@ -9498,7 +9505,7 @@ export async function runSelfTest(app) {
     app.setWholeFont({ font: app.settings.styles?.normal?.font || "Arial", size: 11 });
     const styles = JSON.stringify(app.settings.styles), font = JSON.stringify(app.settings.font);
     const switching = app.changeJournal("cell");
-    const sw = await settleDialog();
+    const sw = await settleDialog(switching);
     const row = sw && [...sw.querySelectorAll(".switch-item")].find((x) => x.textContent.includes("in place of your own"));
     if (row && !row.querySelector("input").checked) row.querySelector("input").click();
     if (sw) sw.querySelector(".dialog-buttons button.primary").click();
@@ -9556,7 +9563,7 @@ export async function runSelfTest(app) {
     r.undone = JSON.stringify(liveKeys()) === JSON.stringify(["a", "b", "b(i)", "b(ii)"]);
     // Switching to Cell: the same labels as Cell prints them
     const switching = app.changeJournal("cell");
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(switching);
     if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
     await switching;
     await wait(80);
@@ -9726,7 +9733,7 @@ export async function runSelfTest(app) {
     // The response: a file beside it, linked both ways
     app.responsePathForTest = `${dir}/lines-ms – Response to Reviewers.prose`;
     const done = app.responseToReviewers();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     dlg.querySelector(".rsp-letter").value = "Reviewer #1:\n\n1. Say where the shoots grow.";
     dlg.querySelector(".rsp-letter").dispatchEvent(new Event("input"));
     dlg.querySelector(".dialog-buttons button.primary").click();
@@ -9784,7 +9791,7 @@ export async function runSelfTest(app) {
     v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.startsWith("Leaves")) at = pos + "Leaves are ".length; return at === null; });
     v.dispatch(v.state.tr.insertText("bright ", at));
     const done = app.combineFiles([theirs], { author: "Nora" });
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(done);
     r.report = !!dlg && /Nora/.test(dlg.textContent) && /compared with the version it was made from/.test(dlg.textContent);
     dlg?.querySelector(".dialog-buttons button.primary")?.click();
     await done;
@@ -9815,7 +9822,7 @@ export async function runSelfTest(app) {
     };
     const combined = async (theirs) => {
       const done = app.combineFiles([theirs], { author: "Nora" });
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       const ok = !!dlg && /compared with the version it was made from/.test(dlg.textContent);
       dlg?.querySelector(".dialog-buttons button.primary")?.click();
       await done;
@@ -9866,7 +9873,7 @@ export async function runSelfTest(app) {
       r.versionKept = "sentVersion" in keptGot && keptGot.sentVersion === null;   // (no Layout versions: all of it was sent)
       const theirs = await call("selftest_coauthor", `${dir}/leftout-sent.docx`, "grow tall", "grow very tall", "leftout-nora.docx");
       const done = app.combineFiles([theirs], { author: "Nora" });
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       r.found = !!dlg && /compared with the version it was made from/.test(dlg.textContent);
       dlg?.querySelector(".dialog-buttons button.primary")?.click();
       await done;
@@ -9901,7 +9908,7 @@ export async function runSelfTest(app) {
     const cleo = await call("selftest_coauthor", `${dir}/combine3-sent.docx`, "grow tall", "grow quite tall", "combine3-cleo.docx");
     const combine = async (path, author) => {
       const done = app.combineFiles([path], { author });
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       const text = dlg ? dlg.textContent : "";
       dlg?.querySelector(".dialog-buttons button.primary")?.click();
       await done;
@@ -9947,7 +9954,7 @@ export async function runSelfTest(app) {
     v.dispatch(v.state.tr.replaceWith(d.child(0).nodeSize, d.content.size, [N.paragraph.create(null, t("Leaves are green in spring.")), N.paragraph.create(null, t("Etiolated trees grow tall in the orchard."))]));
     const combine = async (path, author) => {
       const done = app.combineFiles([path], { author });
-      const dlg = await settleDialog();
+      const dlg = await settleDialog(done);
       const text = dlg ? dlg.textContent : "";
       dlg?.querySelector(".dialog-buttons button.primary")?.click();
       await done;
@@ -10118,7 +10125,7 @@ export async function runSelfTest(app) {
       { id: "dup2020b", type: "article-journal", title: "One paper again", DOI: "10.7/SAME", author: [{ family: "Lee" }], issued: { "date-parts": [[2020]] } }];
     v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create(null, [schema.text("Cited "), N.citation.create({ keys: ["dup2020a"] }), schema.text(" and "), N.citation.create({ keys: ["dup2020b"] }), schema.text(".")])));
     const checking = app.checkReferences(false);
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(checking);
     let merge = null;
     for (let i = 0; i < 100 && !merge; i++) { await wait(100); merge = [...(dlg?.querySelectorAll(".refcheck-row button") || [])].find((b) => /Merge into dup2020a/.test(b.textContent)); }
     merge?.click();
@@ -10252,7 +10259,7 @@ export async function runSelfTest(app) {
     app.path = `${dir}/named.prose`;
     await app.save(false);
     const naming = app.nameThisVersion();
-    const box = await settleDialog();
+    const box = await settleDialog(naming);
     if (box) { box.querySelector("input").value = "Submitted to Nature"; box.querySelector(".dialog-buttons button.primary").click(); }
     await naming;
     const list = await call("versions_list", app.settings.id);
@@ -10416,7 +10423,7 @@ export async function runSelfTest(app) {
     await call("save_document", app.docId, payload, app.path, false);   // (another window's save)
     v.dispatch(v.state.tr.insertText(" More.", v.state.doc.content.size - 1));
     const saving = app.save(false);
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(saving);
     r.asked = !!dlg && /changed since you opened it/.test(dlg.textContent);
     r.when = !!dlg && /saved it today at/.test(dlg.textContent);   // (when the other save was: just now)
     [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Replace It")?.click();
@@ -10919,7 +10926,7 @@ export async function runSelfTest(app) {
     r.followed = /for publication as a research article in PLOS Genetics\./.test(v.state.doc.textContent) && app.settings.forJournal === "plos_genetics";
     // Reviewers: PLOS takes them in its form; asked, in the letter too
     const asking = app.letterReviewers();
-    const dlg = await settleDialog();
+    const dlg = await settleDialog(asking);
     if (dlg) {
       const row = dlg.querySelector(".rv-list.sug .rv-edit");
       row.querySelector('[data-f="name"]').value = "Ann Smith";
