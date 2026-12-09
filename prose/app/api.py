@@ -2607,6 +2607,16 @@ class Api(agentchat.AgentChatApi):
             src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests", "data", "fake_agent.py")
             with open(src, encoding="utf-8") as fh:
                 body = fh.read()
+        if os.name == "nt":
+            # (Windows runs no #! script: the stand-in as name.py and a name.cmd that runs it with this
+            # Python, as npm's launchers for Codex and Gemini CLI are; the command line as Windows
+            # quotes one, which labapp splits Windows' way. The extensionless copy failed to start)
+            with open(path + ".py", "w", encoding="utf-8") as fh:
+                fh.write(body)
+            with open(path + ".cmd", "w", encoding="utf-8", newline="\r\n") as fh:
+                fh.write(f'@"{sys.executable}" "{path}.py" %*\n')
+            path += ".cmd"
+            return {"command": subprocess.list2cmdline([path]), "path": path, "imported": self.selftest_agents_imported()}
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(shebang + body)
         os.chmod(path, 0o755)
