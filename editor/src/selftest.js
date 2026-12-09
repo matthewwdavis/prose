@@ -1172,6 +1172,14 @@ export async function runSelfTest(app) {
   const textOf = () => v.state.doc.textContent;
   const findNode = (type) => { let f = null; v.state.doc.descendants((n, pos) => { if (!f && n.type === type) f = { n, pos }; return !f; }); return f; };
   const settle = async () => { await wait(50); await app.render(); await wait(150); };
+  // (the app settled after a change: its own timers have run, however long a busy Mac takes them: the
+  // numbers, contents lists and navigation (docChangedSoon), the ribbon and status bar (refreshUI), the
+  // status bar's word count (updateStatus); 30 s at most)
+  const appSettled = async (ms = 30000) => {
+    const t0 = Date.now();
+    await wait(0);
+    while (Date.now() - t0 < ms && (app.docTimer || app.uiFrame || app.wcTimer)) await wait(20);
+  };
   const dir = await call("selftest_dir");
 
   await check("A new document opens in Pages Beside: one clean column to type in (no sheet round it, dotted marks where pages start), the typeset pages large beside it with a divider to drag and its arrow to hide them; the View tab and menu name it, and Draft is gone from both", async () => {
@@ -1886,11 +1894,17 @@ export async function runSelfTest(app) {
     await wait(150);
     const el = [...document.querySelectorAll(".ProseMirror .citation")].find((e) => (e.dataset.keys || "").includes("nowhere1999"));
     if (!el) { v.dispatch(v.state.tr.delete(start, v.state.doc.content.size)); return "no citation"; }
+    // (the card waits for what puts it away to be over (citepeek.js): a dialog still up, the scroll
+    // bringing the citation into view, whose event comes a moment later on a busy Mac)
+    for (let i = 0; i < 400 && document.querySelector("dialog[open]"); i++) await wait(25);
+    const scroller = app.scroller, top0 = scroller.scrollTop;
     el.scrollIntoView({ block: "center" });
+    if (scroller.scrollTop !== top0) await new Promise((res) => { const t = setTimeout(res, 3000); scroller.addEventListener("scroll", () => { clearTimeout(t); setTimeout(res, 0); }, { once: true }); });
     await wait(50);
     const r = el.getBoundingClientRect();
     el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: r.left + 1, clientY: r.top + 1 }));
-    await wait(500);
+    // (its own sign: shown, after its SHOW_AFTER pause, however late a busy Mac's timer runs)
+    for (let i = 0; i < 400 && document.querySelector(".cite-peek")?.style.display !== "block"; i++) await wait(25);
     const card = document.querySelector(".cite-peek"), c = card?.getBoundingClientRect(), text = card ? card.textContent : "";
     const got = { shown: card?.style.display === "block", title: text.includes("Shade responses in sunflower shoots"),
       // (the DOI as a link: the card's own, or in the entry where the style prints it, as APA's does)
@@ -2645,10 +2659,16 @@ export async function runSelfTest(app) {
     const per = async (layout) => {
       await app.setView({ layout: "beside", pagesHidden: layout === "hidden" });
       await app.render();   // (the pages typeset first: none arriving part-way through)
-      await wait(300);
       const { starts } = pagesKey.getState(v.state);
       const at = (starts.find((x) => x.page === 2) || { pos: 5 }).pos + 10;
       v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at))).scrollIntoView());
+      // (and settled: the app's own redraws done, and with the pages shown, their pictures in view
+      // arrived, so what the keys are timed against is typing, not pictures still coming in)
+      await appSettled();
+      const pane = document.getElementById("preview");
+      const inView = () => { const pr = pane.getBoundingClientRect(); return [...pane.querySelectorAll(".preview-page img")].filter((img) => { const b = img.getBoundingClientRect(); return b.width > 0 && b.bottom > pr.top && b.top < pr.bottom; }); };
+      for (let i = 0; i < 400 && layout === "beside" && inView().some((img) => !img.getAttribute("src") || !img.complete); i++) await wait(25);
+      await Promise.race([Promise.all(inView().map((img) => img.decode?.().catch(() => {}))), wait(5000)]);   // (and decoded)
       const times = [];
       // (60 keys at about 80 words a minute: the pages are typeset again part-way, as when typing)
       for (let i = 0; i < 60; i++) {
@@ -2880,7 +2900,8 @@ export async function runSelfTest(app) {
     const at = Date.now();
     const p = app.exportAs("docx", `${dir}/closes.docx`);
     let dlg = null;
-    for (let i = 0; i < 1200; i++) { dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) break; await wait(50); }
+    // (the panel's own sign that the export has finished, done or failed, however long a busy Mac takes: 5 minutes at most)
+    for (const t0 = Date.now(); Date.now() - t0 < 300000;) { dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) break; await wait(50); }
     const doneAt = Date.now();
     r.saved = !!dlg && dlg.classList.contains("closes") && dlg.querySelector(".export-step").textContent === `Saved closes.docx · ${SHOW_IN}`;
     // The pointer over it: still there after the countdown; then it leaves, and the bar goes
@@ -2897,7 +2918,7 @@ export async function runSelfTest(app) {
     // A failure (inside a file, not a folder: it can't be written): it stays, with OK
     const p2 = app.exportAs("docx", `${dir}/closes.docx/fails.docx`);
     let d2 = null;
-    for (let i = 0; i < 1200; i++) { d2 = document.querySelector("dialog.export-panel"); if (d2 && (d2.classList.contains("done") || d2.classList.contains("failed"))) break; await wait(50); }
+    for (const t0 = Date.now(); Date.now() - t0 < 300000;) { d2 = document.querySelector("dialog.export-panel"); if (d2 && (d2.classList.contains("done") || d2.classList.contains("failed"))) break; await wait(50); }
     await wait(6000);
     r.stays = !!d2 && d2.isConnected && d2.classList.contains("failed") && d2.querySelector(".dialog-buttons button.primary")?.textContent === "OK";
     d2?.querySelector(".dialog-buttons button.primary")?.click();
@@ -2913,7 +2934,8 @@ export async function runSelfTest(app) {
     const at = Date.now();
     const p = app.exportAs("docx", path, { coauthorDetails: false });
     let dlg = null;
-    for (let i = 0; i < 200 && !dlg; i++) { dlg = document.querySelector("dialog.export-panel"); await wait(25); }
+    // (the panel, as soon as the export has opened it: 60 s at most on a busy Mac)
+    for (const t0 = Date.now(); !dlg && Date.now() - t0 < 60000;) { dlg = document.querySelector("dialog.export-panel"); if (!dlg) await wait(25); }
     // Switching to Finder: focus leaves the panel's Cancel button (as WebKit does when the window
     // stops being the active one); the pointer passes over the panel and off it
     dlg?.querySelector(".export-cancel")?.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
@@ -6321,18 +6343,22 @@ export async function runSelfTest(app) {
     app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Start."), h(1, "Intro"), p("a"), h(2, "Sub"), p("b")]));
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, first + 1)));
     app.run("insertToc");
-    await wait(150);
+    await appSettled();   // (the lists drawn again after the change: docChangedSoon)
     const entries = (kind) => [...document.querySelectorAll(`.prose-toc`)].filter((el) => el.querySelector(".toc-title").textContent === kind)
       .flatMap((el) => [...el.querySelectorAll(".toc-entry")].map((e) => `${e.querySelector(".toc-num")?.textContent || ""}|${e.querySelector(".toc-text").textContent}`));
     const listed = entries("Contents").join(" ") === "|Intro |Sub";
     // A new heading appears in it
     v.dispatch(v.state.tr.insert(v.state.doc.content.size, [h(1, "Methods"), p("c")]));
-    await wait(150);
+    await appSettled();
     const updated = entries("Contents").join(" ") === "|Intro |Sub |Methods";
     // Numbered headings: their numbers too
     // (up to 2 s: the contents are redrawn after the pages' numbering, which can lag under load)
     const until = async (fn, ms = 2000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(30); } return fn(); };
     app.run("toggleNumbering");
+    // (the pages typeset with the numbers, and the app's own redraw after it: app.render resolves once
+    // the pages show the document as it is now)
+    await app.render();
+    await appSettled();
     const numbered = await until(() => entries("Contents").join(" ") === "1|Intro 1.1|Sub 2|Methods");
     const numberedAs = entries("Contents");
     app.run("toggleNumbering");
@@ -6346,7 +6372,7 @@ export async function runSelfTest(app) {
     cmd.insertTable(2, 2)(v.state, v.dispatch);
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
     app.run("insertListTables");
-    await wait(150);
+    await appSettled();
     const tables = entries("List of Tables").join(" ") === "Table 1|Table caption.";
     const pd = docToPandoc(v.state.doc, app.meta);
     const saved = pd.blocks.filter((b) => b.t === "Div" && b.c[0][1].includes("toc")).map((b) => b.c[0][2][0][1]).join(",") === "contents,tables";
@@ -6838,7 +6864,7 @@ export async function runSelfTest(app) {
         N.figure.create({ id: "fig-sect01", asset: info.asset, width: 120, height: info.height, autocrop: true }, [N.figcaption.create(null, schema.text(many(20, "legend")))]),
         h(1, "Methods"), p(many(20, "meth"))]));
     app.updateStatus();
-    await wait(800);
+    await appSettled();   // (the count made: its timer has run)
     const status = () => document.querySelector(".status-words").textContent;
     const put = (text) => {
       let at = null;
@@ -6864,7 +6890,7 @@ export async function runSelfTest(app) {
     put("res");
     v.dispatch(v.state.tr.insertText(" more words", v.state.selection.from));
     app.updateStatus();
-    await wait(900);
+    await appSettled();   // (counted once the typing paused: its timer has run)
     got.typed = status() === "Results: 54 words · 232 characters · main text 295 · 1 other part over limit";
     // Selected text: its words of the whole document's, as before
     let at = null;
@@ -6878,7 +6904,7 @@ export async function runSelfTest(app) {
     for (let k = 0; k < 40; k++) { big.push(h(1, `Section ${k}`)); for (let j = 0; j < 8; j++) big.push(p(many(120, "long"))); }
     app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, big));
     app.updateStatus();
-    await wait(800);
+    await appSettled();
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, v.state.doc.content.size - 30)));
     let labelMs = 0, statusMs = 0;
     for (let k = 0; k < 100; k++) {

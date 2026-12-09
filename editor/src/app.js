@@ -700,6 +700,7 @@ export class App {
     clearTimeout(this.docTimer);
     if (this.settings.response) { clearTimeout(this.snapTimer); this.snapTimer = setTimeout(() => this.pushManuscriptSnapshot(), 1500); }
     this.docTimer = setTimeout(() => {
+      this.docTimer = null;   // (none waiting: the self-test's sign that the lists and numbers are current)
       // (each item's number remembered: a reference whose item is then deleted keeps it, numbering.js)
       const nums = computeNumbers(this.view.state.doc);
       rememberNumbers(nums);
