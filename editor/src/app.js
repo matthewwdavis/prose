@@ -117,6 +117,7 @@ import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
 import { commandSearch, installSearchKey, MENU_ITEM as SEARCH_MENU_ITEM } from "./commandsearch.js";   // (⇧⌘P: labapp's web/cmdsearch.js, shared with mosaic)
+import { patch as patchStatusParts } from "./statusparts.js";
 import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPasteSetting, latexPasteFromSettings } from "./latexio.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf, hasLeftOut } from "./leaveout.js";
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
@@ -8200,7 +8201,10 @@ export class App {
         this.el.historyNotices.className = "status-history";
         this.el.status.replaceChildren(...[this.el.statusText, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
       }
-      this.el.statusText.innerHTML = html;
+      // (drawn again in place: the button under the pointer stays the same one, so its callout goes as
+      // any button's does; one made out of date taken away: statusparts.js)
+      const { stale } = patchStatusParts(this.el.statusText, html);
+      if (stale) this.tips?.hide();
       this.lastStatus = html;
       this.el.status.querySelector(".status-track").onclick = () => this.run("trackToggle");
       this.el.status.querySelector(".status-journal").onclick = () => this.run("journal");

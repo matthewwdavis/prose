@@ -10562,6 +10562,57 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, now: showing(), boldTitle, trackSaid, clickSaid, redrawn });
   });
 
+  await check("A status-bar button's callout when the status bar is drawn again under it (a note coming, the word count arriving): the button under the pointer stays the same one, so moving off it or clicking it takes the callout away as on any button; a callout whose words the redraw made out of date (Track Changes turned on) is taken away (9 Dec 2026)", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const r = {};
+    const wasOn = app.prefs.buttonTips;
+    app.prefs.buttonTips = true;
+    await app.render();
+    app.updateStatus();
+    await appSettled();
+    const over = (el) => el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    const out = (el, to = document.body) => el.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: to }));
+    const showing = () => app.tips.showing();
+    const track = () => document.querySelector(".status-track");
+    try {
+      // Moving off it after the redraw
+      const hovered = track();
+      over(hovered);
+      await wait(850);
+      r.shown = /^Track Changes/.test(showing());
+      app.setStatus("selftest", "A note for the status bar");
+      r.redrawn = !!document.querySelector("#status .status-note");
+      r.same = hovered.isConnected && track() === hovered;
+      r.held = hovered.getAttribute("title") === "";   // (its own tooltip still held back while the callout shows)
+      out(hovered);
+      r.offGone = showing() === "";
+      r.titleBack = /^Track Changes/.test(hovered.getAttribute("title") || "");
+      // Clicking it after the redraw
+      over(track());
+      await wait(850);
+      app.setStatus("selftest", "Another note for the status bar");
+      track().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      r.clickGone = showing() === "";
+      out(track());
+      // What it says made out of date: Track Changes turned on from elsewhere ("Turn it on" no longer so)
+      over(track());
+      await wait(850);
+      r.shownAgain = /Turn it on$/.test(showing());
+      app.run("trackToggle");
+      await appSettled();
+      r.staleGone = showing() === "" && track().classList.contains("on");
+      out(track());
+      app.run("trackToggle");
+      await appSettled();
+    } finally {
+      app.setStatus("selftest", "");
+      app.prefs.buttonTips = wasOn;
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, now: showing() });
+  });
+
   await check("Tables and numbers linked to R: a table from a CSV and a number from a values file; R writes them again and, with Track Changes on, the changes show as R's; the table's cells locked; Table ▸ Note letters its note", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
