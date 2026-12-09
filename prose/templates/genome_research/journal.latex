@@ -99,12 +99,32 @@ $endif$
 \makeatother
 \title{$title$}
 $for(authors)$
-$if(it.corresponding)$$if(it.email)$\prosemail{$it.email$}$endif$$endif$\author[$it.affiliation$]{$it.given$ $it.family$$if(it.corresponding)$\thanks{Corresponding author$if(it.email)$: \prosemaillast$endif$}$endif$}
+$if(it.corresponding)$$if(it.email)$\prosemail{$it.email$}$endif$$endif$\author[$it.affiliation$$if(it.equal-number)$$if(it.affiliation)$,$endif$$it.equal-number$$endif$$if(it.equal-mark)$$if(it.affiliation)$,$endif$$it.equal-mark$$endif$]{$it.given$ $it.family$$if(it.corresponding)$\thanks{Corresponding author$if(it.email)$: \prosemaillast$endif$}$endif$}
 $endfor$
 $for(affiliations)$
 \affil[$it.id$]{$it.name$}
 $endfor$
+$if(prose-equal-before)$
+%% Who contributed equally (Document Info's "Contributed equally"), where the journal has it with
+%% the affiliations: each group's note as one, after them
+$for(prose-equal-notes)$
+\affil[$it.mark$]{$it.text$}
+$endfor$
+$endif$
 \date{}
+$if(prose-equal-notes)$
+$if(prose-equal-before)$
+$else$
+%% Who contributed equally (Document Info's "Contributed equally"): the marks after the
+%% affiliation numbers, each group's note at the foot of the first page after the corresponding
+%% authors' (\proseequalnotes, after \maketitle). The corresponding authors' notes all take *, as
+%% the author line marks them, so the daggers are only who contributed equally's
+\makeatletter
+\def\@fnsymbol#1{\ensuremath{\ast}}
+\makeatother
+\def\proseequalnotes{{$for(prose-equal-notes)$\renewcommand\thefootnote{$it.mark$}\footnotetext{$it.text$}$endfor$}}
+$endif$
+$endif$
 
 %% prose: figures kept in their section (a float barrier before each heading, prose.lua)
 \usepackage{placeins}
@@ -146,6 +166,12 @@ $endif$
 
 \begin{document}
 \maketitle
+$if(prose-equal-notes)$
+$if(prose-equal-before)$
+$else$
+\proseequalnotes
+$endif$
+$endif$
 $if(abstract)$
 \begin{abstract}
 $abstract$

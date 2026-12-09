@@ -555,6 +555,155 @@ def convert(pd: dict, doc_ids=(), place=None) -> dict:
     return report
 
 
+# 3b. Who contributed equally ------------------------------------------------------------------------
+# pandoc reads \author as names only, so the marks of those who contributed equally are read from
+# the source's author commands: Springer Nature's \equalcont (sn-jnl), PNAS's \equalauthors with its
+# mark in \author[a,1], a \thanks{These authors contributed equally…} shared through \footnotemark,
+# and a symbol in \author[1,\dagger] (or raised after a name, \textsuperscript{1\Yinyang}) that a
+# note explains (\affil[\dagger]{…}, \corresp[$\dagger$]{…}, $^\dagger$These authors…, PLOS's
+# \Yinyang These authors…), prose's own LaTeX too. [[names] for each group of two or more], in the
+# order the groups first appear; the editor gives them Document Info's "Contributed equally".
+_MARK_NAMES = {"dagger": "†", "dag": "†", "textdagger": "†", "ddagger": "‡", "ddag": "‡", "textdaggerdbl": "‡", "S": "§",
+               "textsection": "§", "P": "¶", "textparagraph": "¶", "#": "#", "Vert": "‖", "|": "‖", "textbardbl": "‖",
+               "ast": "*", "Yinyang": "☯", "textasteriskcentered": "*"}
+# (a mark: a number, a symbol, or a command for one)
+_MARK = r"\\(?:%s)(?![A-Za-z])|\\#|\d+|[*†‡§¶‖#☯]" % "|".join(sorted((k for k in _MARK_NAMES if k.isalpha()), key=len, reverse=True))
+# (a mark raised or set before a note: $^…$, \textsuperscript{…}, or a symbol or its command; a
+# number only raised)
+_LEAD = re.compile(r"\$\^\{?([^$]*?)\}?\$|\\textsuperscript\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}|(%s)" % _MARK.replace(r"|\d+", ""))
+
+
+def _arg(tex: str, at: int) -> tuple[str, int]:
+    """The {argument} starting at or after at (spaces skipped): (its text, the index after it);
+    ("", at) when there's none."""
+    i = at
+    while i < len(tex) and tex[i] in " \t\n":
+        i += 1
+    if i >= len(tex) or tex[i] != "{":
+        return "", at
+    depth, j = 0, i
+    while j < len(tex):
+        c = tex[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return tex[i + 1:j], j + 1
+        j += 1
+    return tex[i + 1:], len(tex)
+
+
+def _marks(text: str) -> list[str]:
+    """The marks in an \\author's optional argument or a raised group: "1,\\dagger" -> ["1", "†"];
+    "1\\Yinyang" -> ["1", "☯"]; letters (PNAS's affiliations) left out."""
+    out = []
+    for m in re.finditer(_MARK, text or ""):
+        tok = m.group(0)
+        out.append(_MARK_NAMES.get(tok[1:], tok) if tok.startswith("\\") else tok)
+    return out
+
+
+def _plain_name(text: str) -> str:
+    """An \\author's name as words: \\fnm{Ana} \\sur{Lopez} -> "Ana Lopez"."""
+    text = re.sub(r"\$[^$]*\$|\\(?:textsuperscript|thanks|footnote|email|orcid(?:link)?|inst)\s*\{(?:[^{}]|\{[^{}]*\})*\}|\\footnotemark(?:\[[^\]]*\])?", " ", text)
+    for _ in range(4):
+        text = re.sub(r"\\[A-Za-z]+\*?\s*\{([^{}]*)\}", r"\1", text)
+    text = re.sub(r"\\[A-Za-z]+\*?|[{}]", " ", text).replace("~", " ")
+    return " ".join(text.replace("\\,", " ").split()).strip(" ,;")
+
+
+def equal_authors(tex: str) -> list[list[str]]:
+    """Who contributed equally, from a manuscript's LaTeX (see above): [[names], …]."""
+    from .pandoc_io import EQUAL_LINE
+    tex = re.sub(r"(?<!\\)%[^\n]*", "", tex)
+    # (up to the title block's \maketitle, not one a template defines again, or the first section)
+    end = min([m.start() for m in re.finditer(r"\\maketitle\b|\\section\*?\s*\{", tex)
+               if not re.search(r"(?:\\(?:renew|provide|new)command\*?\s*\{?|\\def|\\let)\s*$", tex[max(0, m.start() - 30):m.start()])] or [len(tex)])
+    front = tex[:end]
+    # (\author[marks]{name}; prose's own Cell Press and Wiley templates write \proseauthor{marks}{name})
+    found = [(m, m.group(2) or "") for m in re.finditer(r"\\author(\*?)\s*(?:\[([^\]]*)\])?", front)]
+    for m in re.finditer(r"\\proseauthor\s*", front):
+        marks, after = _arg(front, m.end())
+        found.append((type("At", (), {"start": lambda self, s=m.start(): s, "end": lambda self, e=after: e})(), marks))
+    found.sort(key=lambda x: x[0].start())
+    authors = []
+    thanks_n = 0
+    for k, (m, opt) in enumerate(found):
+        name_tex, after = _arg(front, m.end())
+        if not name_tex:
+            continue
+        tail = front[after:found[k + 1][0].start()] if k + 1 < len(found) else front[after:]
+        # (the tail ends where the next part of the title block starts)
+        tail = re.split(r"\\(?:affil|address|title|abstract|keywords|begin\s*\{abstract|def|makeatletter)\b", tail)[0]
+        marks = _marks(opt)
+        for r in re.finditer(r"\$\^\{?([^$]*?)\}?\$|\\textsuperscript\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}", name_tex):
+            marks += _marks(r.group(1) or r.group(2) or "")
+        marks += [c for c in re.sub(r"\\[A-Za-z]+", "", name_tex) if c in "†‡§¶‖☯"]
+        # (prose's own: \proseequal{group}{mark} (Springer Nature) or \proseequal{mark} (Wiley) after the name)
+        own = None
+        for e in re.finditer(r"\\proseequal\s*", tail):
+            first, at = _arg(tail, e.end())
+            second, _ = _arg(tail, at)
+            if second or first.strip().isdigit():
+                own = first.strip()
+            else:
+                marks += _marks(first)
+        thanks, fnmarks = [], []
+        for t in re.finditer(r"\\thanks\s*", name_tex + tail):
+            thanks_n += 1
+            text, _ = _arg(name_tex + tail, t.end())
+            thanks.append((thanks_n, text))
+        fnmarks += [int(n) for n in re.findall(r"\\footnotemark\s*\[(\d+)\]", name_tex + tail)]
+        name = _plain_name(name_tex)
+        if name:
+            authors.append({"name": name, "marks": marks, "thanks": thanks, "fn": fnmarks, "own": own,
+                            "equalcont": bool(re.search(r"\\equalcont\b", tail))})
+    groups: list[set] = []
+
+    def group(members: set) -> None:
+        if len(members) >= 2 and members not in groups:
+            groups.append(members)
+    # Springer Nature: \equalcont after each of them (the class has one group, †); prose's own groups
+    group({i for i, a in enumerate(authors) if a["equalcont"] or a["own"] == "1"})
+    for g in sorted({a["own"] for a in authors if a["own"] and a["own"] != "1"}, key=int):
+        group({i for i, a in enumerate(authors) if a["own"] == g})
+    # A \thanks saying so, and those pointing to it with \footnotemark[n]
+    for i, a in enumerate(authors):
+        for n, text in a["thanks"]:
+            if EQUAL_LINE.search(_plain_name(text) or text):
+                group({i} | {j for j, b in enumerate(authors) if n in b["fn"]})
+    # A mark the front matter explains: PNAS's \equalauthors{\textsuperscript{1}…}, \affil[\dagger]{…},
+    # \corresp[$\dagger$]{…}, \renewcommand\thefootnote{\dagger}\footnotetext{…}, $^\dagger$These
+    # authors contributed equally…, \Yinyang These authors…
+    leads = []
+    for m in re.finditer(r"\\(?:affil|address|corresp|footnotetext|authornote|fnote)\*?\s*\[([^\]]*)\]\s*", front):
+        text, _ = _arg(front, m.end())
+        if EQUAL_LINE.search(text):
+            leads += _marks(m.group(1))[:1]
+    for m in re.finditer(r"\\renewcommand\s*\\thefootnote\s*", front):
+        mark, at = _arg(front, m.end())
+        note = re.match(r"\s*\\footnotetext\s*", front[at:])
+        if note and EQUAL_LINE.search(_arg(front, at + note.end())[0]):
+            leads += _marks(mark)[:1]
+    for m in EQUAL_LINE.finditer(front):
+        # (the nearest mark before the words, in the same note: none of the commands above between)
+        before = front[max(0, m.start() - 80):m.start()]
+        hit = list(_LEAD.finditer(before))
+        if hit and not re.search(r"\\(?:affil|address|corresp|footnotetext|thanks|equalcont|author)\b|\\par\b|\\\\|\n\s*\n", before[hit[-1].end():]):
+            got = _marks(hit[-1].group(1) or hit[-1].group(2) or hit[-1].group(3) or "")
+            if got:
+                leads.append(got[-1] if hit[-1].group(3) is None else got[0])
+    for lead in leads:
+        if lead and lead != "*":
+            group({i for i, a in enumerate(authors) if lead in a["marks"]})
+    groups.sort(key=min)
+    return [[authors[i]["name"] for i in sorted(g)] for g in groups]
+
+
 # 4. The project's pictures and references ------------------------------------------------------------
 def _tex_sources(folder: str) -> str:
     return "\n".join(_head(f, 20_000_000) for f in _tex_files(folder, depth=6))
@@ -715,6 +864,10 @@ def open_project(path: str, ws, library=None) -> dict:
                 out.append(["original", info["original"]])
             return out, f"assets/{info['asset']}"
         report = convert(pd, place=place)
+        # (who contributed equally, from the author commands: the editor makes it Document Info's)
+        groups = equal_authors(_head(main, 2_000_000)) or equal_authors(source)
+        if groups:
+            pd["meta"]["prose-equal"] = {"t": "MetaList", "c": [{"t": "MetaList", "c": [{"t": "MetaString", "c": n} for n in g]} for g in groups]}
         refs, bibs, missing_bibs, bad_bibs = read_bibs(bib_names(source, pd.get("meta") or {}), base, folder, root)
         have = {r["id"] for r in refs}
         from_library = []

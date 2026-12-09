@@ -144,7 +144,7 @@ $endif$
 \title[$if(short-title)$$short-title$$else$$title$$endif$]{$title$}
 
 $for(authors)$
-\author[$it.affiliation$$if(it.corresponding)$$if(it.affiliation)$,$endif$\ensuremath{\ast}$endif$]{$it.given$ $it.family$}
+\author[$it.affiliation$$if(it.corresponding)$$if(it.affiliation)$,$endif$\ensuremath{\ast}$endif$$if(it.equal-mark)$$if(it.affiliation)$,$else$$if(it.corresponding)$,$endif$$endif$$it.equal-mark$$endif$]{$it.given$ $it.family$}
 $endfor$
 
 $for(affiliations)$
@@ -158,6 +158,15 @@ $if(it.corresponding)$
 $endif$
 $endfor$
 \ifdefempty{\prosecorresp}{}{\corresp[\ensuremath{\ast}]{Corresponding author: \prosecorresp}}
+$if(prose-equal-notes)$
+%% Who contributed equally (Document Info's "Contributed equally"): each group's note in the class's
+%% notes under the affiliations (\corresp), on a line of its own after the corresponding author's
+\makeatletter
+$for(prose-equal-notes)$
+\ifx\@corresp\@empty\else\g@addto@macro\@corresp{\par}\fi\corresp[$it.mark$]{$it.text$}
+$endfor$
+\makeatother
+$endif$
 
 $if(abstract)$
 %% Through a macro: the class's \abstract can't take a paragraph break, and the closing \par keeps
