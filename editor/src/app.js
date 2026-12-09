@@ -8051,7 +8051,8 @@ export class App {
     parts.push(`<button class="status-font${fu.who === "document" ? " own" : ""}" data-tip-name="Font for Whole Document" title="${esc(this.fontStory().html.replace(/<[^>]+>/g, ""))} Click to change it (Format ▸ Font for Whole Document…)">`
       + `${esc(fontWords(fu))} · ${fu.who === "document" ? "your font" : `${esc(this.journal().name)}’s`}</button>`);
     if (this.settings.submission) parts.push("<span>Submission version</span>");
-    for (const v of Object.values(this.statusParts || {})) if (v.text) parts.push(`<span class="${v.error ? "error" : ""}">${esc(v.text)}</span>`);
+    // (a note gives way to the zoom on a narrow bar: cut short with "…", the whole of it on hover)
+    for (const v of Object.values(this.statusParts || {})) if (v.text) parts.push(`<span class="status-note${v.error ? " error" : ""}" title="${esc(v.text)}">${esc(v.text)}</span>`);
     const html = parts.join("");
     if (html !== this.lastStatus) {
       // (the zoom's own part, made once: zoomBar)

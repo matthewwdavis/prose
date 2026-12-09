@@ -691,6 +691,12 @@ body.layout-print .ProseMirror { background: var(--page); }
 .whats-new .notes-heading { font-weight: 600; margin-bottom: 2px; }
 .update-view .update-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 #status .zoom { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+/* (a long note, Pages Beside's first hint say, gives way to the zoom: cut short with "…", the whole of
+   it in its tooltip; in a narrow window the other parts too, a little, after the notes; the zoom and
+   the chips beside it keep their size, always in the bar) */
+#status .status-parts > * { min-width: 2.5em; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+#status .status-parts > .status-note { min-width: 3em; flex-shrink: 1000; }
+#status .zoom, #status .update-chip, #status .status-history { flex-shrink: 0; }
 #status .status-parts { display: contents; }
 /* History's notices (the size notice, a restore's Undo Restore): labapp's history.css, in the status bar */
 #status .status-history:empty { display: none; }

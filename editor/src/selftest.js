@@ -4528,6 +4528,25 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, names, zoom: app.zoomNow(), value: field.value });
   });
 
+  await check("A long note in the status bar (Pages Beside's first hint) leaves the zoom in the bar, whole: the note cut short with …, the whole of it on hover; at the window's width and at 980 px", async () => {
+    const status = document.getElementById("status");
+    const hint = "Pages Beside: type on the left, the typeset pages on the right; drag the bar between them to resize, or click its arrow to hide them. View ▸ Print Layout brings back the sheets.";
+    const r = {}, seen = {};
+    for (const w of [0, 980]) {
+      status.style.width = w ? `${w}px` : "";
+      app.setStatus("flash", hint);
+      await wait(30);
+      const bar = status.getBoundingClientRect(), zoom = status.querySelector(".zoom"), z = zoom.getBoundingClientRect();
+      const box = status.querySelector(".zoom-pct").getBoundingClientRect(), note = [...status.querySelectorAll(".status-note")].find((n) => n.textContent === hint);
+      seen[w || "window"] = { bar: [bar.left, bar.right], zoom: [z.left, z.right], box: [box.left, box.right], note: note && [note.scrollWidth, note.clientWidth] };
+      r[w || "window"] = z.right <= bar.right + 0.5 && z.left >= bar.left && box.right <= bar.right + 0.5 && box.width > 20
+        && !!note && note.title === hint && getComputedStyle(note).textOverflow === "ellipsis";
+    }
+    status.style.width = "";
+    app.setStatus("flash", "");
+    return Object.values(r).every(Boolean) || JSON.stringify({ r, seen });
+  });
+
   await check("Comments zoom with the page, as Word's do (Matthew, 17 Nov 2026: zoomed out they stayed large, over the text): at 50%, 100% and 200%, in Print Layout and Pages Beside (pages hidden and shown), the cards are at the page's zoom, beside the page and never over its text, each level with its words, the column in the window's middle with the pages hidden; the same while a pinch is under way and after; Page Width leaves room for them; Tab completion's grey still over a comment's box", async () => {
     app.dirty = false;
     await app.newDocument(true);
