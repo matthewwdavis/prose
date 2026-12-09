@@ -2202,6 +2202,8 @@ class Api(agentchat.AgentChatApi):
         return self.citations.search(query)
 
     def citations_status(self) -> dict:
+        if getattr(self, "_selftest_slow_libraries", 0):   # (the self-test: libraries slow to answer, selftest_slow_libraries)
+            time.sleep(self._selftest_slow_libraries)
         return self.citations.status()
 
     def add_bib_file(self) -> dict:
@@ -3072,6 +3074,12 @@ docfile.save(doc, out)
 
     def selftest_recovery_exists(self, doc_id: str) -> bool:
         return os.path.isfile(os.path.join(recovery.folder(doc_id), "copy.json"))
+
+    def selftest_slow_libraries(self, seconds: float = 0) -> bool:
+        """References ▸ Sources' state answered only after this many seconds (0: at once again), as
+        Windows took a second or two to find Zotero wasn't running."""
+        self._selftest_slow_libraries = float(seconds or 0)
+        return True
 
     def selftest_paperpile_docx(self) -> dict:
         """A Word file as Google Docs writes one with Paperpile's citations (text linked to

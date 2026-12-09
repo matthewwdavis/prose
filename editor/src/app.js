@@ -7433,14 +7433,19 @@ export class App {
   }
 
   async citationSources() {
-    const status = await call("citations_status").catch(() => ({ zotero: "unknown", paperpile: "", bib_files: [] }));
+    // (the libraries' state asked for, not waited for: Settings opens at once and the lines fill in when
+    // it comes. Asking Zotero, which isn't there, took Windows a second or two, and a BibTeX link due
+    // again is downloaded first: the dialog came late, 9 Dec 2026)
+    const asked = call("citations_status").catch(() => ({ zotero: "unknown", paperpile: "", bib_files: [] }));
+    const zoteroLine = (status) => status.zotero === "connected" ? "Connected: prose searches your Zotero library while Zotero is open." : `Not connected (${esc(status.zotero)}). Use Zotero 7 or later, and turn on Zotero ▸ Settings ▸ Advanced ▸ “Allow other applications on this computer to communicate with Zotero”.`;
+    const bibsHTML = (files) => files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>';
     const body = document.createElement("div");
     body.className = "sources";
     body.innerHTML = `<label class="field">Your name (on comments and tracked changes)<input class="name" value="${esc(this.prefs.user_name || "")}"></label>
-      <h3>Zotero</h3><p>${status.zotero === "connected" ? "Connected: prose searches your Zotero library while Zotero is open." : `Not connected (${esc(status.zotero)}). Use Zotero 7 or later, and turn on Zotero ▸ Settings ▸ Advanced ▸ “Allow other applications on this computer to communicate with Zotero”.`}</p>
+      <h3>Zotero</h3><p class="zotero-line muted">Looking for Zotero…</p>
       <h3>Paperpile</h3><p>In Paperpile, open Workflows and Integrations, set up a BibTeX export as a private web link, and paste the link here. A BibTeX file on GitHub works too: paste the file's page or its Raw link (the repository has to be public). prose checks for new references every minute.</p>
       <input class="paperpile" placeholder="https://paperpile.com/eb/…" value="${esc(this.prefs.paperpile_url || "")}">
-      <div class="pp-row"><p class="muted pp-status">${esc(libraryStatus(status))}</p><button class="pp-update">Update Now</button></div>
+      <div class="pp-row"><p class="muted pp-status">${this.prefs.paperpile_url ? "Looking…" : esc(libraryStatus(null))}</p><button class="pp-update">Update Now</button></div>
       <h3>AutoCorrect</h3><label class="check"><input type="checkbox" class="autocorrect" ${this.prefs.autocorrect === false ? "" : "checked"}> Replace typing shortcuts with symbols as you type (+- → ±, --> → →, \\alpha → α). Backspace straight after one puts back what you typed.</label>
       <label class="check"><input type="checkbox" class="hold-menu-pref" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
       <p class="sk-open-row"><button type="button" class="sk-open">Symbol Shortcuts…</button> <span class="muted">The keys to hold and the codes to type, yours to change</span></p>
@@ -7458,10 +7463,19 @@ export class App {
       <h3>AI agents</h3><div class="agents-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
       ${this.updates.settingsHTML(this.prefs)}
-      <h3>BibTeX files</h3><div class="bibs">${status.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>'}</div><button class="add-bib">Add a .bib File…</button>`;
+      <h3>BibTeX files</h3><div class="bibs">${bibsHTML(this.prefs.bib_files || [])}</div><button class="add-bib">Add a .bib File…</button>`;
+    // (filled in as the state comes; a line Update Now or Add a .bib File… changed meanwhile is theirs)
+    let ppTouched = false, bibsTouched = false;
+    asked.then((status) => {
+      body.querySelector(".zotero-line").classList.remove("muted");
+      body.querySelector(".zotero-line").innerHTML = zoteroLine(status);
+      if (!ppTouched) body.querySelector(".pp-status").textContent = libraryStatus(status);
+      if (!bibsTouched) body.querySelector(".bibs").innerHTML = bibsHTML(status.bib_files || []);
+    });
     // Update Now: the link as typed here, downloaded again straight away
     body.querySelector(".pp-update").onclick = async () => {
       const btn = body.querySelector(".pp-update"), line = body.querySelector(".pp-status");
+      ppTouched = true;
       btn.disabled = true;
       line.textContent = "Updating…";
       try {
@@ -7479,7 +7493,8 @@ export class App {
     };
     body.querySelector(".add-bib").onclick = async () => {
       const s = await call("add_bib_file");
-      body.querySelector(".bibs").innerHTML = s.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("");
+      bibsTouched = true;
+      body.querySelector(".bibs").innerHTML = bibsHTML(s.bib_files);
       this.prefs = await call("prefs_get");
     };
     // (Settings ▸ Updates: how it's going, with buttons that act straight away: updates.js)

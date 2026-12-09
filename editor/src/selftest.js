@@ -4114,6 +4114,30 @@ export async function runSelfTest(app) {
     return (ok(r1) && ok(r2) && app.pageCount >= 3) || JSON.stringify({ r1, r2, pages: app.pageCount });
   });
 
+  await check("References ▸ Sources opens at once while the libraries are slow to answer, its Zotero line filled in when they do (Windows took a second or two to find Zotero wasn't running, and Settings came late: 9 Dec 2026)", async () => {
+    await call("selftest_slow_libraries", 3);
+    const until = async (ok, ms) => { const end = performance.now() + ms; while (!ok() && performance.now() < end) await wait(25); return ok(); };
+    const t0 = performance.now();
+    let p = null, dlg = null;
+    const r = {};
+    try {
+      p = app.citationSources();
+      await until(() => (dlg = document.querySelector("dialog[open] .pp-update")?.closest("dialog")), 1500);
+      r.soon = !!dlg && performance.now() - t0 < 1500;
+      const line = () => dlg?.querySelector(".zotero-line")?.textContent || "";
+      r.looking = line() === "Looking for Zotero…";
+      r.filled = await until(() => /^(Connected|Not connected)/.test(line()), 8000);
+      r.ms = Math.round(performance.now() - t0);
+      r.line = line().slice(0, 40);
+    } finally {
+      await call("selftest_slow_libraries", 0);
+      if (!dlg) await until(() => (dlg = document.querySelector("dialog[open] .pp-update")?.closest("dialog")), 5000);   // (come late: closed all the same)
+      [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Cancel")?.click();
+      if (p) await p;
+    }
+    return (r.soon && r.looking && r.filled) || JSON.stringify(r);
+  });
+
   await check("References ▸ Sources: Update Now downloads the BibTeX link again and says how many and when", async () => {
     const files = await call("selftest_paperpile_docx");
     const p = app.citationSources();
