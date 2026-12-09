@@ -489,6 +489,13 @@ def run_app(document: str | None = None) -> int:
             time.sleep(0.5)
             print("SNAPSHOT import", snapshot(os.path.join(folder, "shot-import.png")) or "ok", flush=True)
 
+    def threads_now() -> str:
+        """Where each of Python's threads is, as tracebacks (for a self-test check that seems stuck)."""
+        import traceback
+        names = {t.ident: t.name for t in threading.enumerate()}
+        return "\n".join(f"-- {names.get(ident, ident)}\n" + "".join(traceback.format_stack(frame)).rstrip()
+                         for ident, frame in sys._current_frames().items())
+
     def smoke_check():
         ready = False
         limit = int(os.environ.get("PROSE_SMOKE_LIMIT", "120"))   # seconds
@@ -496,6 +503,7 @@ def run_app(document: str | None = None) -> int:
         progress, at = bool(os.environ.get("PROSE_SMOKE_PROGRESS")), None
         started = time.monotonic()
         report = started + 30
+        dumped = None   # (the check whose Python threads were printed, once, when it was first seen stuck)
         for _ in range(limit * 5):
             time.sleep(0.2)
             try:
@@ -512,6 +520,9 @@ def run_app(document: str | None = None) -> int:
                         print(f"SELFTEST {time.monotonic() - started:5.0f} s: {'still in that check' if now else 'not started'}; " + str(window.evaluate_js(
                             "JSON.stringify({ PR: typeof window.PR, state: document.readyState, errors: (window.__proseErrors || []).slice(-3),"
                             " dialog: (document.querySelector('dialog[open]')?.textContent || '').slice(0, 160) })")), flush=True)
+                        if now and now != dumped:   # (what each of Python's threads is doing: a call that never answers shows where)
+                            dumped = now
+                            print("SELFTEST Python's threads:\n" + threads_now(), flush=True)
             except Exception:   # noqa: BLE001 (still loading)
                 pass
         result = window.evaluate_js("JSON.stringify(window.__selftest || null)") if ready else "null"

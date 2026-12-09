@@ -3,13 +3,24 @@
 const BASE = location.pathname.replace(/ui\/index\.html$/, "");
 const WIN = new URLSearchParams(location.search).get("win");   // (this window's number: each request says who's asking)
 
+// (the calls not answered yet, each with when it was made: what a stuck self-test check was waiting for)
+export const pending = new Map();
+let lastCall = 0;
+
 export async function call(method, ...args) {
-  const res = await fetch(BASE + "rpc", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ method, args, win: WIN }),
-  });
-  const data = await res.json();
+  const id = ++lastCall;
+  pending.set(id, { method, t: Date.now() });
+  let data;
+  try {
+    const res = await fetch(BASE + "rpc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ method, args, win: WIN }),
+    });
+    data = await res.json();
+  } finally {
+    pending.delete(id);
+  }
   if (data.error) {
     const err = new Error(data.error);
     err.trace = data.trace;

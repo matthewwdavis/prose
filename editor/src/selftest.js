@@ -6,7 +6,7 @@
 import { TextSelection, NodeSelection, AllSelection } from "prosemirror-state";
 import { sectionAt, sectionLabel } from "./sectioncount.js";
 import { schema } from "./schema.js";
-import { call, pageUrl, assetUrl } from "./rpc.js";
+import { call, pageUrl, assetUrl, pending } from "./rpc.js";
 import { pagesKey } from "./pages.js";
 import { computeNumbers } from "./numbering.js";
 import { labels } from "./nodeviews.js";
@@ -1115,6 +1115,23 @@ export async function runSelfTest(app) {
   // checks are kept as they come (seen), so a later check can run an earlier one; one naming a check
   // there isn't (a step renamed) fails the run. (27 Nov 2026: 31 checks passed only after others)
   const seen = new Map(), ran = new Set(), unknown = [];
+  // A check's time limit, and what a check stuck past it was waiting for: the calls into Python not
+  // answered (with how long they'd waited) and the dialogs open
+  const CHECK_LIMIT = 180000, STUCK = Symbol("stuck");
+  const stuckWith = () => {
+    const now = Date.now();
+    const calls = [...pending.values()].map((c) => `${c.method} (${Math.round((now - c.t) / 1000)} s)`);
+    const dialogs = [...document.querySelectorAll("dialog[open]")].map((d) => (d.querySelector("h2")?.textContent || d.textContent).trim().slice(0, 60));
+    return `waiting for ${calls.length ? calls.join(", ") : "no call into Python"}; dialogs open: ${dialogs.length ? dialogs.join(" | ") : "none"}`;
+  };
+  // (and the dialogs it left open closed, as Cancel would, so the next check starts clean)
+  const closeDialogs = () => {
+    for (const d of document.querySelectorAll("dialog[open]")) {
+      const buttons = [...d.querySelectorAll(".dialog-buttons button")];
+      const cancel = buttons.find((b) => /^(Cancel|Close|Not Now|No)$/.test(b.textContent.trim())) || buttons.find((b) => !b.classList.contains("primary"));
+      if (cancel) cancel.click(); else d.close();
+    }
+  };
   const tidy = () => {
     // (whatever a check left open goes, so one check's failure can't take the next with it: an open
     // menu takes the Escape that the next check meant for something else)
@@ -1142,11 +1159,23 @@ export async function runSelfTest(app) {
     document.body.dataset.selftestAt = name;   // which check is running, should one hang
     ran.add(name);
     const first = failed.length ? ` (the checks it builds on failed first: ${failed.join("; ")})` : "";
+    // (a check that hasn't finished in CHECK_LIMIT fails, saying what it was waiting for, and the run
+    // goes on: one stuck check no longer hides every check after it, as on Windows, 9 Dec 2026)
+    let timer = null;
+    const stuck = new Promise((resolve) => { timer = setTimeout(() => resolve(STUCK), CHECK_LIMIT); });
+    // (the window without the keyboard focus, as a test machine's may be: said with a failure, as
+    // focus and blur events don't come then)
+    const unfocused = () => (document.hasFocus() ? "" : " (the window didn't have the keyboard focus)");
     try {
-      const ok = await fn();
-      results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first } : ok !== false ? { name, ok: true } : { name, ok: false, ...(first ? { detail: first } : {}) });
+      const ok = await Promise.race([Promise.resolve().then(fn), stuck]);
+      if (ok === STUCK) {
+        results.push({ name, ok: false, error: `didn't finish in ${CHECK_LIMIT / 1000} s: ${stuckWith()}${first}` });
+        closeDialogs();
+      } else results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first + unfocused() } : ok !== false ? { name, ok: true } : { name, ok: false, detail: first + unfocused() });
     } catch (e) {
-      results.push({ name, ok: false, error: e.message + first });
+      results.push({ name, ok: false, error: e.message + first + unfocused() });
+    } finally {
+      clearTimeout(timer);
     }
     tidy();
   };
