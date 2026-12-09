@@ -50,3 +50,11 @@ def with_doc_ext(path: str) -> str:
     """The path as it is when it already names a document (an older .prose stays .prose), else
     with .pwf added: what Save As, a new document and a saved copy are written to."""
     return path if is_document(path) else path + DOC_EXT
+
+
+# The citation carrier (a Word file's citations linked to their papers, read back as citations;
+# archive's Word and Google Docs add-ons): its code, labapp references/carrier.py, is not in labapp
+# main yet, so it waits. Off, a Word export's citations are plain text and a Word file or Google Doc
+# comes back as before. Taken out by reverting the commit that added it, once prose's shared copy
+# has references/carrier.py again.
+CITATION_CARRIER = False

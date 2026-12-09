@@ -26,7 +26,7 @@ from .._labapp import agentchat
 from .. import pictures as picture_files
 from ..citations import Citations
 from .api_archive import ArchiveApi
-from ..constants import APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
+from ..constants import CITATION_CARRIER, APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
 from ..render import Renderer
 from ..workspace import Workspace
 
@@ -625,7 +625,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         # (the reference list archive or prose wrote out of a copy: prose makes the list; wordimport.py)
         src = path
         unlisted = os.path.join(ws.dir, "import-carrier.docx")
-        if wordimport.strip_carrier_bibliography(path, unlisted):
+        if CITATION_CARRIER and wordimport.strip_carrier_bibliography(path, unlisted):
             src = unlisted
         # (highlights, font colours and capitals marked for pandoc in a copy: wordimport.py)
         marked = os.path.join(ws.dir, "import-marked.docx")
@@ -662,7 +662,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         # Citations linked to their papers (archive's Word add-in, prose's own Word files: the citation
         # carrier): citations again, of the libraries' papers or as the file describes them
         carried = None
-        if wordimport.has_carrier_links(pd):
+        if CITATION_CARRIER and wordimport.has_carrier_links(pd):
             from .._labapp.references import carrier
             try:
                 data = carrier.read_docx(path).get("data")
@@ -1195,7 +1195,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         ws = self.workspace(doc_id)
         got = gdrive.fetch_docx(file_id, os.path.join(ws.dir, f"from-google-{int(__import__('time').time())}.docx"))
         # (the reference list archive's Google Docs add-on made: left out, as prose makes its own)
-        texts = gdrive.bibliography_texts(file_id)
+        texts = gdrive.bibliography_texts(file_id) if CITATION_CARRIER else []
         if texts:
             from .. import wordimport
             tmp = got["path"] + ".tmp"

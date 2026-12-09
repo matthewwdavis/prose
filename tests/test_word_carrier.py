@@ -12,6 +12,11 @@ import zipfile
 
 import pytest
 
+from prose.constants import CITATION_CARRIER
+
+# (the carrier's code, labapp references/carrier.py, waits for labapp main: prose.constants)
+needs_carrier = pytest.mark.skipif(not CITATION_CARRIER, reason="the citation carrier waits for labapp main (references/carrier.py)")
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NODE = os.path.join(os.path.dirname(sys.executable), "node")
 
@@ -75,6 +80,7 @@ def text_of(pd):
     return " ".join(stringify(b["c"]) for b in pd["blocks"] if b.get("t") in ("Para", "Plain"))
 
 
+@needs_carrier
 def test_export_writes_the_carrier(api, tmp_path):
     from prose._labapp.references import carrier
     path = export(api, tmp_path)
@@ -99,6 +105,7 @@ def test_export_writes_the_carrier(api, tmp_path):
     assert "customXmlProperties+xml" in types and "relationships/customXml" in rels
 
 
+@needs_carrier
 def test_round_trip_through_the_add_ins_reader_and_back_into_prose(api, tmp_path):
     from prose._labapp.references import carrier
     path = export(api, tmp_path)
@@ -131,6 +138,7 @@ process.stdout.write(JSON.stringify({ found, resolved: resolve(found, parsePart(
     assert sorted(r["id"] for r in back["references"]) == ["jones2019", "smith2020"]
 
 
+@needs_carrier
 def test_links_only_still_cite_and_papers_not_in_the_library_come_from_the_file(api, tmp_path):
     path = export(api, tmp_path)
     # As through Google Docs: the controls and the part gone, the links kept
@@ -154,6 +162,7 @@ def test_links_only_still_cite_and_papers_not_in_the_library_come_from_the_file(
     assert back["carrier"]["added"] == 1
 
 
+@needs_carrier
 def test_a_file_archives_word_add_in_wrote(api, tmp_path):
     """As the add-in leaves a document: its own text in a control, linked; the part with the papers."""
     from prose._labapp.references import carrier
@@ -185,6 +194,7 @@ def test_a_file_archives_word_add_in_wrote(api, tmp_path):
     assert ref["title"] == "Selection on genomes" and ref["DOI"] == "10.5555/okafor.2019"
 
 
+@needs_carrier
 def test_cross_references_and_documents_without_citations_are_left_alone(api, tmp_path):
     from prose import exporting
     pd = {"pandoc-api-version": [1, 23], "meta": {}, "blocks": [{"t": "Para", "c": [
@@ -193,3 +203,31 @@ def test_cross_references_and_documents_without_citations_are_left_alone(api, tm
     same, data = exporting.carrier_links(pd, REFS)
     assert data is None and same["blocks"][0]["c"][0]["t"] == "Cite"
     assert exporting.word_carrier(str(tmp_path / "none.docx"), None) == 0
+
+
+@pytest.mark.skipif(CITATION_CARRIER, reason="the carrier is in: the tests above")
+def test_with_the_carrier_waiting_word_files_are_as_before(api, tmp_path):
+    """The carrier off: a Word export's citations are plain text (no links, controls or custom XML
+    part), and a Word file with archive's reference list control keeps that list on the way in."""
+    path = export(api, tmp_path)
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        xml = z.read("word/document.xml").decode("utf-8")
+        rels = z.read("word/_rels/document.xml.rels").decode("utf-8")
+    assert not [n for n in names if n.startswith("customXml/")]
+    assert "archive-citation" not in xml and "<w:sdt" not in xml and "#v1=" not in rels   # (the DOIs' links in the list stay)
+    # (archive's bibliography control round the last paragraph: left as it is, its words kept)
+    marked = str(tmp_path / "marked.docx")
+    paras = list(re.finditer(r"<w:p(?:\s[^>]*)?>.*?</w:p>", xml, re.S))
+    last = paras[-1]
+    sdt = ('<w:sdt><w:sdtPr><w:tag w:val="archive-bibliography"/></w:sdtPr><w:sdtContent>'
+           '<w:p><w:r><w:t>Smith A. Roots in dry soil.</w:t></w:r></w:p></w:sdtContent></w:sdt>')
+    with zipfile.ZipFile(path) as z, zipfile.ZipFile(marked, "w", zipfile.ZIP_DEFLATED) as o:
+        for i in z.infolist():
+            data = z.read(i.filename)
+            if i.filename == "word/document.xml":
+                data = (xml[:last.end()] + sdt + xml[last.end():]).encode("utf-8")
+            o.writestr(i, data)
+    back = word_into(api, marked, REFS)
+    assert back["carrier"] is None
+    assert "Smith A. Roots in dry soil." in text_of(back["pandoc"])

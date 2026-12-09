@@ -1736,12 +1736,6 @@ Track Changes on doesn't flip tabs.
   2015) is shown in its sentence for you to choose; one not in your library stays as text.
   References ▸ Link Paperpile runs it again after you add papers to Paperpile. Paperpile's old
   reference list goes, since prose makes the list.
-- **Citations that travel:** in a Word file prose exports, each citation is linked to its papers
-  (and the file keeps their details), so archive's Word add-in can keep the citations up to date in
-  Word, and a co-author without prose still has them, through Google Docs too. When the file comes
-  back (File ▸ Open, Import, Compare or Combine), they are citations again, with their pages, of the
-  papers in your libraries or as the file describes them; the reference list written into the file
-  goes, since prose makes the list.
 - **A highlight dragged from archive** goes in as a quotation, in quotation marks, followed by its
   citation with the page ("“…” (Okafor et al., 2019, p. 4)").
 - **From LaTeX:** File ▸ Open takes a .tex file or the zip Overleaf downloads (Menu ▸ Download ▸
