@@ -4049,6 +4049,31 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, head, count: dlg.querySelector(".short-count")?.textContent });
   });
 
+  await check("bioRxiv (in house): in Print Preview too, a double-click on a sheet's running head opens Document Info at Short title (the preview closed for it); lower on the sheet it does nothing", async () => {
+    app.dirty = false;
+    app.prefs.last_journal = "biorxiv_monroe";
+    await app.newDocument(true);
+    await app.render();
+    const dbl = (fy) => {
+      const sheet = document.querySelector(".print-preview .pp-sheet"), r = sheet.getBoundingClientRect();
+      sheet.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: r.left + r.width * 0.2, clientY: r.top + r.height * fy }));
+    };
+    await app.printPreview.show();
+    const opened = app.printPreview.open && !!document.querySelector(".print-preview .pp-sheet");
+    // (lower on the sheet: nothing, the preview still open)
+    dbl(0.5);
+    const none = !(await settleDialog()) && app.printPreview.open;
+    dbl(0.03);
+    const dlg = await settleDialog();
+    const short = dlg && dlg.querySelector(".short-title");
+    const got = { opened, none, closed: !app.printPreview.open, info: !!short, focused: !!short && document.activeElement === short };
+    if (dlg) clickIn(dlg, "Cancel");
+    await wait(60);
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    return Object.values(got).every(Boolean) || JSON.stringify(got);
+  });
+
   await check("bioRxiv (in house): Print Layout has one sheet per typeset page, each starting where its page does, with a Column 2 mark where each page's second column starts; they follow an edit", async () => {
     app.dirty = false;
     app.prefs.last_journal = "biorxiv_monroe";

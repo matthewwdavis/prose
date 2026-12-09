@@ -7406,10 +7406,14 @@ export class App {
   // A double-click on a typeset page (fy: how far down it, a fraction of its height): on a running
   // head, Document Info opens at the Short title, as Word opens a header on a double-click
   pageDoubleClick(page, fy) {
-    if (!onRunningHead(this.journal(), fy)) return false;
+    if (!this.onRunningHead(fy)) return false;
     this.documentInfo({ focus: "short-title" });
     return true;
   }
+
+  // A spot on a page (fy, its height's fraction from the top) on the running head the journal prints
+  // (shorttitle.js): the pages beside the text's, Print Preview's (printpreview.js)
+  onRunningHead(fy) { return onRunningHead(this.journal(), fy); }
 
   // opts.focus "short-title": opened at the Short title (a double-click on a running head, Check's
   // fix); {author: i, field} or {affiliation: i}: at that author or affiliation (a click on the block
