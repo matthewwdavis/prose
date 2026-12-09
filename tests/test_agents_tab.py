@@ -46,7 +46,18 @@ def make_api(monkeypatch):
 
 
 def stand_in(folder, name="myagent"):
-    """A copy of labapp's stand-in agent (never a link), runnable as a program."""
+    """A copy of labapp's stand-in agent (never a link), runnable as a program: a #! script on a
+    Mac and Linux; on Windows, which runs no #! script (a program with no extension is looked for
+    as name.exe), the copy as name.py and a name.cmd that runs it with this Python, as npm's
+    launchers for Codex and Gemini CLI are .cmd files."""
+    if os.name == "nt":
+        script = os.path.join(str(folder), name + ".py")
+        with open(FAKE, encoding="utf-8") as src, open(script, "w", encoding="utf-8") as dst:
+            dst.write(src.read())
+        path = os.path.join(str(folder), name + ".cmd")
+        with open(path, "w", encoding="utf-8", newline="\r\n") as fh:
+            fh.write(f'@"{sys.executable}" "{script}" %*\n')
+        return path
     path = os.path.join(str(folder), name)
     with open(FAKE, encoding="utf-8") as src, open(path, "w", encoding="utf-8") as dst:
         dst.write(f"#!{sys.executable}\n" + src.read())
@@ -233,7 +244,7 @@ def test_on_a_message_to_the_stand_in_agent_and_its_reply(home, monkeypatch, tmp
     start = next(e for e in events if e["kind"] == "start")
     assert start["cwd"] == str(doc.parent), "it works in the open document's folder"
     said = "".join(e.get("text", "") for e in events if e["kind"] == "text")
-    assert "HELLO" in said and "THERE" in said and "METHODS" in said, said   # (what's open, said at the top of the message)
+    assert "HELLO" in said and "THERE" in said and "METHODS" in said, events   # (what's open, said at the top of the message)
     assert any(e["kind"] == "done" for e in events)
     entries = api.agentchat("activity", {"limit": 10})["entries"]
     assert entries and "hello" not in json.dumps(entries).lower(), "the activity list never keeps the message"
