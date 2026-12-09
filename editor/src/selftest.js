@@ -2201,8 +2201,9 @@ export async function runSelfTest(app) {
     await wait(300);
     const back = document.body.classList.contains("layout-print") && !document.body.classList.contains("layout-beside") && app.prefs.view.layout === "print";
     await app.setView({ layout: "print" });
-    return (sheets === app.pageCount - 1 && dotted === app.pageCount - 1 && beside && back) || JSON.stringify({ sheets, dotted, beside, back, pages: app.pageCount });
-  });
+    // (several pages, so there are sheets and dotted lines to count: the pages made by STEP.pages)
+    return (app.pageCount >= 2 && sheets === app.pageCount - 1 && dotted === app.pageCount - 1 && beside && back) || JSON.stringify({ sheets, dotted, beside, back, pages: app.pageCount });
+   }, { after: [STEP.pages] });
 
   await check("Pages Beside: dragging the divider resizes the pages (remembered as a share of the window, kept when the window is resized), a double-click puts back 45%, ← and → on it too; the text isn't laid out again until the divider is let go, then the typing column fits beside the pages and their pictures come at the pane's size", async () => {
     await app.setView({ layout: "beside", pagesFraction: 0.45 });
@@ -2435,7 +2436,7 @@ export async function runSelfTest(app) {
     await app.setView({ pagesFraction: 0.45, navigation: true });
     await wait(200);
     return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, pane: pane.offsetWidth, main: main.clientWidth, frac: app.prefs.view.pagesFraction, cls: document.body.className });
-  });
+   }, { after: [STEP.pages] });
 
   await check("A view saved as Draft opens in Pages Beside with the pages hidden (the same clean column, its dotted page marks), and says so once", async () => {
     const r = {};
