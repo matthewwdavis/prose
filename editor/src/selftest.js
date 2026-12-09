@@ -1379,6 +1379,72 @@ export async function runSelfTest(app) {
     return (got.awayInactive && got.active && got.onTop && got.gap >= 0 && got.clear) || JSON.stringify(got);
   });
 
+  await check("Typing real keys in the active comment card's box at 119% and 80%, misspelled words and Tab completion's grey in it: after every key nothing in the comments column can scroll (WebKit would draw the whole scaled column as one stretched picture, stale words over the typed ones), the see-through copies lie exactly on the box, and nothing else is over it", async () => {
+    // (Matthew, 22 Nov 2026: "other words drawn over or under the typed words" while typing in a
+    // comment; webkit-scaled-scroll-blur: a box inside the scaled #comments that has more to show
+    // than its size, even a pixel, is drawn as a layer of its own at 100% and stretched)
+    const keys = async (steps) => { try { await call("selftest_keys", steps); return true; } catch { return false; } };
+    if (!(await keys([]))) return true;   // (real keys: on a Mac)
+    const z0 = app.zoomNow(), shown = !!app.prefs.view?.comments;
+    await app.setView({ comments: true });
+    const start = v.state.doc.content.size;
+    v.dispatch(v.state.tr.insert(start, N.paragraph.create(null, schema.text("Shoots branch at every node after the trees are pruned in winter."))));
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, start + 1, start + 7)));
+    app.comments.add();
+    const id = app.comments.active;
+    app.comments.post(id, "Which shoots?");
+    const cardOf = () => document.querySelector(`.comment-card[data-id="${id}"]`);
+    const col = document.getElementById("comments");
+    // (what in the column could scroll now: a box clipping more than it shows)
+    const scrollers = () => [...col.querySelectorAll("*")].filter((e) => {
+      const cs = getComputedStyle(e);
+      if (cs.display === "none" || !/(hidden|auto|scroll)/.test(cs.overflowX + cs.overflowY)) return false;
+      return e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth;
+    }).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join(".")} ${e.scrollWidth}x${e.scrollHeight}>${e.clientWidth}x${e.clientHeight}`);
+    const text = "Shoud this say which trees and in which yeers? The clones were the same in both seasons, so the reeder cant tell them apart.";
+    const got = {}, seen = {};
+    for (const z of [1.19, 0.8]) {
+      app.zoomTo(z);
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, start + 3)));
+      app.comments.render();
+      await wait(150);
+      const box = cardOf()?.querySelector("textarea.comment-reply");
+      if (!box || !cardOf().classList.contains("active")) { got[z] = false; seen[z] = "no active card's box"; continue; }
+      box.focus();
+      box.value = "";
+      box.dispatchEvent(new Event("input"));
+      const bad = new Set(), off = new Set(), covered = new Set();
+      let k = 0;
+      for (const ch of text) {
+        await keys([["key", ch]]);
+        if (++k % 3 && k < text.length) continue;   // (looked at every third key, and the last)
+        await wait(20);
+        for (const s of scrollers()) bad.add(s);
+        const r = box.getBoundingClientRect();
+        for (const c of cardOf().querySelectorAll(".box-ghost, .box-spell")) {
+          if (c.style.display === "none") continue;
+          const q = c.getBoundingClientRect(), bw = box.clientLeft * z;
+          if (Math.abs(q.left - r.left - bw) > 1.5 || Math.abs(q.top - r.top - bw) > 1.5) off.add(`${c.className} ${Math.round(q.left - r.left)},${Math.round(q.top - r.top)}`);
+        }
+        for (const fy of [0.2, 0.5, 0.8]) { const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * fy); if (e && !cardOf().contains(e)) covered.add(e.className || e.tagName); }
+      }
+      // (and the misspellings did get their see-through copy: the case the probe is for)
+      await wait(1200);
+      const spellShown = !!cardOf().querySelector(".box-spell .gr-spelling");
+      got[z] = !bad.size && !off.size && !covered.size && box.value === text && spellShown;
+      seen[z] = { scrolls: [...bad].slice(0, 4), off: [...off].slice(0, 4), covered: [...covered].slice(0, 4), typed: box.value === text ? "ok" : box.value.slice(-30), spellShown };
+      box.value = "";
+      box.dispatchEvent(new Event("input"));
+      box.blur();
+    }
+    app.comments.remove(id);
+    v.dispatch(v.state.tr.delete(start, v.state.doc.content.size));
+    if (!shown) await app.setView({ comments: false });
+    app.zoomTo(z0);
+    await wait(500);
+    return Object.values(got).every(Boolean) || JSON.stringify(seen);
+  });
+
   await check("A new comment on words that already have one: its own box gets the cursor and stays the active card; either card on the same words can be made the active one", async () => {
     // (Matthew, 26 Nov 2026: "a new comment box opens but the cursor is automatically in the old
     // comment reply instead")
