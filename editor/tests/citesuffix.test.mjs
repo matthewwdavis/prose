@@ -4,7 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schema } from "../src/schema.js";
 import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
-import { citationAttrs, quoteOf } from "../src/archivelink.js";
+
+globalThis.location ||= { pathname: "/ui/index.html", search: "" };
+const { citationAttrs, quoteOf } = await import("../src/archivelink.js");
 
 const words = (inls) => inls.map((x) => (x.t === "Str" ? x.c : x.t === "Space" ? " " : "")).join("");
 
