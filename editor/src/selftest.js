@@ -9196,11 +9196,16 @@ export async function runSelfTest(app) {
     const button = (label) => buttons().find((b) => b.querySelector(".label")?.textContent === label);
     const press = async (label) => { button(label)?.click(); await wait(50); await settle(); };
     const insertTab = app.ribbon.tabs.find((x) => x.id === "insert").groups.flatMap((g) => g.items.map((i) => i.label));
+    // (a click in plain text first: what an earlier check last clicked, a figure on the CI, is still
+    // the ribbon's last kind of selection, and clicking a figure then isn't a new kind: the tab
+    // clicked by hand rightly stayed)
+    const wantBefore = app.ribbon.lastWant;
+    await click(cursor(at0["Plain then "] + 2));
     app.ribbon.select("insert");
     const r = {};
     r.insertTidy = insertTab.includes("Picture") && insertTab.includes("Table") && !insertTab.includes("Crop") && !insertTab.includes("Merge Cells");
     r.figure = (await click(NodeSelection.create(v.state.doc, at0.figure))) === "picture" && tabs().includes("picture");
-    const figSeen = { tab: app.ribbon.current, sel: v.state.selection.node?.type.name || v.state.selection.$from.parent.type.name, tabs: tabs() };
+    const figSeen = { tab: app.ribbon.current, sel: v.state.selection.node?.type.name || v.state.selection.$from.parent.type.name, tabs: tabs(), lastWant: wantBefore };
     r.pictureTools = ["Crop", "To the Drawing", "Whole Page", "Replace Picture", "Choose Page", "Alt Text", "Relabel"].every((l) => !!button(l));
     // A clicked figure stays selected (a moment later WebKit reports the selection around it again,
     // which ProseMirror read as its legend's text); a click in the legend then puts the cursor there
@@ -10068,6 +10073,10 @@ export async function runSelfTest(app) {
     app.prefs.buttonTips = true;
     document.querySelector('.ribbon-tab[data-tab="home"]')?.click();
     await wait(50);
+    // (the new document's pages typeset first: the status bar is drawn again when they are, its Track
+    // Changes button a new one, and on the CI's slower machines that came mid-check: the callout
+    // was then measured against, and the click made on, a button no longer in the window)
+    await app.render();
     app.updateStatus();
     await wait(900);
     const over = (el) => el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
