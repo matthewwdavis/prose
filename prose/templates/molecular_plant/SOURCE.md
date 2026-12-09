@@ -60,3 +60,18 @@ spacing with line numbers for the submission version, as Molecular Plant asks.
 - The guidelines want a running title (50 characters at most) on the title page, which prose
   doesn't record. The corresponding authors' e-mail addresses are on Correspondence lines, as in
   the Cell Press template (cell/SOURCE.md).
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: a number continuing the affiliation numbers, with them (before the corresponding author's *).
+- Note: “These authors contributed equally to this article.”, with the affiliations, before the correspondence line.
+- Where the journal prints it: Numbered on from the affiliations, the note with them, before the correspondence lines.
+- LaTeX: the number among the author's affiliation numbers (authblk's `\author[1,3]`) and the note as `\affil[3]{…}` after the affiliations, before the correspondence lines.
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: 16These authors contributed equally to this article.
+- Source: https://doi.org/10.1016/j.molp.2023.08.013; https://doi.org/10.1016/j.molp.2025.05.015
+- Read: 2026-12-09 (the guide for authors, https://www.cell.com/molecular-plant/authors, refuses automated reading)
+- Note: Search summaries of the guide (not its words) say each co-first author's part must be in the Author contributions and up to two co-senior authors may be marked: not confirmed, so Check doesn't hold to them.

@@ -56,3 +56,18 @@ The `sn-vancouver-num` class option loads natbib (`numbers,sort&compress`, squar
 sets `\bibliographystyle{sn-vancouver-num}` itself, so the template only writes
 `\bibliography{...}`; a second `\bibliographystyle` would stop BibTeX. sn-jnl also loads hyperref
 and geometry. No fontspec; nothing needed adapting for Tectonic (XeTeX).
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “{names} contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: A dagger after the affiliation numbers and the corresponding author's *; the note with the correspondence (Springer Nature LaTeX template: under the correspondence lines).
+- LaTeX: the class's `\equalcont` after each author of the first group (its dagger, its note under the correspondence lines); a second group's mark and note added after it (`\proseequal`, `\proseequalnote`).
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: †Pinglu Zhang and Tong Zhou contributed equally to this work.
+- Source: https://doi.org/10.1186/s13059-025-03881-3; https://doi.org/10.1186/s13059-025-03847-5
+- Read: 2026-12-09 (the submission guidelines now redirect to link.springer.com, which refuses automated reading: no stated rule found)
+- Note: Genome Biology prints the names in the note; a second group in print is marked with a dagger too, in a note of its own (prose gives it a double dagger, so the two are told apart).

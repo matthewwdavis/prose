@@ -74,3 +74,17 @@ The two files are unmodified. In journal.latex, compared with science_template.t
   template's supplement.
 - Under XeTeX (prose's compile check) newtxtext loads its OpenType Times; under pdfLaTeX, which
   publishers use, it loads the Type 1 fonts as usual. No change was needed.
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: Author notes at the end of the affiliations, after the corresponding author's.
+- LaTeX: the mark in the author's superscript (`$^{1\ast\dagger}$`), the note after the corresponding author's in `\author{…}`, as the AAAS template sets them.
+- Status: Stated.
+- Words read: First~Author$^{1\ast\dagger}$ ... $^\dagger$These authors contributed equally to this work.
+- Source: https://www.overleaf.com/latex/templates/latex-template-for-science-family-journals/kjytmmfyxthd
+- Read: 2026-12-09 (science.org refuses automated reading; its instructions' snippet: no co-first or co-senior labels, the standard "These authors contributed equally to this work" instead; further notes take ‡, §, ¶, #)
