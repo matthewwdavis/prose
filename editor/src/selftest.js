@@ -6,7 +6,7 @@
 import { TextSelection, NodeSelection, AllSelection } from "prosemirror-state";
 import { sectionAt, sectionLabel } from "./sectioncount.js";
 import { schema } from "./schema.js";
-import { call, pageUrl, assetUrl } from "./rpc.js";
+import { call, pageUrl, assetUrl, pending } from "./rpc.js";
 import { pagesKey } from "./pages.js";
 import { computeNumbers } from "./numbering.js";
 import { labels } from "./nodeviews.js";
@@ -1115,6 +1115,43 @@ export async function runSelfTest(app) {
   // checks are kept as they come (seen), so a later check can run an earlier one; one naming a check
   // there isn't (a step renamed) fails the run. (27 Nov 2026: 31 checks passed only after others)
   const seen = new Map(), ran = new Set(), unknown = [];
+  // Parts of a check that can't be tried on this machine, each said with why (never left out
+  // silently): listed in the result as "skipped", which the CI's log prints (tools/ci_selftest.py)
+  const skipped = [];
+  let running = "";
+  const skipPart = (what, why) => skipped.push({ name: running, what, why });
+  // Whether this window gets focus and blur events. Chromium (Linux's Qt, Windows' WebView2) sends
+  // none to a page without the keyboard focus, as a test machine's window may be (the CI's Xvfb
+  // screen has no window manager to give it); WebKit sends them all the same
+  // (the probe in the open dialog, if there's one: outside a modal dialog nothing takes the focus)
+  const focusEventsCome = () => {
+    const probe = document.createElement("input");
+    probe.style.cssText = "position:fixed;left:-99px;top:0;width:10px";
+    let got = false;
+    probe.addEventListener("focus", () => { got = true; });
+    (document.querySelector("dialog[open]") || document.body).append(probe);
+    probe.focus();
+    probe.remove();
+    return got;
+  };
+  const NO_FOCUS = "the window hasn't the keyboard focus here, so focus and blur events don't come (a test machine's screen with no window manager)";
+  // A check's time limit, and what a check stuck past it was waiting for: the calls into Python not
+  // answered (with how long they'd waited) and the dialogs open
+  const CHECK_LIMIT = 180000, STUCK = Symbol("stuck");
+  const stuckWith = () => {
+    const now = Date.now();
+    const calls = [...pending.values()].map((c) => `${c.method} (${Math.round((now - c.t) / 1000)} s)`);
+    const dialogs = [...document.querySelectorAll("dialog[open]")].map((d) => (d.querySelector("h2")?.textContent || d.textContent).trim().slice(0, 60));
+    return `waiting for ${calls.length ? calls.join(", ") : "no call into Python"}; dialogs open: ${dialogs.length ? dialogs.join(" | ") : "none"}`;
+  };
+  // (and the dialogs a failed or stuck check left open closed, as Cancel would, so the next check starts clean)
+  const closeDialogs = () => {
+    for (const d of document.querySelectorAll("dialog[open]")) {
+      const buttons = [...d.querySelectorAll(".dialog-buttons button")];
+      const cancel = buttons.find((b) => /^(Cancel|Close|Not Now|No)$/.test(b.textContent.trim())) || buttons.find((b) => !b.classList.contains("primary"));
+      if (cancel) cancel.click(); else d.close();
+    }
+  };
   const tidy = () => {
     // (whatever a check left open goes, so one check's failure can't take the next with it: an open
     // menu takes the Escape that the next check meant for something else)
@@ -1140,14 +1177,28 @@ export async function runSelfTest(app) {
     const failed = [];
     await before(after, name, failed);
     document.body.dataset.selftestAt = name;   // which check is running, should one hang
+    running = name;
     ran.add(name);
     const first = failed.length ? ` (the checks it builds on failed first: ${failed.join("; ")})` : "";
+    // (a check that hasn't finished in CHECK_LIMIT fails, saying what it was waiting for, and the run
+    // goes on: one stuck check no longer hides every check after it, as on Windows, 9 Dec 2026)
+    let timer = null;
+    const stuck = new Promise((resolve) => { timer = setTimeout(() => resolve(STUCK), CHECK_LIMIT); });
+    // (the window without the keyboard focus, as a test machine's may be: said with a failure, as
+    // focus and blur events don't come then)
+    const unfocused = () => (document.hasFocus() ? "" : " (the window didn't have the keyboard focus)");
     try {
-      const ok = await fn();
-      results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first } : ok !== false ? { name, ok: true } : { name, ok: false, ...(first ? { detail: first } : {}) });
+      const ok = await Promise.race([Promise.resolve().then(fn), stuck]);
+      if (ok === STUCK) results.push({ name, ok: false, error: `didn't finish in ${CHECK_LIMIT / 1000} s: ${stuckWith()}${first}` });
+      else results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first + unfocused() } : ok !== false ? { name, ok: true } : { name, ok: false, detail: first + unfocused() });
     } catch (e) {
-      results.push({ name, ok: false, error: e.message + first });
+      results.push({ name, ok: false, error: e.message + first + unfocused() });
+    } finally {
+      clearTimeout(timer);
     }
+    // (a check that failed may have left a dialog open, which the next would take for its own, and
+    // whose modality keeps the focus from the window behind it: closed)
+    if (!results.at(-1).ok) closeDialogs();
     tidy();
   };
   // The opening checks write one document step by step; these are the steps later checks build on
@@ -4085,6 +4136,30 @@ export async function runSelfTest(app) {
     return (ok(r1) && ok(r2) && app.pageCount >= 3) || JSON.stringify({ r1, r2, pages: app.pageCount });
   });
 
+  await check("References ▸ Sources opens at once while the libraries are slow to answer, its Zotero line filled in when they do (Windows took a second or two to find Zotero wasn't running, and Settings came late: 9 Dec 2026)", async () => {
+    await call("selftest_slow_libraries", 3);
+    const until = async (ok, ms) => { const end = performance.now() + ms; while (!ok() && performance.now() < end) await wait(25); return ok(); };
+    const t0 = performance.now();
+    let p = null, dlg = null;
+    const r = {};
+    try {
+      p = app.citationSources();
+      await until(() => (dlg = document.querySelector("dialog[open] .pp-update")?.closest("dialog")), 1500);
+      r.soon = !!dlg && performance.now() - t0 < 1500;
+      const line = () => dlg?.querySelector(".zotero-line")?.textContent || "";
+      r.looking = line() === "Looking for Zotero…";
+      r.filled = await until(() => /^(Connected|Not connected)/.test(line()), 8000);
+      r.ms = Math.round(performance.now() - t0);
+      r.line = line().slice(0, 40);
+    } finally {
+      await call("selftest_slow_libraries", 0);
+      if (!dlg) await until(() => (dlg = document.querySelector("dialog[open] .pp-update")?.closest("dialog")), 5000);   // (come late: closed all the same)
+      [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Cancel")?.click();
+      if (p) await p;
+    }
+    return (r.soon && r.looking && r.filled) || JSON.stringify(r);
+  });
+
   await check("References ▸ Sources: Update Now downloads the BibTeX link again and says how many and when", async () => {
     const files = await call("selftest_paperpile_docx");
     const p = app.citationSources();
@@ -4489,6 +4564,9 @@ export async function runSelfTest(app) {
     for (const layout of ["print", "beside"]) {
       await app.setView({ layout });
       await wait(400);
+      // (the pages typeset for the 160 paragraphs first: Print Layout's sheets laid out after them moved
+      // the text down under a match already shown, on a slower machine, the CI's on Linux, 9 Dec 2026)
+      await settle();
       // The cursor well down the document, the window at the top: typing finds the next one after the cursor
       let at100 = 0;
       v.state.doc.forEach((n, pos, i) => { if (i === first + 100) at100 = pos + 1; });
@@ -4645,6 +4723,7 @@ export async function runSelfTest(app) {
     const r = {};
     const field = document.querySelector("#status .zoom-pct input"), arrow = document.querySelector("#status .zoom-pct button");
     if (!field || !arrow) return "no zoom box in the status bar";
+    const focusOK = focusEventsCome();
     const press = (key) => field.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     const type = (text, key = "Enter") => {
       field.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
@@ -4669,8 +4748,14 @@ export async function runSelfTest(app) {
     r.words = app.zoomNow() === 0.33 && field.value === "33%";
     type("120", null);
     r.whileTyping = app.zoomNow() === 0.33;
-    field.blur();
-    r.away = app.zoomNow() === 1.2 && field.value === "120%";
+    // (a click elsewhere: the box's blur, which comes only to a window with the keyboard focus)
+    if (focusOK) {
+      field.blur();
+      r.away = app.zoomNow() === 1.2 && field.value === "120%";
+    } else {
+      skipPart("a click elsewhere sets the zoom typed", NO_FOCUS);
+      app.zoomTo(1.2);
+    }
     // ▾: the list, 120% isn't one of its zooms; at 75% it's ticked
     app.zoomTo(0.75);
     arrow.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
@@ -6797,7 +6882,14 @@ export async function runSelfTest(app) {
     r.allAgain = ![...v.dom.querySelectorAll("ol > li")].some((x) => x.classList.contains("version-out-item") || x.getAttribute("value")) || "numbers left";
     const tag = [...v.dom.querySelectorAll(".version-tag")].find((x) => x.dataset.full === "Thesis");
     const both = [...v.dom.querySelectorAll(".version-tag")].find((x) => x.dataset.full === "Paper · Thesis");
-    r.full = !!tag && tag.textContent === "Thesis" && !!both && both.textContent === "Paper · Thesis";
+    // (in full where the margin has room for it, else shortened: the room is the window's and the
+    // words' width the system's fonts'; with room made below, in full)
+    // (fitted as the app does a frame after the tags are drawn, which a hidden window, the self-test's
+    // on a busy Mac, never draws: the tags were then left in full however narrow the margin)
+    versionsUI.fitVersionTags(v.dom);
+    const fits = (el) => { const was = el.textContent; el.textContent = el.dataset.full; const ok = el.scrollWidth <= el.clientWidth + 0.5; el.textContent = was; return ok; };
+    const asRoom = (el) => (fits(el) ? el.textContent === el.dataset.full : el.textContent !== el.dataset.full && el.textContent.length > 0);
+    r.full = (!!tag && asRoom(tag) && !!both && asRoom(both)) || `${tag?.textContent}|${both?.textContent}|${tag && fits(tag)}|${both && fits(both)}`;
     if (tag && both) {
       tag.style.maxWidth = "18px";
       both.style.maxWidth = "36px";
@@ -7809,9 +7901,13 @@ export async function runSelfTest(app) {
       app.followedOnPages = null;
       const span = spans[id];
       if (scroll) { span.scrollIntoView({ block: "center" }); await wait(250); }
-      const b = span.getBoundingClientRect();
+      // (the middle of its first line: a reference that breaks over two lines, as one may with another
+      // system's fonts, has its bounding box's middle on neither)
+      const b = span.getClientRects()[0] || span.getBoundingClientRect();
       const before = textPlace(app, at(id)), paneBefore = Math.round(pane.scrollTop);
-      seen[`${id}Click`] = await clickAt(b.left + b.width / 2, b.top + b.height / 2);
+      const x = b.left + b.width / 2, y = b.top + b.height / 2, under = document.elementFromPoint(x, y);
+      seen[`${id}Click`] = await clickAt(x, y);
+      if (!span.contains(under)) seen[`${id}Under`] = { at: [Math.round(x), Math.round(y)], el: under ? `${under.tagName}.${under.className}` : null, lines: span.getClientRects().length };
       const went = await until(() => !!app.followedOnPages && v.state.selection.from > at(id), 3000);
       // (the text at once, its panel still lit)
       const text = textPlace(app, at(id));
@@ -9306,10 +9402,16 @@ export async function runSelfTest(app) {
     const button = (label) => buttons().find((b) => b.querySelector(".label")?.textContent === label);
     const press = async (label) => { button(label)?.click(); await wait(50); await settle(); };
     const insertTab = app.ribbon.tabs.find((x) => x.id === "insert").groups.flatMap((g) => g.items.map((i) => i.label));
+    // (a click in plain text first: what an earlier check last clicked, a figure on the CI, is still
+    // the ribbon's last kind of selection, and clicking a figure then isn't a new kind: the tab
+    // clicked by hand rightly stayed)
+    const wantBefore = app.ribbon.lastWant;
+    await click(cursor(at0["Plain then "] + 2));
     app.ribbon.select("insert");
     const r = {};
     r.insertTidy = insertTab.includes("Picture") && insertTab.includes("Table") && !insertTab.includes("Crop") && !insertTab.includes("Merge Cells");
     r.figure = (await click(NodeSelection.create(v.state.doc, at0.figure))) === "picture" && tabs().includes("picture");
+    const figSeen = { tab: app.ribbon.current, sel: v.state.selection.node?.type.name || v.state.selection.$from.parent.type.name, tabs: tabs(), lastWant: wantBefore };
     r.pictureTools = ["Crop", "To the Drawing", "Whole Page", "Replace Picture", "Choose Page", "Alt Text", "Relabel"].every((l) => !!button(l));
     // A clicked figure stays selected (a moment later WebKit reports the selection around it again,
     // which ProseMirror read as its legend's text); a click in the legend then puts the cursor there
@@ -9393,7 +9495,7 @@ export async function runSelfTest(app) {
     app.ribbon.select("home");
     delete app.comments.threads.cRibbon;
     app.dirty = false;
-    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, current: app.ribbon.current, tabs: tabs(), box: [Math.round(box.left), Math.round(box.top), Math.round(box.height)] });
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, figSeen, current: app.ribbon.current, tabs: tabs(), box: [Math.round(box.left), Math.round(box.top), Math.round(box.height)] });
   });
 
   await check("Supplementary Information: numbered on its own and named in the journal's way (Nature's Extended Data, PLOS's S1 Fig), moved in and out by its figures, a data file in it, in the Cross-reference box, exported as a file of its own, and kept in a file of its own, linked", async () => {
@@ -10032,10 +10134,10 @@ export async function runSelfTest(app) {
       r.named = entries.some((e) => e.named && e.note === "Sent as Word");
       const on = await call("selftest_coauthor", `${dir}/trip-on.docx`, "are green", "are dark green", "trip-on-nora.docx");
       r.onFound = await combined(on);
-      r.onIn = textOf().includes("dark green") && !textOf().includes("very tall");
+      r.onIn = (textOf().includes("dark green") && !textOf().includes("very tall")) || JSON.stringify(textOf().slice(0, 120));
       app.dirty = false;
     } finally { await historySwitch(false); }
-    return Object.values(r).every(Boolean) || JSON.stringify(r);
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
   await check("Sent as Word with text left out: the named checkpoint keeps the whole document (the left-out paragraph too, so restoring it loses nothing), and Combine still compares the co-author's copy with what was sent, leaving the left-out paragraph as it is", async () => {
@@ -10177,6 +10279,10 @@ export async function runSelfTest(app) {
     app.prefs.buttonTips = true;
     document.querySelector('.ribbon-tab[data-tab="home"]')?.click();
     await wait(50);
+    // (the new document's pages typeset first: the status bar is drawn again when they are, its Track
+    // Changes button a new one, and on the CI's slower machines that came mid-check: the callout
+    // was then measured against, and the click made on, a button no longer in the window)
+    await app.render();
     app.updateStatus();
     await wait(900);
     const over = (el) => el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
@@ -10197,16 +10303,23 @@ export async function runSelfTest(app) {
     await wait(40);
     r.next = showing() === `Italic${keyLabel("⌘I")}` && bold.getAttribute("title") === boldTitle;
     out(italic);
-    // The status bar's Track Changes: above it, with what a click does
-    const track = document.querySelector(".status-track");
-    const on = track.classList.contains("on");
-    over(track);
+    // The status bar's Track Changes: above it, with what a click does. (Looked up again each time:
+    // the status bar is drawn again whenever any of its words change, a new button each time, and on
+    // the CI's machines that came mid-check: a click on the old one, no longer in the window, never
+    // reached the page)
+    const track = () => document.querySelector(".status-track");
+    const on = track().classList.contains("on");
+    const hovered = track();
+    over(hovered);
     await wait(850);
-    r.track = showing() === `Track Changes${keyLabel("⇧⌘E")}Turn it ${on ? "off" : "on"}` && box.getBoundingClientRect().bottom <= track.getBoundingClientRect().top + 1;
+    const trackSaid = showing();
+    r.track = trackSaid === `Track Changes${keyLabel("⇧⌘E")}Turn it ${on ? "off" : "on"}` && box.getBoundingClientRect().bottom <= track().getBoundingClientRect().top + 1;
+    const redrawn = !hovered.isConnected;
     // A click: gone
-    track.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    r.click = showing() === "";
-    out(track);
+    track().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    const clickSaid = showing();
+    r.click = clickSaid === "";
+    out(track());
     // A ribbon button's shortcut from the menus (Zoom In: ⌘+)
     document.querySelector('.ribbon-tab[data-tab="view"]')?.click();
     await wait(50);
@@ -10223,7 +10336,7 @@ export async function runSelfTest(app) {
     out(bold2);
     app.prefs.buttonTips = wasOn;
     app.dirty = false;
-    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, now: showing(), boldTitle });
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, now: showing(), boldTitle, trackSaid, clickSaid, redrawn });
   });
 
   await check("Tables and numbers linked to R: a table from a CSV and a number from a values file; R writes them again and, with Track Changes on, the changes show as R's; the table's cells locked; Table ▸ Note letters its note", async () => {
@@ -10490,7 +10603,7 @@ export async function runSelfTest(app) {
   });
 
   // The panes over the glass (labapp panes.css), the combo boxes (selftest-panes.js)
-  await panesChecks({ check, app });
+  await panesChecks({ check, app, focusEventsCome, skipPart, NO_FOCUS });
 
   await check("A code box from ``` (house style keeps out of it); Find with Word's wildcards, Replace with a group; Name This Version, in Browse Versions by its name", async () => {
     app.prefs.last_journal = "nature";
@@ -11342,5 +11455,5 @@ export async function runSelfTest(app) {
   if (unknown.length) results.push({ name: "Every step a check builds on is a check (after: STEP's names)", ok: false, detail: unknown.join("; ") });
   const failed = results.filter((r) => !r.ok);
   app.singleWindow = false;
-  return { passed: results.length - failed.length, total: results.length, failed, errors: window.__proseErrors };
+  return { passed: results.length - failed.length, total: results.length, failed, skipped, errors: window.__proseErrors };
 }

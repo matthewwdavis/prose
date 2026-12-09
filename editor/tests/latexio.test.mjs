@@ -10,6 +10,7 @@ import { history, undo } from "prosemirror-history";
 import { Fragment } from "prosemirror-model";
 import { schema } from "../src/schema.js";
 import { docToPandoc } from "../src/pandoc.js";
+import { keyLabel } from "../src/keys.js";
 
 // (rpc.js reads the page's address as it loads)
 globalThis.location ||= { pathname: "/ui/index.html", search: "" };
@@ -113,7 +114,8 @@ test("Pasted LaTeX goes in as prose's own, and ⌘Z straight after gives back th
   assert.equal(app.view.state.doc.firstChild.textContent, "Before. ");
   assert.equal(app.view.state.doc.lastChild.textContent, "After.");
   assert.deepEqual(app.merged.map((r) => r.id), ["doe2019"]);
-  assert.match(app.said[0], /^Pasted LaTeX \(1 heading, 2 citations\)\. ⌘Z gives back the text as pasted\. 1 reference added from your libraries/);
+  // (the undo key as this system names it: ⌘Z on a Mac, Ctrl+Z on Windows and Linux)
+  assert.ok(app.said[0].startsWith(`Pasted LaTeX (1 heading, 2 citations). ${keyLabel("⌘Z")} gives back the text as pasted. 1 reference added from your libraries`), app.said[0]);
   // ⌘Z: the text as pasted, each line a paragraph
   let state = app.view.state;
   undo(state, (tr) => { state = state.apply(tr); });
