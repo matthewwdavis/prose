@@ -4679,7 +4679,9 @@ export class App {
   async responseToReviewers() {
     const anchors = this.comments.anchors(this.view.state.doc);
     const threads = this.comments.data().comments;
-    const open = [...anchors.keys()].filter((id) => threads[id] && !threads[id].resolved).length;
+    // (comments whose words were deleted too: anchors.js)
+    const detached = this.comments.detached();
+    const open = [...new Set([...anchors.keys(), ...detached.keys()])].filter((id) => threads[id] && !threads[id].resolved).length;
     const body = document.createElement("div");
     body.className = "response-ask";
     body.innerHTML = `<p>Paste the decision letter: prose splits it into the reviewers and their points (numbered, bulleted, or one per paragraph), each quoted with a Response to write beneath it.</p>
@@ -4709,7 +4711,7 @@ export class App {
         state.doc.nodesBetween(0, pos, (n) => { if (n.type === N.heading) heading = n.textContent; return !n.isTextblock; });
         return `page ${pageAt(state, pos)}${heading ? `, ${heading}` : ""}`;
       };
-      sections = sections.concat(commentSections(threads, anchors, state.doc, whereOf));
+      sections = sections.concat(commentSections(threads, anchors, state.doc, whereOf, detached));
     }
     const doc = buildResponse({ manuscript: this.name, sections });
     const name = `Response to Reviewers – ${this.name}`;
