@@ -189,6 +189,11 @@ export async function panesChecks({ check, app }) {
         div.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 9 }));
         window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x + dx, clientY: y, pointerId: 9 }));
         await wait(60);
+        // (the window laid out meanwhile, as when the pages finish typesetting mid-drag: the pages stay
+        // where the pointer has them rather than jumping back to their old width, 9 Dec 2026; the CI's
+        // Linux caught a layout there by chance)
+        app.equalize();
+        await wait(20);
         out.during = mid() - (x + dx);
         out.paneDuring = pane.getBoundingClientRect().left - mid();
       } finally { frames(false); }
