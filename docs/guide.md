@@ -1949,7 +1949,9 @@ Track Changes on doesn't flip tabs.
       "Vol. XXX No. XX", "DOI added during production", the copyright line "to be updated by the
       publisher") are left out, in Word and in the LaTeX package alike. Page 1 is printed as the
       journal prints its first page (Different First Page), without the publisher's masthead or
-      copyright lines. The page numbers are Word's PAGE and NUMPAGES fields; the year and date are
+      copyright lines. Each keeps the journal's distance from the text (the Word page has the typeset
+      pages' margins, so the head or foot moves with the margin) and never comes nearer the paper's
+      edge than 4 mm. The page numbers are Word's PAGE and NUMPAGES fields; the year and date are
       the day you export. The
       journals' templates print their journal's name there, never your short title or authors, so
       neither does Word. Journals whose pages carry only a page number (Springer Nature's, Cell

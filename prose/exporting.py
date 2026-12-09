@@ -2405,7 +2405,7 @@ def word_layout(path: str, layout: dict, submission: bool = False, page: dict | 
     # 6. The running heads and feet (with the page number in them), else the page number alone
     running = running_for(layout, submission)
     if running:
-        word_running(path, running, layout.get("fonts"))
+        word_running(path, running, layout.get("fonts"), layout.get("page"))
     elif layout.get("page_number"):
         word_page_number(path, layout["page_number"], body.get("font"), body.get("size"))
 
@@ -2686,18 +2686,20 @@ def _running_paragraph(line: dict, width: int, fonts: dict, shift_pt: float = 0.
     start, end = min(start, tw(lefts[0]["offset_mm"]) if lefts else start), max(end, tw(rights[-1]["offset_mm"]) if rights else end)
     # (no further out than the page's edges)
     start, end = max(start, -margins[0]), min(end, margins[1])
+    # (Word measures a tab stop from the page's margin, not from the paragraph's indent: a line that
+    # starts in the margin, PLOS's foot, otherwise put its page number against the paper's edge)
     tabs, body = [], []
     for p in sorted(parts, key=lambda p: {"left": 0, "center": 1, "right": 2}[p["align"]]):
         if p["align"] == "left":
             off = tw(p["offset_mm"]) - start
             if off > 0 or body:
-                tabs.append(f'<w:tab w:val="left" w:pos="{max(0, off)}"/>')
+                tabs.append(f'<w:tab w:val="left" w:pos="{start + max(0, off)}"/>')
                 body.append("<w:r><w:tab/></w:r>")
         elif p["align"] == "center":
-            tabs.append(f'<w:tab w:val="center" w:pos="{width // 2 - start}"/>')
+            tabs.append(f'<w:tab w:val="center" w:pos="{width // 2}"/>')
             body.append("<w:r><w:tab/></w:r>")
         else:
-            tabs.append(f'<w:tab w:val="right" w:pos="{width + tw(p["offset_mm"]) - start}"/>')
+            tabs.append(f'<w:tab w:val="right" w:pos="{min(width + tw(p["offset_mm"]), width + margins[1])}"/>')
             body.append("<w:r><w:tab/></w:r>")
         body.append(_running_runs(p["runs"], fonts))
     ppr = {"tabs": "<w:tabs>" + "".join(tabs) + "</w:tabs>" if tabs else None,
@@ -2721,10 +2723,17 @@ def _running_paragraph(line: dict, width: int, fonts: dict, shift_pt: float = 0.
     return "<w:p><w:pPr>" + _props_with("", ppr, PPR_ORDER) + "</w:pPr>" + "".join(body) + "</w:p>"
 
 
-def word_running(path: str, running: dict, fonts: dict | None = None) -> None:
+RUNNING_EDGE_MM = 4.0   # (no running head or foot nearer the paper's edge than this: printers leave it blank)
+
+
+def word_running(path: str, running: dict, fonts: dict | None = None, class_page: dict | None = None) -> None:
     """The class's running heads and feet in a Word file (an entry's running): every section's
     header and footer for odd pages, even pages (Word's Different Odd & Even Pages) and the first page
-    (Different First Page) where the class prints them differently, each line where it's printed."""
+    (Different First Page) where the class prints them differently, each line where it's printed.
+    The class measures each line from its own page's edge (class_page: its page, with margins_mm);
+    Word's page has the Typeset Pages' margins, so each line keeps its distance from the text instead,
+    moved with the margin (Wiley's foot 3 mm from the edge of a 276 mm page with a 17 mm margin is
+    11 mm from A4's with 25 mm), never nearer the paper's edge than RUNNING_EDGE_MM."""
     fonts = fonts or {}
     infos, items = _zip_items(path)
     doc = items["word/document.xml"].decode("utf-8")
@@ -2735,11 +2744,20 @@ def word_running(path: str, running: dict, fonts: dict | None = None) -> None:
     if b"<w:mirrorMargins" in items["word/settings.xml"]:   # (inside and outside swap on even pages)
         margins = (min(margins), min(margins))
     variants = {k: running[k] for k in ("odd", "even", "first") if running.get(k) is not None}
+    # Each line moved with the margin: the Word page's top (bottom) margin less the class's
+    moved = {"header": 0.0, "footer": 0.0}
+    cls = (class_page or {}).get("margins_mm") or {}
+    for kind, side in (("header", "top"), ("footer", "bottom")):
+        word_mar = re.search(rf'<w:pgMar\b[^>]*w:{side}="(-?\d+)"', sects[-1].group(0)) if sects else None
+        if word_mar and isinstance(cls.get(side), (int, float)):
+            moved[kind] = abs(int(word_mar.group(1))) / TWIPS_MM - float(cls[side])
+    variants = {k: [{**ln, "baseline_mm": ln["baseline_mm"] + moved[ln["where"]]} for ln in v] for k, v in variants.items()}
     # Where the header and footer start: their highest (lowest) line; others moved down (up) to theirs
+    edge = RUNNING_EDGE_MM / (25.4 / 72)
     tops = [ln["baseline_mm"] / (25.4 / 72) - ASCENT * ln["size"] for v in variants.values() for ln in v if ln["where"] == "header"]
     bottoms = [ln["baseline_mm"] / (25.4 / 72) - DESCENT * ln["size"] for v in variants.values() for ln in v if ln["where"] == "footer"]
-    header_at = max(2.0, min(tops)) if tops else None
-    footer_at = max(2.0, min(bottoms)) if bottoms else None
+    header_at = max(edge, min(tops)) if tops else None
+    footer_at = max(edge, min(bottoms)) if bottoms else None
     rels = items["word/_rels/document.xml.rels"].decode("utf-8")
     ct = items["[Content_Types].xml"].decode("utf-8")
     refs = []
