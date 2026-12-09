@@ -496,8 +496,27 @@ def run_app(document: str | None = None) -> int:
         return "\n".join(f"-- {names.get(ident, ident)}\n" + "".join(traceback.format_stack(frame)).rstrip()
                          for ident, frame in sys._current_frames().items())
 
+    def focus_window() -> None:
+        """Linux (Qt): the window activated and its page given the keyboard focus, as a person's click
+        gives them. On the CI's Xvfb screen there's no window manager to do it, and Chromium sends a
+        page without the focus no focus or blur events, which the zoom box and font box act on (9 Dec
+        2026). Asked on Qt's own thread (queued); said in the output when it can't be."""
+        if not sys.platform.startswith("linux"):
+            return
+        try:
+            from qtpy import QtCore
+            native = window.native
+            queued = QtCore.Qt.ConnectionType.QueuedConnection
+            if native.windowHandle() is not None:
+                QtCore.QMetaObject.invokeMethod(native.windowHandle(), "requestActivate", queued)
+            QtCore.QMetaObject.invokeMethod(native.webview, "setFocus", queued)
+        except Exception as exc:   # noqa: BLE001 (the self-test goes on; its checks say the window had no focus)
+            print(f"SELFTEST couldn't give the window the keyboard focus: {exc!r}", flush=True)
+
     def smoke_check():
         ready = False
+        focused = None   # (whether the page had the keyboard focus, said once, a few seconds in)
+        focus_window()
         limit = int(os.environ.get("PROSE_SMOKE_LIMIT", "120"))   # seconds
         # (PROSE_SMOKE_PROGRESS=1: the check running printed as each starts, for a slow machine's log, the CI's)
         progress, at = bool(os.environ.get("PROSE_SMOKE_PROGRESS")), None
@@ -510,6 +529,11 @@ def run_app(document: str | None = None) -> int:
                 if window.evaluate_js("document.body.dataset.selftest || ''"):
                     ready = True
                     break
+                if focused is None and time.monotonic() - started > 3:
+                    focused = bool(window.evaluate_js("document.hasFocus()"))
+                    if not focused:   # (once more, now that the window is surely on the screen)
+                        focus_window()
+                    print(f"SELFTEST the page has the keyboard focus: {'yes' if focused else 'no (asked again)'}", flush=True)
                 if progress:
                     now = window.evaluate_js("document.body.dataset.selftestAt || ''")
                     if now and now != at:
