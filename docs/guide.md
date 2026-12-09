@@ -1069,7 +1069,10 @@ Track Changes on doesn't flip tabs.
     Comments whose words were deleted are saved with the document and listed by Check for
     Submission, each with Go To. In a Word file, a moved comment is on its new words with "(was:
     …)" at the start of its first comment, and one whose words were deleted is a comment on the
-    spot where they were. Combine knows a comment of yours that comes back in a co-author's copy,
+    spot where they were. A Word file's own comment on a spot rather than on words comes in the same
+    way: its card where it was, marked "Not on any words", with Attach to Selection and Delete.
+    Response to Reviewers takes in comments whose words were deleted too, quoting the deleted words.
+    Combine knows a comment of yours that comes back in a co-author's copy,
     even moved, so it isn't added twice; their replies to it join its thread.
   - **To-dos:** tick **To-do** on a comment's card (it's under the reply box on the open card) for
     something still to do, or select words and click Review ▸ New To-do (or right-click ▸ New To-do).
@@ -1214,7 +1217,9 @@ Track Changes on doesn't flip tabs.
   look): Classic (Times New Roman), Modern (Helvetica, a blue heading, the title on the left),
   Report (Georgia text, Helvetica headings in teal), Elegant (Palatino, a light title) and Minimal
   (Charter). Each takes the first of its fonts this computer has, and reaches the typeset pages and
-  the PDF; Word gets its fonts. A General document's LaTeX package looks like its pages too once it
+  the PDF; Word gets its fonts. Choosing a theme is one step ⌘Z takes back (the theme, its fonts and
+  look together), as is ticking "Use the journal's fonts in place of your own" when you change the
+  journal. A General document's LaTeX package looks like its pages too once it
   has a theme or style changes of its own (Home ▸ Font's "Use … for all Normal / Heading 1 / Legend
   text"): the same fonts and sizes for Normal, Title, Heading 1–3, Quote and Legend, the theme's
   heading colour and title. A font this computer doesn't have is replaced by its look-alike, or by
@@ -1389,10 +1394,12 @@ Track Changes on doesn't flip tabs.
     is in, or exactly what's selected, or a whole figure, table or equation, in that version only.
     **In Every Version** takes it back out of the version; **In No Version** is Leave Out. With
     three versions or more, **In Some Versions…** ticks several.
-  - Text in some versions only has a faint tint, with the versions' names in the margin beside it.
+  - Text in some versions only has a faint tint, with the versions' names in the margin beside it
+    (shortened to their first letters, "P · T", where the margin is too narrow for them).
   - **Show a version** with the status bar's Version button or **View ▸ Version**: the text that
-    isn't in it turns light grey (as left-out text does), takes no number and isn't counted, and
-    the pages beside switch to that version's journal. This is only a view: nothing in your text
+    isn't in it turns light grey (as left-out text does), takes no number and isn't counted (a
+    numbered list counts only the version's items), the reference list under References has only
+    the version's references, and the pages beside switch to that version's journal. This is only a view: nothing in your text
     changes and the document isn't marked as changed. **All Versions** shows everything again.
   - With a version shown, **Format ▸ Journal…** changes that version's journal, with the usual list
     of changes to apply (house style, legends, panel labels). Just showing a version never makes
@@ -1984,7 +1991,9 @@ Track Changes on doesn't flip tabs.
       "Vol. XXX No. XX", "DOI added during production", the copyright line "to be updated by the
       publisher") are left out, in Word and in the LaTeX package alike. Page 1 is printed as the
       journal prints its first page (Different First Page), without the publisher's masthead or
-      copyright lines. The page numbers are Word's PAGE and NUMPAGES fields; the year and date are
+      copyright lines. Each keeps the journal's distance from the text (the Word page has the typeset
+      pages' margins, so the head or foot moves with the margin) and never comes nearer the paper's
+      edge than 4 mm. The page numbers are Word's PAGE and NUMPAGES fields; the year and date are
       the day you export. The
       journals' templates print their journal's name there, never your short title or authors, so
       neither does Word. Journals whose pages carry only a page number (Springer Nature's, Cell
@@ -2130,3 +2139,8 @@ Updates says where things stand and when it last looked.
     (`prose/templates/genome_research/SOURCE.md` lists what to check).
   - Word's equations pasted from Word are left out (prose says how many): retype them with Insert ▸
     Equation.
+  - **Columns end unevenly on the typeset pages and in the PDF.** Typst, which sets them, fills the
+    left column before the right and has no way to even them out. So the Index's two columns, and
+    the last page of a two-column template's main text (bioRxiv's), can have a shorter right
+    column, or an empty one. The Word file evens them (Word does), and the LaTeX package as LaTeX
+    does (it doesn't even out the main text either).

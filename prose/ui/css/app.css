@@ -520,6 +520,7 @@ body.layout-beside .leftout-pct { left: calc(32px - 1.6em); }
 .ProseMirror .version-out :is(.math-inline, img, mark.hl) { opacity: .55; }
 .ProseMirror .version-out .footnote::after { counter-increment: none; content: "*"; }
 .ProseMirror .version-out-block { opacity: .45; }
+.ProseMirror ol > li.version-out-item { list-style-type: none; }   /* (no number, as it prints: leaveout.js) */
 .version-tag { position: absolute; left: calc(var(--ml, 25mm) - 30px); transform: translateX(-100%); max-width: calc(var(--ml, 25mm) - 36px); box-sizing: border-box;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .3em; padding: 0 4px; border: 1px solid var(--accent-line); border-radius: 3px;
   background: var(--accent-faint); color: var(--accent-ink); font: 500 9px/14px var(--ui); font-style: normal; text-indent: 0; letter-spacing: .02em;

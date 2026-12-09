@@ -88,18 +88,21 @@ export function parseLetter(text) {
 }
 
 // The manuscript's comments as reviewers' points: [{name, short, groups: [{title: null, points}]}],
-// each point {text, quote, where}
-export function commentSections(threads, anchors, doc, whereOf) {
+// each point {text, quote, where}, in the order they come in the text. A comment whose words were
+// deleted (detached: id -> {pos, text}, anchors.js) comes in too, where its words were, its point
+// quoting the deleted words ({deleted: true})
+export function commentSections(threads, anchors, doc, whereOf, detached = new Map()) {
   const byAuthor = new Map();
-  const items = [...anchors.entries()].sort((a, b) => a[1].from - b[1].from);
-  for (const [id, a] of items) {
+  const items = [...[...anchors.entries()].map(([id, a]) => [id, a.from, { quote: doc.textBetween(a.from, a.to, " ", " ").trim() }]),
+    ...[...detached.entries()].filter(([id]) => !anchors.has(id)).map(([id, d]) => [id, Math.min(d.pos, doc.content.size), { quote: String(d.text || "").trim(), deleted: true }])]
+    .sort((a, b) => a[1] - b[1]);
+  for (const [id, at, q] of items) {
     const t = threads[id];
     if (!t || !t.thread.length || t.resolved) continue;
     const author = t.thread[0].author || "Comments";
     const text = t.thread.map((m, k) => (k ? `${m.author || "Reply"}: ${m.text}` : m.text)).join("\n");
-    const quote = doc.textBetween(a.from, a.to, " ", " ").trim();
     if (!byAuthor.has(author)) byAuthor.set(author, []);
-    byAuthor.get(author).push({ text, quote, where: whereOf(a.from) });
+    byAuthor.get(author).push({ text, quote: q.quote, ...(q.deleted ? { deleted: true } : {}), where: whereOf(at) });
   }
   return [...byAuthor.entries()].map(([name, points], k) => ({ name: `Comments from ${name}`, short: `C${k + 1}`, groups: [{ title: null, points }] }));
 }
@@ -127,7 +130,8 @@ export function buildResponse({ manuscript, sections, date = new Date() }) {
         lines.forEach((line, i) => {
           const parts = [];
           if (i === 0) parts.push(t(`${label} `, [M.strong.create()]));
-          if (i === 0 && item.quote) parts.push(t(`On “${item.quote.length > 160 ? `${item.quote.slice(0, 157)}…` : item.quote}”${item.where ? ` (${item.where})` : ""}: `, [M.em.create()]));
+          const quoted = item.quote && `“${item.quote.length > 160 ? `${item.quote.slice(0, 157)}…` : item.quote}”`;
+          if (i === 0 && item.quote) parts.push(t(`${item.deleted ? `On words since deleted, ${quoted}` : `On ${quoted}`}${item.where ? ` (${item.where})` : ""}: `, [M.em.create()]));
           parts.push(t(line, [M.em.create()]));
           quoteParas.push(p(parts.filter(Boolean)));
         });

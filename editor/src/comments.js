@@ -45,7 +45,10 @@ export class Comments {
     }
     // Comments from a Word file become threads
     for (const [id, c] of Object.entries(imported)) {
-      if (!this.threads[id]) this.threads[id] = { thread: [{ author: c.author || "Word", date: c.date || "", text: c.text || "" }], resolved: false };
+      if (this.threads[id]) continue;
+      this.threads[id] = { thread: [{ author: c.author || "Word", date: c.date || "", text: c.text || "" }], resolved: false };
+      // (one on no words: a detached comment's card where it was, to attach to words: pandoc.js pandocToDoc)
+      if (c.at) this.saved[id] = { was: null, detached: { text: "", at: c.at } };
     }
     // (each message an id of its own, kept from then on: commentedit.js)
     ensureIds(this.threads);
@@ -131,7 +134,7 @@ export class Comments {
     const s = commentSpans(view.state.doc).get(id);
     if (s && s.was) return `(was: ${s.was}) `;
     const d = !s && this.detached().get(id);
-    return d ? `(text deleted: “${d.text}”) ` : "";
+    return d && d.text ? `(text deleted: “${d.text}”) ` : "";
   }
 
   // Attach to Selection: the comment onto the words selected, detached or not (one step; its
@@ -562,7 +565,7 @@ export class Comments {
       // (what it was on: typed over, "was: …", always shown; its words deleted, what they were)
       const d = place.detached;
       const note = (t.todo ? `<div class="comment-todo-tag">${t.resolved ? "To-do: done" : "To-do"}</div>` : "")
-        + (d ? `<div class="comment-note comment-detached">Text deleted: “${esc(d.text)}”${d.was ? ` (was: <i>${esc(d.was)}</i>)` : ""}</div>`
+        + (d ? `<div class="comment-note comment-detached">${d.text ? `Text deleted: “${esc(d.text)}”` : "Not on any words"}${d.was ? ` (was: <i>${esc(d.was)}</i>)` : ""}</div>`
           : place.was ? `<div class="comment-note comment-was">was: <i>${esc(place.was)}</i></div>` : "");
       if (d) {
         card.innerHTML = `${note}${msgs}<div class="comment-actions"><button class="attach" title="Select the words it's about in the text first">Attach to Selection</button><button class="delete">Delete</button></div>`;

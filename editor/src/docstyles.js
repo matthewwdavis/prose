@@ -50,6 +50,58 @@ export class StyleStep extends Step {
 }
 Step.jsonID("proseStyle", StyleStep);
 
+// Several of the document's settings changed together, as one step in the history: Layout ▸ Theme
+// (the styles' fonts, the theme and its look) and a journal switch's "Use the journal's fonts in place
+// of your own" (the styles and the whole document's font). before/after: the settings' values,
+// {styles, font, docTheme, look} (only those changed); the app puts a transaction's into the
+// document's settings (settingsOf)
+export const UNDOABLE_SETTINGS = ["styles", "font", "docTheme", "look"];
+const copy = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
+
+export class SettingsStep extends Step {
+  constructor(before, after) {
+    super();
+    this.before = copy(before) || {};
+    this.after = copy(after) || {};
+  }
+  apply(doc) { return StepResult.ok(doc); }
+  getMap() { return StepMap.empty; }
+  invert() { return new SettingsStep(this.after, this.before); }
+  map() { return this; }
+  toJSON() { return { stepType: "proseSettings", before: this.before, after: this.after }; }
+  static fromJSON(schema, json) { return new SettingsStep(json.before, json.after); }
+}
+Step.jsonID("proseSettings", SettingsStep);
+
+// The transaction that changes some of the settings (changes: {styles?, font?, docTheme?, look?}) as one
+// undoable step; null when nothing would change
+export function settingsChange(state, settings, changes) {
+  const before = {}, after = {};
+  for (const k of UNDOABLE_SETTINGS) {
+    if (!(k in changes)) continue;
+    const was = copy((settings || {})[k] ?? null), now = copy(changes[k] ?? null);
+    if (JSON.stringify(was) === JSON.stringify(now)) continue;
+    before[k] = was;
+    after[k] = now;
+  }
+  return Object.keys(after).length ? state.tr.step(new SettingsStep(before, after)) : null;
+}
+
+// The settings a transaction changes ({key: value}, the style steps' styles included), in order, or
+// null when it changes none
+export function settingsOf(tr, settings) {
+  let out = null;
+  for (const step of tr.steps) {
+    if (step instanceof StyleStep) {
+      out = out || {};
+      out.styles = withStyle("styles" in out ? out.styles : (settings || {}).styles, step.style, step.after);
+    } else if (step instanceof SettingsStep) {
+      out = { ...(out || {}), ...copy(step.after) };
+    }
+  }
+  return out;
+}
+
 // The document's styles with one style's settings replaced (null or {}: the style back to the
 // journal's)
 export function withStyle(styles, style, value) {

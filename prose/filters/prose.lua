@@ -177,6 +177,84 @@ local function write_inner(blocks, fmt)
   return (s:gsub("%s+$", ""))
 end
 
+-- Citations in what this filter writes as Typst or LaTeX of its own (a figure's legend, a floating
+-- or supplementary table, a data file's legend). Pandoc's citeproc (or LaTeX's natbib) formats the
+-- citations after this filter, and never sees inside such text: each citation is held back while the
+-- text is written, a stand-in word in its place (hold_cites), and put back as itself once everything
+-- is set (release_cites), the written text round it. So citeproc numbers a legend's citations where
+-- the legend stands in the document, in reading order with the text's, as it does a Word legend's
+-- (Word's are the document's own captions), and LaTeX's \cite in a caption counts there too.
+local held_cites = {}
+local HELD = "PROSECITE%dZ"
+local function citation_el(el)
+  if el.t == "Cite" then return true end
+  if el.t == "Span" and el.classes:includes("cite-author") then   -- (author only: citeforms.lua)
+    for _, x in ipairs(el.content) do if x.t == "Cite" then return true end end
+  end
+  return false
+end
+local function hold_cites(blocks)
+  return pandoc.Blocks(blocks):walk({ traverse = "topdown", Inlines = function(list)
+    local out, changed = pandoc.Inlines({}), false
+    for _, el in ipairs(list) do
+      if citation_el(el) then
+        -- (with the space before it: citeproc takes that away before a superscript number)
+        local group = pandoc.Inlines({ el })
+        if #out > 0 and (out[#out].t == "Space" or out[#out].t == "SoftBreak") then group:insert(1, out:remove(#out)) end
+        held_cites[#held_cites + 1] = group
+        out:insert(pandoc.Str(HELD:format(#held_cites)))
+        changed = true
+      else
+        out:insert(el)
+      end
+    end
+    if changed then return out end
+  end })
+end
+local function with_cites(text, fmt)
+  if not text:find("PROSECITE%d+Z") then return nil end
+  local out, at = pandoc.Inlines({}), 1
+  for s, n, e in text:gmatch("()PROSECITE(%d+)Z()") do
+    if s > at then out:insert(pandoc.RawInline(fmt, text:sub(at, s - 1))) end
+    out:extend(held_cites[tonumber(n)])
+    at = e
+  end
+  if at <= #text then out:insert(pandoc.RawInline(fmt, text:sub(at))) end
+  return out
+end
+-- A table written as Typst of its own, its citations held: its caption's first, as a Word or LaTeX
+-- table reads (its caption above its rows); the text written and the first held citation's number
+local function held_table(b)
+  local from = #held_cites + 1
+  local t = b:clone()
+  t.caption = { long = hold_cites(t.caption.long), short = t.caption.short }
+  return write_inner(hold_cites({ t }), "typst"), from
+end
+-- Where the written text has them in another order (Typst's table has its caption after its rows,
+-- and a floating one is written twice), the citations held since from, cited first unseen
+-- (citeforms.lua's prose-cf-hide, taken out after citeproc), so they're numbered in reading order
+local function unseen_cites(text, from)
+  if from > #held_cites then return nil end
+  local want = from
+  for n in text:gmatch("PROSECITE(%d+)Z") do
+    if tonumber(n) ~= want then want = -1; break end
+    want = want + 1
+  end
+  if want == #held_cites + 1 then return nil end
+  local inl = pandoc.Inlines({})
+  for i = from, #held_cites do
+    for _, el in ipairs(held_cites[i]) do if citation_el(el) then inl:insert(el) end end
+  end
+  return pandoc.Plain({ pandoc.Span(inl, pandoc.Attr("", { "prose-cf-hide" })) })
+end
+local function release_cites(doc)
+  if #held_cites == 0 then return doc end
+  return doc:walk({
+    RawBlock = function(b) local inl = with_cites(b.text, b.format); return inl and pandoc.Plain(inl) or nil end,
+    RawInline = function(r) return with_cites(r.text, r.format) end,
+  })
+end
+
 -- A label's plural: Fig. → Figs., Fig → Figs, Figure → Figures
 local function plural_of(label)
   if label:sub(-1) == "." then return label:sub(1, -2) .. "s." end
@@ -415,9 +493,12 @@ local function Cite(c, place)
   local out = pandoc.Inlines({})
   for i, cit in ipairs(c.citations) do
     if i > 1 then out:insert(pandoc.Str(",")); out:insert(pandoc.Space()) end
-    -- (-@fig-x, pandoc's suppressed author: the number alone, a later one of several)
-    out:insert(render_ref(cit.id, cit.mode == "SuppressAuthor" and "number" or nil,
-      (i == 1 or not place) and place or { start = false, depth = place.depth }))
+    -- (-@fig-x, pandoc's suppressed author: the number alone, a later one of several. No place: a
+    -- reference outside a paragraph's text, as in a figure picture's description, which repeats its
+    -- legend)
+    local at = place
+    if i > 1 and place then at = { start = false, depth = place.depth } end
+    out:insert(render_ref(cit.id, cit.mode == "SuppressAuthor" and "number" or nil, at))
   end
   return out
 end
@@ -633,6 +714,19 @@ end
 local function short_caption(id)
   local t = legend_titles[id]
   if not t or #t == 0 then return "" end
+  -- (its references to figures as in the legend; a citation left out: in the list, \cite would
+  -- number its reference where the list is printed, before the text's)
+  t = pandoc.Inlines(t):walk({ Cite = function(c) return Cite(c) end }):walk({ Inlines = function(list)
+    local out = pandoc.Inlines({})
+    for _, el in ipairs(list) do
+      if citation_el(el) then
+        if #out > 0 and (out[#out].t == "Space" or out[#out].t == "SoftBreak") then out:remove(#out) end
+      else
+        out:insert(el)
+      end
+    end
+    return out
+  end })
   local s = write_inner({ pandoc.Plain(t) }, "latex"):gsub("%.%s*$", "")
   return s ~= "" and ("[{" .. s .. "}]") or ""
 end
@@ -682,7 +776,7 @@ local function Figure(fig)
   local again_label = again and (LABEL.fig .. " " .. (fig.attributes["number"] or "") .. legend_sep) or nil
   if again and is_word then return {} end
   if is_typst then
-    local cap = write_inner(fig.caption.long, "typst")
+    local cap = write_inner(hold_cites(fig.caption.long), "typst")
     -- (its alt text, for a tagged, accessible PDF)
     local alt = img.attributes.alt
     local alt_arg = (alt and alt ~= "") and (', alt: "' .. alt:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"') or ""
@@ -738,7 +832,7 @@ local function Figure(fig)
       .. "  let f(p) = figure(placement: p,\n  " .. body .. ",\n  caption: [" .. cap .. "]" .. extra .. ",\n)\n"
       .. "  if measure(width: width, f(none)).height + 1.2em.to-absolute() <= free [#f(none)" .. label .. "] else [#f(auto)" .. label .. "]\n}")
   elseif is_latex then
-    local cap = write_inner(fig.caption.long, "latex")
+    local cap = write_inner(hold_cites(fig.caption.long), "latex")
     local opts = (is_pdf and ("page=" .. page) or (width and ("width=" .. width) or "")) .. latex_scale
     if ctop or cbottom or cleft or cright then
       -- trim takes left, bottom, right, top
@@ -1250,7 +1344,7 @@ local function data_file(div)
     local set = (size and ("#set text(size: " .. tostring(size) .. "pt);") or "")
       .. (fonts and ("#set text(font: (" .. tostring(fonts) .. ", \"Arial\", \"Liberation Sans\"));") or "")
     return pandoc.RawBlock("typst", "#block(above: 1.4em, below: 1.4em, breakable: false)[" .. set .. "*" .. label .. "* "
-      .. write_inner({ pandoc.Plain(cap) }, "typst") .. (name ~= "" and (" #text(fill: luma(90))[(" .. name:gsub("([%[%]#*_\\$<>@`])", "\\%1") .. ")]") or "") .. "]"
+      .. write_inner(hold_cites({ pandoc.Plain(cap) }), "typst") .. (name ~= "" and (" #text(fill: luma(90))[(" .. name:gsub("([%[%]#*_\\$<>@`])", "\\%1") .. ")]") or "") .. "]"
       .. (id ~= "" and (" <" .. id .. ">") or ""))
   end
   local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(label) }), pandoc.Space() })
@@ -1331,6 +1425,7 @@ local function Div(div)
         out:extend(table_notes(b))
       else
         -- (a table without a number, prose-table: as it is)
+        local from = nil
         if b.t == "Table" and k then
           b.identifier = div.identifier
           if is_word then
@@ -1338,7 +1433,8 @@ local function Div(div)
           elseif is_typst and k == "stbl" and numbers[div.identifier] then
             -- (a supplementary table: a kind of its own, with the journal's words and the editor's number)
             local before, num = supp_legend("tbl", numbers[div.identifier])
-            local src = write_inner({ b }, "typst")
+            local src
+            src, from = held_table(b)
             src = src:gsub(",%s*kind: table", ', kind: "stbl", supplement: ' .. (before == "" and "none" or ("[" .. before .. "]"))
               .. ', numbering: _ => "' .. num:gsub('"', '\\"') .. '"', 1)
             b = pandoc.RawBlock("typst", src)
@@ -1349,7 +1445,8 @@ local function Div(div)
           -- longer one stays in the text, where it can run on to the next page.
           local col = div.attributes["prose-col"]
           if is_typst and div.attributes.pin ~= "true" and #div.content == 1 and col ~= "wide" and col ~= "front" then
-            local src = b.t == "RawBlock" and b.text or write_inner({ b }, "typst")
+            local src = b.t == "RawBlock" and b.text or nil
+            if not src then src, from = held_table(b) end
             -- (for the pages: where it landed, its caption's top and its table's end, as a figure's)
             local fpos = div.attributes["float-pos"]
             if fpos and fpos:match("^%d+$") then
@@ -1369,6 +1466,8 @@ local function Div(div)
             end
           end
         end
+        local unseen = from and b.t == "RawBlock" and unseen_cites(b.text, from)
+        if unseen then out:insert(unseen) end
         out:insert(b)
       end
     end
@@ -2531,6 +2630,8 @@ function Pandoc(doc)
   if longwords then doc = longwords(doc) end
   doc = doc:walk({ Span = Span, Figure = Figure, Div = Div, Header = Header })
   if two then doc = set_columns(doc) end
+  -- (the citations held back from the figures and tables written above, back in the document)
+  doc = release_cites(doc)
   -- (LaTeX with hyphenation on: none in a heading or the title either)
   if is_latex and hyphenate then
     doc = doc:walk({ Header = function(h) h.content:insert(1, pandoc.RawInline("latex", NOHYPH_LATEX)); return h end })

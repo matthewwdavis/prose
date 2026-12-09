@@ -3,7 +3,7 @@
 
 import { EditorState, NodeSelection, TextSelection, AllSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { history, undo, redo } from "prosemirror-history";
+import { history, undo, redo, closeHistory } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { baseKeymap, chainCommands, exitCode } from "prosemirror-commands";
 import { splitListItem, liftListItem, sinkListItem } from "prosemirror-schema-list";
@@ -122,11 +122,11 @@ import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceO
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
 import * as versions from "./versions.js";
 import { printedDoc } from "./leaveout.js";
-import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks } from "./versionmarks.js";
+import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks, outOfShown } from "./versionmarks.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
-import { STYLE_NAMES, styleKey, styleDefault, styleChange, stylesOf, documentStyles, documentFont, fontInUse, fontWords } from "./docstyles.js";
+import { STYLE_NAMES, styleKey, styleDefault, styleChange, settingsChange, settingsOf, documentStyles, documentFont, fontInUse, fontWords } from "./docstyles.js";
 import { refsPlugin, refsKey, RefPane, citedInOrder } from "./refs.js";
 import { CitePeek } from "./citepeek.js";
 import { MARK_COLOURS, markCSS, markKey, COMMENT_DEFAULT, FIND_DEFAULT } from "./markcolours.js";
@@ -669,9 +669,15 @@ export class App {
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
     if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
     keepPlace(this.view, this.scroller);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
-    // (a style changed, or the change undone or redone: the document's styles follow: docstyles.js)
-    const styles = stylesOf(tr, this.settings.styles);
-    if (styles) { this.settings.styles = styles; this.applyGeometry(); this.scheduleRender(0); }
+    // (a style changed, a theme chosen or the journal's fonts taken, or the change undone or redone:
+    // the document's settings follow: docstyles.js)
+    const changed = settingsOf(tr, this.settings);
+    if (changed) {
+      Object.assign(this.settings, changed);
+      this.applyGeometry();
+      this.scheduleRender(0);
+      if (!tr.getMeta("noDirty")) this.markDirty();
+    }
     if (this.ownMove(tr)) {   // (the ribbon follows these: ribbonctx.js; a comment's highlight goes with them: comments.js)
       this.movedSince = true;
       if (this.comments) this.comments.movedByYou = true;
@@ -1707,7 +1713,8 @@ export class App {
 
   async refreshBibliography(force = false) {
     const doc = this.view.state.doc;
-    const { keys } = citedInOrder(doc);
+    // (the version shown's references only, as its pages have them: versionmarks.js)
+    const { keys } = citedInOrder(doc, outOfShown(doc));
     const refs = this.references.filter((r) => keys.includes(r.id));
     const key = JSON.stringify([keys, this.settings.journal, refs.length, this.prefs.citeView || ""]);
     if (!force && key === this.bibKey) return;
@@ -3247,6 +3254,7 @@ export class App {
     const layout = this.layoutNow();
     document.body.classList.toggle("layout-print", layout === "print");
     document.body.classList.toggle("layout-beside", layout === "beside");
+    if (this.el.page) requestAnimationFrame(() => versions.fitVersionTags(this.el.page));   // (the versions' tags, in their margin now)
     document.body.classList.toggle("show-pages", !!v.pages || layout === "beside");
     document.body.classList.toggle("show-nav", !!v.navigation);
     document.body.classList.toggle("show-comments", !!v.comments);
@@ -4118,12 +4126,8 @@ export class App {
       items.push({ text: `Use ${name}’s fonts (${esc(fontWords(theirs))}${theirs.stated ? ", as its author guidelines ask" : ""}) in place of your own (${esc(list)}). Left unticked, your own fonts stay: they win over any journal’s.`,
         checked: false,
         run: () => {
-          this.settings.styles = {};
-          this.settings.font = null;
-          this.applyGeometry();
-          this.markDirty();
-          this.scheduleRender(0);
-          this.refreshUI();
+          // (one step ⌘Z takes back: your own fonts again)
+          this.dispatchSettings({ styles: {}, font: null });
           return `${after.name}’s fonts`;
         } });
     }
@@ -4700,7 +4704,9 @@ export class App {
   async responseToReviewers() {
     const anchors = this.comments.anchors(this.view.state.doc);
     const threads = this.comments.data().comments;
-    const open = [...anchors.keys()].filter((id) => threads[id] && !threads[id].resolved).length;
+    // (comments whose words were deleted too: anchors.js)
+    const detached = this.comments.detached();
+    const open = [...new Set([...anchors.keys(), ...detached.keys()])].filter((id) => threads[id] && !threads[id].resolved).length;
     const body = document.createElement("div");
     body.className = "response-ask";
     body.innerHTML = `<p>Paste the decision letter: prose splits it into the reviewers and their points (numbered, bulleted, or one per paragraph), each quoted with a Response to write beneath it.</p>
@@ -4730,7 +4736,7 @@ export class App {
         state.doc.nodesBetween(0, pos, (n) => { if (n.type === N.heading) heading = n.textContent; return !n.isTextblock; });
         return `page ${pageAt(state, pos)}${heading ? `, ${heading}` : ""}`;
       };
-      sections = sections.concat(commentSections(threads, anchors, state.doc, whereOf));
+      sections = sections.concat(commentSections(threads, anchors, state.doc, whereOf, detached));
     }
     const doc = buildResponse({ manuscript: this.name, sections });
     const name = `Response to Reviewers – ${this.name}`;
@@ -6103,15 +6109,24 @@ export class App {
       const { font: _f, ...rest } = old;
       styles[style] = font ? { ...rest, font } : rest;
     }
-    this.settings.styles = Object.fromEntries(Object.entries(styles).filter(([, v]) => Object.keys(v).length));
-    this.settings.docTheme = key === "classic" ? null : key;
-    this.settings.look = key === "classic" ? null : { ...theme.look, ...(theme.look["caption-font"] ? { "caption-font": pick([theme.look["caption-font"], "Helvetica", "Arial"]) } : {}) };
-    this.markDirty();
-    this.applyGeometry();
-    this.scheduleRender(0);
-    this.refreshUI();
+    // (the styles' fonts, the theme and its look: one step ⌘Z takes back)
+    this.dispatchSettings({
+      styles: Object.fromEntries(Object.entries(styles).filter(([, v]) => Object.keys(v).length)),
+      docTheme: key === "classic" ? null : key,
+      look: key === "classic" ? null : { ...theme.look, ...(theme.look["caption-font"] ? { "caption-font": pick([theme.look["caption-font"], "Helvetica", "Arial"]) } : {}) },
+    });
     this.flash(`Theme: ${theme.name}`, 3000);
     return true;
+  }
+
+  // Some of the document's settings changed as one undoable step (docstyles.js SettingsStep;
+  // baseDispatch puts them into the settings)
+  dispatchSettings(changes) {
+    const tr = settingsChange(this.view.state, this.settings, changes);
+    // (a step of its own, not run together with a change made just before it)
+    if (tr) this.rawDispatch(closeHistory(tr).setMeta(suggestChangesKey, { skip: true }));
+    else this.refreshUI();
+    return !!tr;
   }
 
   // Species and gene names in italics (italics.js): the built-in species, the ones learned from your

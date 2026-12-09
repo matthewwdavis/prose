@@ -224,3 +224,40 @@ test("the versions as saved, tidied: names unique, the one shown kept only if it
     { list: [{ name: "Paper", journal: "nature" }, { name: "Thesis", journal: null }], shown: null, all: "nature" });
   assert.equal(tidyVersions({ list: [{ name: "Thesis" }], shown: "Thesis" }).shown, "Thesis");
 });
+
+// In the window too (versions "Not done"): with a version shown, a numbered list skips the items not
+// in it, the reference list has only its references, and a tag too long for its margin is shortened
+test("a numbered list in the window counts only the version shown's items", async () => {
+  const { leaveOutDecorations } = await import("../src/leaveout.js");
+  const li = (...kids) => N.list_item.create(null, [p(...kids)]);
+  const d = doc(N.ordered_list.create(null, [li("One"), li(t("Two", [only("Thesis")])), li("Three")]));
+  const decos = () => leaveOutDecorations(d).find().map((x) => [x.from, x.type.attrs.class || null, x.type.attrs.value || null]);
+  assert.deepEqual(decos(), [], "all versions: numbered as typed");
+  setShownVersion("Paper");
+  const two = posOf(d, "Two") - 2, three = posOf(d, "Three") - 2;
+  assert.deepEqual(decos(), [[two, "version-out-item", null], [three, null, "2"]]);
+  setShownVersion("Thesis");
+  assert.deepEqual(decos(), []);
+});
+
+test("the reference list in the window: only the version shown's citations", async () => {
+  const { citedInOrder } = await import("../src/refs.js");
+  const { outOfShown } = await import("../src/versionmarks.js");
+  const d = doc(p(t("cited "), N.citation.create({ keys: ["smith"] }, null, [only("Thesis")]), t(" "), N.citation.create({ keys: ["lee"] })),
+    p(t("Only in the thesis ", [only("Thesis")]), N.citation.create({ keys: ["kim"] }, null, [only("Thesis")])),
+    p(t("left out "), N.citation.create({ keys: ["out"] }, null, [LO])));
+  assert.equal(outOfShown(d), null);
+  assert.deepEqual(citedInOrder(d, outOfShown(d)).keys, ["smith", "lee", "kim", "out"]);
+  setShownVersion("Paper");
+  assert.deepEqual(citedInOrder(d, outOfShown(d)).keys, ["lee", "out"], "Leave Out's own left as it was");
+  setShownVersion("Thesis");
+  assert.deepEqual(citedInOrder(d, outOfShown(d)).keys, ["smith", "lee", "kim", "out"]);
+});
+
+test("a version tag shortened for a narrow margin: each name's shortest beginning no other version shares", async () => {
+  const { shortNames } = await import("../src/versions.js");
+  assert.deepEqual(shortNames(["Paper", "Thesis"]), ["P", "T"]);
+  assert.deepEqual(shortNames(["Paper"], ["Paper", "Proposal", "Thesis"]), ["Pa"]);
+  assert.deepEqual(shortNames(["Thesis", "Proposal"], ["Paper", "Proposal", "Thesis"]), ["T", "Pr"]);
+  assert.deepEqual(shortNames(["Draft", "Draft 2"]), ["Draft", "Draft "]);
+});
