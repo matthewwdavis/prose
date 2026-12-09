@@ -117,7 +117,7 @@ process.stdout.write(JSON.stringify({ found, resolved: resolve(found, parsePart(
     script = tmp_path / "read.mjs"
     script.write_text(js)
     out = json.loads(subprocess.run([NODE, str(script)], input=json.dumps({"doc": doc, "rels": rels, "part": part}),
-                                    capture_output=True, text=True, check=True).stdout)
+                                    capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     py = carrier.read_xml(doc, rels)
     assert out["found"]["citations"] == py["citations"]
     assert [[p["csl"].get("title") for p in r["papers"]] for r in out["resolved"]] == [["Roots in dry soil"], ["A book on leaves"], ["Roots in dry soil", "A book on leaves"]]
@@ -206,7 +206,7 @@ process.stdout.write(JSON.stringify(docToPandoc(pandocToDoc(JSON.parse(s)).doc, 
 """ % json.dumps("file://" + os.path.join(ROOT, "editor", "src", "pandoc.js"))
     script = tmp_path / "editor.mjs"
     script.write_text(js)
-    return json.loads(subprocess.run([NODE, str(script)], input=json.dumps(pd), capture_output=True, text=True, check=True).stdout)
+    return json.loads(subprocess.run([NODE, str(script)], input=json.dumps(pd), capture_output=True, text=True, encoding="utf-8", check=True).stdout)
 
 
 @pytest.mark.skipif(not os.path.isdir(os.path.join(ROOT, "editor", "node_modules")), reason="the editor's packages (npm install in editor/)")
