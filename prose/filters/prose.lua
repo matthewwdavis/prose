@@ -415,9 +415,12 @@ local function Cite(c, place)
   local out = pandoc.Inlines({})
   for i, cit in ipairs(c.citations) do
     if i > 1 then out:insert(pandoc.Str(",")); out:insert(pandoc.Space()) end
-    -- (-@fig-x, pandoc's suppressed author: the number alone, a later one of several)
-    out:insert(render_ref(cit.id, cit.mode == "SuppressAuthor" and "number" or nil,
-      (i == 1 or not place) and place or { start = false, depth = place.depth }))
+    -- (-@fig-x, pandoc's suppressed author: the number alone, a later one of several. No place: a
+    -- reference outside a paragraph's text, as in a figure picture's description, which repeats its
+    -- legend)
+    local at = place
+    if i > 1 and place then at = { start = false, depth = place.depth } end
+    out:insert(render_ref(cit.id, cit.mode == "SuppressAuthor" and "number" or nil, at))
   end
   return out
 end
