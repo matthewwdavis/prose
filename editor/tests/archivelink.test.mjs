@@ -131,3 +131,19 @@ test("a highlight dragged from archive: its words, its paper's key, and the page
   assert.equal(quoteOf(JSON.stringify({ text: "", key: "k" })), null);
   assert.equal(quoteOf(JSON.stringify({ text: "x", key: "bad key" })), null);
 });
+
+test("without archive (no library on this computer, hello's archive false) nothing of it shows or is asked", async () => {
+  const link = new ArchiveLink({ info: { archive: false } });
+  assert.equal(link.present, false);
+  assert.equal(link.settingsHTML({}, { libraries: [] }), "");
+  assert.equal(link.pasteCite("[@Smith2020]"), false);
+  const items = [{ key: "Smith2020", csl: { id: "Smith2020", title: "T" } }];
+  const ruled = await link.citeRule(items);   // (no call made: rpc would fail here without a page)
+  assert.deepEqual(ruled, { items, swaps: [] });
+  assert.deepEqual(await link.checkPublished(), []);
+  await link.afterCite([{ id: "Smith2020" }]);
+  const shown = new ArchiveLink({ info: { archive: true } });
+  assert.equal(shown.present, true);
+  assert.match(shown.settingsHTML({}, { libraries: [] }), /archive/);
+});
+

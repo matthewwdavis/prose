@@ -4102,8 +4102,26 @@ export async function runSelfTest(app) {
     return said || JSON.stringify(line.textContent);
   });
 
+  await check("archive: without a library on this computer (archive not installed), nothing of archive shows: no menu items or buttons, no settings, a pasted [@key] stays text; a library made then brings them", async () => {
+    await call("selftest_archive_clear");
+    const gone = !(await app.archive.look());
+    const actions = () => { const out = []; const walk = (items) => { for (const it of items || []) { if (it && it.action) out.push(it.action); if (it && it.items) walk(it.items); } }; for (const m of app.menuSpec()) walk(m.items); return out; };
+    const ribbonItem = (label) => app.ribbonTabs().flatMap((t) => (t.groups || []).flatMap((g) => (g.rows ? g.rows.flat() : g.items || []))).find((it) => it && it.label === label);
+    const archiveActions = ["archiveFolder", "sharedLibrary", "publishedVersions"];
+    const shown = (label) => { const it = ribbonItem(label); return !!it && (!it.shown || !!it.shown(v.state)); };
+    const before = { gone, menus: !actions().some((a) => archiveActions.includes(a)), folder: !shown("Archive Folder"), published: !shown("Published Versions"),
+      more: !(ribbonItem("Check References") || {}).more, settings: app.archive.settingsHTML(app.prefs, { libraries: [] }) === "", paste: app.archive.pasteCite("[@Smith2020]") === false,
+      sources: !/archive/.test((ribbonItem("Sources") || {}).title || "") };
+    await call("selftest_archive_setup");
+    const back = await app.archive.look();
+    const after = { back, menus: actions().includes("archiveFolder") && actions().includes("publishedVersions"), folder: shown("Archive Folder"), more: !!(ribbonItem("Check References") || {}).more };
+    const ok = Object.values(before).every(Boolean) && Object.values(after).every(Boolean);
+    return ok || JSON.stringify({ before, after });
+  });
+
   await check("archive: Insert Citation lists an archive library's papers first, saying which library; a co-author's document adds the paper you lack (a notice, Undo) and finds the one you have under another key; the References pane offers Show in archive; a reference dropped from archive's list and Cite in prose become citations", async () => {
     const s = await call("selftest_archive_setup");
+    await app.archive.look();   // (archive has a library now: its menu items and buttons come)
     app.dirty = false;
     await app.newDocument(true);
     // 1. Insert Citation: the archive library's paper, said to be archive's, cited with where it came from
@@ -4158,6 +4176,7 @@ export async function runSelfTest(app) {
 
   await check("archive: preprints since published: opening a document lists its cited preprints now published (folded, linked, found by archive) with ticks; a folded one keeps its own details; Replace swaps their citations as one Undo (folding in the library first), as tracked changes with Track Changes on; Not Now is remembered, and References ▸ Published Versions… still lists them", async () => {
     const s = await call("selftest_archive_preprints");
+    await app.archive.look();
     const cites = () => { const k = []; v.state.doc.descendants((n) => { if (n.type === N.citation) k.push(n.attrs.keys.join("+")); return true; }); return k; };
     const waitFor = async (f, n = 200) => { let x = null; for (let i = 0; i < n && !(x = f()); i++) await wait(25); return x; };
     app.dirty = false;
@@ -4219,6 +4238,7 @@ export async function runSelfTest(app) {
 
   await check("archive: citing a preprint whose published paper is known cites the paper, with a notice and Cite the Preprint Instead (Insert Citation lists the paper in its place, the preprint under it; a dropped or pasted key; a paper archive found is added first); the Settings switch off cites the preprint; archive's Cite the Preprint Instead swaps its citation", async () => {
     const s = await call("selftest_archive_preprints");
+    await app.archive.look();
     const cites = () => { const k = []; v.state.doc.descendants((n) => { if (n.type === N.citation) k.push(n.attrs.keys.join("+")); return true; }); return k; };
     const waitFor = async (f, n = 200) => { let x = null; for (let i = 0; i < n && !(x = f()); i++) await wait(25); return x; };
     app.prefs = await call("prefs_set", { archive_cite_published: true });

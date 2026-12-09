@@ -119,6 +119,16 @@ def rename_cites(pandoc, renames: dict):
     return pandoc
 
 
+def shared_ready() -> bool:
+    """Whether archive's shared libraries can be made from here (the shared copy has
+    references.sharing): until then References ▸ Shared Library for This Paper isn't offered."""
+    import importlib.util
+    try:
+        return importlib.util.find_spec(f"{__package__}._labapp.references.sharing") is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def make_shared_library(name: str, members: list | None = None) -> dict:
     """A shared archive library for a manuscript (4.7 rule 9). Making one is archive's sync part
     (labapp.references.sharing.create_shared_library, when it's there); until then this says so.
@@ -147,6 +157,11 @@ class Archive:
 
     def enabled(self) -> bool:
         return self.prefs_get().get("archive_source", True) is not False
+
+    def present(self) -> bool:
+        """Whether archive has a library on this computer. Without one (archive not installed, the
+        usual case) prose shows nothing of archive: no menu items, buttons or settings, no notices."""
+        return bool(self.entries())
 
     def auto_add(self) -> bool:
         return self.prefs_get().get("archive_add_auto", True) is not False

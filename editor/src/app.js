@@ -1942,6 +1942,15 @@ export class App {
     this.agentsFollow(got);
   }
 
+  // archive found or gone (archivelink.js, look): its menu items and buttons come or go
+  archiveChanged() {
+    if (!this.ribbon) return;
+    this.ribbon.tabs = this.ribbonTabs();
+    this.ribbon.render();
+    this.buildMenus();
+    this.ribbon.refresh(this.view.state);
+  }
+
   agentsFollow(prefs) {
     if (!prefs) return;
     this.prefs = { ...this.prefs, agents: prefs.agents };
@@ -8302,16 +8311,17 @@ export class App {
         { name: "Citations", items: [R("Insert Citation", "citation", "insertCitation"), R("Reference List", "reflist", "refsPane", { title: "The references cited, as the journal lists them, with Go To", active: () => this.refPane.visible }),
           R("Export References", "refExport", "exportReferenceFile", { title: "The references cited, as a file anyone can import into their reference manager (BibTeX, RIS or CSL JSON), whether or not the papers are in their library" }),
           R("Author–Year", "citeAY", "toggleCiteView", { title: "Citations While Writing: author and year in the text (APA’s for a journal that numbers them). The pages and exports keep the journal’s style", active: () => this.prefs.citeView === "author-year" }),
-          R("Sources", "sources", "citationSources", { title: "archive, Zotero, Paperpile and .bib files" }),
-          R("Archive Folder", "sources", "archiveFolder", { title: "The archive folder this document's references go in: what you cite here is put there too" }),
+          R("Sources", "sources", "citationSources", { title: `${this.archive?.present ? "archive, " : ""}Zotero, Paperpile and .bib files` }),
+          // (archive's buttons, only while it has a library on this computer: archivelink.js)
+          R("Archive Folder", "sources", "archiveFolder", { shown: () => !!this.archive?.present, title: "The archive folder this document's references go in: what you cite here is put there too" }),
           R("Link Paperpile", "citation", "linkPaperpile", { title: "Turn Paperpile's citations from Google Docs into prose citations" }),
           R("Sync Libraries", "sources", "syncLibraries", { title: "Copy papers between Zotero and Paperpile so each has them all (nothing is removed)" })] },
         { name: "Papers", items: [R("Add by DOI", "doi", "addByDoi", { title: "A paper by its DOI, PMID or PMCID: cited at the cursor, and added to Zotero too" }),
           // (Published Versions: behind Check References' arrow in the compact ribbon, where its column made
           // the tab wider than the window; its own button in the full one)
           R("Check References", "refcheck", "checkReferences", { title: "The papers cited: retracted ones, preprints since published, missing DOIs, the same paper twice",
-            more: [{ label: "Published Versions", run: () => this.run("publishedVersions") }] }),
-          R("Published Versions", "refcheck", "publishedVersions", { compactHidden: true, title: "The preprints this document cites that your archive libraries know have been published, with Replace" })] },
+            ...(this.archive?.present ? { more: [{ label: "Published Versions", run: () => this.run("publishedVersions") }] } : {}) }),
+          R("Published Versions", "refcheck", "publishedVersions", { compactHidden: true, shown: () => !!this.archive?.present, title: "The preprints this document cites that your archive libraries know have been published, with Replace" })] },
         { name: "Citation", items: [R("Edit Citation", "editCite", "editCitationSel", { title: "Change the selected citation's references, how it reads and its text before and after (or double-click it)", enabled: (s) => s.selection.node?.type === N.citation }),
           R("Go to Reference", "goToRef", "goToReference", { title: "The selected citation's entry in the reference list (click again for its next reference)", enabled: (s) => s.selection.node?.type === N.citation })] },
         { name: "Captions", items: [R("Cross-reference", "xref", "insertXref")] },
@@ -8523,7 +8533,10 @@ export class App {
         { title: "Defined Term…", action: "insertTerm" }, { title: "Defined Terms", action: "definedTerms" },
         { title: "Chapter from Paper…", action: "insertPaperChapter" }, "-",
         { title: "Equation", action: "insertEquation" }, { title: "Numbered Equation", action: "insertEquationBlock" }, "-",
-        { title: "Citation…", action: "insertCitation" }, { title: "Citation by DOI or PMID…", action: "addByDoi" }, { title: "Check References…", action: "checkReferences" }, { title: "Link Paperpile Citations…", action: "linkPaperpile" }, { title: "Sync Zotero and Paperpile…", action: "syncLibraries" }, { title: "Archive Folder for This Document…", action: "archiveFolder" }, { title: "Shared Library for This Paper…", action: "sharedLibrary" }, { title: "Published Versions…", action: "publishedVersions" }, { title: "Cross-reference…", action: "insertXref" }, { title: "Footnote", action: "insertFootnote", keys: "⌥⌘F" },
+        { title: "Citation…", action: "insertCitation" }, { title: "Citation by DOI or PMID…", action: "addByDoi" }, { title: "Check References…", action: "checkReferences" }, { title: "Link Paperpile Citations…", action: "linkPaperpile" }, { title: "Sync Zotero and Paperpile…", action: "syncLibraries" },
+        // (archive's, only while it has a library on this computer; Shared Library once archive can make one: archivelink.js)
+        ...(this.archive?.present ? [{ title: "Archive Folder for This Document…", action: "archiveFolder" }, ...(this.archive.shared ? [{ title: "Shared Library for This Paper…", action: "sharedLibrary" }] : []), { title: "Published Versions…", action: "publishedVersions" }] : []),
+        { title: "Cross-reference…", action: "insertXref" }, { title: "Footnote", action: "insertFootnote", keys: "⌥⌘F" },
         { title: "Link…", action: "insertLink", keys: "⌘K" }, { title: `Next Panel Label (${keyLabel("⌘L")} in a Legend)`, action: "panelLabel" }, { title: "Next Sub-panel Label", action: "subPanelLabel", keys: "⌥⌘L" },
         { title: "Abstract", action: "insertAbstract" }, { title: "Symbol…", action: "insertSymbol" }, { title: "Code Box", action: "insertCodeBox" }, "-",
         { title: "Table of Contents", action: "insertToc", check: cmd.hasToc(this.view.state, "contents") }, { title: "List of Figures", action: "insertListFigures", check: cmd.hasToc(this.view.state, "figures") },

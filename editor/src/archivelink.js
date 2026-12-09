@@ -177,6 +177,12 @@ export class ArchiveLink {
     this.app = app;
     this.state = ArchiveLink.empty();
     this.noticeEl = null;
+    // (whether archive has a library on this computer: hello's answer, looked at again on opening a
+    // document and when the window comes forward. Without one, the usual case, prose is as it was
+    // before archive: no menu items, buttons, settings or notices of it, and nothing asked of it)
+    this.present = !!(app.info && app.info.archive);
+    this.shared = !!(app.info && app.info.archiveShared);
+    if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("focus", () => this.look());
     if (typeof document !== "undefined") {
       const style = document.createElement("style");
       style.textContent = STYLE;
@@ -188,11 +194,23 @@ export class ArchiveLink {
 
   static empty() { return { libraries: 0, known: {}, differs: [], close: [], missing: [], added: [] }; }
 
+  // archive's libraries looked for again: the menus and ribbon follow when that changed
+  async look() {
+    let now;
+    try { now = !!(await call("archive_present")); } catch { return this.present; }
+    if (now !== this.present) {
+      this.present = now;
+      this.app.archiveChanged?.();
+    }
+    return now;
+  }
+
   // A document was opened (app.load with a file): its references beside your libraries, then its
   // cited preprints that have since been published
   async opened() {
     this.published = [];
     this.hidePublished();
+    if (!(await this.look())) return null;
     const r = await this.openedRefs();
     if (r && this.app.docId === this.openedDoc) await this.checkPublished(true);
     return r;
@@ -373,7 +391,7 @@ export class ArchiveLink {
   // from elsewhere (Zotero, Paperpile) takes the archive id it now has there
   async afterCite(entries) {
     const app = this.app;
-    if (!entries.length) return;
+    if (!entries.length || !this.present) return;
     let got;
     try { got = await call("archive_cited", entries, app.settings, app.name); } catch { return; }
     let changed = false;
@@ -439,7 +457,7 @@ export class ArchiveLink {
   async citeRule(items) {
     const app = this.app;
     items = items || [];
-    if (!items.length) return { items, swaps: [] };
+    if (!items.length || !this.present) return { items, swaps: [] };
     const entries = items.map((it) => ({ ...(it.csl || {}), id: it.key || (it.csl || {}).id }));
     const exact = items.map((it, i) => (it.exact || it.inPlaceOf ? i : -1)).filter((i) => i >= 0);
     let got = null;
@@ -487,6 +505,7 @@ export class ArchiveLink {
   // notice lists those not put off with Not Now (Settings can turn the notice off)
   async checkPublished(onOpen = false) {
     const app = this.app, docId = app.docId;
+    if (!this.present) return [];
     let got;
     try { got = await call("archive_published", app.citedReferences(app.view.state.doc), app.settings); } catch (e) { console.warn("archive:", e.message); return []; }
     if (app.docId !== docId) return [];
@@ -603,7 +622,7 @@ export class ArchiveLink {
 
   onDrop(e) {
     const view = this.app.view;
-    if (!view || !e.dataTransfer || !view.dom.contains(e.target)) return;
+    if (!this.present || !view || !e.dataTransfer || !view.dom.contains(e.target)) return;
     const dt = e.dataTransfer;
     // (a highlight from archive: the quotation, then its citation with the page)
     const quote = [...(dt.types || [])].includes(QUOTE_TYPE) ? quoteOf(dt.getData(QUOTE_TYPE)) : null;
@@ -671,6 +690,7 @@ export class ArchiveLink {
   // A citation pasted as text ("[@key]", archive's Copy Key): cited as a dropped one is; false when
   // the text isn't only a citation
   pasteCite(text) {
+    if (!this.present) return false;
     const keys = /^\s*\[/.test(String(text || "")) ? keysOfCitationText(text) : null;   // (only "[@…]": a pasted "@name" stays words)
     if (!keys) return false;
     this.dropCite([], keys, null, text);
@@ -742,6 +762,7 @@ export class ArchiveLink {
 
   // Settings ▸ Citation Sources: archive's part
   settingsHTML(prefs, status) {
+    if (!this.present) return "";
     const st = status || { libraries: [] };
     const libs = st.libraries || [];
     const list = libs.length ? libs.map((l) => `${esc(l.name)}${l.count != null ? ` (${l.count})` : ""}`).join(", ") : "";

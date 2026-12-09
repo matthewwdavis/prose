@@ -20,6 +20,9 @@ class ArchiveApi:
         return self.citations.archive
 
     # The libraries
+    def archive_present(self) -> bool:
+        return self.archive.present()
+
     def archive_status(self) -> dict:
         return self.archive.status()
 
@@ -163,6 +166,20 @@ class ArchiveApi:
         pd = pandoc_io.md_to_json(md)
         docfile.save(doc, md, {"comments": {}}, refs, {"id": _uuid.uuid4().hex, "journal": "nature"}, os.path.dirname(doc), [], pd)
         return {"library": lib_id, "doc": doc, "rootsKey": r["key"], "rootsId": r["id"], "genomeKey": "Kim2019-genome"}
+
+    def selftest_archive_clear(self) -> dict:
+        """The self-test's archive with no library listed (as when archive isn't installed): its own
+        ARCHIVE_HOME under prose's cache only, never the person's."""
+        import os
+
+        from .._labapp.references import locate
+        from ..constants import CACHE_DIR
+        home = os.environ.get("ARCHIVE_HOME") or ""
+        if not home or not os.path.abspath(home).startswith(os.path.abspath(CACHE_DIR)):
+            raise RuntimeError("The self-test's archive libraries go in prose's cache (ARCHIVE_HOME there)")
+        locate.save([])
+        self.archive._index.clear()
+        return {"libraries": len(locate.libraries())}
 
     def selftest_archive_preprints(self) -> dict:
         """A scratch archive library (the self-test's own ARCHIVE_HOME, as selftest_archive_setup) with three

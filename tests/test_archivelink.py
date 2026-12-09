@@ -340,3 +340,29 @@ def test_show_in_archive(scratch, monkeypatch):
         monkeypatch.setattr(archivelink.applink, "open_ref_url", lambda url: opened.append(url) or True)
         assert p.archive.show("L", "r000000000aa") == {"ok": True, "started": True}
         assert opened == ["archive://ref/L/r000000000aa"]
+
+
+def test_without_archive_prose_shows_nothing_of_it(tmp_path, monkeypatch):
+    """archive not installed (no library on this computer, the usual case): hello says so, the editor
+    then offers no archive menu items, buttons or settings (archivelink.js), and citing asks archive
+    nothing. A library made later is noticed (archive_present), and Shared Library waits for archive's
+    sharing code."""
+    monkeypatch.setenv("ARCHIVE_HOME", str(tmp_path / "no-archive"))
+    monkeypatch.setenv("PROSE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PROSE_CACHE", str(tmp_path / "cache"))
+    import importlib
+
+    import prose.constants
+    importlib.reload(prose.constants)
+    import prose.app.api
+    importlib.reload(prose.app.api)
+    api = prose.app.api.Api()
+    hello = api.hello()
+    assert hello["archive"] is False and hello["archiveShared"] is False
+    assert api.archive_present() is False
+    assert api.archive_status()["libraries"] == []
+    assert not os.path.exists(tmp_path / "no-archive")   # (nothing written in archive's folder)
+    # (a citation search, a cite rule and a document's references: nothing found, nothing changed)
+    assert api.archive_cite_rule([{"id": "x", "title": "T"}], [], "doc")["swaps"] == []
+    make_library(tmp_path / "no-archive", "Ana's library", [(ROOTS, "Lee2020-ab")])
+    assert api.archive_present() is True

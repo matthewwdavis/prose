@@ -26,6 +26,7 @@ from .._labapp import agentchat
 from .. import pictures as picture_files
 from ..citations import Citations
 from .api_archive import ArchiveApi
+from .. import archivelink
 from ..constants import CITATION_CARRIER, APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
 from ..render import Renderer
 from ..workspace import Workspace
@@ -296,6 +297,8 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                 "placeholders": journals.placeholders(),
                 "fonts": fonts.available(), "fontFallbacks": fonts.FALLBACKS, "sizes": fonts.SIZES, "prefs": self.prefs_get(), "platform": sys.platform,
                 "themes": themes.catalog(),   # (View ▸ Theme and Settings' gallery: themes.py)
+                # (archive's menu items, buttons and settings only when it has a library here: archivelink.py)
+                "archive": self.archive.present(), "archiveShared": archivelink.shared_ready(),
                 # (the system's double-click time, seconds: a click on a cross-reference waits that long
                 # before following it, so a double-click can still open its dialog)
                 "doubleClick": double_click_time(),
