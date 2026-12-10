@@ -597,6 +597,15 @@ def run_app(document: str | None = None) -> int:
         folder = api.selftest_dir()
         doc_a = os.path.join(folder, "selftest.prose")
         doc_b = os.path.join(folder, "selftest-window-b.prose")
+        if not os.path.exists(doc_a):
+            # (some of the editor's checks run alone, PROSE_SELFTEST_ONLY: the save check that writes
+            # it didn't run; a small document of its own instead)
+            import tempfile
+
+            from .. import docfile, journals
+            with tempfile.TemporaryDirectory() as assets:
+                docfile.save(doc_a, "# Introduction\n\nA document for the window checks.\n", {"comments": {}}, [],
+                             {"journal": journals.DEFAULT}, assets, [])
         import shutil
         shutil.copyfile(doc_a, doc_b)
         window.evaluate_js("PR.app.touched = true")   # (the first window isn't blank)
