@@ -1178,7 +1178,10 @@ export async function runSelfTest(app) {
   // Nature → PLOS → …", 9 Dec 2026). Waits inside a check that can end are bounded on their own
   // (dialogOf: a dialog until it opens or its action finishes, a minute at most), well inside this.
   let stuckNote = "";
-  const limited = (fn) => withinLimit(fn, CHECK_LIMIT, { onTimeout: () => { stuckNote = stuckWith(); cancelDialogs(); } });
+  // (a check slow by its nature says how long it may take, check(…, { limit }): the same mechanism, its
+  // own limit. A check stopped at its limit isn't: it goes on behind the next and can upset it, as
+  // Pages Beside's typing check did "save and open again" at 180 s on a busy Mac, 9 Dec 2026)
+  const limited = (fn, ms = CHECK_LIMIT) => withinLimit(fn, ms, { onTimeout: () => { stuckNote = stuckWith(); cancelDialogs(); } });
   const before = async (after, forName, failed) => {
     for (const p of after) {
       if (ran.has(p)) continue;
@@ -1187,14 +1190,14 @@ export async function runSelfTest(app) {
       await before(step.after, p, failed);
       ran.add(p);
       document.body.dataset.selftestAt = `${forName} (first: ${p})`;
-      const got = await limited(step.fn);
+      const got = await limited(step.fn, step.limit);
       if (got.timedOut || got.error || got.value !== true) { failed.push(p); closeDialogs(); }
       tidy();
     }
   };
-  const check = async (name, fn, { after = [] } = {}) => {
+  const check = async (name, fn, { after = [], limit = CHECK_LIMIT } = {}) => {
     for (const p of after) if (!seen.has(p)) unknown.push(`${name}: “${p}”`);
-    seen.set(name, { fn, after });
+    seen.set(name, { fn, after, limit });
     if (only.length && !wanted(name)) return;
     const failed = [];
     await before(after, name, failed);
@@ -1205,9 +1208,9 @@ export async function runSelfTest(app) {
     // (the window without the keyboard focus, as a test machine's may be: said with a failure, as
     // focus and blur events don't come then)
     const unfocused = () => (document.hasFocus() ? "" : " (the window didn't have the keyboard focus)");
-    const got = await limited(fn);
+    const got = await limited(fn, limit);
     const ok = got.value;
-    if (got.timedOut) results.push({ name, ok: false, error: `didn't finish in ${CHECK_LIMIT / 1000} s (its dialogs cancelled, the run going on): ${stuckNote}${first}` });
+    if (got.timedOut) results.push({ name, ok: false, error: `didn't finish in ${limit / 1000} s (its dialogs cancelled, the run going on): ${stuckNote}${first}` });
     else if (got.error) results.push({ name, ok: false, error: (got.error?.message ?? String(got.error)) + first + unfocused() });
     else results.push(typeof ok === "string" ? { name, ok: false, detail: ok + first + unfocused() } : ok !== false ? { name, ok: true } : { name, ok: false, detail: first + unfocused() });
     // (a check that failed may have left a dialog open, which the next would take for its own, and
@@ -2752,7 +2755,9 @@ export async function runSelfTest(app) {
     await app.setView({ layout: "print", pagesHidden: false });
     const ok = beside.median <= hidden.median * 1.5 + 4 && beside.p90 <= hidden.p90 * 1.5 + 8;
     return ok || JSON.stringify({ hidden, beside, slow: slow.filter((x) => x[1] > 6) });
-  }, { after: [STEP.pages] });
+  // (240 keys with a pause between each, the pages typeset again part-way: under 3 minutes on the CI's
+  // machines, over 11 on a busy Mac with the window hidden, run alone, main as it was too, 9 Dec 2026)
+  }, { after: [STEP.pages], limit: 900000 });
 
   await check("save and open again: the same document", async () => {
     const path = `${dir}/selftest.prose`;
@@ -9548,6 +9553,11 @@ export async function runSelfTest(app) {
     const body = () => document.querySelector(".ribbon-body");
     const measure = () => document.getElementById("ribbon").offsetHeight;
     const was = app.prefs.ribbonCompact;
+    // (Published Versions shows only with an archive library: a stand-in one, the self-test's own
+    // ARCHIVE_HOME, as the archive checks make, whatever ran before; archive left as it was found)
+    const archiveWas = app.archive.present;
+    await call("selftest_archive_setup");
+    await app.archive.look();
     app.prefs.ribbonCompact = true;
     const compact = {}, over = {};
     for (const t of tabsList) { app.ribbon.select(t); compact[t] = measure(); over[t] = body().scrollWidth - body().clientWidth; }
@@ -9575,13 +9585,19 @@ export async function runSelfTest(app) {
     // a few of the full ribbon's labels take a third line there and Review and View come out taller)
     r.full = !body().classList.contains("compact") && !!document.querySelector(".ribbon-body .ribbon-btn.large")
       && (!IS_MAC || Object.values(full).every((h) => h <= full.home + 6));
+    // (its own button while its group is drawn full size; where the tab is wider than the window and its
+    // group gave way to the compact layout, behind the arrow again: ribbon.js fit)
     app.ribbon.select("references");
-    r.publishedFull = !!label("Published Versions") && !arrowOf("Check References");
+    const papers = label("Check References")?.closest(".ribbon-group");
+    r.publishedFull = papers?.classList.contains("gave-way")
+      ? !label("Published Versions") && !!arrowOf("Check References")?.title.includes("Published Versions")
+      : !!label("Published Versions") && !arrowOf("Check References");
     await app.toggleRibbonCompact();
     r.backOn = app.prefs.ribbonCompact !== false && body().classList.contains("compact");
     app.prefs.ribbonCompact = was;
     app.ribbon.select("home");
-    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, compact, over, full });
+    if (!archiveWas) { await call("selftest_archive_clear"); await app.archive.look(); }
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, compact, over, full, papersGaveWay: !!papers?.classList.contains("gave-way") });
   });
 
   await check("Every ribbon tab fits the window, compact and full, at 1280 px, 1480 px and the window's own width, without archive and with an archive library (its buttons shown): groups from the last give way first, the full ribbon's to the compact layout, then to icons alone, their names in their callouts; a window widened again gives their names back", async () => {
