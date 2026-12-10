@@ -10,6 +10,7 @@ import { openDialog, message, esc } from "./dialogs.js";
 import { schema } from "./schema.js";
 import { baseName } from "./paths.js";
 import { computeNumbers, xrefLabel } from "./numbering.js";
+import { readOneFigure, figureDone, figureDropped } from "./addfigs.js";
 import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, linkableFigures, lackingLabels, figureList } from "./replacemap.js";
 
 const N = schema.nodes;
@@ -107,15 +108,16 @@ export async function replaceFigureFile(app, pos, opts = {}) {
   const at = (doc, p) => (p != null && p >= 0 && p < doc.content.size ? doc.nodeAt(p) : null);
   const was = at(app.view.state.doc, pos);
   if (pos != null && (!was || was.type !== N.figure)) return null;
-  let info;
-  try { info = await call("add_figure", app.docId, opts.path || null); } catch (e) { return message("Couldn't read the file", e.message); }
-  info = await drawnFigure(app, info);
-  if (!info) return null;
+  // (read in with progress past a second, addfigs.js; what it wrote taken out again unless it's placed)
+  const read = await readOneFigure(app, opts.path || null, opts.action === "Link" ? "Linking the figures" : "Replacing the figure file");
+  if (!read) return null;
+  const { info, ctl } = read;
+  const drop = () => { figureDropped(app, ctl, info); return null; };
   const count = info.pages || 1;
   const doc0 = app.view.state.doc;
   if (was) pos = (figureList(doc0).find((f) => f.attrs.id === was.attrs.id) || {}).pos ?? null;
   const chosen = at(doc0, pos);
-  if (was && (!chosen || chosen.type !== N.figure)) return null;
+  if (ctl.cancelled || (was && (!chosen || chosen.type !== N.figure))) return drop();
   const nums = computeNumbers(doc0);
   const name = (id) => xrefLabel(id, nums, "label");
   const file = baseName(info.original || "the file");
@@ -168,19 +170,23 @@ export async function replaceFigureFile(app, pos, opts = {}) {
   });
   paint();
   app.replaceDialogShown = { scope, rows: mapping.rows.length, linedUp: linedUp(mapping) };   // (the self-test reads it)
+  ctl.work.pause();
   const ok = await openDialog({ title: opts.title || "Replace Figure File", body, width: 640,
     buttons: [{ label: "Cancel", value: false }, { label: opts.action || "Replace", value: true, primary: true }],
     validate: () => (mapping.rows.some((r) => r.page) ? null : "Choose a page for at least one figure.") });
-  if (!ok) return null;
+  ctl.work.resume();
+  if (!ok) return drop();
   const place = !!body.querySelector(".rf-place:checked");
-  return applyReplace(app, info, mapping.rows, place ? mapping.extra : [], opts);
+  const done = await applyReplace(app, info, mapping.rows, place ? mapping.extra : [], opts);
+  if (done) figureDone(ctl, info); else drop();
+  return done;
 }
 
 // The replacement made (rows: [{id, page}]): each page's size and crop asked for, then one transaction
 async function applyReplace(app, info, rows, extra, opts = {}) {
   const pages = [...new Set([...rows.map((r) => r.page).filter(Boolean), ...extra])];
   let got;
-  try { got = await call("figure_pages", app.docId, info.asset, pages); } catch (e) { return message("Couldn't read the file’s pages", e.message); }
+  try { got = await call("figure_pages", app.docId, info.asset, pages); } catch (e) { await message("Couldn't read the file’s pages", e.message); return null; }
   const sizes = new Map(got.pages.map((p) => [p.page, p]));
   const { tr, replaced, placed } = replaceTr(app.view.state, rows, info, sizes, extra);
   if (!replaced) return null;
@@ -212,9 +218,10 @@ export async function linkToMosaic(app, pos = null) {
   let rowsAll = 0, hint = null;
   const later = [], ready = [];
   for (const [mff, figs] of groups) {
-    let info;
-    try { info = await drawnFigure(app, await call("add_figure", app.docId, mff)); } catch (e) { await message("Couldn't link the figure", e.message); continue; }
-    if (!info) continue;
+    const read = await readOneFigure(app, mff, "Linking the figures");   // (with progress past a second: addfigs.js)
+    if (!read) continue;
+    const { info, ctl } = read;
+    ctl.work.close();   // (said once they're linked, below; one matched up by hand reads it again, at once)
     let pdfCount = 0;
     try { pdfCount = (await call("figure_pages", app.docId, figs[0].attrs.asset, [])).count; } catch { pdfCount = 0; }
     const mapping = replaceMapping(figs, { count: info.pages || 1, pageIds: info.pageIds || [] }, "same");

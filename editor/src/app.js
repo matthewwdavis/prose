@@ -3,7 +3,7 @@
 
 import { EditorState, NodeSelection, TextSelection, AllSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { history, undo, redo, closeHistory } from "prosemirror-history";
+import { history, undo, redo, closeHistory, undoDepth } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import { baseKeymap, chainCommands, exitCode } from "prosemirror-commands";
 import { splitListItem, liftListItem, sinkListItem } from "prosemirror-schema-list";
@@ -102,6 +102,8 @@ import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan 
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
 import { drawnFigure, autosaveHint, updatedText, refreshBeside, linkable, labelsBeforeExport, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
+import { insertFigureFiles, readOneFigure, figureDone, figureDropped, slowWork } from "./addfigs.js";   // (figure files added with progress past a second)
+import { addAnchorPlugin } from "./addplace.js";
 import { linkableFigures } from "./replacemap.js";
 import { followRenamed } from "./supplement.js";
 import { typedAuthors, parseAuthors, authorParagraphs, abstractSection, abstractBox, abstractIntoBox, abstractIntoSection } from "./switching.js";
@@ -581,6 +583,7 @@ export class App {
       schema, doc,
       plugins: [
         searchPlugin(),
+        addAnchorPlugin(),   // (where figures being added go, held while they're read in: addplace.js)
         // (the author block made from Document Info: typing or Backspace over it offers Document Info, before the keys: authorblock.js)
         authorBlockPlugin(() => authorApp.offerInfo(this)),
         // (`code` and $x^2$ as you type, before the other typing rules: mdtyping.js)
@@ -1245,12 +1248,19 @@ export class App {
     }
     if (await this.elsewhere(path, "import")) return null;
     if (!(await this.confirmDiscard())) return null;
-    let res;
-    try { res = await call("import_word", path); } catch (e) { return message("Couldn't open the Word file", e.message); }
-    if (!res) return null;
+    let res, work = null;
+    // (its text and pictures read in with progress past a second; Cancel leaves this window as it was: addfigs.js)
+    try {
+      const got = await slowWork(this, { label: "Opening", name: baseName(path), step: "Reading the text and pictures" }, () => call("import_word", path),
+        (late) => { if (late && late.docId) call("close_document", late.docId).catch(() => {}); });
+      if (got.cancelled) return null;
+      ({ value: res, work } = got);
+    } catch (e) { return message("Couldn't open the Word file", e.message); }
+    if (!res) { if (work) work.close(); return null; }
     // (no open-time link pass: the conversion below links them and says how many it rewrote)
     this.importing = true;
     try { this.loadResult(res, true); } finally { this.importing = false; }
+    work.finish(`Opened ${baseName(path)}`);
     // The authors typed under the title, read into Document Info (affiliations, ORCID iDs, emails);
     // the typed lines stay (Check and switching journals offer to take them out)
     // (a template with the author block made from Document Info: the typed lines read in once and the
@@ -4457,7 +4467,14 @@ export class App {
     const g = this.settings.googleDoc;
     if (!g || !g.id) return message("Not in Google Docs yet", "Send it first (File ▸ Send to Google Docs), or use File ▸ Copy for Google Docs… and Review ▸ Combine… with the Word file you download from it.");
     let got;
-    try { got = await call("google_fetch", this.docId, g.id); } catch (e) { return message("Couldn't bring it back from Google Docs", e.message); }
+    // (downloaded and read with progress past a second: addfigs.js; Cancel brings nothing in)
+    try {
+      const r = await slowWork(this, { label: "Bringing back from Google Docs", name: "Google Docs", step: "Downloading the document and its pictures" },
+        () => call("google_fetch", this.docId, g.id));
+      if (r.cancelled) return null;
+      got = r.value;
+      r.work.close();
+    } catch (e) { return message("Couldn't bring it back from Google Docs", e.message); }
     return this.combineFiles([got.path], { baseVid: g.version, author: got.by || null });
   }
 
@@ -4471,7 +4488,12 @@ export class App {
     const report = [];
     for (const path of paths) {
       let got;
-      try { got = await call("combine_read", this.docId, path, this.references); } catch (e) { report.push({ name: baseName(path), error: e.message }); continue; }
+      try {
+        const r = await slowWork(this, { label: "Combining", name: baseName(path), step: "Reading the text and pictures" }, () => call("combine_read", this.docId, path, this.references));
+        if (r.cancelled) continue;
+        got = r.value;
+        r.work.close();
+      } catch (e) { report.push({ name: baseName(path), error: e.message }); continue; }
       const theirs = pandocToDoc(got.pandoc).doc;
       // (the version they were sent: the Word file's stamp, else the one you choose)
       let base = null, baseName = "";
@@ -5464,14 +5486,21 @@ export class App {
 
   // ---------------------------------------------------------------------------------------
   // 7. Figures, equations, citations, cross-references, links
+  // (read in with progress past a second, placed where the cursor was when it began: addfigs.js; a
+  // mosaic document drawn by mosaic first, mosaicfigs.js)
   async insertPicture(path = null) {
-    let info;
-    try { info = await call("add_figure", this.docId, path); } catch (e) { return message("Couldn't place the figure", e.message); }
-    info = await drawnFigure(this, info);   // (a mosaic document: drawn by mosaic first, mosaicfigs.js)
-    if (!info) return null;
-    const placed = await this.placeFigure(info);
-    if (placed) await autosaveHint(this, info);
-    return placed;
+    return insertFigureFiles(this, path ? [path] : null);
+  }
+
+  // A figure file just placed: a mosaic document's AutoSave hint (mosaicfigs.js)
+  async afterAdded(info) {
+    await autosaveHint(this, info);
+  }
+
+  // Where the progress of work that takes a while shows: a part of the status bar of its own (addfigs.js)
+  workHost() {
+    if (!this.el.workHost) this.updateStatus();
+    return this.el.workHost || this.el.status;
   }
 
   // A figure placed (Insert ▸ Picture, dropped): from a PDF of several pages, the pages chosen, each
@@ -5561,9 +5590,9 @@ export class App {
     const latex = await latexFolders(paths.filter((p) => !docs.includes(p) && !figs.includes(p)));   // (a LaTeX project's folder: latexio.js)
     const other = paths.filter((p) => !docs.includes(p) && !figs.includes(p) && !latex.includes(p));
     if (figs.length) {
+      // (every file in one add: k of n, one ⌘Z; placed where they were dropped)
       const at = this.dragAt && this.view.posAtCoords({ left: this.dragAt.x, top: this.dragAt.y });
-      if (at) this.view.dispatch(this.view.state.tr.setSelection(TextSelection.near(this.view.state.doc.resolve(at.pos))));
-      for (const p of figs) await this.insertPicture(p);
+      await insertFigureFiles(this, figs, { at: at ? at.pos : null });
     }
     if (docs.length) await this.openFromSystem(docs);
     for (const p of latex) await openLatex(this, p);
@@ -5578,10 +5607,9 @@ export class App {
   async replaceFigure(pos, path = null) {
     const node = this.view.state.doc.nodeAt(pos);
     if (!node) return;
-    let info;
-    try { info = await call("add_figure", this.docId, path); } catch (e) { return message("Couldn't place the figure", e.message); }
-    info = await drawnFigure(this, info);
-    if (!info) return;
+    const got = await readOneFigure(this, path, "Replacing the picture");   // (with progress past a second: addfigs.js)
+    if (!got) return;
+    const { info, ctl } = got;
     const want = Number(node.attrs.page) || 1;
     let page = 1, size = info;
     if (want > 1 && (info.pages || 1) >= want) {
@@ -5593,11 +5621,12 @@ export class App {
     // (where the figure is now: the text may have changed while the file was chosen)
     let at = null;
     this.view.state.doc.descendants((n, p) => { if (at === null && n.type === N.figure && n.attrs.id === node.attrs.id) at = p; return at === null; });
-    if (at === null) return;
+    if (at === null || ctl.cancelled) { figureDropped(this, ctl, info); return; }
     const now = this.view.state.doc.nodeAt(at);
     this.view.dispatch(this.view.state.tr.setNodeMarkup(at, null, { ...now.attrs, asset: info.asset, page, width: size.width, height: size.height,
       original: info.original, cropTop: size.crop_top || 0, cropBottom: size.crop_bottom || 0, cropLeft: 0, cropRight: 0, autocrop: true,
       pageId: (info.pageIds || [])[page - 1] || "", sourceSig: info.sourceSig || "", journalCopy: "" }));
+    figureDone(ctl, info);
     // (the new picture's panels: prompts for new ones, labels for ones it no longer has marked)
     await this.figurePanelsChanged(node.attrs.id, true);
   }
@@ -7127,7 +7156,12 @@ export class App {
       r.onerror = () => reject(r.error);
       r.readAsDataURL(file);
     });
-    return call("paste_files", this.docId, await Promise.all(files.map(read)));
+    // (with progress past a second: addfigs.js; Cancel places nothing)
+    const r = await slowWork(this, { label: "Pasting", name: files.length === 1 ? files[0].name || "1 picture" : `${files.length} pictures`, step: "Reading the pictures" },
+      async () => call("paste_files", this.docId, await Promise.all(files.map(read))));
+    if (r.cancelled) return { pictures: [] };
+    r.work.close();
+    return r.value;
   }
 
   // The Mac's clipboard as Word or the browser left it (WebKit's copy of it drops Word's picture
@@ -7138,8 +7172,8 @@ export class App {
     if (!html && files.length && !(clip && clip.pictures && clip.pictures.length)) {
       try { clip = await this.pasteFiles(files); } catch (e) { clip = { pictures: [], error: e.message }; }
     }
-    if (!html && clip && clip.mosaic && clip.mosaic.length) {   // (mosaic documents copied in Finder: placed as Insert ▸ Picture places them)
-      for (const p of clip.mosaic) await this.insertPicture(p);
+    if (!html && clip && clip.files && clip.files.length) {   // (figure files and mosaic documents copied in the Finder: added as a drop is, addfigs.js)
+      await insertFigureFiles(this, clip.files);
       if (!clip.pictures || !clip.pictures.length) return;
     }
     if (!html && clip && clip.pictures && clip.pictures.length) {
@@ -7166,7 +7200,7 @@ export class App {
   async afterPaste(info) {
     const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
     const notes = [];
-    if (info.pictures.length) await this.fillPastedPictures(info.pictures, notes);
+    if (info.pictures.length && (await this.fillPastedPictures(info.pictures, notes)) === "cancelled") return notes;
     if (info.equations && info.equations.length) await this.fillPastedEquations(info.equations, notes);
     const s = info.skipped;
     if (s.inline) notes.push(`${plural(s.inline, "picture")} inside a line of text left out`);
@@ -7224,7 +7258,21 @@ export class App {
     };
     const items = await Promise.all(todo.map(async (p) => ({ ...p, src: p.src.startsWith("blob:") ? await toData(p.src).catch(() => "") : p.src })));
     let res;
-    try { res = await call("paste_pictures", this.docId, items); } catch (e) { res = items.map(() => ({ ok: false, error: e.message })); }
+    // (fetched with progress past a second: addfigs.js. Cancel takes the paste back out while it's still
+    // the last thing done; after other edits, the pictures not yet in are left out, their legends kept)
+    const depth = undoDepth(this.view.state);
+    try {
+      const r = await slowWork(this, { label: "Pasting", name: todo.length === 1 ? "1 picture" : `${todo.length} pictures`, step: "Fetching the pictures" },
+        () => call("paste_pictures", this.docId, items));
+      if (r.cancelled) {
+        if (undoDepth(this.view.state) === depth && depth > 0) undo(this.view.state, this.view.dispatch);
+        else res = items.map(() => ({ ok: false, error: "cancelled" }));
+        if (!res) { this.flash("Paste cancelled: the document is as it was"); return "cancelled"; }
+      } else {
+        res = r.value;
+        r.work.close();
+      }
+    } catch (e) { res = items.map(() => ({ ok: false, error: e.message })); }
     const byId = new Map(items.map((it, i) => [it.id, res[i] || { ok: false, error: "no answer" }]));
     const spots = [];
     this.view.state.doc.descendants((n, pos) => { if (isPlaceholder(n) && byId.has(n.attrs.id)) spots.push({ n, pos }); return !n.isTextblock && n.type !== N.figure; });
@@ -8175,7 +8223,9 @@ export class App {
         this.el.statusText.className = "status-parts";
         this.el.historyNotices = document.createElement("span");   // (History's notices: showHistoryNotice)
         this.el.historyNotices.className = "status-history";
-        this.el.status.replaceChildren(...[this.el.statusText, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
+        this.el.workHost = document.createElement("span");   // (progress of work that takes a while: addfigs.js)
+        this.el.workHost.className = "status-work";
+        this.el.status.replaceChildren(...[this.el.statusText, this.el.workHost, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
       }
       this.el.statusText.innerHTML = html;
       this.lastStatus = html;
