@@ -1569,9 +1569,10 @@ Track Changes on doesn't flip tabs.
     reference the document has no details for says so. Anyone who opens the document sees these,
     whether or not the papers are in their own Zotero or Paperpile, because every cited reference
     is kept in the document itself.
-  All of these update as you cite and when you switch journal. On the typeset pages and in the PDF
-  the reference list always starts on a new page, its References heading at the top (in a
-  dissertation, each chapter's list), without a blank page when it would start a page anyway.
+  All of these update as you cite and when you switch journal. On the typeset pages, in the PDF,
+  in Word (as "page break before" on the References heading) and in LaTeX, the reference list
+  always starts on a new page, its References heading at the top (in a dissertation, each
+  chapter's list), without a blank page when it would start a page anyway.
 - **Citations in the text** read as the journal prints them: numbers for a journal that numbers
   them, "(Smith and Lee 2020)" for an author–year journal (Genetics, G3, The Plant Cell, New
   Phytologist, MBE…). View ▸ Citations While Writing ▸ Author–Year (or References ▸ Author–Year)
