@@ -9295,7 +9295,7 @@ export async function runSelfTest(app) {
     const files = [];
     for (const name of ["drop_a.pdf", "drop_b.pdf", "drop_c.pdf"]) files.push(await call("selftest_pdf_pages", 1, name));
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
-    await call("selftest_slow_adds", 0.25);
+    await call("selftest_slow_adds", 0.5);   // (each file a second: its k of n seen however slowly the page asks)
     const r = { steps: new Set() };
     try {
       const dropping = app.dropFiles(files);
