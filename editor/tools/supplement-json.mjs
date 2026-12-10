@@ -11,6 +11,7 @@ for await (const chunk of process.stdin) input += chunk;
 const { pandoc, supplement: spec = {}, part = null, submission = false, tableNotes = null } = JSON.parse(input);
 labelStyle.supp = suppForms({ supplement: spec });
 numberingStyle.extended = !!labelStyle.supp.extended;
+numberingStyle.extendedTables = !!labelStyle.supp.extended_tbl;
 numberingStyle.suppRefs = spec.refs || "own";
 numberingStyle.dataAfterFile = !!spec.data_after_file;
 const { doc, meta } = pandocToDoc(pandoc);

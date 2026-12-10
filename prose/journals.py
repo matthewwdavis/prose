@@ -155,7 +155,8 @@ DEFAULT = "nature"
 #            (numbers written S3), "first" (words the document's first supplementary item gets, New
 #            Phytologist's "Supporting Information"), "outside" (as above). None: no one confirmed
 #            form (journals that print what the author wrote, or need what can't be made up, like
-#            BMC's "Additional file 1:"): typed supplementary references are left as they are.
+#            BMC's "Additional file 1:"): typed references to supplementary figures the document
+#            holds are linked to them (shown in the supplement's words below), others left as typed.
 # Genetics and The Plant Cell follow their author instructions ("See Figure S1", "Supplementary
 # Figure 1"), which their copyeditors change for print. (editor/src/figrefs.js rewrites typed
 # references into these; live ones take them too.)
@@ -228,7 +229,8 @@ def _caption_style(styles: dict, legends: dict, own: dict | None = None) -> dict
 # Information; editor/src/supplement.js and the filter): for figures ("fig"), tables ("tbl"), data
 # files ("data"), notes ("note": numbered text sections; None: the journal doesn't number them) and
 # Nature's Extended Data figures ("extended": a journal with them takes its supplementary figures as
-# them; Nature's Supplementary Information holds no figures): the words before and after the number
+# them; Nature's Supplementary Information holds no figures) and tables ("extended_tbl"; where a
+# journal has none, a table placed as Extended Data is one of its supplementary tables): the words before and after the number
 # in the running text, one and several ([before, after]), whether the number is written S3 ("s"), and
 # the words of the item's own legend ("legend"). Also: "title", what the supplement is called;
 # "refs", how the references it cites are numbered ("own": its own list from 1; "continue": on from
@@ -316,13 +318,14 @@ def house_style(key: str, own: dict | None = None) -> dict | None:
 def supplement_spec(key: str, own: dict | None = None) -> dict:
     """A journal's names for supplementary items (Nature's for what it doesn't say); a house
     template's own (house.json "supplement") win."""
-    base = {k: v for k, v in SUPPLEMENT["nature"].items() if k not in ("refs", "guide", "extended")}
-    spec = {**base, "extended": None, "refs": "own", "list": None, "list_where": "section", "list_heading": None,
+    base = {k: v for k, v in SUPPLEMENT["nature"].items() if k not in ("refs", "guide", "extended", "extended_tbl")}
+    spec = {**base, "extended": None, "extended_tbl": None, "refs": "own", "list": None, "list_where": "section", "list_heading": None,
             "large_tables": None, "large_rows": 40, "data_after_file": False, "guide": False, "contents": None,
             "cover_title": None, "files": "one", "file_names": None, "formats": ["pdf"], "legends_file": False,
             **SUPPLEMENT.get(key, {}), **(own or {})}
     if key == "nature":
         spec["extended"] = SUPPLEMENT["nature"]["extended"]
+        spec["extended_tbl"] = SUPPLEMENT["nature"].get("extended_tbl")
     return spec
 
 

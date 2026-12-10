@@ -557,7 +557,12 @@ function plan(doc, s, r, pos, ctx) {
     let form = ctx.forms.supp;
     if (r.ed) form = ctx.forms.extended || ctx.forms.supp;
     else if (ctx.toExtended && ctx.forms.extended) form = ctx.forms.extended;
-    if (!form) return null;   // (not confirmed for this journal: left as typed)
+    if (!form) {
+      // (the journal's words around them not confirmed: placed ones still linked, so they renumber
+      // and take its supplement's names (numbering.js xrefLabel); others left as typed)
+      const out = linkSupp(doc, s, r, pos, ctx, figs, between, joins, place);
+      return out ? { ...out, many, head: undefined } : null;
+    }
     if (form.outside && !place.paren) form = { ...form, ...form.outside };
     let before;
     [before, after] = many ? form.many : form.one;
@@ -570,11 +575,8 @@ function plan(doc, s, r, pos, ctx) {
     // journal's words (Nature's: Extended Data). Their panel letters follow each number as text
     // ("Supplementary Fig. 3b,c"), in the journal's case; not where the journal's words follow the
     // numbers (PLOS's "S3 Fig": its letters go inside, "S3A Fig"), which stay as typed
-    const sMap = ctx.link && !otherPaper(s, r.start, r.end) ? (ctx.suppMap ? ctx.suppMap(!!r.ed) : ctx.suppByNumber) : null;
-    if (sMap && sMap.size && figs.every((f) => sMap.has(String(f.num)))) {
-      const out = suppNodes(doc, s, pos, ctx, figs.map((f) => ({ ...f, id: sMap.get(String(f.num)) })), between, joins, place, r);
-      if (out) return { nodes: out.nodes, read: out.read, linked: true, figs, panelPlural: false, many, head: pieces[0] };
-    }
+    const out = linkSupp(doc, s, r, pos, ctx, figs, between, joins, place);
+    if (out) return { ...out, many, head: pieces[0] };
   }
   pieces.push(...figurePieces(s, figs, joins, between, ctx, place, P0));
   if (after) pieces.push({ text: after, at: Math.max(r.start, r.end - 1) });
@@ -610,6 +612,15 @@ function plan(doc, s, r, pos, ctx) {
     }
   }
   return { nodes, read, linked, figs, panelPlural, many, head: pieces[0] };
+}
+
+// Typed supplementary figures linked to the placed ones they name (by number, of the kind named:
+// contextFor's suppMap): {nodes, read, linked, figs, panelPlural} or null
+function linkSupp(doc, s, r, pos, ctx, figs, between, joins, place) {
+  const sMap = ctx.link && !otherPaper(s, r.start, r.end) ? (ctx.suppMap ? ctx.suppMap(!!r.ed) : ctx.suppByNumber) : null;
+  if (!sMap || !sMap.size || !figs.every((f) => sMap.has(String(f.num)))) return null;
+  const out = suppNodes(doc, s, pos, ctx, figs.map((f) => ({ ...f, id: sMap.get(String(f.num)) })), between, joins, place, r);
+  return out ? { nodes: out.nodes, read: out.read, linked: true, figs, panelPlural: false } : null;
 }
 
 // Linked supplementary figures in the journal's way (W5's linking of typed ones, and a switch's or

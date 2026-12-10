@@ -269,6 +269,8 @@ export function suppForms(journal) {
     else out[k] = DEFAULT_SUPP[k];
   }
   if (!own.extended) out.extended = false;
+  // (Extended Data tables: a journal's that has them, Nature's; elsewhere its supplementary tables)
+  if (!own.extended_tbl) out.extended_tbl = false;
   out.title = own.title || "Supplementary Information";
   out.refs = own.refs || "own";
   if (own.cover_title) out.cover = own.cover_title;

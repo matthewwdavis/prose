@@ -66,8 +66,9 @@ test("each journal's way: one, a range, a list, figures together, a sub-panel, s
     assert.equal(shown(now, j), want[name], name);
     assert.equal(shown(now, j), shown(before, j), name);
     // Every letter belongs to a reference: none left as text straight after one
-    // (bioRxiv's supplementary references aren't confirmed: left as typed, not linked)
-    const n = name === "BIORXIV" ? 6 : 9;
+    // (bioRxiv's words for supplementary references aren't confirmed: its placed supplementary
+    // figures are linked all the same, in its supplement's names, 2026-12-09)
+    const n = 9;
     assert.equal(xrefs(now).filter((x) => x.attrs.panels).length, n, name);
     assert.equal(xrefs(now).length, n, name);
     // Saved exactly as before, and read back into the references on open
