@@ -63,7 +63,7 @@ const shownText = (node) => {
 // The map an item of a part is numbered in: fig/sfig/efig, tbl/stbl/etbl. "si": in the Supplementary
 // Information with no part of its own (Nature's figures there are its Extended Data figures, as
 // before: numberingStyle.extended)
-function mapFor(type, part) {
+export function mapFor(type, part) {
   const ed = numberingStyle.extended;
   if (type === "figure") return part === "main" ? "fig" : (part === "extended" || part === "si") && ed ? "efig" : "sfig";
   return part === "main" ? "tbl" : part === "extended" && ed && numberingStyle.extendedTables ? "etbl" : "stbl";
@@ -89,7 +89,7 @@ export function computeNumbers(source) {
   const maps = { fig, tbl, eq, sfig, stbl, seq, sdata, efig, etbl, snote };
   // (each figure's and table's kind as numbered: fig, sfig, efig, tbl, stbl, etbl; its part: main,
   // supp, extended, si)
-  const kindOf = new Map(), partOf = new Map();
+  const kindOf = new Map(), partOf = new Map(), sectionOf = new Map();
   let chapter = 0;
   let count = { fig: 0, tbl: 0, eq: 0 };
   const scount = { sfig: 0, stbl: 0, seq: 0, sdata: 0, efig: 0, etbl: 0, snote: 0 };
@@ -151,6 +151,7 @@ export function computeNumbers(source) {
         else maps[k].set(id, ++scount[k]);
         kindOf.set(id, k);
         partOf.set(id, part);
+        sectionOf.set(id, (!byChapter && sectionPart()) || (si ? "si" : "main"));   // (what it'd be with no setting of its own)
         break;
       }
       case "math_display":
@@ -198,7 +199,7 @@ export function computeNumbers(source) {
   // (by chapter, or a supplement with its own list: the reference numbers where a position is)
   const citeAt = citeBy.length > 1 ? (pos) => { let m = citeBy[0][1]; for (const [start, map] of citeBy) if (start <= pos) m = map; return m; }
     : byChapter ? () => citeBy[0][1] : null;
-  return { fig, tbl, eq, sfig, stbl, seq, sdata, efig, etbl, snote, sec, cite, note, citeAt, leftOut, kindOf, partOf };
+  return { fig, tbl, eq, sfig, stbl, seq, sdata, efig, etbl, snote, sec, cite, note, citeAt, leftOut, kindOf, partOf, sectionOf };
 }
 
 // The kind a figure or table is numbered as (fig, sfig, efig, tbl, stbl, etbl), else its id's

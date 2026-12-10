@@ -14,7 +14,8 @@ import { Plugin, PluginKey, TextSelection, NodeSelection } from "prosemirror-sta
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema, newId } from "./schema.js";
-import { computeNumbers, idKind, DEFAULT_SUPP, suppLegend, suppTarget, numberTable, isNote, suppSpec } from "./numbering.js";
+import { Transform } from "prosemirror-transform";
+import { computeNumbers, idKind, DEFAULT_SUPP, suppLegend, suppTarget, numberTable, isNote, suppSpec, PARTS, labelStyle, numberingStyle } from "./numbering.js";
 import { sectionsOf, kindOf } from "./structure.js";
 
 const N = schema.nodes;
@@ -221,10 +222,52 @@ export function moveToMain(pos) {
     if (alone) tr.delete(s.pos, s.pos + s.node.nodeSize);
     else tr.delete(pos, pos + node.nodeSize);
     const where = tr.mapping.map(at, -1);
-    tr.insert(where, node);
+    // (into the main text: one of its figures or tables, whatever it was set to be in the supplement)
+    tr.insert(where, node.attrs.part ? node.type.create({ ...node.attrs, part: null }, node.content, node.marks) : node);
     fixIds(null, tr);
     tr.setSelection(NodeSelection.create(tr.doc, where));
     dispatch(tr.scrollIntoView());
+    return true;
+  };
+}
+
+// Numbered As: a figure's or table's own part (numbering.js PARTS), over the section it's under
+// (Matthew's decision, 2026-12-09): the Picture and Table tabs and the right-click menu. The choices
+// for the one at pos, each with the label it would then have: [{value, label, checked}] ("" as its
+// section or place says, "main", "supp", "extended" where the journal has Extended Data of its kind),
+// or null where there's nothing to choose (a dissertation, numbered by chapter). One in the
+// Supplementary Information can't be a main-text one: Move to Main Text does that.
+export function partChoices(doc, pos) {
+  const node = doc.nodeAt(pos);
+  if (!node || (node.type !== N.figure && node.type !== N.table_figure) || !node.attrs.id || numberingStyle.byChapter) return null;
+  const id = node.attrs.id, fig = node.type === N.figure;
+  const si = inSupplement(doc, pos);
+  const labelWith = (part) => {
+    const d = (node.attrs.part || null) === part ? doc : new Transform(doc).setNodeMarkup(pos, null, { ...node.attrs, part }).doc;
+    const nums = computeNumbers(d);
+    const st = suppTarget(id, nums);
+    if (st) return suppLegend(st[0], st[1]);
+    return fig ? `${labelStyle.fig || "Figure"} ${nums.fig.get(id) ?? ""}`.trim() : `Table ${nums.tbl.get(id) ?? ""}`.trim();
+  };
+  const ed = numberingStyle.extended && (fig || numberingStyle.extendedTables);
+  const out = [{ value: "", label: `Automatic: ${labelWith(null)}` }];
+  if (!si) out.push({ value: "main", label: `Main Text: ${labelWith("main")}` });
+  out.push({ value: "supp", label: `Supplementary: ${labelWith("supp")}` });
+  if (ed) out.push({ value: "extended", label: `Extended Data: ${labelWith("extended")}` });
+  // (a part this journal doesn't have, Extended Data where it has none, shows as the one it's numbered as)
+  const own = PARTS.includes(node.attrs.part) ? node.attrs.part : "";
+  const cur = out.some((o) => o.value === own) ? own : own === "extended" ? "supp" : "";
+  return out.map((o) => ({ ...o, checked: o.value === cur }));
+}
+
+// A figure's or table's own part set ("" or null: none, as its section says): one step, undone with ⌘Z
+export function setPart(pos, value) {
+  return (state, dispatch) => {
+    const node = state.doc.nodeAt(pos);
+    if (!node || (node.type !== N.figure && node.type !== N.table_figure)) return false;
+    const part = PARTS.includes(value) ? value : null;
+    if ((node.attrs.part || null) === part) return false;
+    if (dispatch) dispatch(state.tr.setNodeMarkup(pos, null, { ...node.attrs, part }));
     return true;
   };
 }

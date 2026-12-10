@@ -31,7 +31,7 @@ import { call, assetUrl } from "./rpc.js";
 import { computeNumbers, xrefLabel, citeLabel, labelStyle, numberingStyle, numberTable, idKind, rememberNumbers, resetXrefMemory } from "./numbering.js";
 import { supplementPlugin, supplementKey, supplementOf, inSupplement, insertSupplement, removeSupplement, moveToSupplement, moveToMain, insertDataFile,
   suppForms, supplementItems, supplementIssues, orderSupplement, supplementFigureCount, extendedParts, withoutExtended, dataFiles, citeLists,
-  withListing, supplementForExport, itemFiles, legendsDoc, itemIndex } from "./supplement.js";
+  withListing, supplementForExport, itemFiles, legendsDoc, itemIndex, partChoices, setPart } from "./supplement.js";
 import { nodeViews, labels, mathMarkup, cropping, tocs, objectLabel } from "./nodeviews.js";
 import { equationDialog } from "./mathdialog.js";
 import * as cmd from "./commands.js";
@@ -5371,6 +5371,29 @@ export class App {
     if (moveToMain(pos)(this.view.state, this.view.dispatch)) this.flash("Moved into the main text: numbered with its figures now (⌘Z puts it back)");
   }
 
+  // Numbered As (the Picture and Table tabs, the right-click menu): a figure or table numbered with
+  // the main text's, the supplementary ones or Extended Data, whatever heading it's under; Automatic
+  // puts it back to what its heading or place says (supplement.js partChoices)
+  setItemPart(pos, value) {
+    if (!setPart(pos, value)(this.view.state, this.view.dispatch)) return false;
+    const now = (partChoices(this.view.state.doc, pos) || []).find((c) => c.checked);
+    if (now) this.flash(`Numbered as ${now.label.replace(/^[^:]+: /, "")} now (⌘Z puts it back)`);
+    this.scheduleRender(0);
+    return true;
+  }
+
+  // (the ribbon's Numbered As list for the selected figure or table)
+  partOptions(state) {
+    const at = movableAt(state);
+    const list = at && at.node.type !== N.math_display ? partChoices(state.doc, at.pos) : null;
+    return list ? list.map((c) => ({ value: c.value, label: c.label })) : [{ value: "", label: "Automatic" }];
+  }
+  partValue(state) {
+    const at = movableAt(state);
+    const c = at && at.node.type !== N.math_display ? (partChoices(state.doc, at.pos) || []).find((x) => x.checked) : null;
+    return c ? c.value : "";
+  }
+
   // A data file's Open (in its own app), Replace… (another file, its legend kept) and Show in Finder
   // (the file it came from, else the document's copy)
   async dataFileAction(what, pos) {
@@ -8244,6 +8267,12 @@ export class App {
   ribbonTabs() {
     const st = () => this.view.state;
     const R = (label, icon, action, extra = {}) => ({ label, icon, action, run: () => this.run(action), ...extra });
+    // (a figure's or table's part: numbered with the main text's, the supplementary ones or Extended
+    // Data, else as its heading says; not in a dissertation, numbered by chapter)
+    const numberedAs = (what) => ({ name: "Numbered As", rows: [[{ type: "select", width: "220px",
+      title: `Which ${what}s this ${what} is numbered with: the main text's, the supplementary ones, or Extended Data where the journal has them. Automatic: as the heading it's under says (“Supplementary Figures”, “Extended Data”…)`,
+      options: (s) => this.partOptions(s), value: (s) => this.partValue(s), change: (v) => { const at = movableAt(this.view.state); if (at) this.setItemPart(at.pos, v); },
+      shown: () => !this.journal().thesis }]] });
     // (a table linked to R's file keeps its rows and columns: datalinks.js)
     const unlocked = (s) => !cmd.tableAt(s)?.node.attrs.source;
     const mark = (name) => (state) => cmd.markActive(state, schema.marks[name]);
@@ -8451,6 +8480,7 @@ export class App {
           R("Move Down", "moveDown", "moveItemDown", { keys: "⌥↓", title: "Below the paragraph, heading or figure after it, its legend with it (the keys work while it's selected)", enabled: (s) => canMove(s, 1) }),
           R("Keep Here", "keepHere", "keepHere", { title: "Print it exactly where it's placed. Off: when it doesn't fit here it goes, with its legend, to the top or bottom of a page, so the text fills the page",
             active: (s) => !!(movableAt(s) && movableAt(s).node.attrs.pin), enabled: (s) => { const at = movableAt(s); return !!at && at.node.type !== N.math_display; } })] },
+        numberedAs("figure"),
         { name: "mosaic", items: [R("Relabel", "relabel", "relabelFigures", { title: "The panel labels in the journal’s style, in a copy mosaic makes beside the figure (Format ▸ Relabel Figures from mosaic)" })] },
       ] },
       { id: "table", name: "Table", object: true, title: "The table's tools", groups: [
@@ -8468,6 +8498,7 @@ export class App {
           R("Move Down", "moveDown", "moveItemDown", { keys: "⌥↓", title: "Below the paragraph, heading or figure after it, its caption with it (the keys work while it's selected)", enabled: (s) => canMove(s, 1) }),
           R("Keep Here", "keepHere", "keepHere", { title: "Print it exactly where it's placed. Off: a table that takes less than about half a page and has no notes goes, with its caption, to the top or bottom of a page, so the text fills the page",
             active: (s) => !!(movableAt(s) && movableAt(s).node.attrs.pin) })] },
+        numberedAs("table"),
         { name: "Merge", items: [
           R("Merge Cells", "mergeCells", "tableMerge", { title: "Drag across cells to select them, then Merge", enabled: (s) => unlocked(s) && mergeCells(s) }),
           R("Split Cell", "splitCell", "tableSplit", { title: "A merged cell back into its cells", enabled: (s) => unlocked(s) && splitCell(s) })] },

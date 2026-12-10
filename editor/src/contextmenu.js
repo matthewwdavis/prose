@@ -11,7 +11,7 @@ import { schema } from "./schema.js";
 import { cropping, labels } from "./nodeviews.js";
 import { linkRange } from "./commands.js";
 import { isBackMatter } from "./headings.js";
-import { supplementOf, inSupplement } from "./supplement.js";
+import { supplementOf, inSupplement, partChoices } from "./supplement.js";
 import { chapterAt } from "./chapters.js";
 import { labelStyle } from "./numbering.js";
 import { wordAt, neighbours, quickSynonyms } from "./words.js";
@@ -257,8 +257,11 @@ export class ContextMenu {
       const name = (labelStyle.supp && labelStyle.supp.title) || "Supplementary Information";
       if (inSupplement(state.doc, object)) items.push({ label: "Move to Main Text", run: () => app.moveObjectToMain(object) });
       else items.push({ label: `Move to ${name}`, run: () => app.moveObjectToSupplement(object) });
-      sep();
     }
+    // (a figure or table numbered with the main text's, the supplementary ones or Extended Data: supplement.js partChoices)
+    const parts = object !== null && !chapter ? partChoices(state.doc, object) : null;
+    if (parts) items.push({ label: "Numbered As", submenu: async () => parts.map((c) => ({ label: c.label, checked: c.checked, run: () => app.setItemPart(object, c.value) })) });
+    if (object !== null && !chapter && (parts || !(supplementOf(state.doc) || {}).linked)) sep();
     if (citation !== null) {
       items.push({ label: "Edit Citation…", run: () => app.editCitation(citation) });
       // (how it reads: author in the sentence, in brackets, year only, author only; text before and after: citeforms.js)
