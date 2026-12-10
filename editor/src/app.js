@@ -2786,7 +2786,9 @@ export class App {
     try {
       const res = await call("render", docId, pandoc, blocks.map((b) => ({ id: b.id, text: b.text })),
         this.renderSettings(state.doc), this.citedReferences(state.doc));
-      if (docId !== this.docId) { this.renderAgain = true; return; }
+      // (a render of a document closed or switched away from meanwhile: nothing to show; the one
+      // open now renders next)
+      if (docId !== this.docId || res.closed) { if (docId !== this.docId) this.renderAgain = true; return; }
       if (res.error) {
         this.setStatus("render", `Pages not updated: ${res.error.split("\n")[0]}`, true);
         this.openClock.pages(false);
@@ -2819,7 +2821,9 @@ export class App {
         this.layoutSoon();
       }
     } catch (e) {
-      this.setStatus("render", `Pages not updated: ${e.message}`, true);
+      // (a failed call for a document no longer open isn't this one's: no error shown for it)
+      if (docId !== this.docId) this.renderAgain = true;
+      else this.setStatus("render", `Pages not updated: ${e.message}`, true);
     } finally {
       this.rendering = false;
       this.inflightMaps = null;

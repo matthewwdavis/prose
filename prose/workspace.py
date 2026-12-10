@@ -577,6 +577,10 @@ class Workspace:
 
     # 2. The end of a document's session
     def close(self) -> None:
+        # (a render of this document under way finishes before its folder goes; none after: render.py)
+        renderer = getattr(self, "renderer", None)
+        if renderer is not None:
+            renderer.close()
         if self._lock is not None:
             os.close(self._lock)
             self._lock = None
