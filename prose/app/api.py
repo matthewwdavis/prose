@@ -1612,6 +1612,69 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             return {**self._background(lambda progress: ws.add_mosaic(path, 1, progress)), "mosaic": os.path.basename(path)}
         return ws.add_figure(path)
 
+    # Adding figure files as a job with progress and Cancel (adding.py; editor/src/addfigs.js)
+    FIGURE_FILTER = ("Pictures and mosaic documents (*.pdf;*.svg;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.gif;*.webp;*.bmp;*.heic;"
+                     + ";".join(f"*{e}" for e in MOSAIC_EXTS) + ")",)
+
+    def add_figures_start(self, doc_id: str, paths: list | None = None) -> dict | None:
+        """Figure files added to the document in the background (Insert ▸ Figure: chosen first when
+        paths is empty; a drop; a paste of files; Replace Picture, Replace Figure File): {"job",
+        "names", "n"}, or None when nothing was chosen. add_figures_status says how far it has got;
+        export_cancel stops it (what it wrote taken out again)."""
+        if not paths:
+            path = self._dialog_open(self.FIGURE_FILTER)
+            if not path:
+                return None
+            paths = [path]
+        from .. import adding, diagnostics
+        ws = self.workspace(doc_id)
+        items = [{"path": str(p)} for p in paths]
+        progress = adding.AddProgress(len(items), getattr(self, "_selftest_slow_adds", 0.0))
+        job = uuid.uuid4().hex[:12]
+        entry = {"progress": progress, "done": False, "result": None, "error": None, "cancelled": False, "ws": ws}
+        self.jobs[job] = entry
+
+        def run():
+            try:
+                entry["result"] = adding.run(ws, items, progress, log=diagnostics.note)
+            except exporting.Cancelled:
+                entry["cancelled"] = True
+            except Exception as exc:   # noqa: BLE001 (said in plain words; the detail logged)
+                diagnostics.note(f"adding figures failed: {exc.__class__.__name__}: {exc}")
+                entry["error"] = "prose couldn't add the figure. Try adding it again; if it keeps failing, Help ▸ Report a Problem sends what went wrong."
+            finally:
+                entry["done"] = True
+        threading.Thread(target=run, daemon=True).start()
+        return {"job": job, "names": [os.path.basename(p) for p in paths], "n": len(items)}
+
+    def add_figures_status(self, job: str) -> dict:
+        """export_status of an add, with the file it's on: "k" (from 0), "n", "name"."""
+        entry = self.jobs.get(job)
+        p = entry["progress"] if entry else None
+        out = self.export_status(job)
+        if p is not None:
+            out.update({"k": p.k, "n": p.n, "name": p.name})
+        return out
+
+    def add_figures_discard(self, doc_id: str, names: list) -> int:
+        """Assets an add wrote, taken out again: its figures not placed after all (Cancel once it had
+        finished, a page picker closed). Only ones an add wrote, and once no other add holds them."""
+        return self.workspace(doc_id).discard_fresh([str(n) for n in names or []])
+
+    def selftest_slow_adds(self, seconds: float = 0) -> bool:
+        """Each stage of adding a figure waits this long first (0: none again): the self-test's slow add."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise PermissionError("only while testing")
+        self._selftest_slow_adds = float(seconds or 0)
+        return True
+
+    def selftest_add_assets(self, doc_id: str) -> list:
+        """The document's assets as they are in its working folder (the self-test's: none left behind)."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise PermissionError("only while testing")
+        ws = self.workspace(doc_id)
+        return sorted(n for n in os.listdir(ws.assets) if not n.endswith(".tmp"))
+
     # Pasting (editor/src/paste.js; the Mac's clipboard in macpaste.py)
     def copied_for_word(self, html: str, text: str) -> bool:
         """After a copy or cut in the editor (copyword.js): the Mac's clipboard HTML for other apps
@@ -1638,22 +1701,19 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         errors = []
         from .. import mosaicdocs
         for path in snap.get("files") or []:
-            if mosaicdocs.is_document(path):   # (placed by the editor, as Insert ▸ Picture places it: drawn, its pages chosen)
-                out.setdefault("mosaic", []).append(path)
-            elif os.path.splitext(path)[1].lower() in macpaste.FIGURE_FILES:
-                try:
-                    out["pictures"].append(ws.add_figure(path))
-                except Exception as exc:  # noqa: BLE001 (said in the editor)
-                    errors.append(f"“{os.path.basename(path)}” couldn't be placed: {exc}")
+            # (figure files and mosaic documents copied in the Finder: added by the editor as a drop is,
+            # with progress, linked to their files: add_figures_start)
+            if mosaicdocs.is_document(path) or os.path.splitext(path)[1].lower() in macpaste.FIGURE_FILES:
+                out.setdefault("files", []).append(path)
             else:
                 errors.append(f"prose can place PDF, PNG and JPEG figures, not “{os.path.basename(path)}”")
         pic = snap.get("picture")
-        if not out["pictures"] and pic:
+        if not out["pictures"] and not out.get("files") and pic:
             try:
                 out["pictures"].append(ws.add_picture_bytes(pic["data"], size_pt=pic.get("size_pt"), crop=True))
             except picture_files.PictureError as exc:
                 errors.append(f"The picture couldn't be pasted: {exc}")
-        if errors and not out["pictures"] and not out.get("mosaic"):
+        if errors and not out["pictures"] and not out.get("files"):
             out["error"] = errors[0]
         return out
 

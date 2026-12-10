@@ -298,6 +298,12 @@ class PreviewCache:
 
 preview_cache = PreviewCache()
 
+# Each version of a mosaic document drawn this session (by its sha256): (the PDF among a document's
+# assets, Workspace.drawn's record), so placing it in another document copies the PDF, not drawing it
+# again. Kept for the session only: a mosaic updated since is used for the next session's drawings
+_DRAWN_ANY: dict[str, tuple[str, dict]] = {}
+_DRAWN_LOCK = threading.Lock()
+
 
 class Workspace:
     def __init__(self, doc_id: str | None = None):
@@ -314,37 +320,107 @@ class Workspace:
         self._drawing: set = set()
         self._draw_retry: dict[str, float] = {}
         self._draw_lock = threading.Lock()
+        # Assets an add (adding.py) wrote that may yet be taken out again (its Cancel, a page picker
+        # closed): each with how many adds hold it. One an add found already there isn't counted, so
+        # a figure placed before is never taken out; one held by an add that placed it stays held
+        self._fresh: dict[str, int] = {}
+        self._fresh_lock = threading.Lock()
 
     # 1. Figures
-    def add_figure(self, path: str, page: int = 1) -> dict:
+    def add_figure(self, path: str, page: int = 1, progress=None, made: list | None = None) -> dict:
         """Copy a figure into the document (an SVG, TIFF, GIF, WebP, BMP or HEIC made a PDF or PNG on
         the way: convert_figure; a mosaic document drawn: add_mosaic); {"asset", "width", "height",
-        "pages", "original"}."""
+        "pages", "original"}. progress: its stages said and Cancel heard (adding.py); made: the
+        assets this add wrote (or holds), for its Cancel."""
         ext = os.path.splitext(path)[1].lower()
         if ext in MOSAIC_EXTS:
-            return self.add_mosaic(path, page)
+            return self.add_mosaic(path, page, progress, made=made)
         if ext not in PICTURE_TYPES:
             raise ValueError(f"prose places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP, BMP and HEIC pictures and mosaic documents, not “{os.path.basename(path)}”"
                              + (" (an EPS file: save it as a PDF or SVG first)." if ext in (".eps", ".ps") else "."))
+        if progress is not None:
+            progress.begin("Reading figure", 0.0, 0.6)
+            progress.part(0.0, drift_to=0.9)
         name = asset_name(path)
         dst = os.path.join(self.assets, name)
+        created = False
         if not os.path.exists(dst):
             if ext in CONVERTED:
                 convert_figure(path, dst)
             else:
                 shutil.copyfile(path, dst + ".tmp")
                 os.replace(dst + ".tmp", dst)
+            created = True
+        self._hold(name, made, created)
+        if progress is not None:
+            progress.begin("Preparing preview", 0.6, 1.0)
         info = measure(dst, page)
         crop = crop_rows(dst, page) or {"top": 0.0, "bottom": 0.0}
+        if progress is not None:
+            self._first_previews(dst, name, info["pages"], progress)
         return {"asset": name, "original": os.path.abspath(path), **info,
                 "crop_top": crop["top"], "crop_bottom": crop["bottom"]}
 
+    def _first_previews(self, dst: str, name: str, pages: int, progress) -> None:
+        """The pictures the editor asks for first, drawn while the add's progress shows (kept in
+        preview_cache, so the editor's ask is answered at once): a PDF of several pages' page
+        picker thumbnails, else the figure's own picture."""
+        if not dst.endswith(".pdf"):
+            return
+        want = [(p, 0.5) for p in range(1, pages + 1)] if pages > 1 else [(1, 2.0)]
+        for i, (p, scale) in enumerate(want):
+            progress.check()
+            try:
+                preview_cache.get(dst, name, p, scale)
+            except Exception:   # noqa: BLE001 (the editor asks again, and says so then)
+                return
+            progress.part((i + 1) / len(want))
+
+    def _hold(self, name: str, made: list | None, created: bool) -> None:
+        """An asset this add wrote (created) or found written by another add still running: held, so
+        either's Cancel leaves it while the other has it."""
+        if made is None:
+            return
+        with self._fresh_lock:
+            if created or name in self._fresh:
+                self._fresh[name] = self._fresh.get(name, 0) + 1
+                made.append(name)
+
+    def discard_fresh(self, names: list) -> int:
+        """Assets an add wrote, taken out again (its Cancel, its page picker closed): each once no other
+        add holds it. Only assets an add wrote are ever taken out. How many went."""
+        gone = 0
+        for name in names or []:
+            with self._fresh_lock:
+                n = self._fresh.get(name, 0)
+                if not n:
+                    continue
+                if n > 1:
+                    self._fresh[name] = n - 1
+                    continue
+                del self._fresh[name]
+            try:
+                os.remove(os.path.join(self.assets, os.path.basename(name)))
+                gone += 1
+            except OSError:
+                pass
+            with self._draw_lock:
+                for sig in [s for s, r in self._drawn.items() if r.get("asset") == name]:
+                    self._drawn.pop(sig, None)
+            with _DRAWN_LOCK:
+                for sig in [s for s, (p, _) in _DRAWN_ANY.items() if p == os.path.join(self.assets, name)]:
+                    _DRAWN_ANY.pop(sig, None)
+        return gone
+
     # A mosaic document (mosaicdocs.py): drawn by mosaic into a PDF among the assets, once for each
     # version of it (by its sha256)
-    def drawn(self, path: str, progress=None, pdf: str | None = None) -> dict:
+    def drawn(self, path: str, progress=None, pdf: str | None = None, made: list | None = None) -> dict:
         """A mosaic document drawn: {"asset" (the PDF of its pages), "sig", "pageIds", "autosave"}.
-        pdf: a PDF of it mosaic has just made (a journal's copy): taken as its drawing."""
+        pdf: a PDF of it mosaic has just made (a journal's copy): taken as its drawing. A version
+        drawn this session for another document is copied, not drawn again (_DRAWN_ANY)."""
         from . import mosaicdocs
+        if progress is not None:
+            progress.begin("Reading figure", 0.0, 0.05)
         try:
             sig = sha256_of(path)
         except OSError:
@@ -352,31 +428,51 @@ class Workspace:
         with self._draw_lock:
             hit = self._drawn.get(sig)
         if hit and not hit.get("error") and os.path.isfile(os.path.join(self.assets, hit["asset"])):
+            self._hold(hit["asset"], made, False)
             return hit
-        if pdf:
+        with _DRAWN_LOCK:
+            other = _DRAWN_ANY.get(sig)
+        if not pdf and other and os.path.isfile(other[0]):
+            pdf = other[0]
+            got = {"pdf": pdf, "sig": sig, "pages": [{"id": i} for i in other[1]["pageIds"]], "autosave": other[1]["autosave"],
+                   "warnings": list(other[1].get("warnings") or [])}
+        elif pdf:
             got = {"pdf": pdf, "sig": sig, **mosaicdocs.read(path), "warnings": []}
+        if pdf:
             name = asset_name(pdf)
-            if not os.path.exists(os.path.join(self.assets, name)):
+            created = not os.path.exists(os.path.join(self.assets, name))
+            if created:
                 shutil.copyfile(pdf, os.path.join(self.assets, name + ".tmp"))
                 os.replace(os.path.join(self.assets, name + ".tmp"), os.path.join(self.assets, name))
         else:
+            if progress is not None:
+                progress.begin("Drawing with mosaic", 0.05, 0.85)
+                progress.part(0.0, drift_to=0.9)
             got = mosaicdocs.render(path, os.path.join(self.dir, "mosaic"), progress)
             name = asset_name(got["pdf"])
+            created = not os.path.exists(os.path.join(self.assets, name))
             os.replace(got["pdf"], os.path.join(self.assets, name))
+        self._hold(name, made, created)
         rec = {"asset": name, "sig": got["sig"], "pageIds": [p["id"] for p in got["pages"]], "autosave": got["autosave"],
                "warnings": got["warnings"]}
         with self._draw_lock:
             self._drawn[got["sig"]] = rec
+        with _DRAWN_LOCK:
+            _DRAWN_ANY[got["sig"]] = (os.path.join(self.assets, name), rec)
         return rec
 
-    def add_mosaic(self, path: str, page: int = 1, progress=None, pdf: str | None = None) -> dict:
+    def add_mosaic(self, path: str, page: int = 1, progress=None, pdf: str | None = None, made: list | None = None) -> dict:
         """A mosaic document placed: drawn (drawn()), then as add_figure, with "sourceSig" (the
         document's sha256 when it was drawn: a figure follows its later saves), "pageIds" (its
         pages' ids, in order), "pageId" (the page's) and "autosave" (whether its AutoSave is on)."""
-        rec = self.drawn(path, progress, pdf)
+        rec = self.drawn(path, progress, pdf, made=made)
         dst = os.path.join(self.assets, rec["asset"])
+        if progress is not None:
+            progress.begin("Preparing preview", 0.85, 1.0)
         info = measure(dst, page)
         crop = crop_rows(dst, page) or {"top": 0.0, "bottom": 0.0}
+        if progress is not None:
+            self._first_previews(dst, rec["asset"], info["pages"], progress)
         n = max(min(int(page or 1), info["pages"]), 1)
         return {"asset": rec["asset"], "original": os.path.abspath(path), **info, "crop_top": crop["top"], "crop_bottom": crop["bottom"],
                 "sourceSig": rec["sig"], "pageIds": rec["pageIds"], "pageId": (rec["pageIds"] + [""] * n)[n - 1],
