@@ -259,8 +259,13 @@ raised). `house_style_from` says for each whether the journal states it (`"state
 was read from its printed articles (`"print"`).
 
 ### `supplement`: the Supplementary Information
-`title` (what it's called), `fig`, `tbl`, `data`, `note`, `extended` (each `{"one", "many", "s",
-"legend"}` or `null`), `refs` (`"own"`, `"continue"`, `"main"`), `list` / `list_where` /
+`title` (what it's called), `fig`, `tbl`, `data`, `note`, `extended`, `extended_tbl` (each `{"one",
+"many", "s", "legend"}` or `null`: `one` and `many` the text's words before and after the number, `s`
+an S before it, `legend` the words over its legend; `extended` and `extended_tbl` Extended Data
+figures and tables, numbered on their own: left out, a journal numbers what's set as Extended Data
+with its supplementary figures and tables). The same names serve figures and tables placed in the
+document under a supplementary heading or set so (Numbered As), not only those in the Supplementary
+Information block. `refs` (`"own"`, `"continue"`, `"main"`), `list` / `list_where` /
 `list_heading` (what the main text lists of it, and where), `files` (`"one"` or `"each"`),
 `file_names`, `formats`, `large_tables` / `large_rows`, `contents` / `cover_title`,
 `data_after_file`, `guide`, `legends_file`. Nature's words are the default for what's left out.

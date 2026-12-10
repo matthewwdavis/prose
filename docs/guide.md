@@ -860,7 +860,36 @@ Track Changes on doesn't flip tabs.
     Cell).
   - **Each journal's rules** come from its author pages (looked up 2026-11-14; `prose/journals.py`,
     SUPPLEMENT). Science, Cell, Molecular Plant, PNAS, Genome Research, New Phytologist and The
-    Plant Journal refused automated reading, so theirs come from summaries of those pages.
+    Plant Journal refused automated reading, so theirs come from summaries of those pages. Checked
+    again 2026-12-09: each journal's `prose/templates/<journal>/SOURCE.md` gives the page, its date,
+    and which rules are unconfirmed or conflict with the journal's published articles.
+- **Supplementary figures and tables in the text.** A figure or table doesn't have to be in the
+  Supplementary Information block to be supplementary:
+  - **Under a supplementary heading:** figures and tables under a heading such as "Supplementary
+    Figures", "Supplementary Information", "Supporting Information", "Supplemental Tables" or
+    "Extended Data" are numbered on their own from 1 and named as the journal names them: Nature's
+    "Supplementary Figure 1" (and "Extended Data Fig. 1" under an Extended Data heading), Science's
+    "Fig. S1", PLOS's "S1 Fig", Cell's "Figure S1", General's "Supplementary Figure S1". The main
+    text's figures after them go on from the main text's own: a figure in the Discussion after
+    three supplementary ones is still Fig. 2. Tables work the same way, each kind with its own count.
+  - **Numbered As** (Picture or Table tab, or right-click ▸ Numbered As): sets one figure or table
+    whatever heading it's under: Main Text, Supplementary, or Extended Data where the journal has it
+    (Nature, figures and tables). Each choice shows the label it would get. Automatic puts it back to
+    what its heading says. ⌘Z takes a choice back; with Track Changes on it's a tracked change. In a
+    dissertation, numbered by chapter, there's no choice to make.
+  - **Journals with one kind:** where a journal has no Extended Data, figures set or headed so are
+    numbered with its supplementary figures (Nature's Extended Data Fig. 1 becomes Science's Fig. S2
+    after Fig. S1). Switch back and they're Extended Data again: the setting is kept.
+  - **Cross-references and typed references** follow: "Supplementary Fig. 1", "Fig. S1" and
+    "Extended Data Fig. 1" typed in the text become live references to that kind of figure, and a
+    journal switch puts them in the new journal's form, both ways.
+  - **Everywhere the same:** the pages, the PDF, Word and LaTeX print the same labels and numbers;
+    the Submission Package names their files as the journal names supplementary files ("Fig S1",
+    "Extended Data Fig1"); Check for Submission counts Extended Data figures and tables together
+    against Nature's 10; the word count leaves supplementary sections out.
+  - **Opening files:** a Word file's legends "Figure S1", "Extended Data Fig. 1" or "Supplementary
+    Table 2" come in as that kind, and so do a LaTeX file's figures and tables after
+    `\renewcommand{\thefigure}{S\arabic{figure}}` or a supplementary `\figurename`.
 - **Figure references follow the journal, typed or inserted.** Type "Figure 2" and it becomes the
   journal's form ("Fig. 2" in Nature):
   - **Placed figures:** a reference to a figure that's placed becomes a live cross-reference, so it
