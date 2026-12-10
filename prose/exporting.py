@@ -1312,6 +1312,39 @@ def word_comment_threads(path: str, links: dict) -> None:
     os.replace(path + ".part", path)
 
 
+# Word's order: in its compatibility options (CT_Compat), "Don't expand character spaces on a line
+# that ends with SHIFT+RETURN" comes after these (and every w:compatSetting after it); in its
+# settings (CT_Settings), w:compat comes before these
+COMPAT_BEFORE_SHIFT_RETURN = ("useSingleBorderforContiguousCells", "wpJustification", "noTabHangInd", "noLeading", "spaceForUL",
+                              "noColumnBalance", "balanceSingleByteDoubleByteWidth", "noExtraLineSpacing",
+                              "doNotLeaveBackslashAlone", "ulTrailSpace")
+SETTINGS_AFTER_COMPAT = ("w:docVars", "w:rsids", "m:mathPr", "w:attachedSchema", "w:themeFontLang", "w:clrSchemeMapping",
+                         "w:doNotIncludeSubdocsInStats", "w:doNotAutoCompressPictures", "w:forceUpgrade", "w:captions",
+                         "w:readModeInkLockDown", "w:smartTagType", "sl:schemaLibrary", "w:shapeDefaults",
+                         "w:doNotEmbedSmartTags", "w:decimalSymbol", "w:listSeparator")
+
+
+def settings_without_shift_return_expansion(settings: str) -> str:
+    """A Word file's settings.xml with "Don't expand character spaces on a line that ends with
+    SHIFT+RETURN" (w:doNotExpandShiftReturn) on: in a justified paragraph, Word otherwise spreads a
+    line that ends in a line break across the full width (a legend's title on a line of its own,
+    then its text). In w:compat, where Word's schema has it; w:compat made where the template has
+    none. Once only."""
+    if re.search(r"<w:doNotExpandShiftReturn\b", settings):
+        return settings
+    el = "<w:doNotExpandShiftReturn/>"
+    settings = re.sub(r"<w:compat\s*/>", "<w:compat></w:compat>", settings, count=1)
+    compat = re.search(r"<w:compat\b[^>]*>(.*?)</w:compat>", settings, re.S)
+    if compat:
+        before = [m for m in re.finditer(r"<w:(\w+)\b[^>]*/>|<w:(\w+)\b[^>]*>.*?</w:\2>", compat.group(1), re.S)
+                  if (m.group(1) or m.group(2)) in COMPAT_BEFORE_SHIFT_RETURN]
+        at = compat.start(1) + (before[-1].end() if before else 0)
+        return settings[:at] + el + settings[at:]
+    after = re.search(r"<(?:" + "|".join(SETTINGS_AFTER_COMPAT) + r"|w1[45]:|w16\w*:)\w*\b", settings)
+    at = after.start() if after else settings.rindex("</w:settings>")
+    return settings[:at] + f"<w:compat>{el}</w:compat>" + settings[at:]
+
+
 def word_alignment(path: str, ragged: bool) -> None:
     """Alignment in a Word file: the document's (Normal justified, or left with Justify Text off;
     headings and the title left as Word has them; pictures centred), and each paragraph aligned by hand (the filter
@@ -1364,6 +1397,9 @@ def word_alignment(path: str, ragged: bool) -> None:
                     lambda m: m.group(1) + m.group(2) + ('' if "<w:pPr" in m.group(2) else '<w:pPr><w:spacing w:before="0" w:after="40"/><w:jc w:val="left"/></w:pPr>')
                     + ('' if "<w:rPr" in m.group(2) else '<w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>') + m.group(3), styles, flags=re.S)
     items["word/styles.xml"] = styles.encode("utf-8")
+    # (a justified line ending in a line break left as it is, not spread across the page: a legend's
+    # title on a line of its own, its panels' lines)
+    items["word/settings.xml"] = settings_without_shift_return_expansion(items["word/settings.xml"].decode("utf-8")).encode("utf-8")
     tmp = path + ".align.tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for n, data in items.items():
