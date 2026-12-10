@@ -150,7 +150,7 @@ import { HIGHLIGHTS, FONT_COLORS, HIGHLIGHT_HEX } from "./colors.js";
 import { baseName, dirName, isAbsolute, joinPath, splitExt } from "./paths.js";
 import { CloseTimer, exportNotes, closesByItself } from "./exportdone.js";
 import { submissionPackage } from "./packagedialog.js";
-import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLegend, addMissingPanels, livenLabels, styleAndLiven, tidyLegend, panelsAttr, figurePanels, compareLegend } from "./panels.js";
+import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLegend, addMissingPanels, livenLabels, styleAndLiven, tidyLegend, panelsAttr, figurePanels, compareLegend, labelledPanels } from "./panels.js";
 
 const N = schema.nodes;
 const MM_PX = 96 / 25.4;
@@ -5846,7 +5846,7 @@ export class App {
     if (!inside) tr.setSelection(before.map(tr.doc, tr.mapping)).setMeta(panelsKey, {});
     this.view.dispatch(tr);
     if (inside) this.view.focus();
-    const n = keys.length;
+    const n = labelledPanels(keys).length;
     this.flash(n ? `Legend filled from the figure’s ${n} panel label${n === 1 ? "" : "s"}: type over each grey prompt (⌘Z takes it out)`
       : "Legend ready for its title: type over the grey prompt (⌘Z takes it out)", 7000);
   }
@@ -5860,7 +5860,9 @@ export class App {
     this.view.state.doc.descendants((n) => {
       if (n.type !== N.figure) return !n.isTextblock;
       const a = n.attrs, key = `${a.journalCopy || a.original}#${a.page}#${a.asset}`;
-      if (!a.panels && a.original && !this.panelsAsked.has(key)) { asks.push({ id: a.id, original: a.journalCopy || a.original, page: a.page, asset: a.asset }); this.panelsAsked.add(key); }
+      // (and those an older prose read as one panel's label, a lone "v": read again, to be forgotten)
+      const lone = !!a.panels && !labelledPanels(figurePanels(n)).length;
+      if ((!a.panels || lone) && a.original && !this.panelsAsked.has(key)) { asks.push({ id: a.id, original: a.journalCopy || a.original, page: a.page, asset: a.asset }); this.panelsAsked.add(key); }
       return false;
     });
     if (!asks.length) return;
@@ -5870,7 +5872,10 @@ export class App {
     this.view.state.doc.descendants((n, pos) => {
       if (n.type !== N.figure) return !n.isTextblock;
       const g = got.find((x) => x.id === n.attrs.id);
-      if (g && g.panels && g.panels.length && !n.attrs.panels) tr.setNodeMarkup(pos, null, { ...n.attrs, panels: panelsAttr(g.panels) });
+      if (!g || !g.panels) return false;
+      const now = labelledPanels(g.panels.map((p) => `${String(p.panel).toLowerCase()}${p.sub || ""}`)).join(",");
+      const lone = !!n.attrs.panels && !labelledPanels(figurePanels(n)).length;
+      if ((now && !n.attrs.panels) || (lone && n.attrs.panels !== now)) tr.setNodeMarkup(pos, null, { ...n.attrs, panels: now });
       return false;
     });
     if (tr.docChanged) this.rawDispatch(tr.setMeta("addToHistory", false).setMeta("noDirty", true));
@@ -5919,10 +5924,10 @@ export class App {
     const at = this.figurePos(id);
     if (at === null) return;
     const fig = this.view.state.doc.nodeAt(at);
-    const keys = got.panels.map((p) => `${p.panel}${p.sub || ""}`);
+    const keys = labelledPanels(got.panels.map((p) => `${p.panel}${p.sub || ""}`));
     // (a figure whose panels weren't known before, its file just read again: only learnt, nothing added)
     if (!replaced && !figurePanels(fig)) {
-      if (keys.length) this.rawDispatch(this.view.state.tr.setNodeMarkup(at, null, { ...fig.attrs, panels: panelsAttr(got.panels) }).setMeta("addToHistory", false));
+      if (keys.length) this.rawDispatch(this.view.state.tr.setNodeMarkup(at, null, { ...fig.attrs, panels: keys.join(",") }).setMeta("addToHistory", false));
       return;
     }
     const tr = addMissingPanels(this.view.state, at, keys);

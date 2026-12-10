@@ -114,6 +114,15 @@ def ordered(found: list[dict], fill_gaps: bool = False) -> list[dict]:
     return out
 
 
+def plausible(panels: list[dict]) -> list[dict]:
+    """Panels as a legend labels them: two or more running from a (or one with sub-panels); else
+    none (a figure of one panel has no panel labels)."""
+    letters = [p["panel"] for p in panels if not p.get("sub")]
+    if _runs_from_a(letters) or (letters == ["a"] and any(p.get("sub") for p in panels)):
+        return panels
+    return []
+
+
 def _runs_from_a(letters: list[str]) -> bool:
     """Letters that read as a figure's panels: a (or A) among them, and at least two, with no more
     missing between them than found (a reader that misses a few still counts)."""
@@ -394,7 +403,10 @@ def figure_panels(original: str | None, asset: str | None, page: int = 1) -> dic
     pg = _mosaic_page(source, int(page or 1)) if source else None
     found = None if pg is None else list(pg.get("labels") or [])
     if found is not None:
-        got = {"panels": ordered(found), "source": "mosaic", "ask": False}
+        # (mosaic's labels are as exact as a PDF's text, and taken as panels the same way: two at
+        # least, from a. A lone label is no panel's: a one-panel figure's legend gets none, and
+        # mosaic's "V." on a micrograph, 2026-12-09, was a note, not panel v)
+        got = {"panels": plausible(ordered(found)), "source": "mosaic", "ask": False}
         where = spots(found, float(pg.get("width_pt") or 0), float(pg.get("height_pt") or 0))
         if where:
             got["spots"] = where
