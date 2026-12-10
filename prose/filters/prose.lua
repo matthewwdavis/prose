@@ -199,6 +199,18 @@ local function supp_legend(key, n)
   return (l[1]:gsub("%s+$", "")), supp_num(key, n) .. l[2]
 end
 
+-- A figure's or table's label as its legend names it, in its part's words ("Extended Data Fig. 1",
+-- "Supplementary Figure 2", "Fig. S3", "S1 Table"), else the main text's (main: "Figure", "Table"),
+-- without the separator after it; space: between the words and the number
+local function part_label(id, main, space)
+  local sk = supp_key(id)
+  if sk and numbers[id] then
+    local before, num = supp_legend(sk, numbers[id])
+    return (before ~= "" and (before .. space) or "") .. num
+  end
+  return main .. space .. (numbers[id] and tostring(numbers[id]) or "")
+end
+
 local function write_inner(blocks, fmt)
   local s = pandoc.write(pandoc.Pandoc(blocks), fmt)
   return (s:gsub("%s+$", ""))
@@ -890,7 +902,11 @@ local function Figure(fig)
   end
   -- A copy shown again at the end: its original's number, not counted again (no Word copy)
   local again = fig.classes:includes("prose-again")
-  local again_label = again and (LABEL.fig .. " " .. (fig.attributes["number"] or "") .. legend_sep) or nil
+  -- (named as its original is: a supplementary or Extended Data figure's copy in the journal's words
+  -- for that part, "Extended Data Fig. 1", not the main text's "Figure 1")
+  local of = fig.attributes["again-of"] or ""
+  local again_label = again and ((supp_key(of) and numbers[of]) and (part_label(of, LABEL.fig, " ") .. legend_sep)
+    or (LABEL.fig .. " " .. (fig.attributes["number"] or "") .. legend_sep)) or nil
   -- (its label set by hand, the copy's too: own_labels)
   local own = own_labels[again and (fig.attributes["again-of"] or "") or id]
   if again and own ~= nil then again_label = is_typst and ("#" .. typst_string(own)) or latex_text(own) end
@@ -1173,18 +1189,16 @@ local function collect_toc(doc)
     doc:walk({
       Figure = function(f)
         if f.classes:includes("prose-again") then return nil end
-        local n = numbers[f.identifier]
         local own = own_labels[f.identifier]
-        local label = own ~= nil and (own ~= "" and (own .. " ") or "") or (LABEL.fig .. " " .. (n and tostring(n) or "") .. legend_sep .. " ")
+        local label = own ~= nil and (own ~= "" and (own .. " ") or "") or (part_label(f.identifier, LABEL.fig, " ") .. legend_sep .. " ")
         toc_entries.figures[#toc_entries.figures + 1] = { level = 1, text = label .. pandoc.utils.stringify(f.caption.long) }
       end,
       Div = function(d)
         if kind(d.identifier) == "tbl" then
           local cap = ""
           d:walk({ Table = function(t) cap = pandoc.utils.stringify(t.caption.long) end })
-          local n = numbers[d.identifier]
           local own = own_labels[d.identifier]
-          toc_entries.tables[#toc_entries.tables + 1] = { level = 1, text = (own ~= nil and (own ~= "" and (own .. " ") or "") or ("Table " .. (n and tostring(n) or "") .. table_sep .. " ")) .. cap }
+          toc_entries.tables[#toc_entries.tables + 1] = { level = 1, text = (own ~= nil and (own ~= "" and (own .. " ") or "") or (part_label(d.identifier, "Table", " ") .. table_sep .. " ")) .. cap }
         end
       end,
     })
@@ -2043,8 +2057,7 @@ local function legends_at_end(doc, figures_too, tables_too)
     Figure = function(f)
       if not figures_too then return nil end
       if f.classes:includes("prose-again") then return {} end
-      local n = numbers[f.identifier]
-      local label = own_labels[f.identifier] or (LABEL.fig .. "\u{00A0}" .. (n and tostring(n) or "") .. legend_sep)
+      local label = own_labels[f.identifier] or (part_label(f.identifier, LABEL.fig, "\u{00A0}") .. legend_sep)
       local inl = pandoc.Inlines(label ~= "" and { pandoc.Strong({ pandoc.Str(label) }), pandoc.Space() } or {})
       inl:extend(pandoc.utils.blocks_to_inlines(f.caption.long))
       legends:insert(pandoc.Para(inl))

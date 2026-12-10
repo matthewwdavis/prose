@@ -369,3 +369,127 @@ def test_which_journals_take_extended_data_headings(key):
 def test_your_own_journals_take_extended_data():
     assert journals.supplement_spec("my_lab", None, user=True)["extended"]["one"] == ["Extended Data Fig. ", ""]
     assert journals.supplement_spec("my_lab", {"extended": None}, user=True)["extended"] is None
+
+
+# 2026-12-10 (Matthew's report, pbts_draft_v8 in bioRxiv (in house)): the seven figures under his
+# "Extended data figures" heading read "Figure 1"… on the pages: the copies of the figures repeated
+# together at the end (the house look's "repeat-figures") were labelled with the main text's word
+# whatever part their figure is in. Each part's items are named in its own words wherever a legend
+# label is written: in the text, repeated at the end, and in the legends listed at the end.
+
+def meta_on(pd, name, value="true"):
+    pd = json.loads(json.dumps(pd))
+    pd["meta"][name] = {"t": "MetaString", "c": value}
+    return pd
+
+
+def part_words(key, item):
+    """The words an item of a part is named with in a journal: "Extended Data" for an Extended Data
+    one where the journal has Extended Data, else its supplementary words (Supplementary, Supplemental
+    or the S before the number)."""
+    s = journals.public()[key]["supplement"]
+    ed = s.get("extended") if item.startswith("fig") else (s.get("extended") and s.get("extended_tbl"))
+    if "ed01" in item and ed:
+        return re.compile(r"Extended Data")
+    return re.compile(r"Supplement|S\d")
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_every_part_is_named_in_its_words(key):
+    """Every shipped journal × {supplementary, Extended Data} × {figure, table}: the legend label says
+    the part (Extended Data, Supplementary…, or S1), never a bare Figure 1 / Table 1."""
+    got = editor(key)
+    for item in ("fig-supp01", "fig-ed01", "tbl-supp01", "tbl-ed01"):
+        label = got["labels"][item]
+        assert part_words(key, item).search(label), (key, item, label)
+        assert not re.fullmatch(r"(Fig\.?|Figure|Table) \d+", label), (key, item, label)
+
+
+def repeated_labels(src):
+    """The labels of the figures repeated at the end (Typst repeated-figure), in order."""
+    return [flat(typst_text(m)) for m in re.findall(r"#repeated-figure\(.*?, \[(.*?)\], \[", src, re.S)]
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_figures_repeated_at_the_end_keep_their_part(ws, key):
+    """A figure repeated at the end (bioRxiv's look; set here for every journal) is labelled as its
+    original: the supplementary and Extended Data ones in their part's words and numbers."""
+    got = editor(key)
+    pd = meta_on(got["pandoc"], "prose-repeat-figures")
+    src = pandoc_io.json_to_typst(pd, key, journals.typst_variables(key, False, {}, None, None), cwd=ws.dir)
+    want = expected(key)
+    labels = repeated_labels(src)
+    assert len(labels) == 4, (key, labels)
+    for got_label, item in zip(labels, ("fig-main01", "fig-supp01", "fig-main02", "fig-ed01")):
+        assert got_label.startswith(flat(joined(*want[item][:2]))), (key, item, got_label)
+        if item != "fig-main01" and item != "fig-main02":
+            assert part_words(key, item).search(got_label), (key, item, got_label)
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_legends_listed_at_the_end_keep_their_part(ws, key):
+    """Figures as files of their own (their legends listed after the references): each legend in its
+    part's words."""
+    got = editor(key)
+    pd = meta_on(got["pandoc"], "prose-figures", "separate")
+    src = flat(typst_text(pandoc_io.json_to_typst(pd, key, journals.typst_variables(key, False, {}, None, None), cwd=ws.dir)))
+    want = expected(key)
+    for item, legend_text in (("fig-supp01", "Supp one."), ("fig-ed01", "Extended one.")):
+        at = src.find(legend_text)
+        assert at > 0 and flat(joined(*want[item][:2])) in src[max(0, at - 80):at], (key, item, src[max(0, at - 80):at])
+
+
+HIS = """---
+title: "Somatic disease"
+---
+
+# Main text
+
+### Defining the syndrome
+
+As @fig-main01 shows, and Extended Data @fig-edhis1.
+
+![Main one.](assets/22222222.png){#fig-main01 width="40mm" height="20mm"}
+
+# Supplemental materials
+
+## [Supplemental materials and methods]{.leftout}
+
+## Extended data figures {#supplemental-figures}
+
+![Field trials one.](assets/22222222.png){#fig-edhis1 width="40mm" height="20mm"}
+
+![Layer preservation two.](assets/22222222.png){#fig-edhis2 width="40mm" height="20mm"}
+
+## [Supplemental tables]{.leftout}
+
+# References
+"""
+
+
+def test_his_extended_data_figures_in_biorxiv(ws, tmp_path):
+    """pbts_draft_v8's layout in bioRxiv (in house): figures under "Extended data figures" inside
+    "Supplemental materials" are Extended Data Fig. 1 and 2 in the editor, under the figures on the
+    pages, in the copies repeated at the end, in Word and in LaTeX; never "Figure 1"."""
+    from prose import exporting
+    key = "biorxiv_monroe"
+    got = editor(key, HIS)
+    assert got["labels"]["fig-edhis1"] == "Extended Data Fig. 1" and got["labels"]["fig-edhis2"] == "Extended Data Fig. 2", got["labels"]
+    src = pandoc_io.json_to_typst(got["pandoc"], key, journals.typst_variables(key, False, {}, None, None), cwd=ws.dir)
+    assert 'kind: "efig", supplement: [Extended Data Fig.], numbering: _ => "2"' in src
+    assert repeated_labels(src) == ["Figure 1.", "Extended Data Fig. 1.", "Extended Data Fig. 2."], repeated_labels(src)
+    path = str(tmp_path / "m.docx")
+    exporting.export_docx(ws, got["pandoc"], {"journal": key}, [], path)
+    with zipfile.ZipFile(path) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+    paras = [flat("".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", p))) for p in re.findall(r"<w:p[ >].*?</w:p>", xml, re.S)]
+    assert any(p.startswith("Extended Data Fig. 1") and "Field trials one." in p for p in paras), paras
+    assert any(p.startswith("Extended Data Fig. 2") and "Layer preservation two." in p for p in paras), paras
+    assert not any(re.match(r"Figure [12]\.? (Field|Layer)", p) for p in paras), paras
+    zpath = str(tmp_path / "m.zip")
+    exporting.export_latex(ws, got["pandoc"], {"journal": key}, [], zpath, build_pdf=False)
+    with zipfile.ZipFile(zpath) as z:
+        tex = z.read("manuscript/manuscript.tex").decode("utf-8").replace("\\hspace{0pt}", "").replace("~", " ")
+    # (the copies repeated at the end: their label, then the legend's title in bold)
+    again = re.findall(r"\\caption\*\{\\textbf\{([^}]*)\} \\textbf\{([^}]*)\}", tex)
+    assert again == [("Figure 1.", "Main one."), ("Extended Data Fig. 1.", "Field trials one."), ("Extended Data Fig. 2.", "Layer preservation two.")], again
