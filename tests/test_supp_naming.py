@@ -250,3 +250,56 @@ def test_dissertation_numbers_by_chapter_as_before():
     got = editor("ucdavis_dissertation")
     # (each Heading 1 a chapter, "Supplementary Figures" too; Numbered As has no say)
     assert got["labels"]["fig-supp01"] == "Figure 2.1" and got["labels"]["fig-ed01"] == "Figure 3.2", got["labels"]
+
+
+def test_latex_import_reads_each_figure_and_tables_part():
+    """A LaTeX file's supplementary figures and tables come in as such: a section renumbered S1, S2…
+    (\\renewcommand\\thefigure), named Extended Data, or one float named so on its own."""
+    from prose import latexin
+    src = r"""\begin{document}
+\begin{figure}\caption{Main.}\end{figure}
+\begin{table}\caption{Main.}\end{table}
+\section*{Supplementary Information}
+\setcounter{figure}{0}\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\thetable}{S\arabic{table}}
+\begin{figure}\caption{One.}\end{figure}
+\begin{table}\caption{One.}\end{table}
+\renewcommand{\figurename}{Extended Data Fig.}
+\begin{figure}\caption{Two.}\end{figure}
+\renewcommand{\figurename}{Figure}\renewcommand{\thefigure}{\arabic{figure}}
+\begin{figure}\caption{Back.}\end{figure}
+\begin{figure}\def\figurename{Supplementary Figure}\def\thefigure{3}\caption{Own.}\end{figure}
+\end{document}"""
+    assert latexin.supplementary_parts(src) == {"fig": ["main", "supp", "extended", "main", "supp"], "tbl": ["main", "supp"]}
+
+
+@pytest.mark.parametrize("key,ed", [("nature", "extended"), ("science", "supp")])
+def test_latex_export_read_back_keeps_the_parts(ws, key, ed, tmp_path):
+    """prose's own LaTeX, opened again: its supplementary and Extended Data tables theirs again."""
+    from prose import exporting, latexin
+    got = editor(key)
+    path = str(tmp_path / "m.zip")
+    exporting.export_latex(ws, got["pandoc"], {"journal": key}, [], path, build_pdf=False)
+    back = latexin.open_project(path, ws)["pandoc"]
+    parts = {}
+
+    def walk(blocks):
+        for b in blocks:
+            if b["t"] == "Table":
+                parts[b["c"][0][0]] = dict(b["c"][0][2]).get("part")
+            elif b["t"] == "Div":
+                walk(b["c"][1])
+    walk(back["blocks"])
+    assert parts == {"tbl-main01": None, "tbl-supp01": "supp", "tbl-ed01": ed}
+
+
+def test_submission_package_files_each_part_s_figures_as_the_journal_names_them():
+    """Figures as files of their own: the main text's Fig1, Fig2; a supplementary figure placed in the
+    text Fig S1, an Extended Data one Extended Data Fig1 (their legends stay in the manuscript)."""
+    from prose import exporting
+    got = editor("nature")
+    inv = exporting.package_inventory({"clean": got["pandoc"]})
+    assert len(inv["figures"]) == 2
+    assert [(f["kind"], f["n"]) for f in inv["part_figures"]] == [("sfig", "1"), ("efig", "1")]
+    names = [e["name"] for e in exporting.package_manifest({"figures": "separate", "formats": ["docx"]}, inv) if e["kind"] in ("figure", "part_figure")]
+    assert [os.path.splitext(n)[0] for n in names] == ["Fig1", "Fig2", "Fig S1", "Extended Data Fig1"]

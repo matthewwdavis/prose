@@ -15,6 +15,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema, newId } from "./schema.js";
 import { Transform } from "prosemirror-transform";
+import { closeHistory } from "prosemirror-history";
 import { computeNumbers, idKind, DEFAULT_SUPP, suppLegend, suppTarget, numberTable, isNote, suppSpec, PARTS, labelStyle, numberingStyle } from "./numbering.js";
 import { sectionsOf, kindOf } from "./structure.js";
 
@@ -301,7 +302,8 @@ export function setPart(pos, value) {
     if (!node || (node.type !== N.figure && node.type !== N.table_figure)) return false;
     const part = PARTS.includes(value) ? value : null;
     if ((node.attrs.part || null) === part) return false;
-    if (dispatch) dispatch(state.tr.setNodeMarkup(pos, null, { ...node.attrs, part }));
+    // (a step of its own: two choices made quickly aren't undone together)
+    if (dispatch) dispatch(closeHistory(state.tr.setNodeMarkup(pos, null, { ...node.attrs, part })));
     return true;
   };
 }

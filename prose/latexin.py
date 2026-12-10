@@ -401,6 +401,10 @@ def _expanded(text: str, base: str | None, depth: int = 0) -> str:
 
 
 def supplementary_parts(text: str, base: str | None = None) -> dict:
+    """Each figure's and table's part in a LaTeX source, in order ({"fig": [...], "tbl": [...]}, each
+    "main", "supp" or "extended"): from where \\thefigure is renumbered S1, S2… or \\figurename names
+    Supplementary or Extended Data, until they're put back; a float naming itself so (prose's own
+    LaTeX: \\def\\figurename{..}\\def\\thefigure{..} inside it) only itself."""
     out = {"fig": [], "tbl": []}
     now = {"figure": "main", "table": "main"}
     events = [(m.start(), "the", m) for m in _THE.finditer(text)] + [(m.start(), "name", m) for m in _NAME.finditer(text)]
