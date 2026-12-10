@@ -817,6 +817,14 @@ Track Changes on doesn't flip tabs.
     the label of a panel the figure no longer has is underlined in red. Nothing you wrote is taken
     out; Check for Submission also says which panels the legend describes that the figure doesn't
     have, or misses, with Go To.
+  - **Labels set by hand** (Picture or Table tab ▸ Legend Label, or right-click in the legend ▸
+    Legend Label / Panel Label): a legend's "Fig. 1 |" can be words of your own or none, and a
+    panel label can be words of your own ("(i)") or taken out (or select it and press Backspace).
+    They print exactly as set on the pages, in Word and in LaTeX, and stay through a journal
+    switch; the other figures are numbered as before, and references to the figure still say the
+    journal's label. In the editor they're underlined with dots (taken out: faint and struck
+    through, never printed). **Use Automatic** puts the journal's back; ⌘Z takes a change back;
+    Check for Submission lists each one.
 - **Species and genes in italics** (Format ▸ Italicize Species and Genes; Format ▸ Species and
   Genes…): a species name goes into italics as you finish typing it (Backspace straight after puts
   it back), and on paste; Check for Submission lists any left and its Fix puts them in. The species
