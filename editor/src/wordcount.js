@@ -25,7 +25,7 @@
 
 import { isBackMatter } from "./headings.js";
 import { sectionMarks } from "./structure.js";
-import { computeNumbers, numberingStyle, xrefLabel } from "./numbering.js";
+import { computeNumbers, numberingStyle, xrefLabel, headingPart } from "./numbering.js";
 import { allLeftOut, leftOut } from "./leaveout.js";
 import { viewOf } from "./versionmarks.js";
 
@@ -125,7 +125,7 @@ function mathShown(tex) {
 // without the numbers, 1 stands in for each (the same words, near enough the same characters). A
 // label spelled out at a sentence's start ("Figure 2") is counted as the short one: the same words.
 const NO_NUMS = () => ({ fig: new Map(), tbl: new Map(), eq: new Map(), cite: new Map(), note: new Map(), sec: new Map(),
-  sfig: new Map(), stbl: new Map(), seq: new Map(), sdata: new Map(), efig: new Map(), snote: new Map() });
+  sfig: new Map(), stbl: new Map(), seq: new Map(), sdata: new Map(), efig: new Map(), etbl: new Map(), snote: new Map() });
 function xrefShown(n, nums) {
   const { target, form, panels } = n.attrs;
   try {
@@ -192,6 +192,9 @@ export function countParts(source, meta = {}, rules = {}, how = {}) {
     const b = d.type.name === "figure" ? info(d) : info(d.firstChild);
     const w = b.words, ch = b.chars;
     if (d.attrs.id) { c.items.set(d.attrs.id, w); c.itemChars.set(d.attrs.id, ch); }
+    // (one numbered as supplementary or Extended Data, under such a heading or set so: not the main text's)
+    const kind = d.attrs.id && nums.kindOf ? nums.kindOf.get(d.attrs.id) : null;
+    if (kind && kind !== "fig" && kind !== "tbl") return;
     if (d.type.name === "figure") {
       c.legends.push({ n: c.legends.length + 1, words: w, chars: ch });
       c.figures++;
@@ -257,7 +260,7 @@ export function countParts(source, meta = {}, rules = {}, how = {}) {
         if (METHODS.test(name)) { section = "methods"; c.methodsName = name; }
         else if (SUMMARY.test(name)) { section = "summary"; c.summaryName = name; }
         else if (ABSTRACT.test(name) && !hasAbstract) section = "abstract";
-        else if (isBackMatter(name) || /^(figures|figure legends|tables|supplement(ary|al) (figures|tables))$/i.test(name)) section = "back";
+        else if (isBackMatter(name) || headingPart(name) || /^(figures|figure legends|tables|supplement(ary|al) (figures|tables))$/i.test(name)) section = "back";
         else section = "main";
         sectionLevel = section === "main" ? 9 : n.attrs.level;
         if (span && span.pos === pos) span.part = section;

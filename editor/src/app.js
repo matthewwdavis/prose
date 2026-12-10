@@ -8146,7 +8146,7 @@ export class App {
         // (each block read again only when it changed: the one typed in; sectioncount.js)
         const how = this.countHow();
         // (and what references print: how many figures and tables there are, and the journal's label for them)
-        const refs = `${this.settings.journal}|${["fig", "tbl", "eq", "sfig", "stbl", "efig"].map((k) => (labels.nums && labels.nums[k] ? labels.nums[k].size : "")).join(",")}`;
+        const refs = `${this.settings.journal}|${["fig", "tbl", "eq", "sfig", "stbl", "efig", "etbl"].map((k) => (labels.nums && labels.nums[k] ? labels.nums[k].size : "")).join(",")}`;
         if (!this.wcCache || this.wcCache.key !== how.citations || this.wcCache.cites !== labels.citeText || this.wcCache.refs !== refs) this.wcCache = { key: how.citations, cites: labels.citeText, refs, map: new WeakMap() };
         const counts = this.countsNow(doc, { ...how, cache: this.wcCache.map });
         this.wc = counts.main;
