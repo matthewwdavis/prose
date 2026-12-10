@@ -1598,6 +1598,9 @@ local function chapter_citations(doc)
             h.level = 2
             h.identifier = "bibliography" .. sfx
             if not h.classes:includes("unnumbered") then h.classes:insert("unnumbered") end
+            -- (on the typeset pages a chapter's reference list starts a new page, as every reference
+            -- list does: after_citeproc.lua; weak, so none where the page is still empty)
+            if is_typst then return { pandoc.RawBlock("typst", "#pagebreak(weak: true)"), h } end
             return h
           end
         end,
