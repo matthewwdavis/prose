@@ -81,6 +81,7 @@ import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
+import { joinNeighbours, joinAround } from "./citejoin.js";
 import { combineRest, describeRest } from "./combinerest.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
@@ -1569,6 +1570,8 @@ export class App {
       limits: settings.limits || null, raggedRight: !!settings.raggedRight, hyphenate: !!settings.hyphenate,
       // (whether Methods count in the main text, where Word Count's switch set it for this document: countRules)
       countMethods: typeof settings.countMethods === "boolean" ? settings.countMethods : null,
+      // (citations side by side joined into one: false, kept separate in this document: citejoin.js)
+      joinCitations: settings.joinCitations === false ? false : undefined,
       journalName: (this.info.journals[settings.journal] || {}).user || (this.info.journals[settings.journal] || {}).library ? this.info.journals[settings.journal].name : (wanted ? settings.journalName : undefined),
       journalVersion: settings.journalVersion || undefined, journalWanted: wanted || settings.journalWanted || undefined,
       // (a supplement in a file of its own: its manuscript, and that manuscript's items for its cross-references)
@@ -1653,6 +1656,7 @@ export class App {
     this.scroller.scrollTop = 0;
     this.refreshBibliography(true);
     this.refreshCitationTexts(true);
+    this.joinNeighbourCitations("open");   // (citations side by side: one each, citejoin.js)
     if (path) this.archive.opened();   // (its references beside your archive libraries: archivelink.js)
     else this.archive.closed();
     this.grammar?.setDoc();
@@ -6749,9 +6753,50 @@ export class App {
     const { items, swaps } = await this.archive.citeRule(picked);
     const keys = this.addReferences(items);
     const at = this.view.state.selection.from;
-    cmd.insertInline(N.citation.create({ keys }))(this.view.state, this.view.dispatch);
+    // (right next to another citation: joined into it, one citation of all their papers: citejoin.js)
+    cmd.insertInline(N.citation.create({ keys }))(this.view.state, (tr) => { this.joinCitationsAround(tr, tr.mapping.map(at, -1)); this.view.dispatch(tr); });
     this.archive.saidSwapped(swaps, keys, at);
     this.view.focus();
+  }
+
+  // Citations side by side joined into one (citejoin.js), unless this document's switch is off
+  // (settings.joinCitations false: the citation's right-click menu, or the notice's Keep Separate).
+  // In tr, around pos (a position in tr's document); the count joined
+  joinCitationsAround(tr, pos) {
+    if (this.settings.joinCitations === false) return 0;
+    return joinAround(tr, pos);
+  }
+
+  // On opening (and the switch turned on): the document's citations already side by side joined, as
+  // an edit of its own (⌘Z takes it back), with a notice: Keep Separate takes it back and turns the
+  // switch off for this document
+  joinNeighbourCitations(why = "open") {
+    if (this.settings.joinCitations === false) return 0;
+    const tr = closeHistory(this.view.state.tr);
+    const n = joinNeighbours(tr);
+    if (!n) return 0;
+    this.view.dispatch(tr);
+    const after = this.view.state.doc;
+    this.markDirty?.();
+    const text = why === "open"
+      ? `Citations that sat side by side are now one citation each, drawn as the journal groups them (${n === 1 ? "1 citation" : `${n} citations`} joined into ${n === 1 ? "its neighbour" : "their neighbours"}).`
+      : `Joined ${n === 1 ? "1 citation" : `${n} citations`} into the one beside ${n === 1 ? "it" : "them"}.`;
+    this.archive.notice(text, [{ label: "Keep Separate", run: () => this.keepCitationsSeparate(after) }], 20000);
+    return n;
+  }
+
+  // Keep Separate: the join taken back (while it's still the last change) and the switch turned off
+  keepCitationsSeparate(after = null) {
+    if (after && this.view.state.doc === after) undo(this.view.state, this.view.dispatch);
+    this.setJoinCitations(false);
+  }
+
+  setJoinCitations(on) {
+    const was = this.settings.joinCitations !== false;
+    this.settings.joinCitations = on ? undefined : false;
+    if (was !== on) this.markDirty?.();
+    if (on && !was) this.joinNeighbourCitations("switch");
+    else if (!on) this.flash("Citations side by side stay separate in this document (the citation's right-click menu turns joining back on)", 6000);
   }
 
   // (opts.focus "prefix": straight to its text before: the right-click's Text Before and After…)

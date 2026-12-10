@@ -284,6 +284,11 @@ export function formMenuItems(app, pos, nums) {
     run: () => { setCitationForm(app.view, pos, { form }); app.view.focus(); },
   }));
   items.push({ label: "Text Before and After…", run: () => app.editCitation(pos, { focus: "prefix" }) });
+  // (citations side by side joined into one, in this document: citejoin.js)
+  if (app.setJoinCitations) {
+    const on = !app.settings || app.settings.joinCitations !== false;
+    items.push({ label: "Join Citations Side by Side", checked: on, run: () => { app.setJoinCitations(!on); app.view.focus(); } });
+  }
   return items;
 }
 
