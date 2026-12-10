@@ -7,7 +7,7 @@ import { TextSelection, NodeSelection, AllSelection } from "prosemirror-state";
 import { sectionAt, sectionLabel } from "./sectioncount.js";
 import { schema } from "./schema.js";
 import { call, pageUrl, assetUrl } from "./rpc.js";
-import { pagesKey } from "./pages.js";
+import { pagesKey, pageAt } from "./pages.js";
 import { computeNumbers } from "./numbering.js";
 import { labels } from "./nodeviews.js";
 import * as cmd from "./commands.js";
@@ -7476,6 +7476,37 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { started, numbered, chapterLabel, alt, asked, details, rendered };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, heads, tocs, pages: app.pageCount, err: app.statusParts.render && app.statusParts.render.text });
+  });
+
+  await check("The reference list starts a new page of the typeset pages, its heading first there; the page count, Print Layout's sheets and each heading's page agree; nothing cited: no extra page", async () => {
+    app.dirty = false;
+    app.prefs.last_journal = "general";
+    await app.newDocument(true);
+    app.references = [{ id: "smith2020", type: "article-journal", title: "Light shapes the leaves of a shoot", author: [{ family: "Smith", given: "Ann" }], issued: { "date-parts": [[2020]] }, "container-title": "Plant Cell" }];
+    const t = (x) => schema.text(x);
+    const body = (cited) => [N.title.create(null, t("Roots in shade")), N.heading.create({ level: 1 }, t("Introduction")),
+      N.paragraph.create(null, cited ? [t("Shaded roots branch less "), N.citation.create({ keys: ["smith2020"] }), t(".")] : t("Shaded roots branch less.")),
+      N.heading.create({ level: 1 }, t("References")), N.heading.create({ level: 1 }, t("Supplementary Information")), N.paragraph.create(null, t("After the list."))];
+    const headAt = (name) => { let at = null; v.state.doc.forEach((n, pos) => { if (at === null && n.type === N.heading && n.textContent === name) at = pos; }); return at; };
+    const shown = async (cited) => {
+      v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, body(cited)));
+      await app.refreshBibliography(true);
+      await settle();
+      const refs = headAt("References"), starts = pagesKey.getState(v.state).starts;
+      return { pages: app.pageCount, model: (app.lastRender && app.lastRender.pages || []).length, sheets: document.querySelectorAll(".pb").length,
+        refsPage: pageAt(v.state, refs + 1), introPage: pageAt(v.state, headAt("Introduction") + 1), afterPage: pageAt(v.state, headAt("Supplementary Information") + 1),
+        startsAtRefs: starts.some((s) => s.page > 1 && s.pos != null && s.pos >= refs && s.pos <= refs + 1),
+        err: !!(app.statusParts.render && app.statusParts.render.error) };
+    };
+    // (cited: the list on page 2 under its heading, what follows it after it on that page)
+    const a = await shown(true);
+    const withList = !a.err && a.pages === 2 && a.model === 2 && a.sheets === 1 && a.introPage === 1 && a.refsPage === 2 && a.startsAtRefs && a.afterPage === 2;
+    // (nothing cited: no list, so no break, all on one page)
+    const b = await shown(false);
+    const without = !b.err && b.pages === 1 && b.model === 1 && b.sheets === 0 && b.refsPage === 1;
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    return (withList && without) || JSON.stringify({ a, b });
   });
 
   await check("Typed figure references: “Figure 1” becomes a live reference as you type (Nature’s Fig. 1); Backspace straight after puts the typing back; one not placed in Nature’s form; the switch turns it off", async () => {
