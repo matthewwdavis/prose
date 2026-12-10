@@ -50,6 +50,14 @@ def deliberate(before: dict) -> dict:
             kept.update({k: v for k, v in where.items() if k not in kept})
             where.clear()
             where.update(kept)
+    # General's supplementary figures and tables named as its main ones are (2026-12-09: "Figure S1"
+    # in the text, "Supplementary Figure S1" over the legend; before, Nature's "Supplementary Fig. 1"):
+    # its data only, the sample having none
+    gen = journals.SUPPLEMENT["general"]
+    t["SUPPLEMENT"]["general"] = json.loads(json.dumps(gen))
+    for where in (t["public"]["general"]["supplement"], t["journals"]["general"]["supplement"], t["each"]["general"]["supplement"]):
+        for kind in ("fig", "tbl"):
+            where[kind] = json.loads(json.dumps(gen[kind]))
     return before
 
 
