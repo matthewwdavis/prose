@@ -6,7 +6,7 @@
 // anyway (its copy accepts tracked changes and leaves comments out).
 
 import { schema } from "./schema.js";
-import { computeNumbers, idKind } from "./numbering.js";
+import { computeNumbers, idKind, itemLabel } from "./numbering.js";
 import { supplementOf, supplementIssues, supplementFigureCount, listItems } from "./supplement.js";
 import { planHouse, describeHouse } from "./housestyle.js";
 import { planLegends, describeLegends, panelExample } from "./legends.js";
@@ -247,11 +247,13 @@ export function checkDocument(c) {
     add("note", `${one ? "A figure is placed from an exported PDF whose mosaic document is" : `${links.length} figures are placed from exported PDFs whose mosaic document${docs.length === 1 ? " is" : "s are"}`} beside ${one ? "it" : "them"} (${docs.join(", ")}). Linked to the mosaic document, ${one ? "it follows" : "they follow"} it each time mosaic saves it.`,
       { pos: links[0].pos + 1, fix: { key: "linkMosaic", label: links.length === 1 ? "Link It" : "Link Them" } });
   }
+  // (Extended Data, where the journal has it: its figures and tables numbered as such, under an
+  // "Extended Data" heading, set so, or in the Supplementary Information; else those the text names)
   if (formsOf(journal).extended) {
-    const placed = supplementFigureCount(doc);
-    const supp = placed || supplementaryFigures(doc).size;
+    const placed = nums.efig.size + nums.etbl.size;
+    const supp = placed || supplementFigureCount(doc) || supplementaryFigures(doc).size;
     if (supp > 10) add(placed ? "error" : "warning", placed
-      ? `${name}’s Supplementary Information holds no figures, and it takes 10 Extended Data figures at most; the supplement has ${supp} figures.`
+      ? `${name} takes 10 Extended Data figures and tables at most; this document has ${supp}.`
       : `${name} allows 10 Extended Data figures; this document names ${supp} supplementary figures.`);
   }
 
@@ -261,7 +263,7 @@ export function checkDocument(c) {
   if (supp && !supp.linked) {
     const si = supplementIssues(doc, nums);
     for (const it of si.unreferenced.slice(0, 12)) add("warning", `${it.label} isn’t referred to in the main text.`, { pos: it.pos + 1 });
-    const words = { sfig: "figures", efig: "Extended Data figures", stbl: "tables", sdata: "data files" };
+    const words = { sfig: "figures", efig: "Extended Data figures", stbl: "tables", etbl: "Extended Data tables", sdata: "data files" };
     for (const kind of Object.keys(si.outOfOrder)) add("warning", `The supplement’s ${words[kind]} aren’t in the order the main text first refers to them.`, { fix: { key: "orderSupplement", label: "Put in Order", kind } });
     // (each supplementary figure's legend says which main figure it goes with, where the journal's
     // file asks it: supplement.legend_link, Cell's "related", The Plant Cell's "supports")
@@ -281,7 +283,8 @@ export function checkDocument(c) {
     if (n.type === N.citation) for (const k of n.attrs.keys) if (!refIds.has(k) && !missing.has(k)) missing.set(k, pos);
     if (n.type === N.xref) {
       const t = n.attrs.target, kind = idKind(t);
-      const map = kind === "sfig" ? (nums.sfig.has(t) ? nums.sfig : nums.efig) : kind === "snote" ? nums.sec : nums[kind];
+      // (a figure or table: numbered as whatever kind it is now, a supplementary one under a heading)
+      const map = nums.kindOf.has(t) ? nums[nums.kindOf.get(t)] : kind === "sfig" ? (nums.sfig.has(t) ? nums.sfig : nums.efig) : kind === "snote" ? nums.sec : nums[kind];
       if (map && !map.has(t)) dangling.push(pos);
     }
     return true;
@@ -394,7 +397,7 @@ export function checkDocument(c) {
 
   // 8c. Legends' prompts left unfilled (they never print), and legends that don't describe the panels
   // their figure prints, where its labels were read (panels.js)
-  const figName = (id) => `${journal.label || "Figure"} ${nums.fig.get(id) || nums.sfig.get(id) || nums.efig.get(id) || "?"}`;
+  const figName = (id) => itemLabel(id, nums) || `${journal.label || "Figure"} ?`;
   const prompts = promptsLeft(doc);
   if (prompts.length) {
     const byFig = new Map();

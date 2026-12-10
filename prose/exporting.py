@@ -3060,6 +3060,38 @@ def _figure_elements(node, found: list | None = None) -> list:
     return found
 
 
+def _numbered_kinds(pandoc_doc: dict | None) -> dict:
+    """{id: (kind, number)} from the editor's numbers (prose-numbers, "sfig:1"): each figure's and
+    table's kind as numbered (a figure under a supplementary heading, or set so, is an sfig; Nature's
+    Extended Data ones efig)."""
+    given = ((pandoc_doc or {}).get("meta") or {}).get("prose-numbers") or {}
+    out = {}
+    for k, v in (given.get("c") or {}).items() if given.get("t") == "MetaMap" else []:
+        text = v.get("c") if v.get("t") == "MetaString" else "".join(x.get("c", " ") if x.get("t") == "Str" else " " for x in v.get("c") or [])
+        kind, _, n = str(text).partition(":")
+        out[k] = (kind, n.split("|")[0])
+    return out
+
+
+def _main_and_part_figures(pandoc_doc: dict) -> tuple[list, list]:
+    """The figures in use (_figures_in_use), split: the main text's, and those numbered as
+    supplementary or Extended Data in it ([{"img", "kind", "n"}]), each named as such in a package."""
+    kinds = _numbered_kinds(pandoc_doc)
+    owner = {}
+    for fig in _figure_elements(pandoc_doc):
+        img = _first_image(fig)
+        if img is not None:
+            owner[id(img)] = fig["c"][0][0]
+    main, part = [], []
+    for img in _figures_in_use(pandoc_doc):
+        kind, n = kinds.get(owner.get(id(img), ""), ("fig", ""))
+        if kind in ("sfig", "efig"):
+            part.append({"img": img, "kind": kind, "n": n})
+        else:
+            main.append(img)
+    return main, part
+
+
 def _first_image(fig: dict):
     found: list = []
     _images(fig, found)
@@ -3115,8 +3147,11 @@ def package_inventory(variants: dict) -> dict:
         img = _first_image(fig)
         if fig["c"][0][0]:
             supp_figures[fig["c"][0][0]] = img["c"][2][0] if img else None
+    main, part = _main_and_part_figures(variants["clean"]) if variants.get("clean") else ([], [])
     return {
-        "figures": [img["c"][2][0] for img in _figures_in_use(variants["clean"])] if variants.get("clean") else [],
+        "figures": [img["c"][2][0] for img in main],
+        # (the main text's figures numbered as supplementary or Extended Data ones: under such a heading, or set so)
+        "part_figures": [{"src": f["img"]["c"][2][0], "kind": f["kind"], "n": f["n"]} for f in part],
         "extended": [img["c"][2][0] for img in _figures_in_use(variants["extended"])] if variants.get("extended") else [],
         "supp_figures": supp_figures, "supplement": bool(supp),
         **{k: bool(variants.get(k)) for k in ("marked", "marked_pdf", "blinded", "title_page", "legends", "cover_letter")},
@@ -3227,6 +3262,14 @@ def package_manifest(plan: dict, inv: dict) -> list[dict]:
             add(_pattern_name(plan.get("naming", "Fig{n}"), n, surname) + ext,
                 f"figure {n}" + (" (vector PDF: its text still text)" if ext == ".pdf" else f" (TIFF, {dpi} dpi)"), "figure",
                 f"Figure {n} of {len(figs)}", "figure", n=n)
+        # (the main text's supplementary and Extended Data figures, named as the journal names those files)
+        for k, f in enumerate(inv.get("part_figures") or []):
+            ed = f["kind"] == "efig"
+            pattern = (plan.get("extended_naming") or "Extended Data Fig{n}") if ed else (plan.get("supp_naming") or "Fig S{n}")
+            ext = _figure_ext(plan, f["src"])
+            add(_pattern_name(pattern, f["n"], surname) + ext,
+                f"{'Extended Data' if ed else 'supplementary'} figure {f['n']} (its legend is in the manuscript)", "part_figure",
+                f"{'Extended Data' if ed else 'Supplementary'} figure {f['n']}", "figure", index=k)
     # 4b. The cover letter (File ▸ Cover Letter…)
     if inv.get("cover_letter"):
         add("Cover letter.pdf", "the cover letter", "cover_letter", "The cover letter")
@@ -3288,7 +3331,7 @@ def _package_files(ws, variants: dict, settings: dict, references: list, folder:
     main = variants.get("blinded") or variants["clean"]
     s = {**settings, "submission": review}
     plain = {**settings, "submission": False}
-    figures = _figures_in_use(variants["clean"]) if any(e["kind"] == "figure" for e in entries) else []
+    figures, part_figures = _main_and_part_figures(variants["clean"]) if any(e["kind"] in ("figure", "part_figure") for e in entries) else ([], [])
     extended = _figures_in_use(variants["extended"]) if variants.get("extended") else []
     sfigs = {f["c"][0][0]: f for f in _figure_elements(variants["supplement"])} if variants.get("supplement") else {}
     # (the supplement with only its figures' legends, where they go as files of their own)
@@ -3354,6 +3397,8 @@ def _package_files(ws, variants: dict, settings: dict, references: list, folder:
             figure_out(extended[e["n"] - 1], name)
         elif kind == "figure":
             figure_out(figures[e["n"] - 1], name)
+        elif kind == "part_figure":
+            figure_out(part_figures[e["index"]]["img"], name)
         elif kind == "cover_letter":
             # (its PDF, as the letter's own template typesets it)
             got = export_letter_pdf(ws, variants["cover_letter"], {"journal": "cover_letter"}, [], path)

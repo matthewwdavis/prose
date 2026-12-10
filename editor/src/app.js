@@ -6814,14 +6814,16 @@ export class App {
     const nums = computeNumbers(doc);
     const out = [];
     const s = supplementOf(doc);
+    // (one numbered as supplementary or Extended Data, under such a heading or set so, with those)
+    const title = labelStyle.supp.title;
+    const groupOf = (id, main) => ({ efig: "Extended Data", etbl: "Extended Data", sfig: title, stbl: title }[nums.kindOf.get(id)] || main);
     doc.descendants((n, pos) => {
       if (s && !s.linked && pos > s.pos) return false;
-      if (n.type === N.figure && n.attrs.id) out.push({ group: "Figures", id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.textContent });
-      if (n.type === N.table_figure && n.attrs.id) out.push({ group: "Tables", id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.firstChild.textContent });
+      if (n.type === N.figure && n.attrs.id) out.push({ group: groupOf(n.attrs.id, "Figures"), id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.textContent });
+      if (n.type === N.table_figure && n.attrs.id) out.push({ group: groupOf(n.attrs.id, "Tables"), id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.firstChild.textContent });
       if (n.type === N.math_display && n.attrs.id) out.push({ group: "Equations", id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.attrs.tex });
       return true;
     });
-    const title = labelStyle.supp.title;
     for (const it of supplementItems(doc, nums)) {
       if (it.kind === "snote") continue;
       out.push({ group: title, id: it.id, label: xrefLabel(it.id, nums), text: it.title });

@@ -21,7 +21,7 @@ import { formFields } from "./formfields.js";
 import { compareJournals as fitAll, figureSizes } from "./journalfit.js";
 import { sectionsOf } from "./structure.js";
 import { countParts } from "./wordcount.js";
-import { computeNumbers, labelStyle } from "./numbering.js";
+import { computeNumbers, labelStyle, itemLabel } from "./numbering.js";
 import { supplementOf, inSupplement, moveToSupplement, moveToMain } from "./supplement.js";
 import { withoutLeftOut } from "./leaveout.js";
 
@@ -254,10 +254,12 @@ function itemsOf(doc) {
     if (n.type !== N.figure && n.type !== N.table_figure) return true;
     const supp = inSupplement(doc, pos), fig = n.type === N.figure;
     const id = n.attrs.id;
-    const number = fig ? (nums.fig.get(id) || nums.sfig.get(id) || (nums.efig && nums.efig.get(id))) : (nums.tbl.get(id) || nums.stbl.get(id));
+    const number = fig ? (nums.fig.get(id) || nums.sfig.get(id) || (nums.efig && nums.efig.get(id))) : (nums.tbl.get(id) || nums.stbl.get(id) || (nums.etbl && nums.etbl.get(id)));
     let caption = "";
     n.descendants((c) => { if (!caption && (c.type === N.figcaption || c.type.name === "table_caption" || c.isTextblock)) caption = c.textContent.trim(); return !caption; });
-    out.push({ id, pos, supp, fig, number: number ?? "", caption });
+    // (its label as numbered: a figure under a supplementary heading is a supplementary one, counted with those)
+    const kind = nums.kindOf.get(id);
+    out.push({ id, pos, supp, fig, number: number ?? "", label: itemLabel(id, nums) || `${fig ? "Figure" : "Table"} ${number ?? ""}`, numberedSupp: !!kind && kind !== "fig" && kind !== "tbl", caption });
     return false;
   });
   return out;
@@ -274,10 +276,10 @@ export async function moveItems(app) {
   const j = app.journal();
   const lim = ((j.word_limits || {}).limits) || {};
   const main = items.filter((i) => !i.supp), supp = items.filter((i) => i.supp);
-  const figs = main.filter((i) => i.fig).length, tbls = main.length - figs;
+  const figs = main.filter((i) => i.fig && !i.numberedSupp).length, tbls = main.filter((i) => !i.fig && !i.numberedSupp).length;
   const limits = [lim.display_items ? `${lim.display_items} figures and tables together` : "", lim.figures ? `${lim.figures} figures` : "", lim.tables ? `${lim.tables} tables` : ""].filter(Boolean);
   const title = labelStyle.supp && labelStyle.supp.title ? labelStyle.supp.title : "Supplementary Information";
-  const row = (i) => `<label class="journal-row"><input type="checkbox" value="${esc(i.id)}"> <span><b>${i.fig ? "Figure" : "Table"} ${esc(String(i.number))}</b> ${esc(i.caption.slice(0, 90))}</span></label>`;
+  const row = (i) => `<label class="journal-row"><input type="checkbox" value="${esc(i.id)}"> <span><b>${esc(i.label)}</b> ${esc(i.caption.slice(0, 90))}</span></label>`;
   const body = document.createElement("div");
   body.className = "move-items";
   body.innerHTML = `<p>${esc(j.name)} ${limits.length ? `takes up to ${esc(limits.join(", "))}` : "states no limit on figures and tables"}. The main text has ${figs} figure${figs === 1 ? "" : "s"} and ${tbls} table${tbls === 1 ? "" : "s"}.</p>
@@ -311,7 +313,8 @@ export function figureVerdicts(doc, j) {
   doc.descendants((n, pos) => { if (n.type === N.figure) where.set(n.attrs.id, inSupplement(doc, pos)); return n.type !== N.figure; });
   return figureSizes(doc).map((f) => {
     const fit = widths.find(([, mm]) => f.width <= mm + 0.5);
-    return { ...f, number: nums.fig.get(f.id) || nums.sfig.get(f.id) || (nums.efig && nums.efig.get(f.id)) || "", supp: !!where.get(f.id),
+    return { ...f, number: nums.fig.get(f.id) || nums.sfig.get(f.id) || (nums.efig && nums.efig.get(f.id)) || "", label: itemLabel(f.id, nums),
+      supp: !!where.get(f.id) || ["sfig", "efig"].includes(nums.kindOf.get(f.id)),
       fits: fit ? fit[0] : null, fitsMm: fit ? fit[1] : null, wide: widest !== null && f.width > widest + 0.5,
       deep: !!j.figure_depth_mm && f.height > j.figure_depth_mm + 0.5 };
   });
@@ -333,7 +336,7 @@ export async function figureFit(app) {
     const says = [v.wide ? `wider than ${esc(j.name)}'s widest (${mm(j.figure_max_width_mm || Math.max(...widths.map(([, w]) => w)))})` : (v.fits ? `fits ${esc(v.fits)} (${mm(v.fitsMm)})`
       : j.figure_any_width ? `fits, printed at ${mm(Math.max(...widths.map(([, w]) => w)))} wide` : ""),
       v.deep ? `deeper than its page (${mm(j.figure_depth_mm)})` : ""].filter(Boolean).join("; ");
-    return `<tr class="${bad ? "ff-bad" : ""}"><td><b>${v.supp ? "Supplementary figure" : "Figure"} ${esc(String(v.number))}</b></td><td>${mm(v.width)} × ${mm(v.height)}</td>
+    return `<tr class="${bad ? "ff-bad" : ""}"><td><b>${v.label ? esc(v.label) : `${v.supp ? "Supplementary figure" : "Figure"} ${esc(String(v.number))}`}</b></td><td>${mm(v.width)} × ${mm(v.height)}</td>
       <td>${bad ? "✗ " : "✓ "}${says || "—"}</td>
       <td>${sources[i] ? `<button type="button" data-open="${i}">Open in mosaic</button>` : `<span class="note">${originals.get(v.id) ? "no mosaic document beside it" : "pasted or dropped in"}</span>`}
       <button type="button" data-go="${esc(v.id)}">Go To</button></td></tr>`;

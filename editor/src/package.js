@@ -284,7 +284,7 @@ export function planOf(opts, j, stage, info = {}, extra = {}) {
     supplement_figures: each ? "in" : opts.supp_figures,
     supplement_figure_files: split ? (info.figures || []).map((f) => ({ id: f.id, label: f.label, name: patternName(opts.supp_naming, f.number) })) : [],
     guide: !!opts.guide, data_files: opts.data_files ? info.data || [] : [],
-    extended_naming: opts.extended_naming, changed: extra.changed || [], checks: extra.checks || [],
+    extended_naming: opts.extended_naming, supp_naming: opts.supp_naming, changed: extra.changed || [], checks: extra.checks || [],
   };
 }
 

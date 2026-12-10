@@ -259,6 +259,16 @@ export function suppLegend(key, n) {
   return `${before}${suppNumber(spec, n)}${after}`.trim();
 }
 
+// A figure's or table's label as its legend has it, in the journal's words: "Fig. 3", "Table 2",
+// "Supplementary Figure 1", "Fig. S2", "S1 Table", "Extended Data Fig. 1"; "" with no number
+export function itemLabel(id, nums) {
+  const st = suppTarget(id, nums);
+  if (st) return st[1] === "??" ? "" : suppLegend(st[0], st[1]);
+  if (nums.fig.has(id)) return `${labelStyle.fig || "Figure"} ${nums.fig.get(id)}`;
+  if (nums.tbl.has(id)) return `Table ${nums.tbl.get(id)}`;
+  return "";
+}
+
 // What an item's id names in the numbers: [the label key, its number] for a supplementary one, else null
 export function suppTarget(target, nums) {
   // (a figure or table: the kind it's numbered as, whatever its id says)
