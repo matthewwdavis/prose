@@ -34,6 +34,22 @@ def deliberate(before: dict) -> dict:
         policy = journals.credit_policy(key, t["public"][key]["statements"])
         t["public"][key]["statements"]["credit"] = policy
         t["each"][key]["statements"]["credit"] = dict(policy)
+    # Every journal's supplement says how it names Extended Data tables ("extended_tbl", 2026-12-09:
+    # supplementary figures and tables placed in the text, numbered on their own): Nature's Extended
+    # Data Table 1, the others none (numbered with their supplementary tables). The sample has no
+    # supplementary figure or table: its pages and exports don't change
+    for key in t["public"]:
+        for where, now in ((t["public"][key]["supplement"], journals.public()[key]["supplement"]),
+                           (t["journals"][key]["supplement"], journals.JOURNALS[key]["supplement"]),
+                           (t["each"][key]["supplement"], journals.supplement_spec(key)),
+                           (t["SUPPLEMENT"].get(key, {}), journals.SUPPLEMENT.get(key, {}))):
+            if "extended_tbl" not in now:
+                continue
+            # (in its place among the others, as the journal's data has it)
+            kept = {k: (now.get("extended_tbl") if k == "extended_tbl" else where[k]) for k in now if k in where or k == "extended_tbl"}
+            kept.update({k: v for k, v in where.items() if k not in kept})
+            where.clear()
+            where.update(kept)
     return before
 
 
