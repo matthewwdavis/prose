@@ -51,6 +51,8 @@ LAYOUT = {
     "normalsize", "selectfont", "usetikzlibrary", "captionsetup", "geometry", "restoregeometry", "newgeometry",
     "bibpunct", "setcitestyle", "allowdisplaybreaks", "numberwithin", "renewcommand", "DeclareMathOperator",
     "begin{document}", "end{document}", "begin{center}", "end{center}", "nocite",
+    # (a supplementary table's label set around its caption, as prose's own export writes it: prose.lua latex_part)
+    "noalign", "def", "gdef", "ifcsname", "ifdefined",
 }
 # Commands whose one argument isn't text to keep (a note to oneself, a drawing): left out, and listed
 NOT_TEXT = {"todo", "missingfigure", "marginnote", "marginpar", "listoftodos", "includepdf", "input", "include",
@@ -371,11 +373,69 @@ def _citation(target: str, form: str) -> dict:
     return {"t": "Span", "c": [["", ["xref-plural"], []], [c]]} if form == "plural" else c
 
 
-def convert(pd: dict, doc_ids=(), place=None) -> dict:
+# The part each figure and table is in, by the source's own renaming (in order of their environments):
+# "\renewcommand{\thefigure}{S\arabic{figure}}" makes those after it supplementary ones, a
+# \figurename or \tablename naming Extended Data or supplementary ones too, "\arabic{figure}"
+# again the main text's. {"fig": [part...], "tbl": [part...]}, "main" where nothing says otherwise
+_THE = re.compile(r"\\renewcommand\s*\{?\\the(figure|table)\}?\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}")
+_NAME = re.compile(r"\\renewcommand\s*\{?\\(figure|table)name\}?\s*\{([^{}]*)\}")
+_ENV = re.compile(r"\\begin\{(figure|table|longtable)\*?\}")
+# (prose's own export sets each one's words inside it: \def\figurename{Supplementary Figure}, PLOS's "S1")
+_OWN = re.compile(r"\\g?def\\(?:(figure|table)name|the(figure|table))\{([^{}]*)\}")
+_INPUT = re.compile(r"\\(?:input|include)\s*\{([^{}]+)\}")
+
+
+def _expanded(text: str, base: str | None, depth: int = 0) -> str:
+    """The source with its \\input and \\include files in place (comments out), as LaTeX reads it."""
+    text = re.sub(r"(?<!\\)%.*", "", text)
+    if not base or depth > 5:
+        return text
+
+    def one(m):
+        name = m.group(1).strip()
+        for path in (os.path.join(base, name), os.path.join(base, name + ".tex")):
+            if os.path.isfile(path):
+                return _expanded(_head(path, 20_000_000), base, depth + 1)
+        return ""
+    return _INPUT.sub(one, text)
+
+
+def supplementary_parts(text: str, base: str | None = None) -> dict:
+    out = {"fig": [], "tbl": []}
+    now = {"figure": "main", "table": "main"}
+    events = [(m.start(), "the", m) for m in _THE.finditer(text)] + [(m.start(), "name", m) for m in _NAME.finditer(text)]
+    events += [(m.start(), "env", m) for m in _ENV.finditer(text)] + [(m.start(), "own", m) for m in _OWN.finditer(text)]
+    for _at, what, m in sorted(events, key=lambda e: e[0]):
+        if what == "env":
+            env = "figure" if m.group(1) == "figure" else "table"
+            out["fig" if env == "figure" else "tbl"].append(now[env])
+        elif what == "own":
+            v, kind = m.group(3), "fig" if (m.group(1) or m.group(2)) == "figure" else "tbl"
+            if out[kind] and out[kind][-1] != "extended":
+                out[kind][-1] = ("extended" if m.group(1) and re.search(r"extended\s+data", v, re.I)
+                                 else "supp" if re.search(r"supplementa|supporting", v, re.I) or re.fullmatch(r"S\d+", v.strip())
+                                 else out[kind][-1])
+        elif what == "the":
+            v = m.group(2).replace(" ", "")
+            if re.fullmatch(r"(?:\\textbf\{)?S\}?\\(?:arabic|Roman|roman)\{(?:figure|table)\}", v) or v.startswith("S\\"):
+                now[m.group(1)] = "supp" if now[m.group(1)] != "extended" else "extended"
+            elif re.fullmatch(r"\\arabic\{(?:figure|table)\}", v):
+                now[m.group(1)] = "main"
+        else:
+            v = m.group(2)
+            if re.search(r"extended\s+data", v, re.I):
+                now[m.group(1)] = "extended"
+            elif re.search(r"supplementa|supporting", v, re.I):
+                now[m.group(1)] = "supp"
+    return out
+
+
+def convert(pd: dict, doc_ids=(), place=None, parts: dict | None = None) -> dict:
     """What pandoc read, made prose's (in place): labels into ids, references into cross-references,
     equations, figures (place(src, kv) gives a placed figure's Image attributes and src, or raises
     ValueError why not; None: their legends kept as paragraphs). doc_ids: the ids already in the
-    document text is pasted into (a reference to fig:x finds fig-x there). Returns the counts and
+    document text is pasted into (a reference to fig:x finds fig-x there). parts: each figure's and
+    table's part, in order (supplementary_parts), where as many as pandoc read. Returns the counts and
     what didn't come in: {"took": {...}, "unknownRefs", "figures": {...}, "keys"}."""
     report = {"took": {"headings": 0, "figures": 0, "tables": 0, "equations": 0, "citations": 0, "crossrefs": 0},
               "unknownRefs": [], "noFile": [], "notPlaced": [], "subfigures": 0, "keys": []}
@@ -424,16 +484,28 @@ def convert(pd: dict, doc_ids=(), place=None) -> dict:
         if kind == "sec" and lab not in wanted:
             continue
         ids[lab] = fresh(kind, lab)
-    # 2. Each element given its id
+    # 2. Each element given its id (and its part, where the source made it a supplementary one)
     eq_seen = set()
+    counted = {"fig": 0, "tbl": 0}
+    _walk(blocks, lambda el: counted.__setitem__({"Figure": "fig", "Table": "tbl"}[el["t"]], counted[{"Figure": "fig", "Table": "tbl"}[el["t"]]] + 1)
+          if el["t"] in ("Figure", "Table") else None)
+    order = {k: list((parts or {}).get(k) or []) for k in ("fig", "tbl")}
+    for k in order:
+        if len(order[k]) != counted[k]:   # (not the same figures as pandoc's: nothing guessed)
+            order[k] = []
+
+    def part_of(kind: str) -> list:
+        p = order[kind].pop(0) if order[kind] else "main"
+        return [["part", p]] if p != "main" else []
 
     def give(el):
         t = el["t"]
         if t == "Figure":
             el["c"][0][0] = ids.get(el["c"][0][0]) or fresh("fig", "")
-            el["c"][0][2] = []
+            el["c"][0][2] = part_of("fig")
         elif t == "Table":
             el["c"][0][0] = ids.get(el["c"][0][0]) or fresh("tbl", "")
+            el["c"][0][2] = [kv for kv in el["c"][0][2] if kv[0] != "part"] + part_of("tbl")
             report["took"]["tables"] += 1
         elif t == "Header":
             el["c"][1][0] = ids.get(el["c"][1][0], "")
@@ -533,7 +605,10 @@ def convert(pd: dict, doc_ids=(), place=None) -> dict:
         if not placed:
             return {"t": "Para", "c": caption}
         kv, path = placed
-        el["c"][2] = [{"t": "Plain", "c": [{"t": "Image", "c": [["", [], kv], [], [path, ""]]}]}]
+        # (its part, from the source's renaming: on its picture, where the editor reads a figure's settings)
+        own = [x for x in el["c"][0][2] if x[0] == "part"]
+        el["c"][0][2] = []
+        el["c"][2] = [{"t": "Plain", "c": [{"t": "Image", "c": [["", [], kv + own], [], [path, ""]]}]}]
         report["took"]["figures"] += 1
         return el
 
@@ -714,7 +789,7 @@ def open_project(path: str, ws, library=None) -> dict:
             if kind != "zip":
                 out.append(["original", info["original"]])
             return out, f"assets/{info['asset']}"
-        report = convert(pd, place=place)
+        report = convert(pd, place=place, parts=supplementary_parts(_expanded(_head(main, 20_000_000), os.path.dirname(main))))
         refs, bibs, missing_bibs, bad_bibs = read_bibs(bib_names(source, pd.get("meta") or {}), base, folder, root)
         have = {r["id"] for r in refs}
         from_library = []
@@ -753,7 +828,7 @@ def from_text(text: str, doc_ids=(), known=(), library=None, scratch: str | None
     document doesn't have yet), "report"}. Figures come as their legends (the pictures aren't on the
     clipboard)."""
     pd, log = read_source(text=text, scratch=scratch)
-    report = convert(pd, doc_ids=doc_ids)
+    report = convert(pd, doc_ids=doc_ids, parts=supplementary_parts(_expanded(text, None)))
     pd["meta"] = {}
     known = set(known)
     refs = []

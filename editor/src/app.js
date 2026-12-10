@@ -31,7 +31,7 @@ import { call, assetUrl } from "./rpc.js";
 import { computeNumbers, xrefLabel, citeLabel, labelStyle, numberingStyle, numberTable, idKind, rememberNumbers, resetXrefMemory } from "./numbering.js";
 import { supplementPlugin, supplementKey, supplementOf, inSupplement, insertSupplement, removeSupplement, moveToSupplement, moveToMain, insertDataFile,
   suppForms, supplementItems, supplementIssues, orderSupplement, supplementFigureCount, extendedParts, withoutExtended, dataFiles, citeLists,
-  withListing, supplementForExport, itemFiles, legendsDoc, itemIndex, partChoices, setPart } from "./supplement.js";
+  withListing, supplementForExport, itemFiles, legendsDoc, itemIndex, partChoices, setPart, legendParts } from "./supplement.js";
 import { nodeViews, labels, mathMarkup, cropping, tocs, objectLabel } from "./nodeviews.js";
 import { equationDialog } from "./mathdialog.js";
 import * as cmd from "./commands.js";
@@ -1267,6 +1267,10 @@ export class App {
       const note = authorApp.takeRows(this, rows, "the co-author table");
       if (note) res.tidied = { ...(res.tidied || {}), coauthors: note };
     }
+    // Its figures and tables whose legends say they're supplementary ("Figure S1", "Extended Data
+    // Fig. 1", "Supplementary Table 2") numbered as such, where no heading makes them so already
+    const parts = legendParts(this.view.state);
+    if (parts) this.view.dispatch(parts.setMeta("addToHistory", false));
     // Its typed figure references in the template's form, linked to the figures that came with it
     if (this.prefs.figrefs !== false) {
       const refs = convertFigrefs(this.view.state, contextFor(this.view.state.doc, this.journal()));

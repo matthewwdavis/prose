@@ -1065,7 +1065,8 @@ function blockNodes(el, ctx) {
       return [figureNode(image, capInlines, id, ctx)];
     }
     case "Table":
-      return [tableNode(el, ctx)];
+      // (its part, where a LaTeX file's renaming made it a supplementary one: prose/latexin.py)
+      return [tableNode(el, ctx, undefined, { part: kvGet(el.c[0][2] || [], "part") })];
     case "Div": {
       const [[id, classes, kv], blocks] = el.c;
       // (a whole block left out: Format ▸ Leave Out, leaveout.js)

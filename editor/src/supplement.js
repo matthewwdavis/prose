@@ -260,6 +260,40 @@ export function partChoices(doc, pos) {
   return out.map((o) => ({ ...o, checked: o.value === cur }));
 }
 
+// The part a legend's typed label names, as a Word or LaTeX file's captions have them: "extended"
+// (Extended Data Fig. 1, Extended Data Table 2), "supp" (Supplementary Figure 1, Figure S1, Fig. S1,
+// Table S2, S1 Fig, S2 Table, SI Appendix, Fig. S1, Additional file 1: Figure S1), "main" (Figure 1,
+// Fig. 2, Table 3), or null (no label)
+const LEGEND_ED = /^\s*Extended\s+Data\s+(?:Fig(?:ure)?s?\.?|Table)\s*\d/i;
+const LEGEND_SUPP = /^\s*(?:(?:Supplementa(?:ry|l)|Supporting)(?:\s+(?:Information|Material))?\s+(?:Fig(?:ure)?\.?|Table)\s*S?\d|(?:SI\s+Appendix,?\s+|Additional\s+file\s+\d+:?\s+)?(?:Fig(?:ure)?\.?|FIG(?:URE)?\.?|Table|TABLE)\s*S\d|S\d+\s+(?:Fig|Table)\b)/i;
+const LEGEND_MAIN = /^\s*(?:Fig(?:ure)?\.?|FIG(?:URE)?\.?|Table|TABLE)\s*\d/;
+export function legendPart(text) {
+  if (LEGEND_ED.test(text)) return "extended";
+  if (LEGEND_SUPP.test(text)) return "supp";
+  if (LEGEND_MAIN.test(text)) return "main";
+  return null;
+}
+
+// A Word file's figures and tables, each in the part its legend's typed label names where
+// its heading or place doesn't already make it one ("Figure S1" under no supplementary heading): a
+// transaction, or null. The labels stay as typed; the link pass makes them the figure's own reference
+export function legendParts(state) {
+  const nums = computeNumbers(state.doc);
+  const tr = state.tr;
+  state.doc.descendants((node, pos) => {
+    if (node.type !== N.figure && node.type !== N.table_figure) return true;
+    if (!node.attrs.id || node.attrs.part) return false;
+    const cap = node.firstChild;   // (a figure's legend, a table's caption)
+    const want = legendPart(cap ? cap.textContent : "");
+    const now = nums.partOf.get(node.attrs.id);
+    // (a legend's "Figure 1" leaves it where its heading or place puts it: only a supplementary label moves it)
+    const same = !want || want === "main" || want === now || (want === "supp" && now === "si") || (want === "extended" && now === "si" && numberingStyle.extended);
+    if (!same) tr.setNodeMarkup(pos, null, { ...node.attrs, part: want });
+    return false;
+  });
+  return tr.docChanged ? tr : null;
+}
+
 // A figure's or table's own part set ("" or null: none, as its section says): one step, undone with ⌘Z
 export function setPart(pos, value) {
   return (state, dispatch) => {
