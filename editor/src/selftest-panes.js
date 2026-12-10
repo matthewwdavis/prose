@@ -49,7 +49,7 @@ export async function panesScene(app, which) {
   }
 }
 
-export async function panesChecks({ check, app }) {
+export async function panesChecks({ check, app, focusEventsCome = () => true, skipPart = () => {}, NO_FOCUS = "" }) {
   const root = document.documentElement, main = document.getElementById("main");
   const nav = app.el.nav, scroller = app.scroller, ribbon = app.el.ribbon, status = app.el.status;
   const glassWas = app.prefs.glass, themeWas = app.prefs.theme;
@@ -189,6 +189,11 @@ export async function panesChecks({ check, app }) {
         div.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 9 }));
         window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: x + dx, clientY: y, pointerId: 9 }));
         await wait(60);
+        // (the window laid out meanwhile, as when the pages finish typesetting mid-drag: the pages stay
+        // where the pointer has them rather than jumping back to their old width, 9 Dec 2026; the CI's
+        // Linux caught a layout there by chance)
+        app.equalize();
+        await wait(20);
         out.during = mid() - (x + dx);
         out.paneDuring = pane.getBoundingClientRect().left - mid();
       } finally { frames(false); }
@@ -238,6 +243,7 @@ export async function panesChecks({ check, app }) {
     const form = app.myJournalForm({ name: "Panes Test", manuscript: { font: odd } });
     await wait(300);
     const dlg = document.querySelector("dialog.prose-dialog[open]");
+    const focusOK = focusEventsCome();
     try {
       const field = dlg?.querySelector("input[name=font]"), box = field?.closest(".labapp-zoombox");
       const arrow = box?.querySelector(".labapp-zoombox-arrow");
@@ -267,15 +273,18 @@ export async function panesChecks({ check, app }) {
       // (Escape with something typed: put back, the dialog stays; then with nothing changed and no list:
       // left to the dialog, which closes, as with any field: a key made up here has no default, so
       // it's only seen to be left alone)
-      field.blur();
-      field.focus();   // (typing again)
-      field.value = "Typed";
-      const esc1 = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-      field.dispatchEvent(esc1);
-      r.putBack = esc1.defaultPrevented && field.value === lit && dlg.open;
-      const esc2 = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
-      field.dispatchEvent(esc2);
-      r.escape = !esc2.defaultPrevented;
+      // (typing again after leaving the box: its focus and blur, which come only to a window with the keyboard focus)
+      if (focusOK) {
+        field.blur();
+        field.focus();   // (typing again)
+        field.value = "Typed";
+        const esc1 = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+        field.dispatchEvent(esc1);
+        r.putBack = esc1.defaultPrevented && field.value === lit && dlg.open;
+        const esc2 = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+        field.dispatchEvent(esc2);
+        r.escape = !esc2.defaultPrevented;
+      } else skipPart("Escape after typing again puts the font back, and with nothing changed is left to the dialog", NO_FOCUS);
       dlg.querySelector(".dialog-buttons button:not(.primary)")?.click();
       r.answer = (await Promise.race([form, wait(1500).then(() => "open")])) === null;
     } finally {

@@ -206,6 +206,11 @@ def _numbered_equations(blocks: list) -> None:
 # each name with its affiliation numbers in superscript, * for a corresponding author), an
 # "Affiliation" paragraph each, and a "Correspondence" line with the corresponding authors' e-mails
 FRONT_STYLES = ("Author", "Affiliation", "Correspondence")
+# (who contributed equally: a note's words, as editor/src/switching.js EQUAL_LINE reads them, and the
+# marks it and the names carry, a symbol (doubled too) or a number)
+EQUAL_LINE = re.compile(r"contributed equally|equally contributed|equal(?:ly)? contribut(?:ion|ors?|ed)|contributed equal(?:ly)?\b|joint first author|co-first author", re.I)
+EQUAL_MARK_CHARS = r"[†‡§¶‖#☯]"
+EQUAL_MARK_RUNS = r"\d+|([†‡§¶‖#☯])\1*"
 
 
 def _meta_inlines(text: str) -> dict:
@@ -245,7 +250,7 @@ def front_matter_of(path: str) -> tuple[dict, str | None]:
         paras = []
     if not paras and not labels:
         return {}, None
-    authors, affiliations, emails = [], [], []
+    authors, affiliations, emails, notes = [], [], [], []
     for style, _, runs in paras:
         if style == "Author":
             marked = "".join(f"\x01{t}\x02" if sup else t for t, sup in runs)
@@ -256,26 +261,46 @@ def front_matter_of(path: str) -> tuple[dict, str | None]:
                 if not name:
                     continue
                 parts = name.split()
-                a = {"given": " ".join(parts[:-1]), "family": parts[-1], "affiliation": marks.replace("*", "").strip(),
-                     "corresponding": "*" in marks}
+                # (the marks: affiliation numbers, * for corresponding, a symbol for who contributed equally)
+                a = {"given": " ".join(parts[:-1]), "family": parts[-1],
+                     "affiliation": ",".join(x for x in re.sub(EQUAL_MARK_CHARS + r"|\*", ",", marks).split(",") if x.strip()),
+                     "corresponding": "*" in marks, "marks": [m.group(0) for m in re.finditer(EQUAL_MARK_RUNS, marks)]}
                 authors.append(a)
         elif style == "Affiliation":
             ident = next((t.strip() for t, sup in runs if sup), "")
             name = "".join(t for t, sup in runs if not sup).strip()
             if name:
                 affiliations.append({"id": ident, "name": name})
+        elif EQUAL_LINE.search("".join(t for t, _ in runs)) and not re.search(r"correspond", "".join(t for t, _ in runs), re.I):
+            # (a note of who contributed equally, "†These authors contributed equally to this work.":
+            # prose's Word front matter puts it in the Correspondence style, its mark raised first)
+            lead = next((t.strip() for t, sup in runs if sup and t.strip()), "")
+            notes.append(lead)
         else:
             emails += re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "".join(t for t, _ in runs))
     for a in authors:
         if a["corresponding"] and emails:
             a["email"] = emails.pop(0)
+    # (each note's authors, those with its mark, a group of their own, in the notes' order; a numbered
+    # mark, Cell Press's, taken out of their affiliation numbers)
+    group = 0
+    for lead in notes:
+        members = [a for a in authors if lead and lead in a["marks"]]
+        if len(members) < 2:
+            continue
+        group += 1
+        for a in members:
+            a["equal"] = str(group)
+            if lead.isdigit():
+                a["affiliation"] = ",".join(x for x in a["affiliation"].split(",") if x and x != lead)
     meta = {}
     if authors:
         meta["authors"] = {"t": "MetaList", "c": [{"t": "MetaMap", "c": {
             "given": _meta_inlines(a["given"]), "family": _meta_inlines(a["family"]),
             **({"affiliation": _meta_inlines(a["affiliation"])} if a["affiliation"] else {}),
             **({"corresponding": {"t": "MetaBool", "c": True}} if a["corresponding"] else {}),
-            **({"email": {"t": "MetaInlines", "c": [{"t": "Str", "c": a["email"]}]}} if a.get("email") else {})}} for a in authors]}
+            **({"email": {"t": "MetaInlines", "c": [{"t": "Str", "c": a["email"]}]}} if a.get("email") else {}),
+            **({"equal": _meta_inlines(a["equal"])} if a.get("equal") else {})}} for a in authors]}
     if affiliations:
         meta["affiliations"] = {"t": "MetaList", "c": [{"t": "MetaMap", "c": {"id": _meta_inlines(f["id"]), "name": _meta_inlines(f["name"])}}
                                                       for f in affiliations]}
@@ -697,17 +722,124 @@ def _meta_plain(v):
 
 
 def author_style(journal: str) -> dict:
-    """A template's punctuation for the author block (its look's "author-block"), as the editor's
-    blockStyle has it."""
+    """A template's punctuation for the author block (its look's "author-block"), and its marks for
+    authors who contributed equally ("equal"), as the editor's blockStyle has them."""
+    from .journals import equal_policy
     from .journals import journal as get
     own = (get(journal).get("look") or {}).get("author-block") or {}
-    return {**AUTHOR_BLOCK_STYLE, **own, "correspondenceMany": own.get("correspondenceMany") or own.get("correspondence") or AUTHOR_BLOCK_STYLE["correspondenceMany"]}
+    return {**AUTHOR_BLOCK_STYLE, **own, "correspondenceMany": own.get("correspondenceMany") or own.get("correspondence") or AUTHOR_BLOCK_STYLE["correspondenceMany"],
+            "equal": equal_policy(journal)}
 
 
-def author_numbering(meta: dict) -> dict:
+# Equal contribution (editor/src/authorblock.js EQUAL, equalMarks, which this follows exactly):
+# each author's group (Document Info's "Contributed equally", the author's "equal"); a group of two
+# or more marked in the order the groups first appear, with the journal's marks, and given a note in
+# its words ({names}, {initials}: the group's)
+EQUAL = {"marks": ["†", "‡", "§", "¶"], "text": "These authors contributed equally to this work."}
+
+
+def equal_of(a) -> str:
+    return str((a or {}).get("equal") if isinstance(a, dict) and a.get("equal") is not None else "").strip()
+
+
+def _and_join(xs: list) -> str:
+    return " and ".join(xs) if len(xs) < 3 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def initials(author: dict) -> str:
+    """"Ana María" "López-Ruiz" -> "A.M.L.-R." (credit.js initials)."""
+    def part(s):
+        return "".join("-".join(f"{p[0].upper()}." for p in w.split("-") if p) for w in str(s or "").split())
+    return part(author.get("given")) + part(author.get("family"))
+
+
+def distinct_initials(authors: list) -> list:
+    """Each author's initials, those two or more share told apart (credit.js distinctInitials)."""
+    authors = [a if isinstance(a, dict) else {} for a in authors]
+    base = [initials(a) for a in authors]
+    out = list(base)
+    groups: dict[str, list[int]] = {}
+    for i, b in enumerate(base):
+        if b:
+            groups.setdefault(b, []).append(i)
+
+    def cap(w, n):
+        return f"{w[:n][:1].upper()}{w[1:n]}."
+
+    def full(a):
+        return " ".join(s for s in (str(a.get("given") or "").strip(), str(a.get("family") or "").strip()) if s)
+    tries = [
+        lambda a, n: "".join(cap(w, 1) for w in str(a.get("given") or "").split()) + "".join(cap(w, n if k == 0 else 1) for k, w in enumerate(str(a.get("family") or "").split())),
+        lambda a, n: "".join(cap(w, n if k == 0 else 1) for k, w in enumerate(str(a.get("given") or "").split())) + "".join(cap(w, 1) for w in str(a.get("family") or "").split()),
+    ]
+    for idx in groups.values():
+        if len(idx) < 2:
+            continue
+        done = False
+        for make in tries:
+            for n in range(2, 13):
+                labels = [make(authors[i], n) for i in idx]
+                if len(set(labels)) == len(labels):
+                    for i, lab in zip(idx, labels):
+                        out[i] = lab
+                    done = True
+                    break
+            if done:
+                break
+        if not done:
+            names = [full(authors[i]) for i in idx]
+            for k, i in enumerate(idx):
+                same = [m for m in range(k + 1) if names[m] == names[k]]
+                out[i] = f"{names[k]} ({len(same)})" if names.count(names[k]) > 1 else names[k]
+    return out
+
+
+def _equal_marks(people: list, authors: list, policy: dict | None, affs: int) -> dict:
+    """The equal-contribution groups marked (authorblock.js equalMarks): people's "equal" (the mark)
+    and "equal_number"; {"notes": [{mark, number, before, group, members, text}], "lone": [names]}."""
+    pol = {**EQUAL, **(policy or {})}
+    groups: dict[str, list[int]] = {}
+    for k, p in enumerate(people):
+        p["equal"], p["equal_number"] = "", False
+        g = equal_of(authors[p["index"]])
+        if g:
+            groups.setdefault(g, []).append(k)
+    marks = pol["marks"] if isinstance(pol.get("marks"), list) and pol["marks"] else EQUAL["marks"]
+    numbers = pol.get("marks") == "numbers"
+    notes, lone, labels = [], [], None
+    for group, ks in groups.items():
+        if len(ks) < 2:
+            lone.append(people[ks[0]]["name"])
+            continue
+        i = len(notes)
+        mark = str(affs + i + 1) if numbers else marks[i % len(marks)] * (i // len(marks) + 1)
+        for k in ks:
+            people[k]["equal"], people[k]["equal_number"] = mark, numbers
+        who = [people[k] for k in ks]
+        texts = pol.get("text") if isinstance(pol.get("text"), list) else [pol.get("text")]
+        text = str(texts[min(i, len(texts) - 1)] or EQUAL["text"])
+        if "{names}" in text:
+            text = text.replace("{names}", _and_join([p["name"] for p in who]))
+        if "{initials}" in text:
+            labels = labels or distinct_initials(authors)
+            text = text.replace("{initials}", _and_join([labels[p["index"]] for p in who]))
+        notes.append({"mark": mark, "number": numbers, "before": numbers or pol.get("place") == "before", "group": group,
+                      "members": [p["index"] for p in who], "text": text})
+    return {"notes": notes, "lone": lone}
+
+
+def author_marks(p: dict) -> str:
+    """An author's raised marks as printed (authorblock.js marksOf): "1,3*†", or "1,3,5*" numbered."""
+    if p.get("equal_number"):
+        return ",".join([*(str(n) for n in p["sup"]), p["equal"]]) + ("*" if p["corresponding"] else "")
+    return ",".join(str(n) for n in p["sup"]) + ("*" if p["corresponding"] else "") + (p.get("equal") or "")
+
+
+def author_numbering(meta: dict, policy: dict | None = None) -> dict:
     """Affiliations numbered by first appearance (editor/src/authorblock.js numbering, which this
-    follows exactly): {"authors": [{index, name, sup, corresponding, email}], "affiliations":
-    [{index, n (None: unnumbered), name}], "emails": [the corresponding authors']}. meta: plain."""
+    follows exactly): {"authors": [{index, name, sup, corresponding, email, equal, equal_number}],
+    "affiliations": [{index, n (None: unnumbered), name}], "emails": [the corresponding authors'],
+    "notes": [the equal-contribution groups' notes], "lone": [names alone in their group]}. meta: plain."""
     authors = meta.get("authors") if isinstance(meta.get("authors"), list) else []
     affs = meta.get("affiliations") if isinstance(meta.get("affiliations"), list) else []
     affs = [f if isinstance(f, dict) else {} for f in affs]
@@ -736,9 +868,10 @@ def author_numbering(meta: dict) -> dict:
             people.append({"index": index, "name": name, "sup": sup, "corresponding": corr, "email": str(a.get("email") or "").strip()})
     named = [k for k, f in enumerate(affs) if str(f.get("name") or "").strip()]
     shown = order or named
+    eq = _equal_marks(people, [a if isinstance(a, dict) else {} for a in authors], policy, len(num))
     return {"authors": people,
             "affiliations": [{"index": k, "n": num.get(k) if order else None, "name": str(affs[k]["name"]).strip()} for k in shown],
-            "emails": [p["email"] for p in people if p["corresponding"] and p["email"]]}
+            "emails": [p["email"] for p in people if p["corresponding"] and p["email"]], **eq}
 
 
 def _words(text: str) -> list:
@@ -763,21 +896,28 @@ def author_block(meta: dict, style: dict | None = None) -> dict | None:
     live, of the author line, the affiliations and the correspondence line; None without authors.
     meta: pandoc's metadata."""
     style = style or AUTHOR_BLOCK_STYLE
-    nb = author_numbering({k: _meta_plain(meta.get(k)) for k in ("authors", "affiliations")})
+    nb = author_numbering({k: _meta_plain(meta.get(k)) for k in ("authors", "affiliations")}, style.get("equal"))
     if not nb["authors"]:
         return None
     names = []
     for p in nb["authors"]:
-        sup = ",".join(str(n) for n in p["sup"]) + ("*" if p["corresponding"] else "")
+        sup = author_marks(p)
         names.append([{"text": p["name"]}] + ([{"text": sup, "sup": True}] if sup else []))
     runs = [r for group in _joined(names, [{"text": ", "}], [{"text": style["last"]}]) for r in group]
     lines = [("author", [{**r, "bold": True} for r in runs] if style.get("bold") else runs)]
     for f in nb["affiliations"]:
         lines.append(("affiliation", ([{"text": str(f["n"]), "sup": True}] if f["n"] is not None else []) + [{"text": f["name"]}]))
+    # (the equal-contribution notes: after the correspondence line, or before it where the journal
+    # has them there, as numbered ones)
+    notes = [("equal", [{"text": n["mark"], "sup": True}, {"text": n["text"]}]) for n in nb["notes"]]
+    if notes and nb["notes"][0]["before"]:
+        lines += notes
     if nb["emails"]:
         lead = style["correspondenceMany"] if len(nb["emails"]) > 1 else style["correspondence"]
         mails = [[{"text": e, "href": f"mailto:{e}"}] for e in nb["emails"]]
         lines.append(("correspondence", [{"text": lead}] + [r for g in _joined(mails, [{"text": ", "}], [{"text": style["correspondenceLast"]}]) for r in g]))
+    if notes and not nb["notes"][0]["before"]:
+        lines += notes
 
     def inlines(rs: list) -> list:
         out = []
@@ -815,9 +955,10 @@ def authors_first(doc: dict, at: int, title_block: bool = False) -> dict:
     return {**doc, "blocks": moved + rest}
 
 
-def authors_once(doc: dict, journal: str, title_block: bool = False) -> dict:
+def authors_once(doc: dict, journal: str, title_block: bool = False, latex: bool = False) -> dict:
     """The document with its authors printed once in the journal's way (see above), straight after
-    the title (authors_first)."""
+    the title (authors_first), with the marks of those who contributed equally (equal_meta; latex:
+    as LaTeX)."""
     from .journals import journal as get
     j = get(journal)
     if j.get("letter"):
@@ -837,6 +978,10 @@ def authors_once(doc: dict, journal: str, title_block: bool = False) -> dict:
         return ["live", "true"] in (b["c"][0][2] or [])
     if in_text:
         at = next((i for i, b in enumerate(blocks) if authors_div(b)), None)
+        # (LaTeX: marks in the author lines, those who contributed equally's or typed, are set in
+        # LaTeX's own symbols: the template's prose-equal-marks)
+        if latex and (equal_groups(plain, journal) or (at is not None and re.search("[†‡¶‖]", json.dumps(blocks[at], ensure_ascii=False)))):
+            doc = {**doc, "meta": {**meta, "prose-equal-marks": {"t": "MetaBool", "c": True}}}
         if at is not None:
             return authors_first(doc, at, title_block)
         if part == "supplement" or not nb["authors"]:
@@ -853,9 +998,69 @@ def authors_once(doc: dict, journal: str, title_block: bool = False) -> dict:
         for i, e in enumerate(nb["emails"]):
             inl += ([{"t": "Str", "c": ","}] if i else []) + [{"t": "Space"}, {"t": "Link", "c": [["", [], []], [{"t": "Str", "c": e}], [f"mailto:{e}", ""]]}]
         new_meta = {**meta, "prose-correspondence": {"t": "MetaInlines", "c": inl}}
+    if not j.get("thesis"):
+        new_meta = equal_meta(new_meta, journal, latex)
     if len(out) == len(blocks) and new_meta is meta:
         return doc
     return {**doc, "meta": new_meta, "blocks": out}
+
+
+# LaTeX's own for the marks (text or math mode alike: the classes raise them in either)
+LATEX_MARK = {"†": r"\ensuremath{\dagger}", "‡": r"\ensuremath{\ddagger}", "§": r"\S{}", "¶": r"\P{}", "‖": r"\ensuremath{\Vert}",
+              "#": r"\#", "*": r"\ensuremath{\ast}", "☯": r"\Yinyang{}"}   # (☯: PLOS's, marvosym, which its template loads)
+
+
+def _latex_mark(mark: str) -> str:
+    return "".join(LATEX_MARK.get(ch, ch) for ch in mark)
+
+
+def equal_groups(plain: dict, journal: str) -> list:
+    """The equal-contribution notes a journal prints for these authors (plain metadata)."""
+    from .journals import equal_policy
+    return author_numbering(plain, equal_policy(journal))["notes"]
+
+
+def equal_meta(meta: dict, journal: str, latex: bool = False) -> dict:
+    """The metadata with the equal-contribution marks, for a journal that prints the authors in its
+    own title block (the pages' screen.typ, Word's prose.lua word_front, the LaTeX classes): each
+    marked author's "equal-mark" (a symbol after the corresponding author's *) or "equal-number" (a
+    number among the affiliations'), "equal-first" on the group's first author and "equal-group"
+    (1, 2…: the group's order), and "prose-equal-notes" [{mark, text, group, number, names}] in
+    order; "prose-equal-before" when they go before the correspondence line (numbers, or the
+    journal's "place"). LaTeX: the marks as LaTeX. The metadata as
+    it is when no group has two authors, so such a document prints as before."""
+    from .journals import equal_policy
+    plain = {k: _meta_plain(meta.get(k)) for k in ("authors", "affiliations")}
+    nb = author_numbering(plain, equal_policy(journal))
+    if not nb["notes"]:
+        return meta
+    people = {p["index"]: p for p in nb["authors"]}
+
+    def mark_value(mark: str) -> dict:
+        return {"t": "MetaInlines", "c": [{"t": "RawInline", "c": ["latex", _latex_mark(mark)]} if latex else {"t": "Str", "c": mark}]}
+    group_of = {i: k + 1 for k, n in enumerate(nb["notes"]) for i in n["members"]}
+    first = {n["members"][0] for n in nb["notes"]}
+    authors = meta.get("authors") or {}
+    items = []
+    for index, a in enumerate(authors.get("c") or []):
+        p = people.get(index)
+        if not (p and p["equal"]) or not isinstance(a, dict) or a.get("t") != "MetaMap":
+            items.append(a)
+            continue
+        c = {**a["c"], ("equal-number" if p["equal_number"] else "equal-mark"): mark_value(p["equal"]),
+             "equal-group": {"t": "MetaString", "c": str(group_of[index])}}
+        if index in first:
+            c["equal-first"] = {"t": "MetaBool", "c": True}
+        items.append({"t": "MetaMap", "c": c})
+    notes = [{"t": "MetaMap", "c": {"mark": mark_value(n["mark"]), "text": {"t": "MetaInlines", "c": _words(n["text"])},
+                                     "group": {"t": "MetaString", "c": str(k + 1)},
+                                     "names": {"t": "MetaInlines", "c": _words(_and_join([people[i]["name"] for i in n["members"]]))},
+                                     **({"number": {"t": "MetaBool", "c": True}} if n["number"] else {})}}
+             for k, n in enumerate(nb["notes"])]
+    out = {**meta, "authors": {"t": "MetaList", "c": items}, "prose-equal-notes": {"t": "MetaList", "c": notes}}
+    if nb["notes"][0]["before"]:
+        out["prose-equal-before"] = {"t": "MetaBool", "c": True}
+    return out
 
 
 def json_to_typst(doc: dict, journal: str, variables: dict, refs_path: str | None = None, csl: str | None = None,
@@ -913,7 +1118,7 @@ def json_to_latex(doc: dict, journal: str, variables: dict, cwd: str | None = No
     JSON) and csl, citations and the reference list are written out in the journal's style instead,
     exactly as on prose's pages: for a journal with no BibTeX style of its own. numbering: headings
     numbered ("on", whatever the journal's class would do: as prose's pages show them) or not ("off")."""
-    doc = authors_once(with_columns(doc, journal), journal, title_block=True)
+    doc = authors_once(with_columns(doc, journal), journal, title_block=True, latex=True)
     thesis = thesis_args(journal)
     cite = citation_args(refs_path, csl, per_chapter=bool(thesis)) if refs_path else [f"--lua-filter={CITEFORMS}", "--natbib"]
     args = ["-f", "json", "-t", "latex", f"--lua-filter={INDEX}", f"--lua-filter={FILTER}", f"--template={template(journal, 'journal.latex')}", *cite,

@@ -494,19 +494,68 @@ def run_app(document: str | None = None) -> int:
             time.sleep(0.5)
             print("SNAPSHOT import", snapshot(os.path.join(folder, "shot-import.png")) or "ok", flush=True)
 
+    def threads_now() -> str:
+        """Where each of Python's threads is, as tracebacks (for a self-test check that seems stuck)."""
+        import traceback
+        names = {t.ident: t.name for t in threading.enumerate()}
+        return "\n".join(f"-- {names.get(ident, ident)}\n" + "".join(traceback.format_stack(frame)).rstrip()
+                         for ident, frame in sys._current_frames().items())
+
+    focuser = []   # (the Qt object that gives the focus, kept while prose runs)
+
+    def focus_window() -> None:
+        """Linux (Qt): the window activated and its page given the keyboard focus, as a person's click
+        gives them. On the CI's Xvfb screen there's no window manager to do it, and Chromium sends a
+        page without the focus no focus or blur events, which the zoom box and font box act on (9 Dec
+        2026). Done on Qt's own thread: an object moved there, its signal queued to it (Qt's widgets
+        touched from this thread crash it). Said in the output when it can't be."""
+        if not sys.platform.startswith("linux") or window.native is None:
+            return
+        try:
+            from qtpy import QtCore, QtWidgets
+
+            class Focuser(QtCore.QObject):
+                asked = QtCore.Signal()
+
+                def __init__(self, native):
+                    super().__init__()
+                    self.native = native
+                    self.asked.connect(self.give, QtCore.Qt.ConnectionType.QueuedConnection)
+
+                @QtCore.Slot()
+                def give(self):
+                    self.native.activateWindow()
+                    self.native.raise_()
+                    self.native.webview.setFocus()
+
+            f = Focuser(window.native)
+            f.moveToThread(QtWidgets.QApplication.instance().thread())
+            focuser.append(f)
+            f.asked.emit()
+        except Exception as exc:   # noqa: BLE001 (the self-test goes on; checks that need the focus say so)
+            print(f"SELFTEST couldn't give the window the keyboard focus: {exc!r}", flush=True)
+
     def smoke_check():
         ready = False
+        focused, asked = None, False   # (the focus asked for 2 s in, once the window is there; whether the page has it, said 2 s later)
         limit = int(os.environ.get("PROSE_SMOKE_LIMIT", "120"))   # seconds
         # (PROSE_SMOKE_PROGRESS=1: the check running printed as each starts, for a slow machine's log, the CI's)
         progress, at = bool(os.environ.get("PROSE_SMOKE_PROGRESS")), None
         started = time.monotonic()
         report = started + 30
+        dumped = None   # (the check whose Python threads were printed, once, when it was first seen stuck)
         for _ in range(limit * 5):
             time.sleep(0.2)
             try:
                 if window.evaluate_js("document.body.dataset.selftest || ''"):
                     ready = True
                     break
+                if not asked and time.monotonic() - started > 2:
+                    asked = True
+                    focus_window()
+                if focused is None and time.monotonic() - started > 4:
+                    focused = bool(window.evaluate_js("document.hasFocus()"))
+                    print(f"SELFTEST the page has the keyboard focus: {'yes' if focused else 'no'}", flush=True)
                 if progress:
                     now = window.evaluate_js("document.body.dataset.selftestAt || ''")
                     if now and now != at:
@@ -517,6 +566,9 @@ def run_app(document: str | None = None) -> int:
                         print(f"SELFTEST {time.monotonic() - started:5.0f} s: {'still in that check' if now else 'not started'}; " + str(window.evaluate_js(
                             "JSON.stringify({ PR: typeof window.PR, state: document.readyState, errors: (window.__proseErrors || []).slice(-3),"
                             " dialog: (document.querySelector('dialog[open]')?.textContent || '').slice(0, 160) })")), flush=True)
+                        if now and now != dumped:   # (what each of Python's threads is doing: a call that never answers shows where)
+                            dumped = now
+                            print("SELFTEST Python's threads:\n" + threads_now(), flush=True)
             except Exception:   # noqa: BLE001 (still loading)
                 pass
         result = window.evaluate_js("JSON.stringify(window.__selftest || null)") if ready else "null"

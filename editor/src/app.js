@@ -110,7 +110,7 @@ import { parIndentPlugin } from "./parindent.js";
 import { longWordsPlugin } from "./longwords.js";
 import { sectionUse, sectionMarks, sectionKinds, planSections, renameSections, orderSections, addSections, structurePlugin, structureLimits } from "./structure.js";
 import { typedAuthorsPlugin } from "./typedauthors.js";
-import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL, INFO_KEYS } from "./authorblock.js";
+import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL, INFO_KEYS, equalPolicy } from "./authorblock.js";
 import * as creditApp from "./creditblock.js";
 import { setNativeCopy } from "./copymenu.js";
 import { withAuthorIds, followAuthors, creditByDefault } from "./credit.js";
@@ -118,6 +118,7 @@ import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
 import { commandSearch, installSearchKey, MENU_ITEM as SEARCH_MENU_ITEM } from "./commandsearch.js";   // (⇧⌘P: labapp's web/cmdsearch.js, shared with mosaic)
+import { patch as patchStatusParts } from "./statusparts.js";
 import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPasteSetting, latexPasteFromSettings } from "./latexio.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf, hasLeftOut } from "./leaveout.js";
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
@@ -706,6 +707,7 @@ export class App {
     clearTimeout(this.docTimer);
     if (this.settings.response) { clearTimeout(this.snapTimer); this.snapTimer = setTimeout(() => this.pushManuscriptSnapshot(), 1500); }
     this.docTimer = setTimeout(() => {
+      this.docTimer = null;   // (none waiting: the self-test's sign that the lists and numbers are current)
       // (each item's number remembered: a reference whose item is then deleted keeps it, numbering.js)
       const nums = computeNumbers(this.view.state.doc);
       rememberNumbers(nums);
@@ -3879,7 +3881,7 @@ export class App {
   }
 
   typeInAuthors() {
-    const paras = authorParagraphs(this.meta);
+    const paras = authorParagraphs(this.meta, equalPolicy(this.journal()));
     if (!paras.length) return false;
     const st = this.view.state, first = st.doc.firstChild;
     const box = abstractBox(st.doc);
@@ -7556,10 +7558,14 @@ export class App {
   // A double-click on a typeset page (fy: how far down it, a fraction of its height): on a running
   // head, Document Info opens at the Short title, as Word opens a header on a double-click
   pageDoubleClick(page, fy) {
-    if (!onRunningHead(this.journal(), fy)) return false;
+    if (!this.onRunningHead(fy)) return false;
     this.documentInfo({ focus: "short-title" });
     return true;
   }
+
+  // A spot on a page (fy, its height's fraction from the top) on the running head the journal prints
+  // (shorttitle.js): the pages beside the text's, Print Preview's (printpreview.js)
+  onRunningHead(fy) { return onRunningHead(this.journal(), fy); }
 
   // opts.focus "short-title": opened at the Short title (a double-click on a running head, Check's
   // fix); {author: i, field} or {affiliation: i}: at that author or affiliation (a click on the block
@@ -7577,7 +7583,7 @@ export class App {
       <h3>Whole running head (optional)</h3><input class="running-head" placeholder="Replaces the authors and short title at the top of each page" value="${esc(m["running-head"] || "")}">
       ${authorsInText(this.journal()) ? `<p class="hint">${esc(this.journal().name)} prints the authors under the title, made from these: the block there follows every change here.</p>` : ""}
       <p class="hint">The title and abstract are typed in the document itself (Home ▸ Title, Insert ▸ Abstract).</p>`;
-    attachAuthors(body);
+    attachAuthors(body, { equal: equalPolicy(this.journal()) });
     emailsButton(this, body);   // (Copy Emails…, beside Add Author: coauthoremails.js)
     // (the Short title's words and characters as it's typed, counted as the title is, against the
     // journal's limit: "6 words · 37 of 50 characters", the part over it red: shorttitle.js)
@@ -7598,16 +7604,21 @@ export class App {
   }
 
   async citationSources(opts = {}) {
-    const status = await call("citations_status").catch(() => ({ zotero: "unknown", paperpile: "", bib_files: [] }));
+    // (the libraries' state asked for, not waited for: Settings opens at once and the lines fill in when
+    // it comes. Asking Zotero, which isn't there, took Windows a second or two, and a BibTeX link due
+    // again is downloaded first: the dialog came late, 9 Dec 2026)
+    const asked = call("citations_status").catch(() => ({ zotero: "unknown", paperpile: "", bib_files: [] }));
+    const zoteroLine = (status) => status.zotero === "connected" ? "Connected: prose searches your Zotero library while Zotero is open." : `Not connected (${esc(status.zotero)}). Use Zotero 7 or later, and turn on Zotero ▸ Settings ▸ Advanced ▸ “Allow other applications on this computer to communicate with Zotero”.`;
+    const bibsHTML = (files) => files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>';
     const body = document.createElement("div");
     body.className = "sources";
     body.innerHTML = `<label class="field">Your name (on comments and tracked changes)<input class="name" value="${esc(this.prefs.user_name || "")}"></label>
       <h3 class="theme-head">Theme</h3><div class="theme-slot"></div>
-      ${this.archive.settingsHTML(this.prefs, status.archive)}
-      <h3>Zotero</h3><p>${status.zotero === "connected" ? "Connected: prose searches your Zotero library while Zotero is open." : `Not connected (${esc(status.zotero)}). Use Zotero 7 or later, and turn on Zotero ▸ Settings ▸ Advanced ▸ “Allow other applications on this computer to communicate with Zotero”.`}</p>
+      <div class="archive-slot"></div>
+      <h3>Zotero</h3><p class="zotero-line muted">Looking for Zotero…</p>
       <h3>Paperpile</h3><p>In Paperpile, open Workflows and Integrations, set up a BibTeX export as a private web link, and paste the link here. A BibTeX file on GitHub works too: paste the file's page or its Raw link (the repository has to be public). prose checks for new references every minute.</p>
       <input class="paperpile" placeholder="https://paperpile.com/eb/…" value="${esc(this.prefs.paperpile_url || "")}">
-      <div class="pp-row"><p class="muted pp-status">${esc(libraryStatus(status))}</p><button class="pp-update">Update Now</button></div>
+      <div class="pp-row"><p class="muted pp-status">${this.prefs.paperpile_url ? "Looking…" : esc(libraryStatus(null))}</p><button class="pp-update">Update Now</button></div>
       <h3>AutoCorrect</h3><label class="check"><input type="checkbox" class="autocorrect" ${this.prefs.autocorrect === false ? "" : "checked"}> Replace typing shortcuts with symbols as you type (+- → ±, --> → →, \\alpha → α). Backspace straight after one puts back what you typed.</label>
       <label class="check"><input type="checkbox" class="hold-menu-pref" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
       <p class="sk-open-row"><button type="button" class="sk-open">Symbol Shortcuts…</button> <span class="muted">The keys to hold and the codes to type, yours to change</span></p>
@@ -7625,10 +7636,21 @@ export class App {
       <h3>AI agents</h3><div class="agents-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
       ${this.updates.settingsHTML(this.prefs)}
-      <h3>BibTeX files</h3><div class="bibs">${status.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>'}</div><button class="add-bib">Add a .bib File…</button>`;
+      <h3>BibTeX files</h3><div class="bibs">${bibsHTML(this.prefs.bib_files || [])}</div><button class="add-bib">Add a .bib File…</button>`;
+    // (filled in as the state comes; a line Update Now or Add a .bib File… changed meanwhile is theirs)
+    let ppTouched = false, bibsTouched = false;
+    asked.then((status) => {
+      // (archive's part as its libraries are: nothing there before, so Save before it comes keeps them as they were)
+      body.querySelector(".archive-slot").innerHTML = this.archive.settingsHTML(this.prefs, status.archive);
+      body.querySelector(".zotero-line").classList.remove("muted");
+      body.querySelector(".zotero-line").innerHTML = zoteroLine(status);
+      if (!ppTouched) body.querySelector(".pp-status").textContent = libraryStatus(status);
+      if (!bibsTouched) body.querySelector(".bibs").innerHTML = bibsHTML(status.bib_files || []);
+    });
     // Update Now: the link as typed here, downloaded again straight away
     body.querySelector(".pp-update").onclick = async () => {
       const btn = body.querySelector(".pp-update"), line = body.querySelector(".pp-status");
+      ppTouched = true;
       btn.disabled = true;
       line.textContent = "Updating…";
       try {
@@ -7646,7 +7668,8 @@ export class App {
     };
     body.querySelector(".add-bib").onclick = async () => {
       const s = await call("add_bib_file");
-      body.querySelector(".bibs").innerHTML = s.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("");
+      bibsTouched = true;
+      body.querySelector(".bibs").innerHTML = bibsHTML(s.bib_files);
       this.prefs = await call("prefs_get");
     };
     // (Settings ▸ Updates: how it's going, with buttons that act straight away: updates.js)
@@ -8211,7 +8234,8 @@ export class App {
     parts.push(`<button class="status-font${fu.who === "document" ? " own" : ""}" data-tip-name="Font for Whole Document" title="${esc(this.fontStory().html.replace(/<[^>]+>/g, ""))} Click to change it (Format ▸ Font for Whole Document…)">`
       + `${esc(fontWords(fu))} · ${fu.who === "document" ? "your font" : `${esc(this.journal().name)}’s`}</button>`);
     if (this.settings.submission) parts.push("<span>Submission version</span>");
-    for (const v of Object.values(this.statusParts || {})) if (v.text) parts.push(`<span class="${v.error ? "error" : ""}">${esc(v.text)}</span>`);
+    // (a note gives way to the zoom on a narrow bar: cut short with "…", the whole of it on hover)
+    for (const v of Object.values(this.statusParts || {})) if (v.text) parts.push(`<span class="status-note${v.error ? " error" : ""}" title="${esc(v.text)}">${esc(v.text)}</span>`);
     const html = parts.join("");
     if (html !== this.lastStatus) {
       // (the zoom's own part, made once: zoomBar)
@@ -8222,7 +8246,10 @@ export class App {
         this.el.historyNotices.className = "status-history";
         this.el.status.replaceChildren(...[this.el.statusText, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
       }
-      this.el.statusText.innerHTML = html;
+      // (drawn again in place: the button under the pointer stays the same one, so its callout goes as
+      // any button's does; one made out of date taken away: statusparts.js)
+      const { stale } = patchStatusParts(this.el.statusText, html);
+      if (stale) this.tips?.hide();
       this.lastStatus = html;
       this.el.status.querySelector(".status-track").onclick = () => this.run("trackToggle");
       this.el.status.querySelector(".status-journal").onclick = () => this.run("journal");

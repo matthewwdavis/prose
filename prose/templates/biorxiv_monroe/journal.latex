@@ -27,6 +27,15 @@ $endif$
 \usepackage{float}   % (figures repeated under Figures stay there: [H])
 \usepackage[hidelinks]{hyperref}
 \usepackage{setspace}
+$if(prose-equal-marks)$
+%% Marks in the author lines (†, ‡, ¶, ‖: who contributed equally, Document Info's "Contributed
+%% equally"), which the fonts here only have as LaTeX's own symbols
+\usepackage{newunicodechar}
+\newunicodechar{†}{\textdagger}
+\newunicodechar{‡}{\textdaggerdbl}
+\newunicodechar{¶}{\textparagraph}
+\newunicodechar{‖}{\textbardbl}
+$endif$
 $if(submission)$
 %% (in two columns, each column's lines numbered in its own margin: lineno's switch)
 \usepackage$if(prose-two-columns)$[switch]$endif${lineno}

@@ -18,6 +18,7 @@ import { withoutLeftOut } from "./leaveout.js";
 import { fieldValues, placeholdersLeft, MANUSCRIPT } from "./letter.js";
 import { openDialog, message, esc } from "./dialogs.js";
 import { comboField } from "./combofield.js";
+import { equalPolicy } from "./authorblock.js";
 import {
   STAGE_NAME, LABELS, journalOptions, withKept, applies, changedKeys, keptFor, keptAfter, withKeptChoices, asksText, changedLines,
   askSentences, variantFlags, inventoryFor, planOf, fileRows, namesLike,
@@ -103,7 +104,7 @@ async function variantsFor(app, j, stage, opts, ctx, g, probe = false) {
   if (flags.blinded) {
     const b = blindedCopy(g.cleanDoc);
     variants.blinded = docToPandoc(app.withSupplementList(b.doc), blindedMeta(app.meta), app.pandocOpts(b.doc, part));
-    variants.title_page = docToPandoc(titlePage(g.cleanDoc, app.meta, b.removed), {}, {});
+    variants.title_page = docToPandoc(titlePage(g.cleanDoc, app.meta, b.removed, equalPolicy(app.journal())), {}, {});
   }
   const s = g.s;
   if (s) {

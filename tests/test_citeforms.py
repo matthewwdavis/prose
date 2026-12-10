@@ -154,3 +154,49 @@ def test_a_paper_of_several_with_its_own_page(refs_path):
     # LaTeX's natbib: each paper's own page in its own \citet
     tex = lines(pandoc_io.json_to_latex(_doc(blocks), "genetics", {}))
     assert tex["H"] == "\\citet[p. 3]{smith2020} and also \\citet[p. 5]{jones2019}"
+
+
+@pytest.mark.parametrize("journal,sup", [("nature", True), ("plos_genetics", False), ("pnas", False)])
+def test_a_numbered_journal_sets_a_paper_with_its_own_page_apart(refs_path, tmp_path, journal, sup):
+    """A numbered journal's citation of several papers, each with its own page: "see 1, p. 3; 2, p. 5",
+    not the style's comma between numbers ("see 1, p. 3,2, p. 5": no space, and no telling where one
+    paper's page ends and the next paper starts). The papers without one still with the style's comma,
+    a text after only the last still the whole citation's. The same on the pages, in the editor's
+    text, in Word and in LaTeX (natbib's own: \\citetext with "; ")."""
+    each = {"smith2020": {"suffix": "p. 3"}}
+    blocks = [{"t": "Para", "c": [S("G:"), SP, pandoc_io.cite_inline(["smith2020", "jones2019"], "normal", "see", "p. 5", each), SP, S("end.")]},
+              {"t": "Para", "c": [S("H:"), SP, pandoc_io.cite_inline(["smith2020", "jones2019"], "normal", "", "p. 5"), SP, S("end.")]},
+              {"t": "Para", "c": [S("I:"), SP, pandoc_io.cite_inline(["smith2020", "jones2019"], "normal", "", "", {"jones2019": {"prefix": "also"}}), SP, S("end.")]}]
+    csl = journals.journal(journal)["csl"]
+    delim = ", " if journal == "pnas" else ","
+
+    def lines(text):
+        return {m.group(1): m.group(2) for m in (re.match(r"^([GHI]):\s?(.*?)\s*end\.$", ln.strip()) for ln in text.splitlines()) if m}
+    br = {"nature": ("", ""), "plos_genetics": ("[", "]"), "pnas": ("(", ")")}[journal]
+    want = {"G": f"{br[0]}see 1, p. 3; 2, p. 5{br[1]}", "H": f"{br[0]}1{delim}2, p. 5{br[1]}", "I": f"{br[0]}1; also 2{br[1]}"}
+    # The editor's text
+    cits = [{"keys": ["smith2020", "jones2019"], "prefix": "see", "suffix": "p. 5", "each": each},
+            {"keys": ["smith2020", "jones2019"], "suffix": "p. 5"}, {"keys": ["smith2020", "jones2019"], "each": {"jones2019": {"prefix": "also"}}}]
+    texts = pandoc_io.citation_texts(cits, REFS, csl)
+    assert [re.sub(r"</?sup>", "", t) for t in texts] == [want["G"], want["H"], want["I"]]
+    # The pages
+    typ = pandoc_io.json_to_typst(_doc(blocks), journal, {}, refs_path=refs_path, csl=csl)
+    got = {k: v.replace("\\", "") for k, v in lines(typ).items()}
+    for k, v in want.items():
+        assert got[k] == (f"#super[{v}]" if sup else v), (k, got[k])
+    assert "PROSECITE" not in typ
+    # Word
+    out = str(tmp_path / "out.docx")
+    pandoc_io.json_to_docx(_doc(blocks), out, journal, refs_path=refs_path, csl=csl)
+    text = pandoc_io.run([out, "-t", "plain", "--wrap=none"]).decode("utf-8")
+    got = {k: v.replace("^(", "").replace(")", "") if sup else v for k, v in lines(text).items()}
+    for k, v in want.items():
+        assert got[k] == v, (k, got[k])
+    assert "PROSECITE" not in text
+    # LaTeX in the journal's style (citeproc's), and with natbib (its own "; " between papers with their own text)
+    tex = pandoc_io.json_to_latex(_doc(blocks), journal, {}, refs_path=refs_path, csl=csl)
+    got = {k: v.replace("{[}", "[").replace("{]}", "]") for k, v in lines(tex).items()}   # (LaTeX's brackets kept as text)
+    for k, v in want.items():
+        assert got[k] == (f"\\textsuperscript{{{v}}}" if sup else v), (k, got[k])
+    nat = pandoc_io.json_to_latex(_doc(blocks), journal, {})
+    assert "G: \\citetext{\\citealp[see][p. 3]{smith2020}; \\citealp[p. 5]{jones2019}}" in nat

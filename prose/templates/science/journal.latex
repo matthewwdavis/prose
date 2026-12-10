@@ -137,10 +137,13 @@ $endif$
 $endfor$
 $if(authors)$
 \author{
-	$for(authors)$$it.given$~$it.family$$$^{$it.affiliation$$if(it.corresponding)$\ast$endif$}$$$sep$,
+	$for(authors)$$it.given$~$it.family$$$^{$it.affiliation$$if(it.corresponding)$\ast$endif$$if(it.equal-mark)$$it.equal-mark$$endif$}$$$sep$,
 	$endfor$$for(affiliations)$\and
 	\small$$^{$it.id$}$$$it.name$.$endfor$
 	\prosecorresponding
+$if(prose-equal-notes)$
+	$for(prose-equal-notes)$\and\small$$^{$it.mark$}$$$it.text$$endfor$
+$endif$
 }
 $else$
 %% (no authors yet)
