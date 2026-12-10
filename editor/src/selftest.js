@@ -9531,6 +9531,57 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, xref: xrefText() });
   });
 
+  await check("Supplementary figures placed in the text: under a Supplementary Figures heading numbered on their own in the journal's names, the main text's going on; Numbered As on the Picture tab makes one Extended Data, ⌘Z puts it back; another journal renames them", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (x) => schema.text(x);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Parts check")), N.paragraph.create()]));
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    const info = await call("selftest_figure", app.docId);
+    cmd.insertFigure(info)(v.state, v.dispatch);
+    let made = null;
+    v.state.doc.descendants((n) => { if (n.type === N.figure && !made) made = n; return !made; });
+    const fig = (id, legend) => N.figure.create({ ...made.attrs, id }, N.figcaption.create(null, t(legend)));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Parts check")),
+      N.heading.create({ level: 1 }, t("Results")), N.paragraph.create(null, [t("As in "), N.xref.create({ target: "fig-a" }), t(", "), N.xref.create({ target: "fig-b" }), t(" and "), N.xref.create({ target: "fig-c" }), t(".")]),
+      fig("fig-a", "Main one."), N.heading.create({ level: 1 }, t("Supplementary Figures")), fig("fig-b", "Supplementary one."),
+      N.heading.create({ level: 1 }, t("Discussion")), fig("fig-c", "Main two.")]));
+    await wait(200);
+    const labels = () => { const out = [...document.querySelectorAll(".ProseMirror .prose-figure")].map((el) => (getComputedStyle(el).getPropertyValue("--label") || "").replace(/^["']|["']$/g, "")); return [0, 1, 2].map((i) => out[i] || ""); };
+    const refs = () => [...document.querySelectorAll(".ProseMirror span.xref")].map((el) => el.textContent);
+    const r = {};
+    r.heading = labels()[1].includes("Supplementary Figure 1") && labels()[2].includes("Fig. 2") && refs().join("|") === "Fig. 1|Supplementary Fig. 1|Fig. 2";
+    // The main text's second figure set Extended Data, on the Picture tab
+    let at = null;
+    v.state.doc.descendants((n, pos) => { if (n.attrs && n.attrs.id === "fig-c") at = pos; return at === null; });
+    // (a click, as ProseMirror's own: the Picture tab comes up)
+    app.inputAt = { kind: "click", t: performance.now() };
+    v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, at)).setMeta("pointer", true));
+    for (let i = 0; i < 100 && (app.uiFrame || app.ribbon.current !== "picture"); i++) await wait(20);
+    // (the Numbered As list: its title, as a narrow window's ribbon shows no group names)
+    const select = [...document.querySelectorAll(".ribbon-body select.ribbon-select")].find((el) => el.title.startsWith("Which figures this figure is numbered with"));
+    r.offered = (!!select && [...select.options].map((o) => o.value).join(",") === ",main,supp,extended" && select.value === ""
+      && select.options[0].textContent === "Automatic: Fig. 2" && select.options[3].textContent === "Extended Data: Extended Data Fig. 1")
+      || JSON.stringify({ tab: app.ribbon.current, options: select ? [...select.options].map((o) => o.value + "=" + o.textContent) : null, value: select?.value });
+    if (select) { select.value = "extended"; select.dispatchEvent(new Event("change")); }
+    await wait(200);
+    r.extended = labels()[2].includes("Extended Data Fig. 1") && refs()[2] === "Extended Data Fig. 1" && v.state.doc.nodeAt(at).attrs.part === "extended";
+    // (⌘Z: only if the choice was made, else it would take back the document itself)
+    if (r.extended) undo(v.state, v.dispatch);
+    await wait(200);
+    r.undone = labels()[2].includes("Fig. 2") && !v.state.doc.nodeAt(at).attrs.part;
+    // Another journal: its names, and back
+    app.setJournal("science");
+    await wait(200);
+    r.science = labels()[1].includes("Fig. S1") && refs().join("|") === "Fig. 1|fig. S1|Fig. 2";
+    app.setJournal("nature");
+    await wait(200);
+    r.back = refs().join("|") === "Fig. 1|Supplementary Fig. 1|Fig. 2";
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, labels: labels(), refs: refs() });
+  });
+
   // Typing as ProseMirror does: its input handlers first (input rules, figure references, house
   // style, abbreviations), then the text itself if none took it
   const typeText = async (text) => {
