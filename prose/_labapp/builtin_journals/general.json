@@ -39,6 +39,41 @@
    "prose's own templates: sensible values (no journal to copy)"
   ]
  },
+ "supplement": {
+  "fig": {
+   "one": [
+    "Figure ",
+    ""
+   ],
+   "many": [
+    "Figures ",
+    ""
+   ],
+   "s": true,
+   "legend": [
+    "Supplementary Figure ",
+    ""
+   ]
+  },
+  "tbl": {
+   "one": [
+    "Table ",
+    ""
+   ],
+   "many": [
+    "Tables ",
+    ""
+   ],
+   "s": true,
+   "legend": [
+    "Supplementary Table ",
+    ""
+   ]
+  },
+  "evidence": [
+   "prose's own: General names its figures \"Figure 1\" in the text and legends, so its supplementary ones are \"Figure S1\" in the text, \"Supplementary Figure S1\" over their legends (2026-12-09)"
+  ]
+ },
  "references": {
   "csl": "nature",
   "file": "general.csl"

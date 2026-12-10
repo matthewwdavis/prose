@@ -1,7 +1,7 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "8c901f2",
+ "commit": "666cae3",
  "branch": "lo-supp-naming",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
@@ -62,7 +62,7 @@
   "builtin_journals/cell.json": "d00a4f7bb2da1f90de088824b3a7de93d533183144278e1e0a5741b63da5fc62",
   "builtin_journals/cover_letter.json": "2a6e3c93670440f10a4d641360a26f7638a0fcbe5b2881ab7d32975152e3913f",
   "builtin_journals/g3.json": "36844fd6943cd36a459810151c9c0dbec4f32272fcacd67dbabb872ac25cc3c0",
-  "builtin_journals/general.json": "84f2ca2e42b67daa23a600c167bb22b9c6c7fc1ac5407b80767cc92c4b83e1e6",
+  "builtin_journals/general.json": "b49cc2ca260f74b05b63cc7ecc13a5822de659d0fa4dd600180ff87981e4bd1d",
   "builtin_journals/genetics.json": "c0e450548df985ae13719eaad013b7489d834d4874743eeb5e8cf8309ae109f7",
   "builtin_journals/genome_biology.json": "c9807960e028cb3c4d1168215cba293828a113bafc5e1c167bdd66650e295fc1",
   "builtin_journals/genome_research.json": "cc2bccba86eb647078d91a0388bc04564721521c4d550420b643ce3de9023d5b",
