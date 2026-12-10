@@ -70,8 +70,39 @@
     ""
    ]
   },
+  "extended": {
+   "one": [
+    "Extended Data Figure ",
+    ""
+   ],
+   "many": [
+    "Extended Data Figures ",
+    ""
+   ],
+   "s": false,
+   "legend": [
+    "Extended Data Figure ",
+    ""
+   ]
+  },
+  "extended_tbl": {
+   "one": [
+    "Extended Data Table ",
+    ""
+   ],
+   "many": [
+    "Extended Data Tables ",
+    ""
+   ],
+   "s": false,
+   "legend": [
+    "Extended Data Table ",
+    ""
+   ]
+  },
   "evidence": [
-   "prose's own: General names its figures \"Figure 1\" in the text and legends, so its supplementary ones are \"Figure S1\" in the text, \"Supplementary Figure S1\" over their legends (2026-12-09)"
+   "prose's own: General names its figures \"Figure 1\" in the text and legends, so its supplementary ones are \"Figure S1\" in the text, \"Supplementary Figure S1\" over their legends (2026-12-09)",
+   "Extended Data, where a heading names it or a figure is set so: Extended Data Figure 1, Extended Data Table 1 (2026-12-09)"
   ]
  },
  "references": {
