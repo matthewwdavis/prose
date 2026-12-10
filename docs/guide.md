@@ -380,6 +380,13 @@ Track Changes on doesn't flip tabs.
   A PDF of several pages (all the main figures printed into one) opens a picture of each page:
   click one, or ⌘-click or Shift-click several to place each as a figure of its own, in order.
   Right-click a figure ▸ Choose Page… shows another page of its PDF.
+- **Adding a big figure.** When adding a figure takes more than a second (a large picture, a mosaic
+  document, several files dropped at once), the status bar shows the file's name, what prose is
+  doing with it and how far it has got ("2 of 3" for several files), with a **Cancel** button; once
+  it's in, "Added main_figures.mff" shows for a moment. Keep typing meanwhile: the figure goes where
+  you were when you added it, and one ⌘Z takes out everything that add placed. Cancel leaves the
+  document exactly as it was. Opening a Word or LaTeX file with many pictures, and Bring Back from
+  Google Docs, show the same bar.
 - **mosaic documents as figures.** Insert ▸ Picture, dragging, or pasting a file copied in Finder
   also places a mosaic document (main_figures.mff) itself. prose has mosaic draw it (a few seconds
   for several pages; the status bar shows how far it has got), then shows its pages to choose from,
