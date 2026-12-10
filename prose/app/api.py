@@ -1581,7 +1581,12 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
 
     # 3. The typeset pages
     def render(self, doc_id: str, pandoc: dict, blocks: list, settings: dict, references: list) -> dict:
-        return self.workspace(doc_id).renderer.render(pandoc, blocks, settings, references)
+        """The typeset pages; {"closed": True} for a document closed meanwhile (a render the editor
+        asked for just before switching to another document or closing it: nothing to show)."""
+        ws = self.workspaces.get(doc_id)
+        if ws is None or getattr(ws, "renderer", None) is None:
+            return {"closed": True}
+        return ws.renderer.render(pandoc, blocks, settings, references)
 
     def page_spot(self, doc_id: str, rev: int | None, index: int, fx: float, fy: float) -> dict | None:
         """What's under a click on a page in Typeset Pages (render.Renderer.spot): a figure, a line, or
