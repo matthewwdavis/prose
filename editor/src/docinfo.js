@@ -5,15 +5,25 @@
 // Copy Emails… beside Add Author lists the authors' addresses as typed here, to copy or start an
 // email with (coauthoremails.js).
 
-import { numbering, affIds, moved } from "./authorblock.js";
+import { numbering, affIds, moved, equalOf, EQUAL } from "./authorblock.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const list = (v) => (Array.isArray(v) ? v : []);
 
+// "Contributed equally": the author's group (authorblock.js EQUAL): none, or Group 1, 2, 3 (a value
+// from elsewhere, an imported "4", kept as its own choice)
+export const EQUAL_GROUPS = ["1", "2", "3"];
+const equalSelect = (a) => {
+  const v = equalOf(a);
+  const groups = v && !EQUAL_GROUPS.includes(v) ? [...EQUAL_GROUPS, v] : EQUAL_GROUPS;
+  return `<label class="equal-pick" title="Authors who contributed equally: give them the same group (two co-first authors one group, two co-senior authors another). Each group gets the journal's mark and note."><span>Contributed equally</span> <select class="equal"><option value="">No</option>${groups.map((g) =>
+    `<option value="${esc(g)}"${g === v ? " selected" : ""}>Group ${esc(g)}</option>`).join("")}</select><span class="equal-mark" title="Its mark on the page"></span></label>`;
+};
+
 let fresh = 0;
 const card = (a = {}, orig = "", keys = []) => `<div class="author-card" data-orig="${orig}" data-affs="${esc(keys.join(" "))}">
   <div class="row author"><span class="grip" title="Drag to move this author">⠿</span><input placeholder="Given name" class="given" value="${esc(a.given || "")}"><input placeholder="Family name" class="family" value="${esc(a.family || "")}"><button type="button" class="aff-btn" title="Which affiliations">Affiliations</button><label><input type="checkbox" class="corr" ${a.corresponding === true || a.corresponding === "true" ? "checked" : ""}> Corresponding</label><span class="moves"><button type="button" class="up" title="Move up">↑</button><button type="button" class="down" title="Move down">↓</button><button type="button" class="remove" title="Remove this author">×</button></span></div>
-  <div class="row author-more"><input placeholder="Email" class="email" type="email" value="${esc(a.email || "")}"><input placeholder="ORCID iD (0000-0000-0000-0000)" class="orcid" value="${esc(a.orcid || "")}"></div>
+  <div class="row author-more"><input placeholder="Email" class="email" type="email" value="${esc(a.email || "")}"><input placeholder="ORCID iD (0000-0000-0000-0000)" class="orcid" value="${esc(a.orcid || "")}">${equalSelect(a)}</div>
   <div class="aff-pick" hidden></div></div>`;
 const affRow = (f = {}, key = `n${fresh++}`) => `<div class="row affil" data-key="${esc(key)}"><span class="grip" title="Drag to move this affiliation">⠿</span><span class="aff-num" title="Its number on the page"></span><input placeholder="Department, institution, city, country" class="name" value="${esc(f.name || "")}"><span class="moves"><button type="button" class="up" title="Move up">↑</button><button type="button" class="down" title="Move down">↓</button><button type="button" class="remove" title="Remove this affiliation">×</button></span></div>`;
 
@@ -23,7 +33,7 @@ export function authorsHTML(meta) {
   const keyOf = new Map();
   affs.forEach((f, k) => { const id = String(f.id ?? k + 1).trim(); if (!keyOf.has(id)) keyOf.set(id, `a${k}`); });
   const cards = (authors.length ? authors : [{}]).map((a, i) => card(a, authors.length ? String(i) : "", affIds(a).map((id) => keyOf.get(id)).filter(Boolean)));
-  return `<h3>Authors</h3><p class="hint">In the order they’re printed: drag ⠿ or use ↑ ↓ to move one. Affiliation numbers follow the order the affiliations first appear.</p>
+  return `<h3>Authors</h3><p class="hint">In the order they’re printed: drag ⠿ or use ↑ ↓ to move one. Affiliation numbers follow the order the affiliations first appear. Authors who contributed equally share a group under Contributed equally (co-first authors one group, co-senior authors another).</p>
     <div class="authors">${cards.join("")}</div><button type="button" class="add-author">Add Author</button>
     <button type="button" class="copy-emails" title="The authors' email addresses, to copy into your mail app or start a new email with">Copy Emails…</button> <span class="hint copy-emails-said" role="status"></span>
     <h3>Affiliations</h3><div class="affils">${(affs.length ? affs : [{}]).map((f, k) => affRow(f, affs.length ? `a${k}` : undefined)).join("")}</div><button type="button" class="add-affil">Add Affiliation</button>`;
@@ -38,22 +48,33 @@ export function readAuthors(body, meta) {
   const affiliations = rows.map((r, i) => ({ id: String(i + 1), name: r.querySelector(".name").value.trim() }));
   const authors = [...body.querySelectorAll(".authors .author-card")].map((c) => {
     const was = c.dataset.orig !== "" && old[Number(c.dataset.orig)] ? { ...old[Number(c.dataset.orig)] } : {};
-    delete was.email; delete was.orcid;
+    delete was.email; delete was.orcid; delete was.equal;
     const email = c.querySelector(".email").value.trim(), orcid = c.querySelector(".orcid").value.trim().replace(/^https?:\/\/(?:www\.)?orcid\.org\//, "");
+    const equal = (c.querySelector(".equal") || {}).value || "";
     const ids = (c.dataset.affs || "").split(" ").map((k) => idOf.get(k)).filter(Boolean);
     return { ...was, given: c.querySelector(".given").value.trim(), family: c.querySelector(".family").value.trim(),
-      affiliation: ids.join(","), corresponding: c.querySelector(".corr").checked, ...(email ? { email } : {}), ...(orcid ? { orcid } : {}) };
+      affiliation: ids.join(","), corresponding: c.querySelector(".corr").checked, ...(email ? { email } : {}), ...(orcid ? { orcid } : {}), ...(equal ? { equal } : {}) };
   }).filter((a) => a.given || a.family);
   return { authors, affiliations };
 }
 
 // The printed numbers, shown: each author's button ("Affiliations 1, 3"), each affiliation's badge
-// ("–": no author has it, so it isn't printed)
-function renumber(body) {
+// ("–": no author has it, so it isn't printed), each equal-contribution group's mark in the journal
+// ("–": alone in the group, so not marked)
+function renumber(body, policy = EQUAL) {
   const rows = [...body.querySelectorAll(".affils .affil")];
+  const cards = [...body.querySelectorAll(".authors .author-card")];
   const meta = { affiliations: rows.map((r) => ({ id: r.dataset.key, name: r.querySelector(".name").value })),
-    authors: [...body.querySelectorAll(".authors .author-card")].map((c) => ({ given: c.querySelector(".given").value || "?", family: "", affiliation: (c.dataset.affs || "").split(" ").join(",") })) };
-  const nb = numbering(meta);
+    authors: cards.map((c) => ({ given: c.querySelector(".given").value || "?", family: "", affiliation: (c.dataset.affs || "").split(" ").join(","),
+      equal: (c.querySelector(".equal") || {}).value || "" })) };
+  const nb = numbering(meta, policy);
+  cards.forEach((c, i) => {
+    const out = c.querySelector(".equal-mark"), group = meta.authors[i].equal;
+    if (!out) return;
+    const mark = (nb.authors[i] || {}).equal || "";
+    out.textContent = !group ? "" : mark || "–";
+    out.title = !group ? "" : mark ? `Marked ${mark} on the page, with the group’s note` : "Alone in this group, so not marked: give another author the same group";
+  });
   const num = new Map(nb.affiliations.map((f) => [rows[f.index].dataset.key, f.n]));
   rows.forEach((r) => {
     const n = num.get(r.dataset.key);
@@ -111,10 +132,11 @@ function dragging(body, onMove) {
   });
 }
 
-// The section made live in the dialog's body
-export function attachAuthors(body) {
+// The section made live in the dialog's body (opts.equal: the journal's equal-contribution marks,
+// authorblock.js equalPolicy)
+export function attachAuthors(body, opts = {}) {
   const authors = body.querySelector(".authors"), affils = body.querySelector(".affils");
-  const again = () => renumber(body);
+  const again = () => renumber(body, opts.equal || EQUAL);
   body.querySelector(".add-author").onclick = () => { authors.insertAdjacentHTML("beforeend", card()); again(); authors.lastElementChild.querySelector(".given").focus(); };
   body.querySelector(".add-affil").onclick = () => { affils.insertAdjacentHTML("beforeend", affRow()); again(); affils.lastElementChild.querySelector(".name").focus(); };
   body.addEventListener("click", (e) => {
@@ -142,17 +164,18 @@ export function attachAuthors(body) {
     again();
   });
   body.addEventListener("input", (e) => { if (e.target.closest(".affil")) again(); });
+  body.addEventListener("change", (e) => { if (e.target.closest(".equal")) again(); });
   dragging(body, again);
   again();
 }
 
-// The dialog opened at an author ({author: index, field: "given"|"orcid"|"email"}) or an affiliation
-// ({affiliation: index}): its field focused and shown
+// The dialog opened at an author ({author: index, field: "given"|"orcid"|"email"|"equal"}) or an
+// affiliation ({affiliation: index}): its field focused and shown
 export function focusAuthors(body, focus = {}) {
   let el = null;
   if (Number.isInteger(focus.author)) {
     const c = body.querySelector(`.author-card[data-orig="${focus.author}"]`);
-    if (c) el = c.querySelector(`.${["given", "family", "email", "orcid"].includes(focus.field) ? focus.field : "given"}`);
+    if (c) el = c.querySelector(`.${["given", "family", "email", "orcid", "equal"].includes(focus.field) ? focus.field : "given"}`);
   } else if (Number.isInteger(focus.affiliation)) {
     const r = body.querySelector(`.affil[data-key="a${focus.affiliation}"]`);
     if (r) el = r.querySelector(".name");

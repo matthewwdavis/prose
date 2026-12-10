@@ -1581,7 +1581,12 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
 
     # 3. The typeset pages
     def render(self, doc_id: str, pandoc: dict, blocks: list, settings: dict, references: list) -> dict:
-        return self.workspace(doc_id).renderer.render(pandoc, blocks, settings, references)
+        """The typeset pages; {"closed": True} for a document closed meanwhile (a render the editor
+        asked for just before switching to another document or closing it: nothing to show)."""
+        ws = self.workspaces.get(doc_id)
+        if ws is None or getattr(ws, "renderer", None) is None:
+            return {"closed": True}
+        return ws.renderer.render(pandoc, blocks, settings, references)
 
     def page_spot(self, doc_id: str, rev: int | None, index: int, fx: float, fy: float) -> dict | None:
         """What's under a click on a page in Typeset Pages (render.Renderer.spot): a figure, a line, or
@@ -2267,6 +2272,8 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         return self.citations.search(query)
 
     def citations_status(self) -> dict:
+        if getattr(self, "_selftest_slow_libraries", 0):   # (the self-test: libraries slow to answer, selftest_slow_libraries)
+            time.sleep(self._selftest_slow_libraries)
         return self.citations.status()
 
     def add_bib_file(self) -> dict:
@@ -2670,6 +2677,16 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             src = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tests", "data", "fake_agent.py")
             with open(src, encoding="utf-8") as fh:
                 body = fh.read()
+        if os.name == "nt":
+            # (Windows runs no #! script: the stand-in as name.py and a name.cmd that runs it with this
+            # Python, as npm's launchers for Codex and Gemini CLI are; the command line as Windows
+            # quotes one, which labapp splits Windows' way. The extensionless copy failed to start)
+            with open(path + ".py", "w", encoding="utf-8") as fh:
+                fh.write(body)
+            with open(path + ".cmd", "w", encoding="utf-8", newline="\r\n") as fh:
+                fh.write(f'@"{sys.executable}" "{path}.py" %*\n')
+            path += ".cmd"
+            return {"command": subprocess.list2cmdline([path]), "path": path, "imported": self.selftest_agents_imported()}
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(shebang + body)
         os.chmod(path, 0o755)
@@ -2723,14 +2740,18 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         return {"source": folder}
 
     def selftest_click(self, x: float, y: float, command: bool = False, clicks: int = 1,
-                       to_x: float | None = None, to_y: float | None = None, shift: bool = False, held: bool = False) -> dict:
+                       to_x: float | None = None, to_y: float | None = None, shift: bool = False, held: bool = False,
+                       series: bool = False) -> dict:
         """The self-test's real click (on a Mac): a press and release at (x, y), CSS pixels from the
         window's page's top left, handed to WebKit as AppKit hands it a click, so WebKit's own
         handling runs (its selection, then the page's mousedown, mouseup and click), not events made
         in JavaScript. command: ⌘ held; shift: ⇧ held; clicks: the click's count (2: a double-click's
         second click). With to_x, to_y: a drag, pressed at (x, y) and moved in steps to (to_x, to_y)
-        before the release. held: ⌘ already down (selftest_keys), not pressed for this click. Nothing
-        reaches the screen's pointer or other apps."""
+        before the release. held: ⌘ already down (selftest_keys), not pressed for this click. series: a
+        double- or triple-click as a hand makes it, each of its clicks (counted 1, 2, 3) one after the
+        other at once, not one call apart (on a busy Mac, calls can come further apart than a
+        double-click's time, and the page counts them apart). Nothing reaches the screen's pointer or
+        other apps."""
         if sys.platform != "darwin":
             raise RuntimeError("a real click is made on a Mac only")
         import AppKit
@@ -2752,12 +2773,16 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                 steps.append((up, at(to_x, to_y)))
             else:
                 steps.append((up, p))
+            counts = [int(clicks)] * len(steps)
+            if series and int(clicks) > 1 and to_x is None:
+                steps = [st for _ in range(int(clicks)) for st in ((down, p), (up, p))]
+                counts = [k // 2 + 1 for k in range(len(steps))]
             # (⌘ pressed before the click and let go after it, as a person does: the page sees it go down)
             if command and not held:
                 self._selftest_flags(wv, inst, AppKit.NSEventModifierFlagCommand)
-            for kind, where in steps:
+            for (kind, where), count in zip(steps, counts):
                 ev = AppKit.NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_(
-                    kind, where, flags, AppKit.NSProcessInfo.processInfo().systemUptime(), inst.window.windowNumber(), None, 0, int(clicks),
+                    kind, where, flags, AppKit.NSProcessInfo.processInfo().systemUptime(), inst.window.windowNumber(), None, 0, count,
                     0.0 if kind == up else 1.0)
                 {down: wv.mouseDown_, up: wv.mouseUp_, drag: wv.mouseDragged_}[kind](ev)
             if command and not held:
@@ -3137,6 +3162,12 @@ docfile.save(doc, out)
 
     def selftest_recovery_exists(self, doc_id: str) -> bool:
         return os.path.isfile(os.path.join(recovery.folder(doc_id), "copy.json"))
+
+    def selftest_slow_libraries(self, seconds: float = 0) -> bool:
+        """References ▸ Sources' state answered only after this many seconds (0: at once again), as
+        Windows took a second or two to find Zotero wasn't running."""
+        self._selftest_slow_libraries = float(seconds or 0)
+        return True
 
     def selftest_paperpile_docx(self) -> dict:
         """A Word file as Google Docs writes one with Paperpile's citations (text linked to

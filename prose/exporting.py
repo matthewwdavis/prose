@@ -1129,7 +1129,8 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
         progress.begin("Setting the journal's styles and fonts", converted, styled)
         layout = word_layout_of(settings, key)
         submission = bool(settings.get("submission"))
-        steps = [lambda: word_alignment(tmp, ragged), lambda: word_hyphenation(tmp, bool(settings.get("hyphenate"))),
+        # (the reference list on a new page: "page break before" on its heading, word_page_breaks)
+        steps = [lambda: word_page_breaks(tmp), lambda: word_alignment(tmp, ragged), lambda: word_hyphenation(tmp, bool(settings.get("hyphenate"))),
                  lambda: word_comment_threads(tmp, threads)]
         if layout:
             # (the journal's printed layout, then the document's own choices of font and size over it)
@@ -1347,6 +1348,39 @@ def word_comment_threads(path: str, links: dict) -> None:
     os.replace(path + ".part", path)
 
 
+# Word's order: in its compatibility options (CT_Compat), "Don't expand character spaces on a line
+# that ends with SHIFT+RETURN" comes after these (and every w:compatSetting after it); in its
+# settings (CT_Settings), w:compat comes before these
+COMPAT_BEFORE_SHIFT_RETURN = ("useSingleBorderforContiguousCells", "wpJustification", "noTabHangInd", "noLeading", "spaceForUL",
+                              "noColumnBalance", "balanceSingleByteDoubleByteWidth", "noExtraLineSpacing",
+                              "doNotLeaveBackslashAlone", "ulTrailSpace")
+SETTINGS_AFTER_COMPAT = ("w:docVars", "w:rsids", "m:mathPr", "w:attachedSchema", "w:themeFontLang", "w:clrSchemeMapping",
+                         "w:doNotIncludeSubdocsInStats", "w:doNotAutoCompressPictures", "w:forceUpgrade", "w:captions",
+                         "w:readModeInkLockDown", "w:smartTagType", "sl:schemaLibrary", "w:shapeDefaults",
+                         "w:doNotEmbedSmartTags", "w:decimalSymbol", "w:listSeparator")
+
+
+def settings_without_shift_return_expansion(settings: str) -> str:
+    """A Word file's settings.xml with "Don't expand character spaces on a line that ends with
+    SHIFT+RETURN" (w:doNotExpandShiftReturn) on: in a justified paragraph, Word otherwise spreads a
+    line that ends in a line break across the full width (a legend's title on a line of its own,
+    then its text). In w:compat, where Word's schema has it; w:compat made where the template has
+    none. Once only."""
+    if re.search(r"<w:doNotExpandShiftReturn\b", settings):
+        return settings
+    el = "<w:doNotExpandShiftReturn/>"
+    settings = re.sub(r"<w:compat\s*/>", "<w:compat></w:compat>", settings, count=1)
+    compat = re.search(r"<w:compat\b[^>]*>(.*?)</w:compat>", settings, re.S)
+    if compat:
+        before = [m for m in re.finditer(r"<w:(\w+)\b[^>]*/>|<w:(\w+)\b[^>]*>.*?</w:\2>", compat.group(1), re.S)
+                  if (m.group(1) or m.group(2)) in COMPAT_BEFORE_SHIFT_RETURN]
+        at = compat.start(1) + (before[-1].end() if before else 0)
+        return settings[:at] + el + settings[at:]
+    after = re.search(r"<(?:" + "|".join(SETTINGS_AFTER_COMPAT) + r"|w1[45]:|w16\w*:)\w*\b", settings)
+    at = after.start() if after else settings.rindex("</w:settings>")
+    return settings[:at] + f"<w:compat>{el}</w:compat>" + settings[at:]
+
+
 def word_alignment(path: str, ragged: bool) -> None:
     """Alignment in a Word file: the document's (Normal justified, or left with Justify Text off;
     headings and the title left as Word has them; pictures centred), and each paragraph aligned by hand (the filter
@@ -1399,6 +1433,9 @@ def word_alignment(path: str, ragged: bool) -> None:
                     lambda m: m.group(1) + m.group(2) + ('' if "<w:pPr" in m.group(2) else '<w:pPr><w:spacing w:before="0" w:after="40"/><w:jc w:val="left"/></w:pPr>')
                     + ('' if "<w:rPr" in m.group(2) else '<w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>') + m.group(3), styles, flags=re.S)
     items["word/styles.xml"] = styles.encode("utf-8")
+    # (a justified line ending in a line break left as it is, not spread across the page: a legend's
+    # title on a line of its own, its panels' lines)
+    items["word/settings.xml"] = settings_without_shift_return_expansion(items["word/settings.xml"].decode("utf-8")).encode("utf-8")
     tmp = path + ".align.tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for n, data in items.items():
@@ -1487,6 +1524,44 @@ def word_hyphenation(path: str, on: bool) -> None:
         for n, data in items.items():
             z.writestr(n, data)
     os.replace(tmp, path)
+
+
+def word_page_breaks(path: str) -> None:
+    """The reference list on a new page in Word: the paragraph the filter marked with a bookmark
+    (prosepagebreak…, after_citeproc.lua: the References heading; a dissertation's chapter lists,
+    prose.lua) gets "page break before" of its own (Word adds no page where it's at a page's top
+    already, and it stays with the heading when the heading is edited), and the bookmark goes."""
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        if "prosepagebreak" not in z.read("word/document.xml").decode("utf-8"):
+            return
+    infos, items = _zip_items(path)
+    doc = items["word/document.xml"].decode("utf-8")
+
+    prev = [""]
+
+    def mark(m):
+        par, before = m.group(0), prev[0]
+        prev[0] = par
+        b = re.search(r'<w:bookmarkStart w:id="(\d+)" w:name="_?prosepagebreak[\w-]*"\s*/>', par)   # (pandoc hides it: a leading _)
+        if not b:
+            return par
+        par = re.sub(rf'<w:bookmarkEnd w:id="{b.group(1)}"\s*/>', "", par.replace(b.group(0), ""))
+        pb = "<w:pageBreakBefore/>"
+        # (straight after a page's start already, a two-column template's end: its small empty
+        # paragraph starting the page, prose.lua set_columns: a second break would leave a page empty)
+        if "<w:pageBreakBefore/>" in before and "<w:t" not in before:
+            return par
+        empty = re.match(r"(<w:p\b[^>]*>)<w:pPr\s*/>", par)
+        if empty:
+            return par.replace(empty.group(0), f"{empty.group(1)}<w:pPr>{pb}</w:pPr>", 1)
+        ppr = re.match(r"(<w:p\b[^>]*>)<w:pPr>(.*?)</w:pPr>", par, flags=re.S)
+        if ppr:
+            inner = _props_with(ppr.group(2), {"pageBreakBefore": pb}, PPR_ORDER)
+            return par.replace(ppr.group(0), f"{ppr.group(1)}<w:pPr>{inner}</w:pPr>", 1)
+        return re.sub(r"(<w:p\b[^>]*>)", rf"\1<w:pPr>{pb}</w:pPr>", par, count=1)
+    items["word/document.xml"] = re.sub(r"<w:p\b[^>]*>.*?</w:p>", mark, doc, flags=re.S).encode("utf-8")
+    _zip_write(path, infos, items, ".pagebreaks.tmp")
 
 
 # Word's order for a run's properties: an element out of order, or one there twice, makes Word

@@ -84,3 +84,17 @@ What prose writes for one placed in the document (under a supplementary heading,
 - a figure: "Figure S1" over its legend, "Figure S1" in the text
 - a table: "Table S1" over its legend, "Table S1" in the text
 - Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: The title page's notes under the affiliations, after the corresponding author's.
+- LaTeX: `\author[1,\ensuremath{\dagger}]` and the class's `\corresp[\ensuremath{\dagger}]{…}`, each note on a line of its own after the corresponding author's.
+- Status: Stated.
+- Words read: \author[1,$\dagger$]{Author One} ... \affil[$\dagger$]{These authors contributed equally to this work.}
+- Source: https://www.overleaf.com/latex/templates/stmpddtqcxtx (GSA's GENETICS template, updated 3 March 2023)
+- Read: 2026-12-09 (the author guidelines, https://academic.oup.com/genetics/pages/author-guidelines, say nothing on it; printed so in 10.1093/genetics/iyag209)

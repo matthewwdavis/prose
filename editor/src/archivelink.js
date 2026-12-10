@@ -421,7 +421,11 @@ export class ArchiveLink {
     if (!keys.length) return [];
     const node = schema.nodes.citation.create(citationAttrs(keys, suffix));
     const tr = pos == null ? view.state.tr.replaceSelectionWith(node, false) : view.state.tr.insert(pos, node);
-    const at = tr.mapping.map(pos == null ? view.state.selection.from : pos, -1);
+    let at = tr.mapping.map(pos == null ? view.state.selection.from : pos, -1);
+    // (right next to another citation: joined into it, one citation of all their papers: citejoin.js)
+    const before = tr.steps.length;
+    app.joinCitationsAround?.(tr, at);
+    if (tr.steps.length > before) at = tr.mapping.slice(before).map(at, -1);
     view.dispatch(tr.scrollIntoView());
     view.focus();
     this.lastInsert = { keys, pos: at };

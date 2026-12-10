@@ -176,6 +176,10 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-btn.medium .icon svg { width: 18px; height: 18px; }
 .ribbon-btn.medium .glyph { font-size: 14px; }
 .ribbon-btn.medium .label { font-size: 12px; line-height: 1; max-width: none; text-align: left; }
+/* A tab too wide for the window (ribbon.js fit): its last groups give way first, the full ribbon's to
+   the compact layout (under their names, as tall as the big buttons), then to icons alone */
+.ribbon-btn.medium.bare { padding: 0 3px; gap: 0; }
+.ribbon-body:not(.compact) .ribbon-group.gave-way .ribbon-items.grid { padding-top: 3px; }
 .ribbon-body.compact .ribbon-select { height: 24px; }
 .ribbon-body.compact .style-gallery { grid-row: span 2; }
 .ribbon-body.compact .style-chip { width: 84px; height: 56px; }
@@ -650,6 +654,12 @@ body.layout-print .ProseMirror { background: var(--page); }
 .whats-new .notes-heading { font-weight: 600; margin-bottom: 2px; }
 .update-view .update-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 #status .zoom { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+/* (a long note, Pages Beside's first hint say, gives way to the zoom: cut short with "…", the whole of
+   it in its tooltip; in a narrow window the other parts too, a little, after the notes; the zoom and
+   the chips beside it keep their size, always in the bar) */
+#status .status-parts > * { min-width: 2.5em; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+#status .status-parts > .status-note { min-width: 3em; flex-shrink: 1000; }
+#status .zoom, #status .update-chip, #status .status-history { flex-shrink: 0; }
 #status .status-parts { display: contents; }
 /* History's notices (the size notice, a restore's Undo Restore): labapp's history.css, in the status bar */
 #status .status-history:empty { display: none; }
@@ -1530,6 +1540,10 @@ body.show-grammar #grammar { display: block; }
 .docinfo .aff-pick { margin: 0 0 8px 22px; padding: 6px 8px; border: 1px solid var(--line-color); border-radius: 4px; display: grid; gap: 3px; }
 .docinfo .aff-pick[hidden] { display: none; }
 .docinfo .aff-pick label { white-space: normal; }
+/* (Contributed equally: the author's group, and its mark in the journal beside it) */
+.docinfo .equal-pick { flex: none; display: flex; align-items: center; gap: 4px; color: var(--ink-2); }
+.docinfo .equal-pick select { font-size: 12px; }
+.docinfo .equal-mark { min-width: 1.2em; font-weight: 600; color: var(--ink); text-align: center; }
 .word-choices .hint { color: var(--ink-3); font-size: 12px; }
 
 /* Making a journal of your own (journalcreate.js): how to start, the reference styles, the guidelines read */

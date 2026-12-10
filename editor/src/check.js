@@ -19,7 +19,7 @@ import { planSections, sectionsOf, sectionMarks } from "./structure.js";
 import { planDoc, contextFor, formsOf, supplementaryFigures } from "./figrefs.js";
 import { missingPanels } from "./panelrefs.js";
 import { typedAuthors, abstractSection, abstractBox } from "./switching.js";
-import { findBlock, numbering, authorsInText, blockMisplaced } from "./authorblock.js";
+import { findBlock, numbering, authorsInText, blockMisplaced, equalPolicy, equalOf } from "./authorblock.js";
 import { PARTS, countWords } from "./wordcount.js";
 import { headFromTitle, runningTitle, shortLength } from "./shorttitle.js";
 import { baseName, dirName, isAbsolute, joinPath } from "./paths.js";
@@ -33,6 +33,39 @@ import { todoIssues } from "./todos.js";
 const N = schema.nodes;
 const words = countWords;   // (as Word Count counts them: wordcount.js)
 const quote = (t) => `“${t.length > 70 ? `${t.slice(0, 67)}…` : t}”`;
+
+// Who contributed equally (Document Info's "Contributed equally", authorblock.js): a group of one
+// isn't marked; the journal's limits on equal-contribution statements (its policy's "limit": none
+// at all, how many groups, how many in a group, only at the start or the end of the author list);
+// and, where the journal's own rule couldn't be confirmed, that the marks follow the General
+// template's (prose/data/equal_contribution.json)
+export function equalChecks(journal, meta, name, add) {
+  const authors = Array.isArray(meta.authors) ? meta.authors : [];
+  if (!authors.some((a) => equalOf(a))) return;
+  const fix = { fix: { key: "docInfo", label: "Document Info…" } };
+  const policy = equalPolicy(journal);
+  const nb = numbering(meta, policy);
+  for (const who of nb.lone) add("warning", `${who} is the only author in their “Contributed equally” group, so no mark is printed: give the co-author the same group in Document Info.`, fix);
+  if (!nb.notes.length) return;
+  const lim = policy.limit || {};
+  const why = lim.note ? ` (${lim.note})` : "";
+  if (lim.allowed === false) { add("warning", `${name} doesn’t print equal-contribution marks${why}: the marks and the note print as Document Info has them.`, fix); return; }
+  if (lim.groups && nb.notes.length > lim.groups) add("warning", `${name} allows ${lim.groups === 1 ? "one group" : `${lim.groups} groups`} of authors who contributed equally${why}; Document Info has ${nb.notes.length}.`, fix);
+  if (lim.authors) for (const n of nb.notes) if (n.members.length > lim.authors) add("warning", `${name} allows ${lim.authors} authors at most to have contributed equally${why}; ${n.mark} marks ${n.members.length}.`, fix);
+  if (Array.isArray(lim.positions) && lim.positions.length) {
+    // (the members one run at the start of the author list, co-first, or at its end, co-senior)
+    const count = nb.authors.length, at = new Map(nb.authors.map((p, k) => [p.index, k]));
+    for (const n of nb.notes) {
+      const ks = n.members.map((i) => at.get(i)).sort((x, y) => x - y);
+      const run = ks.every((k, j) => !j || k === ks[j - 1] + 1);
+      const first = run && ks[0] === 0, last = run && ks[ks.length - 1] === count - 1;
+      if (!((lim.positions.includes("first") && first) || (lim.positions.includes("last") && last))) {
+        add("warning", `${name} marks equal contribution only for ${lim.positions.map((x) => (x === "first" ? "the first authors" : "the last authors")).join(" or ")}${why}; those marked ${n.mark} aren’t.`, fix);
+      }
+    }
+  }
+  if (policy.status === "general" && !journal.house && journal.key !== "general") add("note", `${name}’s own way of marking authors who contributed equally couldn’t be confirmed: the marks and note follow the General template’s (${nb.notes.map((n) => n.mark).join(", ")}).`, fix);
+}
 
 // c: {doc, journal (its public data), meta, references (the document's), placeholders (text that's
 // only a placeholder), limits ({counts, limits, over}: app.js limitCheck)}. Each issue: {severity:
@@ -163,6 +196,7 @@ export function checkDocument(c) {
     // (an affiliation no author has isn't printed)
     const nb = numbering(meta), affs = Array.isArray(meta.affiliations) ? meta.affiliations : [];
     if (nb.unused.length) add("note", `${nb.unused.length === 1 ? "An affiliation" : `${nb.unused.length} affiliations`} in Document Info ${nb.unused.length === 1 ? "isn’t" : "aren’t"} printed, as no author has ${nb.unused.length === 1 ? "it" : "them"}: ${nb.unused.map((k) => `“${affs[k].name}”`).join(", ")}.`, { fix: { key: "docInfo", label: "Document Info…" } });
+    equalChecks(journal, meta, name, add);
   }
   if (spec && spec.keywords) {
     const n = Array.isArray(meta.keywords) ? meta.keywords.length : 0;

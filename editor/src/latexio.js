@@ -19,7 +19,7 @@ import { openDialog, message, esc } from "./dialogs.js";
 import { pandocToDoc, docToPandoc } from "./pandoc.js";
 import { copyCitation } from "./citeprose.js";
 import { withoutLeftOut } from "./leaveout.js";
-import { keyLabel } from "./keys.js";
+import { keyLabel, IS_MAC } from "./keys.js";
 
 const N = schema.nodes;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -245,7 +245,8 @@ export function pasteNote(r) {
 }
 
 // Settings ▸ the switch for it (on unless turned off)
-export const latexPasteSetting = (prefs) => `<label class="check"><input type="checkbox" class="latex-paste" ${prefs.latexPaste === false ? "" : "checked"}> Paste LaTeX source as prose's own: headings, citations (matched to your libraries by key), tables, equations and cross-references. Only text that is clearly LaTeX (\\section, \\cite, \\begin{…}, several commands). ⌘Z straight after gives back the text as pasted.</label>`;
+// (mac: whether to name the keys as a Mac does; this system, unless said: keys.js keyLabel)
+export const latexPasteSetting = (prefs, mac = IS_MAC) => `<label class="check"><input type="checkbox" class="latex-paste" ${prefs.latexPaste === false ? "" : "checked"}> Paste LaTeX source as prose's own: headings, citations (matched to your libraries by key), tables, equations and cross-references. Only text that is clearly LaTeX (\\section, \\cite, \\begin{…}, several commands). ${keyLabel("⌘Z", mac)} straight after gives back the text as pasted.</label>`;
 export const latexPasteFromSettings = (body) => ({ latexPaste: !!body.querySelector(".latex-paste")?.checked });
 
 // The paste itself (app.js handlePaste): true when it's taken as LaTeX. The text goes in as pasted

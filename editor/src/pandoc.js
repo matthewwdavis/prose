@@ -1232,6 +1232,21 @@ export function pandocToDoc(pd) {
     });
     delete meta.author;
   }
+  // (who contributed equally, read from a LaTeX manuscript's author commands: prose/latexin.py
+  // equal_authors, [[names]]: each group Document Info's "Contributed equally" 1, 2…)
+  if (Array.isArray(meta["prose-equal"])) {
+    if (Array.isArray(meta.authors)) {
+      const fold = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      let n = 0;
+      for (const names of meta["prose-equal"]) {
+        const who = (Array.isArray(names) ? names : []).map((x) => meta.authors.find((a) => fold(`${a.given || ""} ${a.family || ""}`) === fold(x))).filter(Boolean);
+        if (new Set(who).size < 2) continue;
+        n++;
+        for (const a of who) a.equal = String(n);
+      }
+    }
+    delete meta["prose-equal"];
+  }
   const doc = placeWordless(schema.nodes.doc.createChecked(null, content), ctx.comments);
   return { doc, meta, comments: ctx.comments, nextSuggestion: ctx.nextSuggestion };
 }

@@ -198,7 +198,11 @@ test("a paper of several with its own page (archive's Word add-in, a Word file p
   assert.equal(authorYearText(attrs, refOf), "(see Smith et al., 2020, p. 3; also Lee and Park, 2018, chap. 2; Jones, 2019, p. 5)");
   assert.equal(authorYearText({ ...attrs, form: "intext", prefix: "" }, refOf), "Smith et al. (2020, p. 3), also Lee and Park (2018, chap. 2) and Jones (2019, p. 5)");
   const label = (keys) => keys.map((k) => ({ smith2020: 3, jones2019: 4, lee2018: 1 }[k])).join(",");
-  assert.equal(numberedView(attrs, label, refOf).html, "see 3, p. 3, also 1, chap. 2, 4, p. 5");
+  // ("; " between a paper with its own text and the papers either side, as the pages have it: citeforms.lua)
+  assert.equal(numberedView(attrs, label, refOf).html, "see 3, p. 3; also 1, chap. 2; 4, p. 5");
+  assert.equal(numberedView({ keys: ["smith2020", "jones2019", "lee2018"], each: { smith2020: { suffix: "p. 3" } } }, label, refOf).html, "3, p. 3; 4, 1");
+  assert.equal(numberedView({ keys: ["smith2020", "jones2019"], each: { jones2019: { prefix: "also" } } }, label, refOf).html, "3; also 4");
+  assert.equal(numberedView({ keys: ["smith2020", "jones2019"], suffix: "p. 5" }, label, refOf).html, "3,4, p. 5");
   assert.equal(numberedView({ ...attrs, form: "intext", prefix: "" }, label, refOf).html,
     'Smith et al.<sup class="cite-n">3, p. 3</sup>, also Lee and Park<sup class="cite-n">1, chap. 2</sup> and Jones<sup class="cite-n">4, p. 5</sup>');
 });

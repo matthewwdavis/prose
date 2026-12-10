@@ -5,10 +5,16 @@
 # The window is shown rather than hidden: a hidden page's timers are held back, one a second, then
 # one a minute, and a hidden Qt window lays some things out as if it had no size.
 #
-# It runs for every push to main and every pull request, and when started by hand: the Actions
-# tab's "Run workflow", or `gh workflow run tests.yml --ref <branch>` (add `-f systems=linux` for
-# one system; the other inputs below run only part of it, for a quick check of a fix). Each part
-# runs even when one before it failed, so one run shows every failure.
+# It runs whole, the self-test too, for every push to main and every pull request, and when started
+# by hand: the Actions tab's "Run workflow", or `gh workflow run tests.yml --ref <branch>` (add
+# `-f systems=linux` for one system; the other inputs below run only part of it, for a quick check of
+# a fix: `-f selftest=false` leaves the self-test out). Each part runs even when one before it
+# failed, so one run shows every failure.
+#
+# (A push or pull request has no inputs: each is null there, and GitHub compares null and false as
+# equal, so a test for `inputs.selftest != false` left the self-test, and the editor's tests, out of
+# every push. A part is switched off only in a run started by hand, github.event_name
+# workflow_dispatch, whose boolean inputs are true or false.)
 name: tests
 
 on:
@@ -118,18 +124,18 @@ jobs:
         run: python -m pytest -q -rfEs --durations=15 $PYTEST_ARGS
 
       - name: Editor tests
-        if: ${{ !cancelled() && inputs.editor != false }}
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.editor) }}
         run: node --test editor/tests
 
       # The self-test runs inside the real window: the editor built with it (editor-selftest.js)
       - name: Build the editor with its self-test
-        if: ${{ !cancelled() && inputs.selftest != false }}
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.selftest) }}
         run: |
           cd editor
           node build.mjs
 
       - name: Self-test in prose's window (Linux, Qt on Xvfb's screen)
-        if: ${{ !cancelled() && inputs.selftest != false && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.selftest) && runner.os == 'Linux' }}
         timeout-minutes: 30
         env:
           PROSE_SELFTEST_ONLY: ${{ inputs.selftest_only }}
@@ -143,7 +149,7 @@ jobs:
 
       # (the runner's screen is 1024 x 768, which would make prose's 1480 x 940 window a narrow one)
       - name: A screen large enough for prose's window (Windows)
-        if: ${{ !cancelled() && inputs.selftest != false && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.selftest) && runner.os == 'Windows' }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -184,7 +190,7 @@ jobs:
           }
 
       - name: Self-test in prose's window (Windows, WebView2)
-        if: ${{ !cancelled() && inputs.selftest != false && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.selftest) && runner.os == 'Windows' }}
         timeout-minutes: 30
         env:
           PROSE_SELFTEST_ONLY: ${{ inputs.selftest_only }}

@@ -56,3 +56,18 @@ What prose writes for one placed in the document (under a supplementary heading,
 - a figure: "Supplemental Figure S1" over its legend, "Supplemental Fig. S1" in the text
 - a table: "Supplemental Table S1" over its legend, "Supplemental Table S1" in the text
 - Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: a number continuing the affiliation numbers, with them (before the corresponding author's *).
+- Note: “These authors contributed equally to this work.”, with the affiliations, before the correspondence line.
+- Where the journal prints it: Numbered on from the affiliations, a note at the foot of the first column, before the corresponding authors' e-mails.
+- LaTeX: the number among the author's affiliation numbers (authblk's `\author[1,3]`) and the note as `\affil[3]{…}` after the affiliations, before the correspondence lines.
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: 7These authors contributed equally to this work.
+- Source: https://doi.org/10.1101/gr.281473.125; https://doi.org/10.1101/gr.281732.125
+- Read: 2026-12-09 (the instructions, https://genome.cshlp.org/site/misc/ifora.xhtml, need a login: no stated rule found)
+- Note: A second group takes the next number (10.1101/gr.281888.126).

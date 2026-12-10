@@ -115,13 +115,25 @@ $endif$
 $if(authors-in-text)$
 $else$
 $if(authors)$
-#align(center)[$for(authors)$$it.given$ $it.family$$if(it.affiliation)$#super[$it.affiliation$]$endif$$if(it.corresponding)$#super[\*]$endif$$sep$, $endfor$]
+#align(center)[$for(authors)$$it.given$ $it.family$$if(it.affiliation)$#super[$it.affiliation$]$endif$$if(it.equal-number)$#super[$if(it.affiliation)$,$endif$$it.equal-number$]$endif$$if(it.corresponding)$#super[\*]$endif$$if(it.equal-mark)$#super[$it.equal-mark$]$endif$$sep$, $endfor$]
 $endif$
 $if(affiliations)$
 #align(center)[#text(10pt)[$for(affiliations)$#super[$it.id$]$it.name$$sep$ \ $endfor$]]
 $endif$
+$if(prose-equal-before)$
+// (who contributed equally, where the journal has it before the correspondence line, as numbered
+// on from the affiliations: pandoc_io.equal_meta)
+#align(center)[#text(10pt)[$for(prose-equal-notes)$#super[$it.mark$]$it.text$$sep$ \ $endfor$]]
+$endif$
 $if(prose-correspondence)$
 #align(center)[#text(10pt)[$prose-correspondence$]]
+$endif$
+$if(prose-equal-before)$
+$else$
+$if(prose-equal-notes)$
+// (who contributed equally: "†These authors contributed equally to this work.", pandoc_io.equal_meta)
+#align(center)[#text(10pt)[$for(prose-equal-notes)$#super[$it.mark$]$it.text$$sep$ \ $endfor$]]
+$endif$
 $endif$
 $endif$
 ]

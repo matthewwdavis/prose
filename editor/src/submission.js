@@ -60,13 +60,14 @@ export function blinded(doc) {
   return { doc: st.doc, removed };
 }
 
-// The title page: the title, the authors (Document Info's, else the lines typed under the title), and
-// what the blinded manuscript left out
-export function titlePage(doc, meta, removed) {
+// The title page: the title, the authors (Document Info's, with the marks of those who contributed
+// equally in the journal's way, policy: authorblock.js equalPolicy; else the lines typed under the
+// title), and what the blinded manuscript left out
+export function titlePage(doc, meta, removed, policy) {
   let title = null;
   doc.forEach((n) => { if (n.type === N.title && !title) title = n; });
   const typed = typedAuthors(doc);
-  const authors = Array.isArray(meta.authors) && meta.authors.length ? authorParagraphs(meta) : typed ? typed.paragraphs : [];
+  const authors = Array.isArray(meta.authors) && meta.authors.length ? authorParagraphs(meta, policy) : typed ? typed.paragraphs : [];
   const blocks = [title || N.title.create(), ...authors, ...removed];
   if (blocks.length === 1) blocks.push(N.paragraph.create());
   return N.doc.create(null, blocks);

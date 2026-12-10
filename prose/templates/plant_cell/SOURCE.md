@@ -78,3 +78,18 @@ What prose writes for one placed in the document (under a supplementary heading,
 - a figure: "Supplementary Figure 1" over its legend, "Supplementary Figure 1" in the text
 - a table: "Supplementary Table 1" over its legend, "Supplementary Table 1" in the text
 - Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: The notes under the affiliations, after the corresponding author's.
+- LaTeX: `\author[1,\ensuremath{\dagger}]` and the class's `\corresp[\ensuremath{\dagger}]{…}`, each note on a line of its own after the corresponding author's.
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: ‡These authors contributed equally to this work.
+- Source: https://doi.org/10.1093/plcell/koag284; https://doi.org/10.1093/plcell/koag287
+- Read: 2026-12-09 (the author guidelines, https://academic.oup.com/plcell/pages/author-guidelines, and ASPB's instructions say nothing on it)
+- Note: Two papers, both ‡; a second group's mark isn't confirmed. The guidelines allow several co-corresponding authors, each one's part to be said in the author contributions.

@@ -55,6 +55,11 @@ def deliberate(before: dict) -> dict:
             where.update(kept)
     for key in ("nature", "general", "biorxiv_monroe"):
         t["SUPPLEMENT"][key] = json.loads(json.dumps(journals.SUPPLEMENT[key]))
+    # Every journal's public data gains how it marks authors who contributed equally ("equal":
+    # prose/data/equal_contribution.json, 2026-12-09, for Document Info's "Contributed equally");
+    # nothing else in its data, pages, exports or Check changes for a document without such authors
+    for key in t["public"]:
+        t["public"][key]["equal"] = journals.equal_policy(key)
     return before
 
 
