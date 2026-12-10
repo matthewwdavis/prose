@@ -460,6 +460,7 @@ function tableToPandoc(node, ctx, pos = null) {
   ] };
   const kv = node.attrs.source ? [["source", JSON.stringify(node.attrs.source)]] : [];
   if (node.attrs.pin) kv.push(["pin", "true"]);   // (Keep Here, as a figure's)
+  if (node.attrs.part) kv.push(["part", node.attrs.part]);   // (its own part: numbering.js PARTS)
   if (ctx.markers && pos != null) kv.push(["float-pos", String(pos)]);   // (the pages: where it lands is asked back, as a figure's)
   if (!node.attrs.id && !kv.length && !notes) return tableEl;
   return { t: "Div", c: [attr(node.attrs.id || "", node.attrs.id ? [] : ["prose-table"], kv), [tableEl, ...(notes ? [notesToPandoc(notes, ctx)] : [])]] };
@@ -539,6 +540,7 @@ function blockToPandoc(node, pos, ctx, tight = false) {
       if (a.altAuto) kv.push(["alt-auto", a.altAuto]);
       if (a.pin) kv.push(["pin", "true"]);   // (Keep Here: printed where it's placed; else it fills the page: the filter)
       if (a.panels) kv.push(["panels", a.panels]);   // (the panels its picture prints: panels.js)
+      if (a.part) kv.push(["part", a.part]);   // (the part it's numbered in, its own setting: numbering.js PARTS)
       if (ctx.markers) kv.push(["float-pos", String(pos)]);   // (the pages: where it lands is asked back, by this)
       const caption = legendInlines(node.child(0), ctx);
       const image = { t: "Image", c: [attr("", [], kv), JSON.parse(JSON.stringify(caption)), [`assets/${a.asset}`, ""]] };
@@ -954,6 +956,9 @@ function displayMathOf(inlines) {
 // Room kept above and below a figure cropped to its drawing (0.5 pt, in mm; workspace.CROP_PAD_PT)
 export const CROP_PAD_MM = 0.5 * 25.4 / 72;
 
+// A figure's or table's own part, as saved ("main", "supp", "extended"), else null
+const partValue = (v) => (["main", "supp", "extended"].includes(v) ? v : null);
+
 function figureNode(image, captionInlines, id, ctx) {
   const [[, , kv], alt, [src]] = image.c;
   const width = parseFloat(kvGet(kv, "width") || "0") || 0;
@@ -975,7 +980,7 @@ function figureNode(image, captionInlines, id, ctx) {
     // again: Markdown's alt="…", a Word picture's description)
     alt: kvGet(kv, "alt") || (captionInlines.length && stringify(alt) !== stringify(captionInlines) ? stringify(alt).trim() : ""),
     altAuto: kvGet(kv, "alt-auto") || "", pin: kvGet(kv, "pin") === "true", panels: kvGet(kv, "panels") || "",
-    pageId: kvGet(kv, "page-id") || "", sourceSig: kvGet(kv, "source-sig") || "",
+    pageId: kvGet(kv, "page-id") || "", sourceSig: kvGet(kv, "source-sig") || "", part: partValue(kvGet(kv, "part")),
   }, caption);
 }
 
@@ -1006,7 +1011,7 @@ function tableNode(el, ctx, idOverride, extra = {}) {
       notes.push(schema.nodes.table_note.create({ id: nid || newId("tn") }, inlineNodes(inl, ctx)));
     }
   }
-  return schema.nodes.table_figure.create({ id: idOverride || id || "", colspecs, source: extra.source || null, pin: !!extra.pin }, [
+  return schema.nodes.table_figure.create({ id: idOverride || id || "", colspecs, source: extra.source || null, pin: !!extra.pin, part: partValue(extra.part) }, [
     schema.nodes.table_caption.create(null, inlineNodes(capInlines, ctx)), table, ...(notes.length ? [schema.nodes.table_notes.create(null, notes)] : [])]);
 }
 
@@ -1134,7 +1139,7 @@ function blockNodes(el, ctx) {
         && blocks.slice(1).every((b) => b.t === "Div" && b.c[0][1].includes("table-notes"))) {
         let source = null;
         try { source = kvGet(kv, "source") ? JSON.parse(kvGet(kv, "source")) : null; } catch { source = null; }
-        return [tableNode(blocks[0], ctx, id, { source, notes: blocks[1] || null, pin: kvGet(kv, "pin") === "true" })];
+        return [tableNode(blocks[0], ctx, id, { source, notes: blocks[1] || null, pin: kvGet(kv, "pin") === "true", part: kvGet(kv, "part") })];
       }
       return blocks.flatMap((b) => blockNodes(b, ctx));
     }

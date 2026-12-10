@@ -133,6 +133,8 @@ const nodes = {
                                      // legend go to the top or bottom of a page so the text fills the page
       panels: { default: "" },       // the panels its picture prints, as read from it ("a,b,c(i),c(ii)"),
                                      // so the legend can be checked against them; "" unknown (panels.js)
+      part: { default: null },       // the part it's numbered in, its own setting: "main", "supp" or
+                                     // "extended"; null: the section it's under says (numbering.js PARTS)
     },
     parseDOM: [{
       tag: "figure.prose-figure",
@@ -143,7 +145,7 @@ const nodes = {
         cropBottom: Number(dom.dataset.cropBottom) || 0, cropLeft: Number(dom.dataset.cropLeft) || 0,
         cropRight: Number(dom.dataset.cropRight) || 0, autocrop: dom.dataset.autocrop === "true", alt: dom.dataset.alt || "",
         altAuto: dom.dataset.altAuto || "", pin: dom.dataset.pin === "true", panels: dom.dataset.panels || "",
-        pageId: dom.dataset.pageId || "", sourceSig: dom.dataset.sourceSig || "",
+        pageId: dom.dataset.pageId || "", sourceSig: dom.dataset.sourceSig || "", part: dom.dataset.part || null,
       }),
     }],
     toDOM: (node) => ["figure", {
@@ -155,6 +157,7 @@ const nodes = {
       "data-alt-auto": node.attrs.altAuto || "", ...(node.attrs.pin ? { "data-pin": "true" } : {}),
       ...(node.attrs.panels ? { "data-panels": node.attrs.panels } : {}),
       ...(node.attrs.pageId ? { "data-page-id": node.attrs.pageId } : {}), ...(node.attrs.sourceSig ? { "data-source-sig": node.attrs.sourceSig } : {}),
+      ...(node.attrs.part ? { "data-part": node.attrs.part } : {}),
     }, 0],
   },
 
@@ -199,10 +202,11 @@ const nodes = {
   // notes; source: the file it's linked to ({path, sheet, stamp}: datalinks.js), or null
   table_figure: {
     group: "block", content: "table_caption table table_notes?", isolating: true,
-    // (colspecs: pandoc's column widths, kept for round trips; pin: Keep Here, as a figure's)
-    attrs: { id: { default: "" }, colspecs: { default: null }, source: { default: null }, pin: { default: false } },
-    parseDOM: [{ tag: "div.table-figure", getAttrs: (dom) => ({ id: dom.dataset.id || "", source: dom.dataset.source ? JSON.parse(dom.dataset.source) : null, pin: dom.dataset.pin === "true" }) }],
-    toDOM: (node) => ["div", { class: "table-figure", "data-id": node.attrs.id, ...(node.attrs.source ? { "data-source": JSON.stringify(node.attrs.source) } : {}), ...(node.attrs.pin ? { "data-pin": "true" } : {}) }, 0],
+    // (colspecs: pandoc's column widths, kept for round trips; pin: Keep Here, as a figure's; part: the
+    // part it's numbered in, as a figure's)
+    attrs: { id: { default: "" }, colspecs: { default: null }, source: { default: null }, pin: { default: false }, part: { default: null } },
+    parseDOM: [{ tag: "div.table-figure", getAttrs: (dom) => ({ id: dom.dataset.id || "", source: dom.dataset.source ? JSON.parse(dom.dataset.source) : null, pin: dom.dataset.pin === "true", part: dom.dataset.part || null }) }],
+    toDOM: (node) => ["div", { class: "table-figure", "data-id": node.attrs.id, ...(node.attrs.source ? { "data-source": JSON.stringify(node.attrs.source) } : {}), ...(node.attrs.pin ? { "data-pin": "true" } : {}), ...(node.attrs.part ? { "data-part": node.attrs.part } : {}) }, 0],
   },
   // A dissertation's chapter that is one of its author's papers (Insert ▸ Chapter from Paper,
   // chapters.js): the paper as it stands, read-only, made again whenever the paper is saved; Unlink

@@ -25,7 +25,9 @@ local LABEL = {
 
 local numbers = {}
 local present = {}   -- the items in this document (a part exported alone refers to the other's by number)
-local kinds = {}     -- an item's kind as the editor numbered it ("efig": one of Nature's Extended Data figures)
+local kinds = {}     -- an item's kind as the editor numbered it ("efig": one of Nature's Extended Data figures; a
+                     -- figure or table under a supplementary heading, or set so, "sfig", "stbl", "efig", "etbl"
+                     -- whatever its id: editor/src/numbering.js PARTS)
 local headings = {}  -- a heading's text and whether it's a dissertation's chapter, by id
 local pages = {}     -- a heading's page on prose's pages (prose-numbers' "sec:2.3|5"), for Word
 local last_numbers = {}   -- the number each referenced item last had ("fig:2", prose-xref-numbers): for one that's gone
@@ -43,16 +45,18 @@ local SUPP = {
   data = { one = { "Supplementary Data ", "" }, many = { "Supplementary Data ", "" }, s = false, legend = { "Supplementary Data ", "" } },
   note = { one = { "Supplementary Note ", "" }, many = { "Supplementary Notes ", "" }, s = false, legend = { "Supplementary Note ", "" } },
   extended = { one = { "Extended Data Fig. ", "" }, many = { "Extended Data Figs. ", "" }, s = false, legend = { "Extended Data Fig. ", "" } },
+  extended_tbl = { one = { "Extended Data Table ", "" }, many = { "Extended Data Tables ", "" }, s = false, legend = { "Extended Data Table ", "" } },
 }
 local SUPP_TITLE = "Supplementary Information"
 local SUPP_COVER = nil   -- (a journal's own words before the title on the supplement's cover: PNAS's "Supporting Information for")
-local SUPP_KEY = { sfig = "fig", efig = "extended", stbl = "tbl", seq = "eq", sdata = "data", snote = "note" }
+local SUPP_KEY = { sfig = "fig", efig = "extended", stbl = "tbl", etbl = "extended_tbl", seq = "eq", sdata = "data", snote = "note" }
 local doc_title, doc_authors = nil, nil   -- (for the supplement's own title)
 -- Word's highlight colours (editor/src/colors.js), and whether LaTeX's output used a colour
 local HIGHLIGHT_HEX = { yellow = "FFFF00", green = "00FF00", cyan = "00FFFF", magenta = "FF00FF", blue = "0000FF", red = "FF0000",
   darkBlue = "000080", darkCyan = "008080", darkGreen = "008000", darkMagenta = "800080", darkRed = "800000",
   darkYellow = "808000", darkGray = "808080", lightGray = "C0C0C0", black = "000000" }
 local uses_color = false
+local uses_etbl = false   -- (an Extended Data table was written: Typst's rule for it, so it runs on to the next page)
 local thesis = false        -- a dissertation (prose-thesis): numbered by chapter, its front matter arranged
 local is_back_matter        -- (defined below, with numbered headings)
 
@@ -138,9 +142,19 @@ local function collect(doc)
   })
 end
 
--- A supplementary item's words: its key (fig, extended, tbl, eq, data, note) or nil
+-- An item's kind as numbered: the editor's (prose-numbers), else its id's
+local function item_kind(id)
+  return kinds[id] or kind(id)
+end
+
+-- A supplementary item's words: its key (fig, extended, tbl, extended_tbl, eq, data, note) or nil
 local function supp_key(id)
-  return SUPP_KEY[kinds[id] or kind(id) or ""]
+  return SUPP_KEY[item_kind(id) or ""]
+end
+
+-- Whether an item is a table, whatever part it's numbered in
+local function is_table_kind(k)
+  return k == "tbl" or k == "stbl" or k == "etbl"
 end
 
 -- Its number as the journal writes it (S3 or 3)
@@ -305,12 +319,20 @@ end
 -- The item a reference stands for: its own; its item gone (a placeholder figure deleted and the real
 -- one put in as a new figure), the one that has the number it had, never one that was there when it
 -- was deleted (renumbered into its number: ??) (editor/src/numbering.js standingTarget)
+-- (what an item is, whatever part it's numbered in; and its kind as remembered: an Extended Data
+-- figure in the Supplementary Information as its id says, sfig, as the editor's numbering.js memKind)
+local BASE = { fig = "fig", sfig = "fig", efig = "fig", tbl = "tbl", stbl = "tbl", etbl = "tbl", eq = "eq", seq = "eq", sdata = "sdata" }
+local function mem_kind(id)
+  local k = item_kind(id)
+  if k == "efig" and kind(id) == "sfig" then return "sfig" end
+  return k
+end
 local function standing(id)
   if numbers[id] or not last_numbers[id] then return id end
   local k, n = last_numbers[id]:match("^(%a+):(.*)$")
-  if not k or k ~= kind(id) then return id end
+  if not k or not BASE[k] or BASE[k] ~= BASE[kind(id) or ""] then return id end
   for other, m in pairs(numbers) do
-    if kind(other) == k and tostring(m) == n then
+    if BASE[kind(other) or ""] == BASE[k] and mem_kind(other) == k and tostring(m) == n then
       if there_then[id] and there_then[id][other] then return id end
       return other
     end
@@ -320,10 +342,11 @@ end
 
 local function render_ref(id, form, place)
   id = standing(id)
-  local k = kind(id)
-  local bold = xref_bold and (k == "fig" or k == "sfig")
+  local k = item_kind(id)
+  local bold = xref_bold and (k == "fig" or k == "sfig" or k == "efig")
   -- (native references only to the main text's figures, tables and equations in this document;
-  -- supplementary items, headings and what's in the other part: their text)
+  -- supplementary items (a figure numbered as one, wherever it is), headings and what's in the other
+  -- part: their text)
   local native = present[id] and (k == "fig" or k == "tbl" or k == "eq")
   -- (a heading's page: the typeset page it's on; in Word, the page prose's own pages put it on)
   if form == "page" then
@@ -471,7 +494,7 @@ local function number_caption(long, id)
   if not numbers[id] or #long == 0 then return long end
   local first = long[1]
   if first.t ~= "Plain" and first.t ~= "Para" then return long end
-  local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(caption_label(id) .. (kind(id) == "tbl" and table_sep or legend_sep)) }), pandoc.Space() })
+  local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(caption_label(id) .. (is_table_kind(item_kind(id)) and table_sep or legend_sep)) }), pandoc.Space() })
   inl:extend(first.content)
   long[1] = pandoc.Plain(inl)
   return long
@@ -710,6 +733,25 @@ local function room_mark()
     .. "  let ends = side(\"top\") + side(\"bottom\")\n"
 end
 
+-- LaTeX: a supplementary or Extended Data figure or table in the main text (under a supplementary
+-- heading, or set so: the editor's numbering.js PARTS), named and numbered as the journal names it
+-- with the class's own caption: its label's words and its number set for it alone (\figurename and
+-- \thefigure, or the table's), and the counter given back after, so the main text's numbers go on.
+-- (A whole document of them, a supplement exported alone, is the Supplementary Information's own
+-- file: its PDF.) Returns the LaTeX before and after it, or nil for one of the main text's.
+local function latex_part(id, env)
+  local sk = supp_key(id)
+  if not sk or sk == "eq" or not numbers[id] then return nil end
+  local before, num = supp_legend(sk, numbers[id])
+  local function esc(t) return (t:gsub("\\", "\\textbackslash{}"):gsub("([#$%%&_{}])", "\\%1"):gsub("\u{00A0}", "~")) end
+  local name = env == "figure" and "\\figurename" or "\\tablename"
+  local open = "{\\renewcommand{" .. name .. "}{" .. esc(before) .. "}\\renewcommand{\\the" .. env .. "}{" .. esc(num) .. "}%\n"
+    .. "\\providecommand{\\theH" .. env .. "}{}\\renewcommand{\\theH" .. env .. "}{" .. id .. "}%"
+  -- (no words before the number, PLOS's "S1 Fig": the label is the number and its words alone)
+  if before == "" then open = open .. "\n\\expandafter\\def\\csname fnum@" .. env .. "\\endcsname{\\the" .. env .. "}%" end
+  return open, "}\\addtocounter{" .. env .. "}{-1}"
+end
+
 -- LaTeX: a legend's title as its short caption, the List of Figures' entry ("" with none)
 local function short_caption(id)
   local t = legend_titles[id]
@@ -849,14 +891,16 @@ local function Figure(fig)
     local col = img.attributes["prose-col"]
     local env = col == "wide" and "figure*" or "figure"
     local box = col == "body" and "\\linewidth" or "\\textwidth"
+    local lopen, lclose = latex_part(id, "figure")
+    local function wrapped(text) return lopen and (lopen .. "\n" .. text .. "\n" .. lclose) or text end
     if col == "front" then
-      return pandoc.RawBlock("latex", table.concat({
+      return pandoc.RawBlock("latex", wrapped(table.concat({
         "\\par\\noindent\\begin{minipage}{\\linewidth}\\centering" .. (where and ("\n" .. where) or ""),
         "\\makebox[\\linewidth][c]{\\includegraphics[" .. opts .. "]{" .. src .. "}}",
         "\\captionof{figure}" .. short_caption(id) .. "{" .. cap .. "}" .. (id ~= "" and ("\\label{" .. id .. "}") or ""),
-        "\\end{minipage}\\par\\medskip" }, "\n"))
+        "\\end{minipage}\\par\\medskip" }, "\n")))
     end
-    return pandoc.RawBlock("latex", table.concat({
+    return pandoc.RawBlock("latex", wrapped(table.concat({
       -- (a copy stays under its heading: [H] needs the float package, which such templates load)
       -- (Keep Here: here if it possibly fits, before the top or bottom of a page)
       again and "\\begin{figure}[H]" or (img.attributes.pin == "true" and ("\\begin{" .. env .. "}[!htbp]") or ("\\begin{" .. env .. "}[tbp]")),
@@ -864,7 +908,7 @@ local function Figure(fig)
       "\\makebox[" .. box .. "][c]{\\includegraphics[" .. opts .. "]{" .. src .. "}}",
       again and ("\\caption*{\\textbf{" .. again_label .. "} " .. cap .. "}")
         or ("\\caption" .. short_caption(id) .. "{" .. cap .. "}" .. (id ~= "" and ("\\label{" .. id .. "}") or "")),
-      again and "\\end{figure}" or ("\\end{" .. env .. "}") }, "\n"))
+      again and "\\end{figure}" or ("\\end{" .. env .. "}") }, "\n")))
   end
   -- Word: the PNG copy beside the PDF, at its true width, with its number in the caption
   fig = fig:walk({ Image = function(i)
@@ -873,6 +917,7 @@ local function Figure(fig)
     local ws = fit_scale(i.attributes)
     if ws < 1 then i.attributes.width, i.attributes.height = scaled_mm(i.attributes.width, ws), scaled_mm(i.attributes.height, ws) end
     i.attributes.pin = nil
+    i.attributes.part = nil
     i.attributes["float-pos"] = nil
     i.attributes.page = nil
     i.attributes.original = nil
@@ -1430,12 +1475,15 @@ local function Div(div)
           b.identifier = div.identifier
           if is_word then
             b.caption = { long = number_caption(b.caption.long, div.identifier), short = b.caption.short }
-          elseif is_typst and k == "stbl" and numbers[div.identifier] then
-            -- (a supplementary table: a kind of its own, with the journal's words and the editor's number)
-            local before, num = supp_legend("tbl", numbers[div.identifier])
+          elseif is_typst and supp_key(div.identifier) and numbers[div.identifier] then
+            -- (a supplementary table, or one of Nature's Extended Data tables: a kind of its own, with the
+            -- journal's words and the editor's number)
+            local sk = supp_key(div.identifier)
+            if sk == "extended_tbl" then uses_etbl = true end
+            local before, num = supp_legend(sk, numbers[div.identifier])
             local src
             src, from = held_table(b)
-            src = src:gsub(",%s*kind: table", ', kind: "stbl", supplement: ' .. (before == "" and "none" or ("[" .. before .. "]"))
+            src = src:gsub(",%s*kind: table", ', kind: "' .. (sk == "extended_tbl" and "etbl" or "stbl") .. '", supplement: ' .. (before == "" and "none" or ("[" .. before .. "]"))
               .. ', numbering: _ => "' .. num:gsub('"', '\\"') .. '"', 1)
             b = pandoc.RawBlock("typst", src)
           end
@@ -1483,6 +1531,13 @@ local function Div(div)
       local env = col == "wide" and "prosewidetable" or "prosecoltable"
       out:insert(1, pandoc.RawBlock("latex", "\\begin{" .. env .. "}[" .. (div.attributes.pin == "true" and "!htbp" or "tbp") .. "]"))
       out:insert(pandoc.RawBlock("latex", "\\end{" .. env .. "}"))
+    end
+    -- (a supplementary or Extended Data table in the main text: its own label and number, latex_part)
+    local lopen, lclose = nil, nil
+    if is_latex and k then lopen, lclose = latex_part(div.identifier, "table") end
+    if lopen then
+      out:insert(1, pandoc.RawBlock("latex", lopen))
+      out:insert(pandoc.RawBlock("latex", lclose))
     end
     return out
   end
@@ -2653,7 +2708,8 @@ function Pandoc(doc)
   -- rest of its page empty, start on a new one, and run off its end)
   if is_typst then
     doc.blocks:insert(1, pandoc.RawBlock("typst", '#show figure.where(kind: table): set block(breakable: true)\n'
-      .. '#show figure.where(kind: "stbl"): set block(breakable: true)'))
+      .. '#show figure.where(kind: "stbl"): set block(breakable: true)'
+      .. (uses_etbl and '\n#show figure.where(kind: "etbl"): set block(breakable: true)' or "")))
   end
   return doc
 end

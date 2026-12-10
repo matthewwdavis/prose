@@ -72,6 +72,9 @@ $endif$
 #show figure.where(kind: image): set figure(supplement: [$if(fig-label)$$fig-label$$else$Fig.$endif$])
 #show figure.where(kind: table): set figure(supplement: [Table])
 #show figure.where(kind: table): set figure.caption(position: top)
+// (a supplementary or Extended Data table: its caption above it and the tables' separator, as a table's)
+#show figure.where(kind: "stbl"): set figure.caption(position: top)
+#show figure.where(kind: "etbl"): set figure.caption(position: top)
 #show figure.caption: set align(left)
 $if(caption-size)$
 #show figure.caption: set text(size: $caption-size$pt)
@@ -84,7 +87,7 @@ $if(xref-bold)$
 $endif$
 // (the legend as wide as the text, so it starts at the text's left edge however long its lines;
 // its number in bold, then the journal's " |", full stop or nothing: prose/journals.py LEGENDS)
-#show figure.caption: it => context block(width: 100%)[*#if it.supplement != none [#it.supplement ]#it.counter.display(it.numbering)#if it.kind == table [$if(table-bar)$ |$elseif(table-nosep)$$else$.$endif$] else [$if(caption-bar)$ |$elseif(caption-nosep)$$else$.$endif$]* #it.body]
+#show figure.caption: it => context block(width: 100%)[*#if it.supplement != none [#it.supplement ]#it.counter.display(it.numbering)#if it.kind in (table, "stbl", "etbl") [$if(table-bar)$ |$elseif(table-nosep)$$else$.$endif$] else [$if(caption-bar)$ |$elseif(caption-nosep)$$else$.$endif$]* #it.body]
 #set table(inset: 6pt, stroke: none)
 #set list(indent: 1em)
 #set enum(indent: 1em)

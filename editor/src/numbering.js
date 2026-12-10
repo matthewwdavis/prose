@@ -15,14 +15,59 @@ import { viewOf } from "./versionmarks.js";
 // main text's list, Science); dataAfterFile: data files numbered after the supplement's own file
 // (Genome Biology's Additional file 2, 3… after Additional file 1); linked: the items of the other
 // file of a manuscript and its supplement kept apart ([{id, kind, number, title}])
-export const numberingStyle = { byChapter: false, extended: false, headings: false, suppRefs: "own", dataAfterFile: false, linked: [] };
+// extendedTables: the journal names Extended Data tables too (Nature's "Extended Data Table 1"; without
+// them an Extended Data table is one of its supplementary tables)
+export const numberingStyle = { byChapter: false, extended: false, extendedTables: false, headings: false, suppRefs: "own", dataAfterFile: false, linked: [] };
 
 // A chapter starts at each numbered Heading 1 (not front or back matter)
 const startsChapter = (node) => node.type.name === "heading" && node.attrs.level === 1 && !node.attrs.unnumbered && !isBackMatter(node.textContent);
 
 // The kind of an item by its id: fig, tbl, eq (the main text's), sfig, stbl, seq, sdata, snote (the
-// Supplementary Information's), sec (a heading)
+// Supplementary Information's), sec (a heading). A figure's or table's number can be of another kind
+// than its id says (a figure placed under a "Supplementary Figures" heading, or set Supplementary
+// itself): computeNumbers' kindOf has the kind it's numbered as.
 export const idKind = (id) => String(id || "").split("-")[0];
+
+// Which part a figure or table belongs to (Matthew's decision, 2026-12-09): its own setting (a
+// figure's or table's `part`: "main", "supp" or "extended"), else the section it's under (a heading
+// naming a supplementary part: "Supplementary Information", "Supplementary Figures", "Supporting
+// Information", "SI Appendix", "Extended Data"…), else the Supplementary Information it's in, else the
+// main text. Each part is numbered on its own, from 1, and named as the journal names it; a journal
+// without Extended Data takes Extended Data items as its supplementary ones. The filter
+// (prose/filters/prose.lua) takes the numbers and kinds from here (prose-numbers).
+export const PARTS = ["main", "supp", "extended"];
+const FIGTBL = new Set(["fig", "sfig", "efig", "tbl", "stbl", "etbl"]);
+const ED_HEADING = /^extended\s+data\b/i;
+// (the whole supplementary part by one of its names: as the Supplementary Information itself, whose
+// figures are Nature's Extended Data figures; a heading naming its figures, tables, methods… makes
+// them supplementary ones)
+const SI_HEADING = /^(?:(?:supplementary|supplemental|supporting)(?:\s+(?:information|materials?|online\s+material))?|si(?:\s+appendix)?|electronic\s+supplementary\s+(?:material|information)|additional\s+files?(?:\s+\d+)?)$/i;
+const SUPP_HEADING = /^(?:supplementary|supplemental|supporting|electronic\s+supplementary|si\s+appendix)\b/i;
+// A heading's text as a section name: numbering before it ("S1.", "2.3") and its stops after it taken off
+const sectionName = (text) => String(text || "").trim().replace(/^[A-Z]?\d+(?:\.\d+)*[.):]?\s+/, "").replace(/[\s.:]+$/, "");
+// The part a heading's section is ("supp", "extended", "si": the whole supplementary part), or null
+// (a section of the main text)
+export function headingPart(text) {
+  const name = sectionName(text);
+  if (ED_HEADING.test(name)) return "extended";
+  if (SI_HEADING.test(name)) return "si";
+  if (SUPP_HEADING.test(name)) return "supp";
+  return null;
+}
+// A heading's text as it reads now: its tracked deletions left out
+const shownText = (node) => {
+  let t = "";
+  node.forEach((c) => { if (c.isText && !c.marks.some((m) => m.type.name === "deletion")) t += c.text; });
+  return t;
+};
+// The map an item of a part is numbered in: fig/sfig/efig, tbl/stbl/etbl. "si": in the Supplementary
+// Information with no part of its own (Nature's figures there are its Extended Data figures, as
+// before: numberingStyle.extended)
+function mapFor(type, part) {
+  const ed = numberingStyle.extended;
+  if (type === "figure") return part === "main" ? "fig" : (part === "extended" || part === "si") && ed ? "efig" : "sfig";
+  return part === "main" ? "tbl" : part === "extended" && ed && numberingStyle.extendedTables ? "etbl" : "stbl";
+}
 
 // A supplementary note: a heading at the supplement's top level, not set unnumbered, not naming a
 // group of items (Supplementary Figures, Methods…). The filter has the same list
@@ -40,11 +85,18 @@ export function computeNumbers(source) {
   const fig = new Map(), tbl = new Map(), eq = new Map(), cite = new Map(), note = new Map();
   // (the Supplementary Information's, numbered on their own; efig: Nature's Extended Data figures;
   // sec: headings, {num, text, chapter})
-  const sfig = new Map(), stbl = new Map(), seq = new Map(), sdata = new Map(), efig = new Map(), snote = new Map(), sec = new Map();
-  const maps = { fig, tbl, eq, sfig, stbl, seq, sdata, efig, snote };
+  const sfig = new Map(), stbl = new Map(), seq = new Map(), sdata = new Map(), efig = new Map(), etbl = new Map(), snote = new Map(), sec = new Map();
+  const maps = { fig, tbl, eq, sfig, stbl, seq, sdata, efig, etbl, snote };
+  // (each figure's and table's kind as numbered: fig, sfig, efig, tbl, stbl, etbl; its part: main,
+  // supp, extended, si)
+  const kindOf = new Map(), partOf = new Map();
   let chapter = 0;
   let count = { fig: 0, tbl: 0, eq: 0 };
-  const scount = { sfig: 0, stbl: 0, seq: 0, sdata: 0, efig: 0, snote: 0 };
+  const scount = { sfig: 0, stbl: 0, seq: 0, sdata: 0, efig: 0, etbl: 0, snote: 0 };
+  // (the sections open where the walk is: [{level, part}], the innermost last; the Supplementary
+  // Information starts them afresh. Not in a dissertation, which numbers by chapter)
+  let sections = [];
+  const sectionPart = () => { for (let i = sections.length - 1; i >= 0; i--) if (sections[i].part) return sections[i].part; return null; };
   let chapterCite = new Map();
   const citeBy = [[0, chapterCite]];   // [where a chapter starts, its references' numbers]
   const label = (n) => (byChapter ? `${chapter}.${n}` : n);
@@ -74,6 +126,7 @@ export function computeNumbers(source) {
     switch (node.type.name) {
       case "supplement":
         suppEnd = pos + node.nodeSize;
+        sections = [];
         node.forEach((c) => {
           if (c.type.name === "heading") suppLevel = Math.min(suppLevel, c.attrs.level);
           // (Genome Biology: anything but data files makes Additional file 1, so data files start at 2)
@@ -83,23 +136,33 @@ export function computeNumbers(source) {
         if (numberingStyle.suppRefs === "own" && !byChapter) { chapterCite = new Map(); citeBy.push([pos, chapterCite]); }
         break;
       case "supplement_link":
-        for (const it of node.attrs.items || []) if (maps[it.kind] && it.id) maps[it.kind].set(it.id, it.number);
+        for (const it of node.attrs.items || []) if (maps[it.kind] && it.id) { maps[it.kind].set(it.id, it.number); if (FIGTBL.has(it.kind)) kindOf.set(it.id, it.kind); }
         return false;
       case "figure":
+      case "table_figure": {
         if (!id) break;
-        if (idKind(id) === "sfig") {
-          if (numberingStyle.extended) efig.set(id, ++scount.efig);
-          else sfig.set(id, ++scount.sfig);
-        } else fig.set(id, label(++count.fig));
+        // (its part: its own setting, the section it's under, the Supplementary Information it's in
+        // (an sfig-/stbl- id), else the main text; a dissertation's as before: by the id alone)
+        const si = idKind(id) === "sfig" || idKind(id) === "stbl";
+        const own = !byChapter && PARTS.includes(node.attrs.part) && !(si && node.attrs.part === "main") ? node.attrs.part : null;
+        const part = own || (!byChapter && sectionPart()) || (si ? "si" : "main");
+        const k = mapFor(node.type.name, part);
+        if (k === "fig" || k === "tbl") maps[k].set(id, label(++count[k]));
+        else maps[k].set(id, ++scount[k]);
+        kindOf.set(id, k);
+        partOf.set(id, part);
         break;
-      case "table_figure":
-        if (id) { if (idKind(id) === "stbl") stbl.set(id, ++scount.stbl); else tbl.set(id, label(++count.tbl)); }
-        break;
+      }
       case "math_display":
         if (id) { if (idKind(id) === "seq") seq.set(id, ++scount.seq); else eq.set(id, label(++count.eq)); }
         break;
       case "data_file": if (id) sdata.set(id, ++scount.sdata); break;
       case "heading": {
+        if (!byChapter) {
+          const level = node.attrs.level || 1;
+          while (sections.length && sections[sections.length - 1].level >= level) sections.pop();
+          sections.push({ level, part: headingPart(shownText(node)) });
+        }
         if (inSupp) {
           if (isNote(node, suppLevel)) { scount.snote++; if (id) snote.set(id, scount.snote); }
           if (id) sec.set(id, { num: "", text: node.textContent.trim(), chapter: false, level: node.attrs.level });
@@ -129,18 +192,25 @@ export function computeNumbers(source) {
     return true;
   });
   // (the other file's items: a manuscript's supplement kept apart, or the manuscript a supplement belongs to)
-  for (const it of numberingStyle.linked || []) if (maps[it.kind] && it.id && !maps[it.kind].has(it.id)) maps[it.kind].set(it.id, it.number);
+  for (const it of numberingStyle.linked || []) {
+    if (maps[it.kind] && it.id && !maps[it.kind].has(it.id)) { maps[it.kind].set(it.id, it.number); if (FIGTBL.has(it.kind) && !kindOf.has(it.id)) kindOf.set(it.id, it.kind); }
+  }
   // (by chapter, or a supplement with its own list: the reference numbers where a position is)
   const citeAt = citeBy.length > 1 ? (pos) => { let m = citeBy[0][1]; for (const [start, map] of citeBy) if (start <= pos) m = map; return m; }
     : byChapter ? () => citeBy[0][1] : null;
-  return { fig, tbl, eq, sfig, stbl, seq, sdata, efig, snote, sec, cite, note, citeAt, leftOut };
+  return { fig, tbl, eq, sfig, stbl, seq, sdata, efig, etbl, snote, sec, cite, note, citeAt, leftOut, kindOf, partOf };
 }
+
+// The kind a figure or table is numbered as (fig, sfig, efig, tbl, stbl, etbl), else its id's
+export const itemKind = (id, nums) => (nums && nums.kindOf && nums.kindOf.get(id)) || idKind(id);
+// Whether an item is numbered as a supplementary one (Extended Data's included)
+export const isSuppKind = (k) => ["sfig", "stbl", "efig", "etbl", "seq", "sdata", "snote"].includes(k);
 
 // Every numbered item's number, by id: what a part of the document exported alone needs to number
 // what it refers to in the other part (pandoc.js's opts.numbers)
 export function numberTable(nums) {
   const out = {};
-  for (const k of ["fig", "tbl", "eq", "sfig", "stbl", "seq", "sdata", "efig", "snote"]) for (const [id, n] of nums[k] || []) out[id] = `${k}:${n}`;
+  for (const k of ["fig", "tbl", "eq", "sfig", "stbl", "seq", "sdata", "efig", "etbl", "snote"]) for (const [id, n] of nums[k] || []) out[id] = `${k}:${n}`;
   for (const [id, h] of nums.sec || []) out[id] = `sec:${h.num}`;
   return out;
 }
@@ -162,8 +232,9 @@ export const DEFAULT_SUPP = {
   data: { one: ["Supplementary Data ", ""], many: ["Supplementary Data ", ""], s: false, legend: ["Supplementary Data ", ""] },
   note: { one: ["Supplementary Note ", ""], many: ["Supplementary Notes ", ""], s: false, legend: ["Supplementary Note ", ""] },
   extended: { one: ["Extended Data Fig. ", ""], many: ["Extended Data Figs. ", ""], s: false, legend: ["Extended Data Fig. ", ""] },
+  extended_tbl: { one: ["Extended Data Table ", ""], many: ["Extended Data Tables ", ""], s: false, legend: ["Extended Data Table ", ""] },
 };
-const SUPP_KEY = { sfig: "fig", stbl: "tbl", seq: "eq", sdata: "data", snote: "note" };
+const SUPP_KEY = { sfig: "fig", stbl: "tbl", seq: "eq", sdata: "data", snote: "note", efig: "extended", etbl: "extended_tbl" };
 // (false: the journal has none, as notes it doesn't number: they're named by their headings)
 export const suppSpec = (key) => (labelStyle.supp && key in labelStyle.supp ? labelStyle.supp[key] : DEFAULT_SUPP[key]) || null;
 export const suppNumber = (spec, n) => (n === "??" ? n : `${spec.s ? "S" : ""}${n}`);
@@ -189,8 +260,11 @@ export function suppLegend(key, n) {
 
 // What an item's id names in the numbers: [the label key, its number] for a supplementary one, else null
 export function suppTarget(target, nums) {
+  // (a figure or table: the kind it's numbered as, whatever its id says)
+  const k = nums && nums.kindOf && nums.kindOf.get(target);
+  if (k) return SUPP_KEY[k] ? [SUPP_KEY[k], nums[k].get(target)] : null;
   const kind = idKind(target);
-  if (!SUPP_KEY[kind]) return null;
+  if (!SUPP_KEY[kind] || kind === "efig" || kind === "etbl") return null;
   if (kind === "sfig" && nums.efig && nums.efig.has(target)) return ["extended", nums.efig.get(target)];
   const map = nums[kind];
   return [SUPP_KEY[kind], map && map.has(target) ? map.get(target) : "??"];
@@ -255,20 +329,35 @@ export const xrefMemory = { numbers: new Map(), gone: new Map(), known: new Set(
 const REMEMBERED = ["fig", "tbl", "eq", "sfig", "stbl", "seq", "sdata"];
 // (a supplementary figure is numbered as an Extended Data figure in Nature)
 const mapsFor = (kind, nums) => (kind === "sfig" ? [nums.sfig, nums.efig] : [nums[kind]]);
+// (what an item is: a figure, table, equation or data file, whatever part it's numbered in)
+const BASE = { fig: "fig", sfig: "fig", efig: "fig", tbl: "tbl", stbl: "tbl", etbl: "tbl", eq: "eq", seq: "eq", sdata: "sdata" };
+// An item's kind as remembered: the kind it's numbered as (fig, sfig, efig, tbl, stbl, etbl, eq, seq,
+// sdata); an Extended Data figure in the Supplementary Information as its id says, sfig, as always
+function memKind(id, nums) {
+  const k = nums.kindOf && nums.kindOf.get(id);
+  if (k) return k === "efig" && idKind(id) === "sfig" ? "sfig" : k;
+  const ik = idKind(id);
+  if (!REMEMBERED.includes(ik)) return null;
+  for (const m of mapsFor(ik, nums)) if (m && m.has(id)) return ik;
+  return null;
+}
 
 // An item's number as remembered ("fig:2"), or null when it isn't in the document
 export function numberOf(target, nums) {
-  const kind = idKind(target);
-  if (!REMEMBERED.includes(kind)) return null;
-  for (const m of mapsFor(kind, nums)) if (m && m.has(target)) return `${kind}:${m.get(target)}`;
+  if (!REMEMBERED.includes(idKind(target))) return null;
+  const mk = memKind(target, nums);
+  if (!mk) return null;
+  for (const m of mapsFor(mk, nums)) if (m && m.has(target)) return `${mk}:${m.get(target)}`;
   return null;
 }
 
 export function rememberNumbers(nums) {
   const present = new Set();
   xrefMemory.leftOut = new Set(nums.leftOut || []);
-  for (const kind of REMEMBERED) for (const m of mapsFor(kind, nums)) for (const [id, n] of m || []) {
-    if (idKind(id) === kind) { xrefMemory.numbers.set(id, `${kind}:${n}`); present.add(id); }
+  for (const kind of [...REMEMBERED, "efig", "etbl"]) for (const [id, n] of nums[kind] || []) {
+    if (!REMEMBERED.includes(idKind(id))) continue;
+    const mk = memKind(id, nums);
+    if (mk) { xrefMemory.numbers.set(id, `${mk}:${n}`); present.add(id); }
   }
   // (an item back again, by Undo: not gone; one seen and gone now: the items of its kind seen before
   // this change, which a figure put in by the same change isn't)
@@ -315,12 +404,14 @@ export function standingTarget(target, nums) {
   if (isLeftOut(target, nums)) return null;
   const last = xrefMemory.numbers.get(target) || "";
   const i = last.indexOf(":");
-  if (i < 0 || last.slice(0, i) !== kind) return null;
+  const mk = i < 0 ? "" : last.slice(0, i);
+  if (!BASE[mk] || BASE[mk] !== BASE[kind]) return null;
   const n = last.slice(i + 1);
-  // (never one that was there when it was deleted: a figure that renumbered into its number)
+  // (never one that was there when it was deleted: a figure that renumbered into its number; only one
+  // numbered in the same part: a supplementary figure's references never stand for a main one)
   const there = xrefMemory.gone.get(target);
-  for (const m of mapsFor(kind, nums)) for (const [id, v] of m || []) {
-    if (idKind(id) === kind && String(v) === n) return there && there.includes(id) ? null : id;
+  for (const m of mapsFor(mk, nums)) for (const [id, v] of m || []) {
+    if (BASE[idKind(id)] === BASE[kind] && memKind(id, nums) === mk && String(v) === n) return there && there.includes(id) ? null : id;
   }
   return null;
 }
