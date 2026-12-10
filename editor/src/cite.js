@@ -1,13 +1,15 @@
 // The citation picker: search archive's libraries (first), Zotero, Paperpile and .bib files (and the document's own reference
 // list), choose one or more entries, and insert them as a citation.
 //
-// One click cites (Matthew, 22 Nov 2026: it sometimes took two). A click on a paper inserts it at
-// once, with any papers already gathered; ⌘-click (or ⇧-click) gathers papers for one citation of
-// several, without closing, and Insert (or Return) cites them. Return with none gathered cites the
-// paper marked in the list (the first; ↑ and ↓ move the mark). The paper is taken when the mouse
-// button goes down, so a list that changes under the pointer (the libraries' answer arriving, the
-// search typed on) can't swallow the click; and the list keeps its size, so nothing moves while
-// you aim.
+// Click to collect, then Insert (Matthew, 10 Dec 2026: "the window closes after 1 is selected"). A
+// click on a paper adds it to the papers chosen, shown at the top (a click again, or on its chip,
+// takes it out); the search can change between picks and the window stays open. Insert (or Return)
+// cites the chosen papers as one citation, in the order chosen; Escape cancels. A double-click on a
+// paper cites it straight away (with any already chosen); Return with none chosen cites the paper
+// marked in the list (the first; ↑ and ↓ move the mark), and ⌘↩ (or ⇧↩) adds the marked paper to
+// the chosen, or takes it out. The paper is taken when the mouse button goes down, so a list that
+// changes under the pointer (the libraries' answer arriving, the search typed on) can't swallow the
+// click; and the list keeps its size, so nothing moves while you aim.
 
 import { call } from "./rpc.js";
 import { openDialog, esc } from "./dialogs.js";
@@ -15,10 +17,32 @@ import { samePaper } from "./citesearch.js";
 import { formPanel } from "./citeforms.js";
 import { sourceLine } from "./archivelink.js";
 
-// What a click on a row does: "insert" (a plain click: cite it, with any gathered) or "gather"
-// (⌘ or ⇧ held: add it to the citation, or take it out, and keep choosing)
+// What a press on a row does: "gather" (a click, ⌘ or ⇧ held or not: add it to the chosen, or take
+// it out, and keep choosing) or "insert" (a double-click's second press: cite it straight away)
 export function clickAction(e) {
+  return e && e.detail >= 2 ? "insert" : "gather";
+}
+
+// What Return in the search box does: "gather" (⌘, Ctrl or ⇧ held: the marked paper added to the
+// chosen, or taken out) or "insert" (the chosen papers cited, else the marked one)
+export function returnAction(e) {
   return e && (e.metaKey || e.ctrlKey || e.shiftKey) ? "gather" : "insert";
+}
+
+// A paper added to the chosen (a Map by key, in the order chosen), or taken out; true when it's in
+export function toggleChosen(chosen, it) {
+  if (chosen.has(it.key)) chosen.delete(it.key);
+  else chosen.set(it.key, it);
+  return chosen.has(it.key);
+}
+
+// The papers cited: the chosen, in the order chosen, with `it` (a double-clicked paper) after them
+// if it isn't among them; with none, the marked paper (or nothing)
+export function toCite(chosen, it = null, marked = null) {
+  const out = [...chosen.values()];
+  if (it && !chosen.has(it.key)) out.push(it);
+  if (!out.length && marked) out.push(marked);
+  return out;
 }
 
 // opts (Edit Citation): form, the citation's {form, prefix, suffix}, shown to change (citeforms.js
@@ -27,11 +51,11 @@ export function clickAction(e) {
 export function citationPicker(app, preselected = [], opts = {}) {
   const body = document.createElement("div");
   body.className = "cite-picker";
-  body.innerHTML = `<input type="search" placeholder="Search by author, title, year, journal or DOI" autocomplete="off">
+  body.innerHTML = `<div class="cite-chosen"></div>
+    <input type="search" placeholder="Search by author, title, year, journal or DOI" autocomplete="off">
     <div class="cite-sources">Checking your reference managers…</div>
     <div class="cite-results"></div>
-    <div class="cite-chosen"></div>
-    <div class="cite-hint">Click a paper to cite it. ⌘-click to choose several for one citation, then Insert.</div>`;
+    <div class="cite-hint">Click papers to choose them, then Insert to cite them as one citation. Double-click a paper to cite just it. ⌘↩ chooses the marked paper.</div>`;
   const input = body.querySelector("input");
   const results = body.querySelector(".cite-results");
   const chosenEl = body.querySelector(".cite-chosen");
@@ -45,13 +69,13 @@ export function citationPicker(app, preselected = [], opts = {}) {
   if (forms) {
     body.insertBefore(forms.el, body.querySelector(".cite-hint"));
     body.classList.add("cite-editing");
-    body.querySelector(".cite-hint").textContent = "Click a paper to add it and finish. ⌘-click to add or take out papers, then OK.";
+    body.querySelector(".cite-hint").textContent = "Click papers to add them or take them out, then OK. Double-click a paper to add it and finish.";
   }
 
   const showChosen = () => {
     chosenEl.innerHTML = chosen.size
-      ? `Citing: ${[...chosen.values()].map((c) => `<span class="chip" data-key="${esc(c.key)}">${esc(c.authors || c.key)} ${esc(c.year)} ✕</span>`).join(" ")}`
-      : "";
+      ? `Citing: ${[...chosen.values()].map((c) => `<span class="chip" data-key="${esc(c.key)}" title="Take this paper out">${esc(c.authors || c.key)} ${esc(c.year)} ✕</span>`).join(" ")}`
+      : '<span class="cite-none">Papers you click are listed here, then cited together.</span>';
     for (const chip of chosenEl.querySelectorAll(".chip")) chip.onclick = () => { chosen.delete(chip.dataset.key); showChosen(); paintChosen(); };
     if (forms) forms.setKeys([...chosen.keys()]);
   };
@@ -64,15 +88,14 @@ export function citationPicker(app, preselected = [], opts = {}) {
     if (all[marked]) all[marked].scrollIntoView({ block: "nearest" });
   };
 
-  // Cite: the gathered papers, with this one (a plain click, or Return)
+  // Cite: the chosen papers, with this one (a double-click)
   const insert = (it) => {
-    if (it && !chosen.has(it.key)) chosen.set(it.key, it);
-    if (finish) finish([...chosen.values()]);
+    if (finish) finish(toCite(chosen, it));
   };
-  const gather = (it, div) => {
-    if (chosen.has(it.key)) chosen.delete(it.key); else chosen.set(it.key, it);
-    div.classList.toggle("chosen", chosen.has(it.key));
+  const gather = (it) => {
+    toggleChosen(chosen, it);
     showChosen();
+    paintChosen();
   };
 
   const row = (it, sub = false) => {
@@ -89,8 +112,8 @@ export function citationPicker(app, preselected = [], opts = {}) {
     div.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();   // (the search box keeps the typing cursor)
-      if (clickAction(e) === "gather") { gather(it, div); return; }
-      pressed = it;
+      if (clickAction(e) === "gather") { gather(div.__item); return; }
+      pressed = div.__item;
       div.classList.add("pressed");
     });
     return div;
@@ -147,28 +170,29 @@ export function citationPicker(app, preselected = [], opts = {}) {
   showChosen();
   search();
 
-  // Return: the gathered papers, else the marked one (search first if the typing hasn't been searched yet)
-  const onReturn = async () => {
-    if (chosen.size) return [...chosen.values()];
+  // Return: the chosen papers, else the marked one (search first if the typing hasn't been searched yet)
+  const markedItem = async () => {
     if (timer) { clearTimeout(timer); timer = null; await search(); }
     const at = rows()[marked];
-    return at && at.__item ? [at.__item] : [];
+    return at && at.__item ? at.__item : null;
   };
+  const onReturn = async () => (chosen.size ? toCite(chosen) : toCite(chosen, null, await markedItem()));
 
   const done = openDialog({
     title: forms ? "Edit Citation" : "Insert Citation",
     body,
     width: 620,
-    buttons: [{ label: "Cancel", value: null }, { label: forms ? "OK" : "Insert", value: () => (chosen.size ? [...chosen.values()] : rows()[marked] ? [rows()[marked].__item] : []), primary: true }],
+    buttons: [{ label: "Cancel", value: null }, { label: forms ? "OK" : "Insert", value: () => toCite(chosen, null, rows()[marked] ? rows()[marked].__item : null), primary: true }],
     onOpen: (dlg, close) => {
       finish = close;
       input.focus();
       if (forms) forms.focus();
-      // (Return in the search box: the gathered papers, else the marked one)
+      // (Return in the search box: the chosen papers, else the marked one; ⌘↩ or ⇧↩: the marked one chosen, or taken out)
       dlg.addEventListener("keydown", async (e) => {
         if (e.key !== "Enter" || e.target !== input) return;
         e.preventDefault();
         e.stopImmediatePropagation();
+        if (returnAction(e) === "gather") { const it = await markedItem(); if (it) gather(it); return; }
         const items = await onReturn();
         if (items.length) close(items);
       }, true);

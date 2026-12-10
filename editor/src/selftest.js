@@ -1866,7 +1866,7 @@ export async function runSelfTest(app) {
     return keys[0] === "doe2021test" && el && el.textContent === "1";
   });
 
-  await check("Insert Citation finds a paper by a surname typed without its accent, \"Name, year\", its journal or part of a title word; its list keeps its size as the search changes; one real click on a paper cites it", async () => {
+  await check("Insert Citation finds a paper by a surname typed without its accent, \"Name, year\", its journal or part of a title word; its list keeps its size as the search changes; a real double-click on a paper cites it", async () => {
     // (Matthew, 22 Nov 2026: searches missed papers, and citing sometimes took two clicks: cite.js, citesearch.js)
     app.addReferences([{ key: "muller2018accent", csl: { id: "muller2018accent", type: "article-journal", title: "Branching in grafted sunflower",
       author: [{ family: "Müller", given: "Jürgen" }, { family: "Bradaï", given: "Fatiha" }], issued: { "date-parts": [[2018]] }, "container-title": "Tree Physiology" } }]);
@@ -1889,7 +1889,9 @@ export async function runSelfTest(app) {
       await ask("Muller");
       got.steady = got.steady === true && size() === before ? true : got.steady;
       const row = [...picker.querySelectorAll(".cite-row")].find((r) => r.dataset.key === "muller2018accent");
-      got.clicked = row ? await clickOn(row) : "no row";
+      // (a click collects it; the double-click's second click cites: cite.js)
+      if (row) await clickOn(row);
+      if (row) { const b = row.getBoundingClientRect(); got.clicked = await clickAt(b.left + b.width / 2, b.top + b.height / 2, { clicks: 2 }); } else got.clicked = "no row";
       const items = await Promise.race([done, wait(1500).then(() => "still open")]);
       got.closed = !document.querySelector("dialog[open] .cite-picker") || items;
     }
@@ -1900,6 +1902,62 @@ export async function runSelfTest(app) {
     v.dispatch(v.state.tr.delete(start, v.state.doc.content.size));
     // (off the Mac the self-test's clicks are events made in the page: clickAt)
     return (picker && Object.entries(got).every(([k, x]) => x === true || (k === "clicked" && (x === "webkit" || (!IS_MAC && x === "events"))))) || JSON.stringify(got);
+  });
+
+  await check("Insert Citation: clicks collect papers at the top and the window stays open, the search can change between picks, a click on a chip takes it out, Insert cites the chosen as one citation in the order chosen; ⌘↩ collects the marked paper; Escape cancels", async () => {
+    // (Matthew, 10 Dec 2026: "the window closes after 1 is selected": cite.js)
+    const csl = (id, family, title, year) => ({ key: id, csl: { id, type: "article-journal", title, author: [{ family, given: "A" }], issued: { "date-parts": [[year]] } } });
+    app.addReferences([csl("pickalpha2001", "Pickalpha", "Grafting alpha", 2001), csl("pickbeta2002", "Pickbeta", "Grafting beta", 2002),
+      csl("pickgamma2003", "Pickgamma", "Grafting gamma", 2003)]);
+    const start = v.state.doc.content.size;
+    v.dispatch(v.state.tr.insert(start, N.paragraph.create(null, schema.text("Collected"))));
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, v.state.doc.content.size - 1)));
+    const cited = () => { const out = []; v.state.doc.nodesBetween(start, v.state.doc.content.size, (n) => { if (n.type === N.citation) out.push(n.attrs.keys.join(",")); return true; }); return out; };
+    const open = () => document.querySelector("dialog[open] .cite-picker");
+    const got = {};
+    const ask = async (picker, q) => { const input = picker.querySelector("input"); input.value = q; input.dispatchEvent(new Event("input")); await wait(600); };
+    const rowOf = (picker, key) => [...picker.querySelectorAll(".cite-row")].find((r) => r.dataset.key === key);
+    const chips = (picker) => [...picker.querySelectorAll(".cite-chosen .chip")].map((c) => c.dataset.key).join(",");
+    // 1. Collect gamma, alpha, beta (searching between), take beta out by its chip, then Insert
+    let done = app.insertCitation();
+    await wait(250);
+    let picker = open();
+    if (picker) {
+      await ask(picker, "Pickgamma");
+      got.how = await clickOn(rowOf(picker, "pickgamma2003"));
+      await wait(150);
+      got.open = !!open() && chips(picker) === "pickgamma2003" || chips(picker);
+      got.top = picker.firstElementChild?.classList.contains("cite-chosen") || "chosen row not first";
+      await ask(picker, "Pickalpha");
+      await clickOn(rowOf(picker, "pickalpha2001"));
+      await ask(picker, "Pickbeta");
+      await clickOn(rowOf(picker, "pickbeta2002"));
+      await wait(150);
+      got.kept = chips(picker) === "pickgamma2003,pickalpha2001,pickbeta2002" || chips(picker);
+      picker.querySelector('.cite-chosen .chip[data-key="pickbeta2002"]')?.click();
+      got.removed = chips(picker) === "pickgamma2003,pickalpha2001" || chips(picker);
+      [...picker.closest("dialog").querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Insert")?.click();
+      await Promise.race([done, wait(1500)]);
+      got.closed = !open();
+      got.one = JSON.stringify(cited()) === JSON.stringify(["pickgamma2003,pickalpha2001"]) || JSON.stringify(cited());
+    } else got.picker = "no picker";
+    // 2. ⌘↩ collects the marked paper (Return then cites it); Escape cancels with nothing cited
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    done = app.insertCitation();
+    await wait(250);
+    picker = open();
+    if (picker) {
+      await ask(picker, "Pickbeta");
+      const input = picker.querySelector("input");
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true }));
+      await wait(150);
+      got.cmdReturn = (!!open() && chips(picker) === "pickbeta2002") || chips(picker);
+      picker.closest("dialog").dispatchEvent(new Event("cancel"));
+      got.escape = ((await Promise.race([done.then(() => "closed"), wait(1500).then(() => "still open")])) === "closed" && !open() && cited().length === 1) || JSON.stringify(cited());
+    } else got.picker2 = "no picker";
+    open()?.closest("dialog")?.dispatchEvent(new Event("cancel"));
+    v.dispatch(v.state.tr.delete(start, v.state.doc.content.size));
+    return Object.entries(got).every(([k, x]) => x === true || (k === "how" && (x === "webkit" || (!IS_MAC && x === "events")))) || JSON.stringify(got);
   });
 
   await check("Copied to Word: text with no colour chosen goes as Word's Automatic colour (WebKit's black taken out of the clipboard's HTML), a colour chosen stays, a highlight is Word's highlight, a citation its text; pasted back into prose it's as it was", async () => {
@@ -4446,7 +4504,8 @@ export async function runSelfTest(app) {
     let row = null;
     for (let i = 0; i < 200 && !(row = [...dlg.querySelectorAll(".cite-row")].find((r) => /archive ·/.test(r.textContent))); i++) await wait(25);
     const listed = !!row && row.textContent.includes("Selftest library") && [...dlg.querySelectorAll(".cite-row")].indexOf(row) === 0;
-    row?.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    // (a double-click's second press cites it straight away: cite.js)
+    row?.dispatchEvent(new MouseEvent("mousedown", { button: 0, detail: 2, bubbles: true }));
     window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     await p;
     const cited = app.references.find((r) => r.id === s.rootsKey);
@@ -4567,7 +4626,8 @@ export async function runSelfTest(app) {
     const row = await waitFor(() => [...dlg.querySelectorAll(".cite-row")].find((r) => r.dataset.key === s.c));
     const under = !!row && row.nextElementSibling?.classList.contains("cite-preprint") && row.nextElementSibling.dataset.key === s.b
       && /preprint/i.test(row.nextElementSibling.textContent) && ![...dlg.querySelectorAll(".cite-row")].some((r) => r.dataset.key === s.b && !r.classList.contains("cite-preprint"));
-    row?.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
+    // (a double-click's second press cites it straight away: cite.js)
+    row?.dispatchEvent(new MouseEvent("mousedown", { button: 0, detail: 2, bubbles: true }));
     window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     await p;
     let note = await waitFor(() => document.querySelector(".archive-notice"));

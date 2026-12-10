@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 globalThis.location ||= { pathname: "/ui/index.html", search: "" };
 const { fold, parseQuery, matchScore, searchEntries, samePaper } = await import("../src/citesearch.js");
-const { clickAction } = await import("../src/cite.js");
+const { clickAction, returnAction, toggleChosen, toCite } = await import("../src/cite.js");
 
 const REFS = [
   { id: "Bradai2019-yf", title: "Somatic embryogenesis in olive", author: [{ family: "Bradaï", given: "Fatiha" }, { family: "Sánchez-Romero", given: "Carolina" }],
@@ -74,9 +74,44 @@ test("the same paper: the same DOI, else the same title and year", () => {
   assert.ok(!samePaper({ title: "Leaf development", issued: { "date-parts": [[2021]] } }, REFS[4]));
 });
 
-test("a plain click cites; ⌘- or ⇧-click gathers several for one citation", () => {
-  assert.equal(clickAction({}), "insert");
-  assert.equal(clickAction({ metaKey: true }), "gather");
-  assert.equal(clickAction({ shiftKey: true }), "gather");
-  assert.equal(clickAction({ ctrlKey: true }), "gather");
+// (Matthew, 10 Dec 2026: "the window closes after 1 is selected": click to collect, then Insert)
+test("a click collects (⌘ or ⇧ held or not); a double-click's second press cites straight away", () => {
+  assert.equal(clickAction({ detail: 1 }), "gather");
+  assert.equal(clickAction({}), "gather");
+  assert.equal(clickAction({ detail: 1, metaKey: true }), "gather");
+  assert.equal(clickAction({ detail: 1, shiftKey: true }), "gather");
+  assert.equal(clickAction({ detail: 2 }), "insert");
+});
+
+test("Return cites; ⌘↩, Ctrl+↩ or ⇧↩ collects the marked paper", () => {
+  assert.equal(returnAction({ key: "Enter" }), "insert");
+  assert.equal(returnAction({ key: "Enter", metaKey: true }), "gather");
+  assert.equal(returnAction({ key: "Enter", ctrlKey: true }), "gather");
+  assert.equal(returnAction({ key: "Enter", shiftKey: true }), "gather");
+});
+
+test("several collected are cited as one citation, in the order chosen; one taken out is left out", () => {
+  const a = { key: "a" }, b = { key: "b" }, c = { key: "c" };
+  const chosen = new Map();
+  assert.equal(toggleChosen(chosen, c), true);
+  toggleChosen(chosen, a);
+  toggleChosen(chosen, b);
+  assert.deepEqual(toCite(chosen).map((x) => x.key), ["c", "a", "b"]);
+  assert.equal(toggleChosen(chosen, a), false);
+  assert.deepEqual(toCite(chosen).map((x) => x.key), ["c", "b"]);
+  // (the marked paper only counts when none are chosen)
+  assert.deepEqual(toCite(chosen, null, a).map((x) => x.key), ["c", "b"]);
+  assert.deepEqual(toCite(new Map(), null, a).map((x) => x.key), ["a"]);
+  assert.deepEqual(toCite(new Map()), []);
+});
+
+test("a double-click cites that paper alone, or after those already chosen", () => {
+  const a = { key: "a" }, b = { key: "b" };
+  // (its first press collected it: cited once)
+  const one = new Map();
+  toggleChosen(one, a);
+  assert.deepEqual(toCite(one, a).map((x) => x.key), ["a"]);
+  assert.deepEqual(toCite(new Map(), a).map((x) => x.key), ["a"]);
+  const some = new Map([["b", b]]);
+  assert.deepEqual(toCite(some, a).map((x) => x.key), ["b", "a"]);
 });
