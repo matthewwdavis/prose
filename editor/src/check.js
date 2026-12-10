@@ -11,6 +11,7 @@ import { supplementOf, supplementIssues, supplementFigureCount, listItems } from
 import { planHouse, describeHouse } from "./housestyle.js";
 import { planLegends, describeLegends, panelExample } from "./legends.js";
 import { promptsLeft, compareLegend, panelName } from "./panels.js";
+import { ownLabels } from "./legendlabels.js";
 import { undefinedAbbreviations, definitionsIn } from "./abbrev.js";
 import { tableNotes } from "./tablenotes.js";
 import { planItalics } from "./italics.js";
@@ -269,6 +270,22 @@ export function checkDocument(c) {
       const labels = ed.map((x) => itemLabel(x.id, nums)).filter(Boolean);
       const shown = labels.length > 6 ? `${labels.slice(0, 5).join(", ")} … ${labels[labels.length - 1]}` : labels.join(", ");
       add("note", `${name} has no Extended Data: the ${ed.length === 1 ? "item" : `${ed.length} items`} under an Extended Data heading or set so ${ed.length === 1 ? "is" : "are"} numbered with its supplementary ones (${shown}).`, { pos: ed[0].pos + 1 });
+    }
+  }
+
+  // 6a'. Legend labels set by hand (legendlabels.js): printed as set, not the journal's; references
+  // to the item still say the journal's
+  {
+    const own = ownLabels(doc);
+    const items = own.filter((o) => o.what === "label"), panels = own.filter((o) => o.what === "panel");
+    for (const o of items.slice(0, 12)) {
+      const auto = itemLabel(o.id, nums) || "This item";
+      add("note", o.off ? `${auto}’s legend label is taken out by hand: its legend prints with none (references to it still say “${auto}”).`
+        : `${auto}’s legend label is set by hand: it prints “${o.text}” (references to it still say “${auto}”).`, { pos: o.pos + 1 });
+    }
+    if (panels.length) {
+      const what = [...new Set(panels.map((o) => itemLabel(o.id, nums)).filter(Boolean))];
+      add("note", `${panels.length === 1 ? "A panel label is" : `${panels.length} panel labels are`} set by hand or taken out${what.length ? ` (${what.slice(0, 6).join(", ")})` : ""}: printed as set, whatever the journal’s style.`, { pos: panels[0].pos });
     }
   }
 

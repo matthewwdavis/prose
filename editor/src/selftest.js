@@ -9,7 +9,8 @@ import { schema } from "./schema.js";
 import { call, pageUrl, assetUrl } from "./rpc.js";
 import { pagesKey } from "./pages.js";
 import { computeNumbers } from "./numbering.js";
-import { labels } from "./nodeviews.js";
+import { labels, objectLabel } from "./nodeviews.js";
+import { labelMenuItems } from "./legendlabels.js";
 import * as cmd from "./commands.js";
 import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
 import { docToPandoc } from "./pandoc.js";
@@ -9580,6 +9581,77 @@ export async function runSelfTest(app) {
     r.back = refs().join("|") === "Fig. 1|Supplementary Fig. 1|Fig. 2";
     app.dirty = false;
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, labels: labels(), refs: refs() });
+  });
+
+  await check("Legend labels by hand: the Picture tab's Legend Label takes a figure's label out or sets its words, ⌘Z puts it back, another journal keeps it; a panel label taken out with Backspace, put back with the right-click menu's Use Automatic; the others numbered as before", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (x) => schema.text(x);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Labels check")), N.paragraph.create()]));
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    const info = await call("selftest_figure", app.docId);
+    cmd.insertFigure(info)(v.state, v.dispatch);
+    let made = null;
+    v.state.doc.descendants((n) => { if (n.type === N.figure && !made) made = n; return !made; });
+    const fig = (id, parts) => N.figure.create({ ...made.attrs, id, panels: "" }, N.figcaption.create(null, parts.map((x) => (typeof x === "string" ? t(x) : x))));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Labels check")),
+      N.heading.create({ level: 1 }, t("Results")), N.paragraph.create(null, [t("As in "), N.xref.create({ target: "fig-a" }), t(", "), N.xref.create({ target: "fig-b" }), t(" and "), N.xref.create({ target: "fig-c" }), t(".")]),
+      fig("fig-a", ["Trees."]), fig("fig-b", ["Leaf sections. ", N.panel_label.create({ letters: "v" }), t(" Vasculature.")]), fig("fig-c", ["Roots."])]));
+    await wait(200);
+    const views = () => [...document.querySelectorAll(".ProseMirror .prose-figure")];
+    const labelOf = (i) => (getComputedStyle(views()[i]).getPropertyValue("--label") || "").replace(/^["']|["']$/g, "");
+    const refs = () => [...document.querySelectorAll(".ProseMirror span.xref")].map((el) => el.textContent);
+    const posOf = (id) => { let at = null; v.state.doc.descendants((n, pos) => { if (at === null && n.attrs && n.attrs.id === id) at = pos; return at === null; }); return at; };
+    const r = {};
+    // The second figure, selected: the Picture tab's Legend Label list
+    app.inputAt = { kind: "click", t: performance.now() };
+    v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, posOf("fig-b"))).setMeta("pointer", true));
+    for (let i = 0; i < 100 && (app.uiFrame || app.ribbon.current !== "picture"); i++) await wait(20);
+    const select = () => [...document.querySelectorAll(".ribbon-body select.ribbon-select")].find((el) => el.title.startsWith("The label at the start of this figure's legend"));
+    const sel = select();
+    r.offered = (!!sel && [...sel.options].map((o) => o.value).join(",") === "auto,own,none" && sel.value === "auto" && sel.options[0].textContent === "Automatic: Fig. 2 |")
+      || JSON.stringify({ tab: app.ribbon.current, options: sel ? [...sel.options].map((o) => o.value + "=" + o.textContent) : null });
+    if (sel) { sel.value = "none"; sel.dispatchEvent(new Event("change")); }
+    await wait(200);
+    r.removed = v.state.doc.nodeAt(posOf("fig-b")).attrs.label === "" && views()[1].classList.contains("label-off") && labelOf(2).includes("Fig. 3");
+    if (r.removed) undo(v.state, v.dispatch);
+    await wait(100);
+    r.undone = v.state.doc.nodeAt(posOf("fig-b")).attrs.label === null && !views()[1].classList.contains("label-off");
+    // Its own words (the dialog answered): shown, marked, kept through another journal
+    const ask = app.askText;
+    app.askText = async () => "Figure S9.";
+    try {
+      v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, posOf("fig-b"))));
+      await wait(100);
+      const s2 = select();
+      if (s2) { s2.value = "own"; s2.dispatchEvent(new Event("change")); }
+      for (let i = 0; i < 50 && v.state.doc.nodeAt(posOf("fig-b")).attrs.label !== "Figure S9."; i++) await wait(20);
+    } finally { app.askText = ask; }
+    r.own = labelOf(1).startsWith("Figure S9.") && views()[1].classList.contains("label-own") && refs().join("|") === "Fig. 1|Fig. 2|Fig. 3";
+    app.setJournal("science");
+    await wait(200);
+    r.science = labelOf(1).startsWith("Figure S9.") && labelOf(2).startsWith("Fig. 3");
+    app.setJournal("nature");
+    await wait(200);
+    // The panel label "v": selected, Backspace takes it out (shown faintly), Use Automatic puts it back
+    let vAt = null;
+    v.state.doc.descendants((n, pos) => { if (vAt === null && n.type === N.panel_label) vAt = pos; return vAt === null; });
+    v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, vAt)));
+    v.someProp("handleKeyDown", (f) => f(v, new KeyboardEvent("keydown", { key: "Backspace", keyCode: 8 })));
+    await wait(100);
+    const pl = document.querySelector(".ProseMirror .prose-figure .panel-label");
+    r.panelOff = v.state.doc.nodeAt(vAt)?.type === N.panel_label && v.state.doc.nodeAt(vAt).attrs.off === true && !!pl && pl.classList.contains("label-off");
+    const items = labelMenuItems(app, posOf("fig-b"), vAt, labels.nums, objectLabel);
+    const panelMenu = items.find((x) => x.label === "Panel Label");
+    const sub = panelMenu ? await panelMenu.submenu() : [];
+    const back = sub.find((x) => /^Use Automatic/.test(x.label));
+    r.menu = (!!back && !back.disabled && items.some((x) => x.label === "Legend Label")) || JSON.stringify(items.map((x) => x.label).concat(sub.map((x) => x.label)));
+    if (back) back.run();
+    await wait(100);
+    r.panelBack = v.state.doc.nodeAt(vAt).attrs.off === false && !document.querySelector(".ProseMirror .prose-figure .panel-label.label-off");
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, labels: [0, 1, 2].map(labelOf), refs: refs() });
   });
 
   // Typing as ProseMirror does: its input handlers first (input rules, figure references, house

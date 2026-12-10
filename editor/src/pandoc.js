@@ -302,10 +302,13 @@ function inlinesOf(node, ctx, titleEnd = 0, panels = null) {
         const own = (p) => [...(p.bold ? [schema.marks.strong.create()] : []), ...(p.italic ? [schema.marks.em.create()] : [])];
         const base = child.marks.filter((m) => m.type.name !== "strong" && m.type.name !== "em");
         const pieces = labelPieces(child.attrs);
-        if (ctx.legendTitles) {
-          const kv = [["panel", child.attrs.letters], ...(child.attrs.sub ? [["sub", child.attrs.sub]] : [])];
+        // (one set by hand, its words or taken out, legendlabels.js: kept as such, in the file and for the filter)
+        const byHand = child.attrs.text != null || child.attrs.off;
+        if (ctx.legendTitles || byHand) {
+          const kv = [["panel", child.attrs.letters], ...(child.attrs.sub ? [["sub", child.attrs.sub]] : []),
+            ...(child.attrs.text != null ? [["text", child.attrs.text]] : []), ...(child.attrs.off ? [["off", "true"]] : [])];
           // (where a panel's description starts: the filter's marker for a line of its own, as for typed letters)
-          if (panels && panels.includes(offset)) leaves.push({ chain: [], items: [{ t: "Span", c: [attr("", ["prose-panel"]), []] }] });
+          if (ctx.legendTitles && !child.attrs.off && panels && panels.includes(offset)) leaves.push({ chain: [], items: [{ t: "Span", c: [attr("", ["prose-panel"]), []] }] });
           items = [{ t: "Span", c: [attr("", ["prose-panel-label"], kv), buildInlines(pieces.map((p) => ({ chain: chainFor(own(p)), items: textToInlines(p.text) })))] }];
         } else {
           for (const p of pieces) leaves.push({ chain: chainFor([...base, ...own(p)]), items: textToInlines(p.text) });
@@ -461,6 +464,7 @@ function tableToPandoc(node, ctx, pos = null) {
   const kv = node.attrs.source ? [["source", JSON.stringify(node.attrs.source)]] : [];
   if (node.attrs.pin) kv.push(["pin", "true"]);   // (Keep Here, as a figure's)
   if (node.attrs.part) kv.push(["part", node.attrs.part]);   // (its own part: numbering.js PARTS)
+  if (node.attrs.label != null) kv.push(["own-label", node.attrs.label]);   // (its label set by hand, "" none: legendlabels.js)
   if (ctx.markers && pos != null) kv.push(["float-pos", String(pos)]);   // (the pages: where it lands is asked back, as a figure's)
   if (!node.attrs.id && !kv.length && !notes) return tableEl;
   return { t: "Div", c: [attr(node.attrs.id || "", node.attrs.id ? [] : ["prose-table"], kv), [tableEl, ...(notes ? [notesToPandoc(notes, ctx)] : [])]] };
@@ -541,6 +545,7 @@ function blockToPandoc(node, pos, ctx, tight = false) {
       if (a.pin) kv.push(["pin", "true"]);   // (Keep Here: printed where it's placed; else it fills the page: the filter)
       if (a.panels) kv.push(["panels", a.panels]);   // (the panels its picture prints: panels.js)
       if (a.part) kv.push(["part", a.part]);   // (the part it's numbered in, its own setting: numbering.js PARTS)
+      if (a.label != null) kv.push(["own-label", a.label]);   // (its legend's label set by hand, "" none: legendlabels.js)
       if (ctx.markers) kv.push(["float-pos", String(pos)]);   // (the pages: where it lands is asked back, by this)
       const caption = legendInlines(node.child(0), ctx);
       const image = { t: "Image", c: [attr("", [], kv), JSON.parse(JSON.stringify(caption)), [`assets/${a.asset}`, ""]] };
@@ -884,7 +889,8 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
         } else if (classes.includes("tnote-label")) {
           // (a note's letter: worked out again)
         } else if (classes.includes("prose-panel-label")) {
-          out.push(schema.nodes.panel_label.create({ letters: kvGet(kv, "panel") || "a", sub: kvGet(kv, "sub") || "" }, null, withComments(marks)));
+          out.push(schema.nodes.panel_label.create({ letters: kvGet(kv, "panel") || "a", sub: kvGet(kv, "sub") || "",
+            text: kvGet(kv, "text") ?? null, off: kvGet(kv, "off") === "true" }, null, withComments(marks)));
         } else if (classes.includes("prose-prompt")) {
           out.push(schema.nodes.legend_prompt.create({ kind: kvGet(kv, "kind") || "panel", panel: kvGet(kv, "panel") || "" }, null, withComments(marks)));
         } else if (classes.includes("linked-value")) {
@@ -981,6 +987,7 @@ function figureNode(image, captionInlines, id, ctx) {
     alt: kvGet(kv, "alt") || (captionInlines.length && stringify(alt) !== stringify(captionInlines) ? stringify(alt).trim() : ""),
     altAuto: kvGet(kv, "alt-auto") || "", pin: kvGet(kv, "pin") === "true", panels: kvGet(kv, "panels") || "",
     pageId: kvGet(kv, "page-id") || "", sourceSig: kvGet(kv, "source-sig") || "", part: partValue(kvGet(kv, "part")),
+    label: kvGet(kv, "own-label") ?? null,
   }, caption);
 }
 
@@ -1011,7 +1018,7 @@ function tableNode(el, ctx, idOverride, extra = {}) {
       notes.push(schema.nodes.table_note.create({ id: nid || newId("tn") }, inlineNodes(inl, ctx)));
     }
   }
-  return schema.nodes.table_figure.create({ id: idOverride || id || "", colspecs, source: extra.source || null, pin: !!extra.pin, part: partValue(extra.part) }, [
+  return schema.nodes.table_figure.create({ id: idOverride || id || "", colspecs, source: extra.source || null, pin: !!extra.pin, part: partValue(extra.part), label: extra.label ?? null }, [
     schema.nodes.table_caption.create(null, inlineNodes(capInlines, ctx)), table, ...(notes.length ? [schema.nodes.table_notes.create(null, notes)] : [])]);
 }
 
@@ -1066,7 +1073,7 @@ function blockNodes(el, ctx) {
     }
     case "Table":
       // (its part, where a LaTeX file's renaming made it a supplementary one: prose/latexin.py)
-      return [tableNode(el, ctx, undefined, { part: kvGet(el.c[0][2] || [], "part") })];
+      return [tableNode(el, ctx, undefined, { part: kvGet(el.c[0][2] || [], "part"), label: kvGet(el.c[0][2] || [], "own-label") })];
     case "Div": {
       const [[id, classes, kv], blocks] = el.c;
       // (a whole block left out: Format ▸ Leave Out, leaveout.js)
@@ -1140,7 +1147,7 @@ function blockNodes(el, ctx) {
         && blocks.slice(1).every((b) => b.t === "Div" && b.c[0][1].includes("table-notes"))) {
         let source = null;
         try { source = kvGet(kv, "source") ? JSON.parse(kvGet(kv, "source")) : null; } catch { source = null; }
-        return [tableNode(blocks[0], ctx, id, { source, notes: blocks[1] || null, pin: kvGet(kv, "pin") === "true", part: kvGet(kv, "part") })];
+        return [tableNode(blocks[0], ctx, id, { source, notes: blocks[1] || null, pin: kvGet(kv, "pin") === "true", part: kvGet(kv, "part"), label: kvGet(kv, "own-label") })];
       }
       return blocks.flatMap((b) => blockNodes(b, ctx));
     }

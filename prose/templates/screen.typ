@@ -87,7 +87,12 @@ $if(xref-bold)$
 $endif$
 // (the legend as wide as the text, so it starts at the text's left edge however long its lines;
 // its number in bold, then the journal's " |", full stop or nothing: prose/journals.py LEGENDS)
-#show figure.caption: it => context block(width: 100%)[*#if it.supplement != none [#it.supplement ]#it.counter.display(it.numbering)#if it.kind in (table, "stbl", "etbl") [$if(table-bar)$ |$elseif(table-nosep)$$else$.$endif$] else [$if(caption-bar)$ |$elseif(caption-nosep)$$else$.$endif$]* #it.body]
+// (a label set by hand, own-label: the mark at the legend's start, printed instead; "" none)
+#let prose-own-label(body) = {
+  let first = if body.func() == metadata { body } else if body.has("children") and body.children.len() > 0 { body.children.first() } else { none }
+  if first != none and first.func() == metadata and type(first.value) == dictionary and "prose-label" in first.value { first.value.at("prose-label") } else { none }
+}
+#show figure.caption: it => context { let own = prose-own-label(it.body); block(width: 100%)[#if own == none [*#if it.supplement != none [#it.supplement ]#it.counter.display(it.numbering)#if it.kind in (table, "stbl", "etbl") [$if(table-bar)$ |$elseif(table-nosep)$$else$.$endif$] else [$if(caption-bar)$ |$elseif(caption-nosep)$$else$.$endif$]* #it.body] else if own == "" [#it.body] else [*#own* #it.body]] }
 #set table(inset: 6pt, stroke: none)
 #set list(indent: 1em)
 #set enum(indent: 1em)

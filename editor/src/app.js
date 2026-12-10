@@ -100,6 +100,7 @@ import { AbbrevPane, offerTyped, offerFollows, takeInTyped } from "./abbrevpane.
 import { OpenClock } from "./openclock.js";
 import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan as planFigrefs, formsOf, describe as describeFigrefs, supplementaryFigures, linkPass, absorbChanged, absorbRange, panelsText } from "./figrefs.js";
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
+import { setItemLabel, removeSelectedLabel, itemLabelText } from "./legendlabels.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
 import { drawnFigure, autosaveHint, updatedText, refreshBeside, linkable, labelsBeforeExport, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
 import { linkableFigures } from "./replacemap.js";
@@ -951,7 +952,9 @@ export class App {
       // (the AI agents pane, only while Settings ▸ AI agents is on; off, the keys are as they were)
       "Mod-Alt-i": () => (agentsOn(this.prefs) ? run(AGENTS_ACTION)() : false),
       // Straight after AutoCorrect, a smart quote or a figure reference, Backspace puts back what was typed
-      "Backspace": chainCommands(undoPanels, undoFigref, undoHouse, undoCapital, undoLegend, undoAbbrev, undoItalics, undoInputRule, undoMove, tableNoteBackspace, peelPanels),
+      // (a selected panel label: taken out, shown faintly, Use Automatic to put it back: legendlabels.js)
+      "Backspace": chainCommands(undoPanels, removeSelectedLabel, undoFigref, undoHouse, undoCapital, undoLegend, undoAbbrev, undoItalics, undoInputRule, undoMove, tableNoteBackspace, peelPanels),
+      "Delete": removeSelectedLabel,
       "Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(1)(state, dispatch) : sinkListItem(N.list_item)(state, dispatch) || true),
       "Shift-Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(-1)(state, dispatch) : liftListItem(N.list_item)(state, dispatch) || true),
       "Mod-s": run("save"), "Mod-Shift-s": run("saveAs"), "Mod-o": run("open"), "Mod-n": run("new"),
@@ -5387,6 +5390,40 @@ export class App {
     return true;
   }
 
+  // A line typed in a small dialog (legendlabels.js: Edit Legend Label…); null: cancelled
+  askText(title, label, value = "") { return ask(title, label, value); }
+
+  // Legend Label (the Picture and Table tabs; the right-click menu's, legendlabels.js): the selected
+  // figure's or table's label the journal's (Automatic), words of its own, or none
+  labelOptions(state) {
+    const at = movableAt(state);
+    if (!at || at.node.type === N.math_display) return [{ value: "auto", label: "Automatic" }];
+    const t = itemLabelText(at.node, labels.nums, objectLabel);
+    const own = at.node.attrs.label;
+    return [{ value: "auto", label: t.auto ? `Automatic: ${t.auto}` : "Automatic" }, { value: "own", label: own ? `Own Words: ${own}` : "Own Words…" }, { value: "none", label: "None" }];
+  }
+  labelValue(state) {
+    const at = movableAt(state);
+    const own = at && at.node.type !== N.math_display ? at.node.attrs.label : null;
+    return own == null ? "auto" : own === "" ? "none" : "own";
+  }
+  async changeItemLabel(value) {
+    const at = movableAt(this.view.state);
+    if (!at || at.node.type === N.math_display) return;
+    let v = value === "auto" ? null : value === "none" ? "" : undefined;
+    if (v === undefined) {
+      const t = itemLabelText(at.node, labels.nums, objectLabel);
+      v = await this.askText("Edit Legend Label", "Printed in place of the journal's label and what follows it:", t.now);
+      if (v == null) { this.refreshUI?.(); return; }
+    }
+    const pos = movableAt(this.view.state)?.pos ?? at.pos;
+    if (setItemLabel(pos, v)(this.view.state, this.view.dispatch)) {
+      this.flash(v == null ? "The journal's label again (⌘Z puts it back)" : v === "" ? "Label taken out: not printed (⌘Z puts it back)" : "Label set by hand: printed as you wrote it (⌘Z puts it back)");
+      this.scheduleRender(0);
+    }
+    this.view.focus();
+  }
+
   // (the ribbon's Numbered As list for the selected figure or table)
   partOptions(state) {
     const at = movableAt(state);
@@ -8285,6 +8322,10 @@ export class App {
       title: `Which ${what}s this ${what} is numbered with: the main text's, the supplementary ones, or Extended Data where the journal has them. Automatic: as the heading it's under says (“Supplementary Figures”, “Extended Data”…)`,
       options: (s) => this.partOptions(s), value: (s) => this.partValue(s), change: (v) => { const at = movableAt(this.view.state); if (at) this.setItemPart(at.pos, v); },
       shown: () => !this.journal().thesis }]] });
+    // (its legend's label: the journal's, words of its own, or none: legendlabels.js)
+    const legendLabel = (what) => ({ name: "Legend Label", rows: [[{ type: "select", width: "200px",
+      title: `The label at the start of this ${what}'s legend (“Fig. 1 |”): the journal's (Automatic), words of your own, or none. Printed as set; references to it still say the journal's`,
+      options: (s) => this.labelOptions(s), value: (s) => this.labelValue(s), change: (v) => this.changeItemLabel(v) }]] });
     // (a table linked to R's file keeps its rows and columns: datalinks.js)
     const unlocked = (s) => !cmd.tableAt(s)?.node.attrs.source;
     const mark = (name) => (state) => cmd.markActive(state, schema.marks[name]);
@@ -8493,6 +8534,7 @@ export class App {
           R("Keep Here", "keepHere", "keepHere", { title: "Print it exactly where it's placed. Off: when it doesn't fit here it goes, with its legend, to the top or bottom of a page, so the text fills the page",
             active: (s) => !!(movableAt(s) && movableAt(s).node.attrs.pin), enabled: (s) => { const at = movableAt(s); return !!at && at.node.type !== N.math_display; } })] },
         numberedAs("figure"),
+        legendLabel("figure"),
         { name: "mosaic", items: [R("Relabel", "relabel", "relabelFigures", { title: "The panel labels in the journal’s style, in a copy mosaic makes beside the figure (Format ▸ Relabel Figures from mosaic)" })] },
       ] },
       { id: "table", name: "Table", object: true, title: "The table's tools", groups: [
@@ -8511,6 +8553,7 @@ export class App {
           R("Keep Here", "keepHere", "keepHere", { title: "Print it exactly where it's placed. Off: a table that takes less than about half a page and has no notes goes, with its caption, to the top or bottom of a page, so the text fills the page",
             active: (s) => !!(movableAt(s) && movableAt(s).node.attrs.pin) })] },
         numberedAs("table"),
+        legendLabel("table"),
         { name: "Merge", items: [
           R("Merge Cells", "mergeCells", "tableMerge", { title: "Drag across cells to select them, then Merge", enabled: (s) => unlocked(s) && mergeCells(s) }),
           R("Split Cell", "splitCell", "tableSplit", { title: "A merged cell back into its cells", enabled: (s) => unlocked(s) && splitCell(s) })] },

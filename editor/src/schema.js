@@ -135,6 +135,8 @@ const nodes = {
                                      // so the legend can be checked against them; "" unknown (panels.js)
       part: { default: null },       // the part it's numbered in, its own setting: "main", "supp" or
                                      // "extended"; null: the section it's under says (numbering.js PARTS)
+      label: { default: null },      // its legend's label set by hand: null the journal's ("Fig. 1 |"),
+                                     // "" none, else this text in its place (legendlabels.js)
     },
     parseDOM: [{
       tag: "figure.prose-figure",
@@ -146,6 +148,7 @@ const nodes = {
         cropRight: Number(dom.dataset.cropRight) || 0, autocrop: dom.dataset.autocrop === "true", alt: dom.dataset.alt || "",
         altAuto: dom.dataset.altAuto || "", pin: dom.dataset.pin === "true", panels: dom.dataset.panels || "",
         pageId: dom.dataset.pageId || "", sourceSig: dom.dataset.sourceSig || "", part: dom.dataset.part || null,
+        label: dom.dataset.label ?? null,
       }),
     }],
     toDOM: (node) => ["figure", {
@@ -158,6 +161,7 @@ const nodes = {
       ...(node.attrs.panels ? { "data-panels": node.attrs.panels } : {}),
       ...(node.attrs.pageId ? { "data-page-id": node.attrs.pageId } : {}), ...(node.attrs.sourceSig ? { "data-source-sig": node.attrs.sourceSig } : {}),
       ...(node.attrs.part ? { "data-part": node.attrs.part } : {}),
+      ...(node.attrs.label !== null && node.attrs.label !== undefined ? { "data-label": node.attrs.label } : {}),
     }, 0],
   },
 
@@ -204,9 +208,10 @@ const nodes = {
     group: "block", content: "table_caption table table_notes?", isolating: true,
     // (colspecs: pandoc's column widths, kept for round trips; pin: Keep Here, as a figure's; part: the
     // part it's numbered in, as a figure's)
-    attrs: { id: { default: "" }, colspecs: { default: null }, source: { default: null }, pin: { default: false }, part: { default: null } },
-    parseDOM: [{ tag: "div.table-figure", getAttrs: (dom) => ({ id: dom.dataset.id || "", source: dom.dataset.source ? JSON.parse(dom.dataset.source) : null, pin: dom.dataset.pin === "true", part: dom.dataset.part || null }) }],
-    toDOM: (node) => ["div", { class: "table-figure", "data-id": node.attrs.id, ...(node.attrs.source ? { "data-source": JSON.stringify(node.attrs.source) } : {}), ...(node.attrs.pin ? { "data-pin": "true" } : {}), ...(node.attrs.part ? { "data-part": node.attrs.part } : {}) }, 0],
+    // label: its caption's label set by hand, as a figure's)
+    attrs: { id: { default: "" }, colspecs: { default: null }, source: { default: null }, pin: { default: false }, part: { default: null }, label: { default: null } },
+    parseDOM: [{ tag: "div.table-figure", getAttrs: (dom) => ({ id: dom.dataset.id || "", source: dom.dataset.source ? JSON.parse(dom.dataset.source) : null, pin: dom.dataset.pin === "true", part: dom.dataset.part || null, label: dom.dataset.label ?? null }) }],
+    toDOM: (node) => ["div", { class: "table-figure", "data-id": node.attrs.id, ...(node.attrs.source ? { "data-source": JSON.stringify(node.attrs.source) } : {}), ...(node.attrs.pin ? { "data-pin": "true" } : {}), ...(node.attrs.part ? { "data-part": node.attrs.part } : {}), ...(node.attrs.label !== null && node.attrs.label !== undefined ? { "data-label": node.attrs.label } : {}) }, 0],
   },
   // A dissertation's chapter that is one of its author's papers (Insert ▸ Chapter from Paper,
   // chapters.js): the paper as it stands, read-only, made again whenever the paper is saved; Unlink
@@ -334,12 +339,16 @@ const nodes = {
   // A panel's label in a figure legend ("a,", "(B)", "a(ii)"): which panel (letters: "a", or "a-c",
   // "a,b" for several; sub: a sub-panel's numeral as the figure prints it, "(ii)", "2", "′"), printed
   // in the journal's way and restyled when the journal changes (panels.js)
+  // Set by hand (legendlabels.js): text, printed in its place instead of the journal's ("(i)");
+  // off, removed (not printed; shown faintly here, to bring back)
   panel_label: {
     group: "inline", inline: true, atom: true,
-    attrs: { letters: { default: "a" }, sub: { default: "" } },
-    leafText: (node) => `${node.attrs.letters}${node.attrs.sub || ""}`,
-    parseDOM: [{ tag: "span.panel-label", getAttrs: (dom) => ({ letters: dom.dataset.letters || "a", sub: dom.dataset.sub || "" }) }],
-    toDOM: (node) => ["span", { class: "panel-label", "data-letters": node.attrs.letters, "data-sub": node.attrs.sub || "" }, `${node.attrs.letters}${node.attrs.sub || ""}`],
+    attrs: { letters: { default: "a" }, sub: { default: "" }, text: { default: null }, off: { default: false } },
+    leafText: (node) => (node.attrs.off ? "" : node.attrs.text ?? `${node.attrs.letters}${node.attrs.sub || ""}`),
+    parseDOM: [{ tag: "span.panel-label", getAttrs: (dom) => ({ letters: dom.dataset.letters || "a", sub: dom.dataset.sub || "", text: dom.dataset.text ?? null, off: dom.dataset.off === "true" }) }],
+    toDOM: (node) => ["span", { class: "panel-label", "data-letters": node.attrs.letters, "data-sub": node.attrs.sub || "",
+      ...(node.attrs.text !== null && node.attrs.text !== undefined ? { "data-text": node.attrs.text } : {}), ...(node.attrs.off ? { "data-off": "true" } : {}) },
+      node.attrs.off ? "" : node.attrs.text ?? `${node.attrs.letters}${node.attrs.sub || ""}`],
   },
   // A legend's prompt, as Word's "Click or tap here to enter text": grey words saying what to write
   // (kind "title", or "panel" for the panel in panel: "a", "c(ii)"); typing replaces it, and it never

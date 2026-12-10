@@ -215,10 +215,25 @@ def _command(snippet: str) -> tuple[str, bool]:
     return m.group(1), one
 
 
+# prose's own LaTeX sets each figure's picture in \makebox[\textwidth][c]{…} (prose.lua Figure), which
+# pandoc leaves out, picture and all: read as its contents where every \makebox in the source is so
+_MAKEBOX = re.compile(r"\\makebox\[\\(?:text|line)width\]\[c\]\{\\includegraphics")
+_ANY_MAKEBOX = re.compile(r"\\makebox(?!\[[^\]]*\]\[[lrcs]\]\{)")
+
+
+def _boxed_pictures(main: str | None, text: str | None) -> bool:
+    try:
+        src = text if text is not None else open(main, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return False
+    return bool(_MAKEBOX.search(src)) and not _ANY_MAKEBOX.search(src)
+
+
 def read_source(main: str | None = None, text: str | None = None, scratch: str | None = None) -> tuple[dict, dict]:
     """pandoc's reading of a main .tex (its \\input files found from its folder) or of LaTeX text:
     (pandoc JSON, log). A command it doesn't know that has one {argument} wherever it's used is read
-    again as its argument's words, from a definition prose adds in a file of its own (scratch)."""
+    again as its argument's words, from a definition prose adds in a file of its own (scratch); so is
+    prose's own \\makebox round each picture (_boxed_pictures)."""
     cwd = os.path.dirname(os.path.abspath(main)) if main else None
     args = [os.path.basename(main)] if main else []
     pd, said = _pandoc(args, text, cwd)
@@ -228,8 +243,9 @@ def read_source(main: str | None = None, text: str | None = None, scratch: str |
         name, one = _command(snippet)
         kinds.setdefault(name, set()).add(one)
     keep = sorted(n for n, k in kinds.items() if k == {True} and n.rstrip("*") not in NOT_TEXT and not n.endswith("*"))
-    if keep:
-        prelude = "".join(f"\\providecommand{{\\{n}}}[1]{{#1}}\n" for n in keep)
+    boxed = "makebox" in kinds and _boxed_pictures(main, text)
+    if keep or boxed:
+        prelude = "".join(f"\\providecommand{{\\{n}}}[1]{{#1}}\n" for n in keep) + ("\\def\\makebox[#1][#2]#3{#3}\n" if boxed else "")
         own = tempfile.mkdtemp(prefix="prose-latex-", dir=scratch)
         try:
             path = os.path.join(own, "prose-prelude.tex")
@@ -382,6 +398,9 @@ _NAME = re.compile(r"\\renewcommand\s*\{?\\(figure|table)name\}?\s*\{([^{}]*)\}"
 _ENV = re.compile(r"\\begin\{(figure|table|longtable)\*?\}")
 # (prose's own export sets each one's words inside it: \def\figurename{Supplementary Figure}, PLOS's "S1")
 _OWN = re.compile(r"\\g?def\\(?:(figure|table)name|the(figure|table))\{([^{}]*)\}")
+# (prose's own export, a legend label set by hand: \def\proseownlabel{…} inside its figure,
+# \def\proseowntablelabel{…} just before its table; prose/filters/prose.lua own_latex_setup)
+_OWN_LABEL = re.compile(r"\\def\\proseown(table)?label\{((?:[^{}]|\{[^{}]*\})*)\}")
 _INPUT = re.compile(r"\\(?:input|include)\s*\{([^{}]+)\}")
 
 
@@ -434,12 +453,39 @@ def supplementary_parts(text: str, base: str | None = None) -> dict:
     return out
 
 
-def convert(pd: dict, doc_ids=(), place=None, parts: dict | None = None) -> dict:
+def own_labels(text: str) -> dict:
+    """Each figure's and table's legend label set by hand in prose's own LaTeX, in order ({"fig": [...],
+    "tbl": [...]}, None for one with the journal's label): a figure's marker inside it, a table's
+    just before it."""
+    out = {"fig": [], "tbl": []}
+    pending = None
+    events = sorted([(m.start(), "env", m) for m in _ENV.finditer(text)] + [(m.start(), "own", m) for m in _OWN_LABEL.finditer(text)], key=lambda e: e[0])
+    for _at, what, m in events:
+        if what == "env":
+            kind = "fig" if m.group(1) == "figure" else "tbl"
+            out[kind].append(pending if kind == "tbl" else None)
+            if kind == "tbl":
+                pending = None
+        elif m.group(1):
+            pending = _unlatex(m.group(2))
+        elif out["fig"]:
+            out["fig"][-1] = _unlatex(m.group(2))
+    return out
+
+
+def _unlatex(t: str) -> str:
+    """A label's words as prose.lua's latex_text wrote them, back."""
+    t = t.replace("\\textbackslash{}", "\\").replace("\\textasciitilde{}", "~").replace("\\textasciicircum{}", "^")
+    return re.sub(r"\\([#$%&_{}])", r"\1", t)
+
+
+def convert(pd: dict, doc_ids=(), place=None, parts: dict | None = None, own: dict | None = None) -> dict:
     """What pandoc read, made prose's (in place): labels into ids, references into cross-references,
     equations, figures (place(src, kv) gives a placed figure's Image attributes and src, or raises
     ValueError why not; None: their legends kept as paragraphs). doc_ids: the ids already in the
     document text is pasted into (a reference to fig:x finds fig-x there). parts: each figure's and
-    table's part, in order (supplementary_parts), where as many as pandoc read. Returns the counts and
+    table's part, in order (supplementary_parts), where as many as pandoc read; own: their legend labels
+    set by hand, likewise (own_labels). Returns the counts and
     what didn't come in: {"took": {...}, "unknownRefs", "figures": {...}, "keys"}."""
     report = {"took": {"headings": 0, "figures": 0, "tables": 0, "equations": 0, "citations": 0, "crossrefs": 0},
               "unknownRefs": [], "noFile": [], "notPlaced": [], "subfigures": 0, "keys": []}
@@ -497,6 +543,25 @@ def convert(pd: dict, doc_ids=(), place=None, parts: dict | None = None) -> dict
     for k in order:
         if len(order[k]) != counted[k]:   # (not the same figures as pandoc's: nothing guessed)
             order[k] = []
+    owns = {k: list((own or {}).get(k) or []) for k in ("fig", "tbl")}
+    for k in owns:
+        if len(owns[k]) != counted[k]:
+            owns[k] = []
+
+    def own_of(kind: str, el) -> list:
+        """Its legend label set by hand (own_labels), the label's bold words taken out of its legend."""
+        own = owns[kind].pop(0) if owns[kind] else None
+        if own is None:
+            return []
+        cap = el["c"][1][1]
+        first = cap[0] if cap and cap[0].get("t") in ("Plain", "Para") else None
+        if own and first and first["c"] and first["c"][0].get("t") == "Strong":
+            from .pandoc_io import _plain_key
+            if _plain_key(first["c"][0]["c"]) == re.sub(r"\s+", "", own):
+                del first["c"][0]
+                while first["c"] and first["c"][0].get("t") in ("Space", "SoftBreak"):
+                    del first["c"][0]
+        return [["own-label", own]]
 
     def part_of(kind: str) -> list:
         p = order[kind].pop(0) if order[kind] else "main"
@@ -506,10 +571,10 @@ def convert(pd: dict, doc_ids=(), place=None, parts: dict | None = None) -> dict
         t = el["t"]
         if t == "Figure":
             el["c"][0][0] = ids.get(el["c"][0][0]) or fresh("fig", "")
-            el["c"][0][2] = part_of("fig")
+            el["c"][0][2] = part_of("fig") + own_of("fig", el)
         elif t == "Table":
             el["c"][0][0] = ids.get(el["c"][0][0]) or fresh("tbl", "")
-            el["c"][0][2] = [kv for kv in el["c"][0][2] if kv[0] != "part"] + part_of("tbl")
+            el["c"][0][2] = [kv for kv in el["c"][0][2] if kv[0] not in ("part", "own-label")] + part_of("tbl") + own_of("tbl", el)
             report["took"]["tables"] += 1
         elif t == "Header":
             el["c"][1][0] = ids.get(el["c"][1][0], "")
@@ -610,7 +675,7 @@ def convert(pd: dict, doc_ids=(), place=None, parts: dict | None = None) -> dict
             return {"t": "Para", "c": caption}
         kv, path = placed
         # (its part, from the source's renaming: on its picture, where the editor reads a figure's settings)
-        own = [x for x in el["c"][0][2] if x[0] == "part"]
+        own = [x for x in el["c"][0][2] if x[0] in ("part", "own-label")]
         el["c"][0][2] = []
         el["c"][2] = [{"t": "Plain", "c": [{"t": "Image", "c": [["", [], kv + own], [], [path, ""]]}]}]
         report["took"]["figures"] += 1
@@ -793,7 +858,8 @@ def open_project(path: str, ws, library=None) -> dict:
             if kind != "zip":
                 out.append(["original", info["original"]])
             return out, f"assets/{info['asset']}"
-        report = convert(pd, place=place, parts=supplementary_parts(_expanded(_head(main, 20_000_000), os.path.dirname(main))))
+        expanded = _expanded(_head(main, 20_000_000), os.path.dirname(main))
+        report = convert(pd, place=place, parts=supplementary_parts(expanded), own=own_labels(expanded))
         refs, bibs, missing_bibs, bad_bibs = read_bibs(bib_names(source, pd.get("meta") or {}), base, folder, root)
         have = {r["id"] for r in refs}
         from_library = []
@@ -832,7 +898,8 @@ def from_text(text: str, doc_ids=(), known=(), library=None, scratch: str | None
     document doesn't have yet), "report"}. Figures come as their legends (the pictures aren't on the
     clipboard)."""
     pd, log = read_source(text=text, scratch=scratch)
-    report = convert(pd, doc_ids=doc_ids, parts=supplementary_parts(_expanded(text, None)))
+    expanded = _expanded(text, None)
+    report = convert(pd, doc_ids=doc_ids, parts=supplementary_parts(expanded), own=own_labels(expanded))
     pd["meta"] = {}
     known = set(known)
     refs = []

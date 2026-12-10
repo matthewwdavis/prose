@@ -57,6 +57,16 @@ export function objectLabel(id, nums, kind) {
   return n ? `${kind === "fig" ? labelStyle.fig : "Table"} ${n}${end}` : "";
 }
 
+// A figure's or table's label as its legend shows it: the journal's, else one set by hand, marked
+// (label-own; label-off, taken out: the journal's faintly, struck through). The marks never print
+// (legendlabels.js)
+function ownLabel(dom, node, auto) {
+  const own = node.attrs.label;
+  dom.classList.toggle("label-own", own != null && own !== "");
+  dom.classList.toggle("label-off", own === "");
+  dom.style.setProperty("--label", JSON.stringify(own != null && own !== "" ? `${own} ` : auto));
+}
+
 // 1. Figures: the picture at its true size, a size note, and the caption to type into. Crop by
 // hand as in Word: handles on the picture's edges to drag, and the millimetres to type.
 
@@ -327,7 +337,7 @@ class FigureView {
 
   label(nums) {
     this.renderMeta();
-    this.dom.style.setProperty("--label", JSON.stringify(objectLabel(this.node.attrs.id, nums, "fig")));
+    ownLabel(this.dom, this.node, objectLabel(this.node.attrs.id, nums, "fig"));
     this.renderAway();
   }
 
@@ -400,7 +410,7 @@ class TableFigureView {
     this.linked();
   }
   label(nums) {
-    this.dom.style.setProperty("--label", JSON.stringify(objectLabel(this.node.attrs.id, nums, "tbl")));
+    ownLabel(this.dom, this.node, objectLabel(this.node.attrs.id, nums, "tbl"));
   }
   // (a table linked to the file R writes: a tag saying which, and it's locked)
   linked() {

@@ -90,7 +90,78 @@ def docx_to_json(path: str, media_dir: str) -> dict:
     _numbered_equations(doc.get("blocks", []))
     _run_in_punctuation(doc.get("blocks", []))
     _figures_home(doc.get("blocks", []), figure_homes(path))
+    own_labels_home(doc.get("blocks", []), own_labels_of(path))
     return doc
+
+
+# prose's Word export prints a legend label set by hand (editor/src/legendlabels.js) as the legend's
+# start, in bold, and its custom properties prose-label-<n> say which (exporting.word_own_labels: the
+# label's words, "" none, and its legend's first 40 letters). Read back, each is the figure's or
+# table's own again (own-label) and taken out of its legend's text, where the legend still starts so
+def own_labels_of(path: str) -> list[dict]:
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            xml = z.read("docProps/custom.xml").decode("utf-8") if "docProps/custom.xml" in z.namelist() else ""
+    except (OSError, zipfile.BadZipFile):
+        return []
+    out = []
+    for name, value in re.findall(r'<property\b[^>]*name="prose-label-(\d+)"[^>]*>\s*<vt:lpwstr>([^<]*)</vt:lpwstr>', xml):
+        try:
+            got = json.loads(html.unescape(value))
+        except ValueError:
+            continue
+        if isinstance(got, dict) and isinstance(got.get("label"), str) and isinstance(got.get("legend"), str):
+            out.append({"n": int(name), **got})
+    return sorted(out, key=lambda h: h["n"])
+
+
+def own_labels_home(blocks: list, labels: list) -> int:
+    """Each legend label set by hand back on its figure or table (in place): the figures' and tables'
+    captions in order, each label on the first whose legend starts with it (and the legend's start)
+    after the one before. Returns how many."""
+    if not labels:
+        return 0
+    found: list = []
+
+    def walk(lst):
+        for b in lst:
+            t = b.get("t") if isinstance(b, dict) else None
+            if t in ("Figure", "Table"):
+                found.append(b)
+            elif t in ("Div",):
+                walk(b["c"][1])
+            elif t == "BlockQuote":
+                walk(b["c"])
+    walk(blocks)
+    at, n = 0, 0
+    for want in labels:
+        lab = _plain_key([{"t": "Str", "c": want["label"]}])
+        for i in range(at, len(found)):
+            b = found[i]
+            cap = b["c"][1][1] if b["t"] == "Figure" else b["c"][1][1]
+            if not _plain_key(cap).startswith(lab + want["legend"]):
+                continue
+            first = cap[0] if cap and cap[0].get("t") in ("Plain", "Para") else None
+            if lab and first:
+                inl = first["c"]
+                if inl and inl[0].get("t") == "Strong" and _plain_key(inl[0]["c"]) == lab:
+                    del inl[0]
+                    while inl and inl[0].get("t") in ("Space", "SoftBreak"):
+                        del inl[0]
+            if b["t"] == "Figure":
+                img = None
+                for blk in b["c"][2]:
+                    for x in blk.get("c") or []:
+                        if isinstance(x, dict) and x.get("t") == "Image" and img is None:
+                            img = x
+                if img is not None:
+                    img["c"][0][2] = [kv for kv in img["c"][0][2] if kv[0] != "own-label"] + [["own-label", want["label"]]]
+            else:
+                b["c"][0][2] = [kv for kv in b["c"][0][2] if kv[0] != "own-label"] + [["own-label", want["label"]]]
+            at, n = i + 1, n + 1
+            break
+    return n
 
 
 # prose's Word export floats each figure (exporting.word_float_figures): it moves to just before the

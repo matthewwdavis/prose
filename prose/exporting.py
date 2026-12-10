@@ -663,6 +663,37 @@ def with_block_marks(doc: dict) -> None:
             b["c"].insert(0, {"t": "Span", "c": [[f"{BLOCK_MARK}{i}", [], []], []]})
 
 
+LABEL_PROP = "prose-label-"   # (a Word file's custom properties: each legend label set by hand, word_own_labels)
+
+
+def word_own_labels(doc: dict) -> list[dict]:
+    """The legend labels set by hand in a document (own-label: editor/src/legendlabels.js), in order:
+    [{"label": its words ("" none), "legend": its legend's first 40 letters, spaces left out}], for a
+    Word file's custom properties prose-label-<n>; read back by pandoc_io.own_labels_home."""
+    from .pandoc_io import _plain_key
+    out: list = []
+
+    def walk(blocks):
+        for b in blocks:
+            t = b.get("t")
+            if t == "Figure":
+                img = _first_image(b)
+                own = dict(img["c"][0][2]).get("own-label") if img else None
+                if own is not None and "prose-again" not in (b["c"][0][1] or []):
+                    out.append({"label": own, "legend": _plain_key(b["c"][1][1])[:40]})
+            elif t == "Div":
+                own = dict(b["c"][0][2]).get("own-label")
+                tbl = next((x for x in b["c"][1] if x.get("t") == "Table"), None)
+                if own is not None and tbl is not None:
+                    out.append({"label": own, "legend": _plain_key(tbl["c"][1][1])[:40]})
+                else:
+                    walk(b["c"][1])
+            elif t == "BlockQuote":
+                walk(b["c"])
+    walk(doc.get("blocks", []))
+    return out
+
+
 def word_figures_of(doc: dict) -> list[dict]:
     """The figures Word shows, in order: [{"block": its top-level index or None, "pin": kept where it
     is (Keep Here)}] (a copy repeated at the end isn't in Word)."""
@@ -1134,6 +1165,10 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
             run()
         if carried:
             word_carrier(tmp, carried)
+        # (legend labels set by hand: which they are, to be theirs again when the file comes back)
+        owned = word_own_labels(doc)
+        if owned:
+            word_custom_properties(tmp, {f"{LABEL_PROP}{n}": json.dumps(v, ensure_ascii=False) for n, v in enumerate(owned, 1)})
         if floats:
             # (last, with the pages as they'll be: the figures floating, each where Word has room for it)
             progress.begin("Placing the figures on the pages", styled, floated)

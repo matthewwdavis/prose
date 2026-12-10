@@ -30,9 +30,17 @@ const N = schema.nodes, M = schema.marks;
 
 // A label's pieces ({text, bold, italic}): its letters and sub-panel as the journal writes them
 export function labelPieces(attrs, spec = legendStyle.spec) {
+  // (set by hand, legendlabels.js: taken out, nothing printed; its own words, in the journal's bold or italic)
+  if (attrs.off) return [];
+  if (attrs.text != null) {
+    const p = spec.panels || {};
+    return attrs.text ? [{ text: attrs.text, bold: p.bold === "letter" || p.bold === "all", italic: !!p.italic }] : [];
+  }
   const { letters, range } = lettersOf(attrs.letters);
   return panelPieces({ letters: letters.length ? letters : [0], range, sub: attrs.sub || "" }, spec);
 }
+// The journal's own label, whatever's set by hand
+export const autoPieces = (attrs, spec) => labelPieces({ letters: attrs.letters, sub: attrs.sub }, spec);
 export const labelText = (attrs, spec) => labelPieces(attrs, spec).map((p) => p.text).join("");
 
 // A panel's name in words, as its legend's prompt says it: "a", "A(ii)" (the journal's case)
@@ -84,7 +92,12 @@ export class PanelLabelView {
   }
   draw() {
     this.dom.textContent = "";
-    for (const p of labelPieces(this.node.attrs)) {
+    // (set by hand, legendlabels.js: marked as such; one taken out shown faintly, never printed)
+    const { off, text } = this.node.attrs;
+    this.dom.classList.toggle("label-own", text != null && !off);
+    this.dom.classList.toggle("label-off", !!off);
+    this.dom.title = off ? "Panel label taken out: not printed. Right-click for Use Automatic." : text != null ? "Panel label set by hand. Right-click for Use Automatic." : "";
+    for (const p of off ? autoPieces(this.node.attrs) : labelPieces(this.node.attrs)) {
       let el = document.createTextNode(p.text);
       if (p.italic) { const i = document.createElement("em"); i.appendChild(el); el = i; }
       if (p.bold) { const b = document.createElement("strong"); b.appendChild(el); el = b; }

@@ -8,7 +8,7 @@ import { canMove } from "./movefigure.js";
 import { call } from "./rpc.js";
 import { IS_MAC } from "./keys.js";
 import { schema } from "./schema.js";
-import { cropping, labels } from "./nodeviews.js";
+import { cropping, labels, objectLabel } from "./nodeviews.js";
 import { linkRange } from "./commands.js";
 import { isBackMatter } from "./headings.js";
 import { supplementOf, inSupplement, partChoices } from "./supplement.js";
@@ -25,6 +25,7 @@ import { formMenuItems } from "./citeforms.js";
 import { termMenuItems } from "./termspane.js";
 import { contextItem as versionItem } from "./versions.js";
 import { entriesAt } from "./indexentries.js";
+import { labelMenuItems } from "./legendlabels.js";
 
 export { wordAt };
 
@@ -261,6 +262,12 @@ export class ContextMenu {
     // (a figure or table numbered with the main text's, the supplementary ones or Extended Data: supplement.js partChoices)
     const parts = object !== null && !chapter ? partChoices(state.doc, object) : null;
     if (parts) items.push({ label: "Numbered As", submenu: async () => parts.map((c) => ({ label: c.label, checked: c.checked, run: () => app.setItemPart(object, c.value) })) });
+    // (its legend's label, and a panel label clicked: Edit…, Remove, Use Automatic: legendlabels.js)
+    let legendOwner = object;
+    for (let d = sel.$from.depth; legendOwner === null && d > 0; d--) if (sel.$from.node(d).type === N.figure || sel.$from.node(d).type === N.table_figure) legendOwner = sel.$from.before(d);
+    const panelAt = node && node.type === N.panel_label ? at.inside : null;
+    const labelItems = legendOwner !== null && !chapter ? labelMenuItems(app, legendOwner, panelAt, labels.nums, objectLabel) : [];
+    if (labelItems.length) { items.push(...labelItems); if (!parts) sep(); }
     if (object !== null && !chapter && (parts || !(supplementOf(state.doc) || {}).linked)) sep();
     if (citation !== null) {
       items.push({ label: "Edit Citation…", run: () => app.editCitation(citation) });

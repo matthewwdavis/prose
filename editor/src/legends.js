@@ -208,7 +208,8 @@ export function legendParts(block) {
   const tokens = panelTokens(s, bold, liveCount);
   const live = [];
   block.forEach((child, offset) => {
-    if (child.type !== N.panel_label || child.marks.some((m) => m.type.name === "deletion")) return;
+    // (one taken out by hand, legendlabels.js: as if not there)
+    if (child.type !== N.panel_label || child.attrs.off || child.marks.some((m) => m.type.name === "deletion")) return;
     const { letters, range } = lettersOf(child.attrs.letters);
     live.push({ start: offset, end: offset + 1, letters, range, case: (legendStyle.spec.panels || {}).case || "upper", bold: true, node: true, sub: child.attrs.sub || "" });
   });

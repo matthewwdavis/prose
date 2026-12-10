@@ -78,6 +78,10 @@ local table_sep, table_title_bold, table_title_line = ".", true, false
 -- Journal): the editor marks where each panel starts (an empty Span.prose-panel, export only)
 local panel_newline = false
 local legend_titles = {}   -- a figure's or table's title, by id: LaTeX's short caption (\caption[title]{…})
+-- A figure's or table's legend label set by hand (own-label, editor/src/legendlabels.js), by id: printed
+-- in place of the journal's label and what follows it ("Fig. 1 |"), "" none. Its number is counted all
+-- the same, so the others' stay as they are, and references to it say the journal's
+local own_labels = {}
 local xref_bold = false     -- references to figures in bold (a house template's habit)
 local repeat_figures = false   -- figures again together under "Figures" at the end (PDF and LaTeX)
 -- Two columns (prose-columns, from pandoc_io.columns_spec: the in-house bioRxiv template): the
@@ -135,9 +139,18 @@ local function collect(doc)
         headings[h.identifier] = { text = pandoc.utils.stringify(h.content), chapter = thesis and is_chapter(h) }
       end
     end,
-    Figure = function(f) bump(f.identifier) end,
-    Div = function(d) bump(d.identifier) end,
-    Table = function(t) bump(t.identifier) end,
+    Figure = function(f)
+      bump(f.identifier)
+      f:walk({ Image = function(i) if i.attributes["own-label"] and f.identifier ~= "" then own_labels[f.identifier] = i.attributes["own-label"] end end })
+    end,
+    Div = function(d)
+      bump(d.identifier)
+      if d.attributes["own-label"] and d.identifier ~= "" then own_labels[d.identifier] = d.attributes["own-label"] end
+    end,
+    Table = function(t)
+      bump(t.identifier)
+      if t.attributes["own-label"] and t.identifier ~= "" then own_labels[t.identifier] = t.attributes["own-label"] end
+    end,
     Span = function(s) bump(s.identifier) end,
   })
 end
@@ -445,8 +458,8 @@ local function legend_prompts(inl)
   local out = pandoc.Inlines({})
   for _, el in ipairs(inl) do
     local blank = el.t == "Space" or el.t == "SoftBreak"
-    if el.t == "Span" and el.classes:includes("prose-prompt") then
-      -- (left out)
+    if el.t == "Span" and (el.classes:includes("prose-prompt") or (el.classes:includes("prose-panel-label") and el.attributes.off == "true")) then
+      -- (left out: a prompt, or a panel's label taken out by hand)
     elseif el.t == "Span" and el.classes:includes("prose-panel-label") then
       out:extend(el.content)
     elseif blank and (#out == 0 or out[#out].t == "Space" or out[#out].t == "SoftBreak") then
@@ -491,10 +504,12 @@ local function caption_label(id)
 end
 
 local function number_caption(long, id)
-  if not numbers[id] or #long == 0 then return long end
+  local own = own_labels[id]
+  if (not numbers[id] and not own) or #long == 0 then return long end
   local first = long[1]
   if first.t ~= "Plain" and first.t ~= "Para" then return long end
-  local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(caption_label(id) .. (is_table_kind(item_kind(id)) and table_sep or legend_sep)) }), pandoc.Space() })
+  if own == "" then return long end
+  local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(own or (caption_label(id) .. (is_table_kind(item_kind(id)) and table_sep or legend_sep))) }), pandoc.Space() })
   inl:extend(first.content)
   long[1] = pandoc.Plain(inl)
   return long
@@ -771,6 +786,47 @@ local function latex_part(id, env)
       .. "\\expandafter\\global\\expandafter\\let\\csname c@table\\endcsname\\prosesuppc\\ifdefined\\prosesuppH\\global\\let\\theHtable\\prosesuppH\\fi}"
 end
 
+local LATEX_ESC = { ["\\"] = "\\textbackslash{}", ["~"] = "\\textasciitilde{}", ["^"] = "\\textasciicircum{}" }
+local function latex_text(t) return (t:gsub("[\\#$%%&_{}~^]", function(c) return LATEX_ESC[c] or ("\\" .. c) end)) end
+local function typst_string(t) return '"' .. t:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"' end
+-- A legend label set by hand (own_labels), as each format prints it in the label's place: Typst, a
+-- mark at the legend's start that the templates' caption rule prints instead (screen.typ
+-- prose-own-label); LaTeX, the caption's label and separator left out (the caption package's
+-- labelformat, else the class's \@makecaption, longtable's \LT@makecaption) and the words in bold
+-- at its start, its counter stepped all the same
+local function own_mark(long, id)
+  local own = own_labels[id]
+  if own == nil or #long == 0 or (long[1].t ~= "Plain" and long[1].t ~= "Para") then return long end
+  local first = long[1]
+  local inl = pandoc.Inlines({})
+  if is_typst then
+    inl:insert(pandoc.RawInline("typst", "#metadata((prose-label: " .. typst_string(own) .. "))"))
+  elseif own ~= "" then
+    inl:insert(pandoc.Strong({ pandoc.Str(own) }))
+    inl:insert(pandoc.Space())
+  end
+  inl:extend(first.content)
+  long = pandoc.Blocks(long)
+  long[1] = first.t == "Plain" and pandoc.Plain(inl) or pandoc.Para(inl)
+  return long
+end
+local function own_latex_setup(id, env)
+  local own = own_labels[id]
+  if own == nil then return "" end
+  -- (the class's caption made without its label: defined under a name of prose's and let in, so that
+  -- prose's LaTeX import, which reads this, doesn't run it: prose/latexin.py own_labels)
+  local name, plain = "prosecaption", "#1#2{\\vskip\\abovecaptionskip\\noindent #2\\par\\vskip\\belowcaptionskip}"
+  local target = "@makecaption"
+  if env == "table" then
+    name, target = "proseltcaption", "LT@makecaption"
+    plain = "#1#2#3{\\csname LT@mcol\\endcsname{\\csname LT@cols\\endcsname}{c}{\\hbox to 0pt{\\hss\\parbox[t]\\LTcapwidth{#3\\endgraf\\vskip\\baselineskip}\\hss}}}"
+  end
+  return "\\def\\proseown" .. (env == "table" and "table" or "") .. "label{" .. latex_text(own) .. "}"
+    .. "\\ifdefined\\captionsetup\\captionsetup{labelformat=empty,labelsep=none}\\else"
+    .. "\\long\\def\\" .. name .. plain
+    .. "\\expandafter\\let\\csname " .. target .. "\\expandafter\\endcsname\\csname " .. name .. "\\endcsname\\fi%"
+end
+
 -- LaTeX: a legend's title as its short caption, the List of Figures' entry ("" with none)
 local function short_caption(id)
   local t = legend_titles[id]
@@ -835,9 +891,12 @@ local function Figure(fig)
   -- A copy shown again at the end: its original's number, not counted again (no Word copy)
   local again = fig.classes:includes("prose-again")
   local again_label = again and (LABEL.fig .. " " .. (fig.attributes["number"] or "") .. legend_sep) or nil
+  -- (its label set by hand, the copy's too: own_labels)
+  local own = own_labels[again and (fig.attributes["again-of"] or "") or id]
+  if again and own ~= nil then again_label = is_typst and ("#" .. typst_string(own)) or latex_text(own) end
   if again and is_word then return {} end
   if is_typst then
-    local cap = write_inner(hold_cites(fig.caption.long), "typst")
+    local cap = write_inner(hold_cites(own_mark(fig.caption.long, id)), "typst")
     -- (its alt text, for a tagged, accessible PDF)
     local alt = img.attributes.alt
     local alt_arg = (alt and alt ~= "") and (', alt: "' .. alt:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"') or ""
@@ -893,7 +952,7 @@ local function Figure(fig)
       .. "  let f(p) = figure(placement: p,\n  " .. body .. ",\n  caption: [" .. cap .. "]" .. extra .. ",\n)\n"
       .. "  if measure(width: width, f(none)).height + 1.2em.to-absolute() <= free [#f(none)" .. label .. "] else [#f(auto)" .. label .. "]\n}")
   elseif is_latex then
-    local cap = write_inner(hold_cites(fig.caption.long), "latex")
+    local cap = write_inner(hold_cites(own_mark(fig.caption.long, id)), "latex")
     local opts = (is_pdf and ("page=" .. page) or (width and ("width=" .. width) or "")) .. latex_scale
     if ctop or cbottom or cleft or cright then
       -- trim takes left, bottom, right, top
@@ -912,7 +971,7 @@ local function Figure(fig)
     local box = col == "body" and "\\linewidth" or "\\textwidth"
     -- (a supplementary figure's own label and number, after the line that opens it: latex_part)
     local own = not again and latex_part(id, "figure")
-    own = own and ("\n" .. own) or ""
+    own = (own and ("\n" .. own) or "") .. ((not again and own_labels[id] ~= nil) and ("\n" .. own_latex_setup(id, "figure")) or "")
     if col == "front" then
       return pandoc.RawBlock("latex", table.concat({
         "\\par\\noindent\\begin{minipage}{\\linewidth}\\centering" .. (where and ("\n" .. where) or "") .. own,
@@ -926,7 +985,7 @@ local function Figure(fig)
       again and "\\begin{figure}[H]" or (img.attributes.pin == "true" and ("\\begin{" .. env .. "}[!htbp]") or ("\\begin{" .. env .. "}[tbp]")),
       "\\centering" .. (where and ("\n" .. where) or "") .. own,
       "\\makebox[" .. box .. "][c]{\\includegraphics[" .. opts .. "]{" .. src .. "}}",
-      again and ("\\caption*{\\textbf{" .. again_label .. "} " .. cap .. "}")
+      again and ("\\caption*{" .. (again_label ~= "" and ("\\textbf{" .. again_label .. "} ") or "") .. cap .. "}")
         or ("\\caption" .. short_caption(id) .. "{" .. cap .. "}" .. (id ~= "" and ("\\label{" .. id .. "}") or "")),
       again and "\\end{figure}" or ("\\end{" .. env .. "}") }, "\n"))
   end
@@ -938,6 +997,7 @@ local function Figure(fig)
     if ws < 1 then i.attributes.width, i.attributes.height = scaled_mm(i.attributes.width, ws), scaled_mm(i.attributes.height, ws) end
     i.attributes.pin = nil
     i.attributes.part = nil
+    i.attributes["own-label"] = nil
     i.attributes["float-pos"] = nil
     i.attributes.page = nil
     i.attributes.original = nil
@@ -1114,7 +1174,8 @@ local function collect_toc(doc)
       Figure = function(f)
         if f.classes:includes("prose-again") then return nil end
         local n = numbers[f.identifier]
-        local label = LABEL.fig .. " " .. (n and tostring(n) or "") .. legend_sep .. " "
+        local own = own_labels[f.identifier]
+        local label = own ~= nil and (own ~= "" and (own .. " ") or "") or (LABEL.fig .. " " .. (n and tostring(n) or "") .. legend_sep .. " ")
         toc_entries.figures[#toc_entries.figures + 1] = { level = 1, text = label .. pandoc.utils.stringify(f.caption.long) }
       end,
       Div = function(d)
@@ -1122,7 +1183,8 @@ local function collect_toc(doc)
           local cap = ""
           d:walk({ Table = function(t) cap = pandoc.utils.stringify(t.caption.long) end })
           local n = numbers[d.identifier]
-          toc_entries.tables[#toc_entries.tables + 1] = { level = 1, text = "Table " .. (n and tostring(n) or "") .. table_sep .. " " .. cap }
+          local own = own_labels[d.identifier]
+          toc_entries.tables[#toc_entries.tables + 1] = { level = 1, text = (own ~= nil and (own ~= "" and (own .. " ") or "") or ("Table " .. (n and tostring(n) or "") .. table_sep .. " ")) .. cap }
         end
       end,
     })
@@ -1493,6 +1555,10 @@ local function Div(div)
         local from = nil
         if b.t == "Table" and k then
           b.identifier = div.identifier
+          -- (its label set by hand: own_mark)
+          if (is_typst or is_latex) and own_labels[div.identifier] ~= nil then
+            b.caption = { long = own_mark(b.caption.long, div.identifier), short = b.caption.short }
+          end
           if is_word then
             b.caption = { long = number_caption(b.caption.long, div.identifier), short = b.caption.short }
           elseif is_typst and supp_key(div.identifier) and numbers[div.identifier] then
@@ -1555,6 +1621,10 @@ local function Div(div)
     -- page with its notes (a long one, in Typst, stays in the text and runs on); one in a column as a
     -- float of its column. (LaTeX's longtable can't run in two columns: it's set in a box the
     -- column's or the page's width, prosecoltable and prosewidetable in the template.)
+    if is_latex and k and own_labels[div.identifier] ~= nil then
+      out:insert(1, pandoc.RawBlock("latex", "\\begingroup" .. own_latex_setup(div.identifier, "table")))
+      out:insert(pandoc.RawBlock("latex", "\\endgroup"))
+    end
     local col = div.attributes["prose-col"]
     if col == "wide" and is_typst then
       out:insert(1, pandoc.RawBlock("typst", "#prose-wide["))
@@ -1625,6 +1695,7 @@ local function add_repeats(doc)
       c.identifier = ""
       c.classes:insert("prose-again")
       c.attributes["number"] = tostring(numbers[f.identifier])
+      c.attributes["again-of"] = f.identifier
       copies:insert(c)
     end
   end
@@ -1943,8 +2014,8 @@ local function legends_at_end(doc, figures_too, tables_too)
       if not figures_too then return nil end
       if f.classes:includes("prose-again") then return {} end
       local n = numbers[f.identifier]
-      local label = LABEL.fig .. "\u{00A0}" .. (n and tostring(n) or "") .. legend_sep
-      local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(label) }), pandoc.Space() })
+      local label = own_labels[f.identifier] or (LABEL.fig .. "\u{00A0}" .. (n and tostring(n) or "") .. legend_sep)
+      local inl = pandoc.Inlines(label ~= "" and { pandoc.Strong({ pandoc.Str(label) }), pandoc.Space() } or {})
       inl:extend(pandoc.utils.blocks_to_inlines(f.caption.long))
       legends:insert(pandoc.Para(inl))
       return {}

@@ -380,6 +380,11 @@ body.layout-beside .ProseMirror { box-shadow: none; padding: 24px 32px 60px; min
 .prose-figure figcaption .panel-label.selected { background: var(--accent-soft); }
 .prose-figure figcaption .legend-prompt { color: var(--ink-2, #777); font-style: italic; background: rgba(128, 128, 128, .14); border-radius: 2px; padding: 0 2px; cursor: text; }
 .prose-figure figcaption .legend-prompt.selected { background: var(--accent-soft); }
+/* (set by hand, legendlabels.js: a dotted underline; taken out, faint and struck through; never printed) */
+.prose-figure.label-own figcaption::before, .table-figure.label-own .table-caption::before { text-decoration: underline dotted var(--accent, #2f6fde); text-underline-offset: 3px; }
+.prose-figure.label-off figcaption::before, .table-figure.label-off .table-caption::before { opacity: .38; text-decoration: line-through; }
+.prose-figure figcaption .panel-label.label-own { text-decoration: underline dotted var(--accent, #2f6fde); text-underline-offset: 3px; }
+.prose-figure figcaption .panel-label.label-off { opacity: .38; text-decoration: line-through; }
 .prose-figure figcaption .panel-label.panel-missing { text-decoration: underline wavy #d0302f; text-decoration-skip-ink: none; text-underline-offset: 2px; }
 /* A table linked to the file R writes: a tag above it; its cells locked (datalinks.js) */
 .table-figure.linked { position: relative; }
