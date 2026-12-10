@@ -257,6 +257,21 @@ export function checkDocument(c) {
       : `${name} allows 10 Extended Data figures; this document names ${supp} supplementary figures.`);
   }
 
+  // (a journal with no Extended Data of its own: what's under a heading naming Extended Data, or set
+  // so, is numbered with its supplementary figures and tables; said, with what they'll be called)
+  if (!((journal.supplement || {}).extended)) {
+    const ed = [];
+    doc.descendants((n, pos) => {
+      if ((n.type.name === "figure" || n.type.name === "table_figure") && n.attrs.id && nums.partOf.get(n.attrs.id) === "extended") ed.push({ id: n.attrs.id, pos });
+      return !n.isTextblock;
+    });
+    if (ed.length) {
+      const labels = ed.map((x) => itemLabel(x.id, nums)).filter(Boolean);
+      const shown = labels.length > 6 ? `${labels.slice(0, 5).join(", ")} … ${labels[labels.length - 1]}` : labels.join(", ");
+      add("note", `${name} has no Extended Data: the ${ed.length === 1 ? "item" : `${ed.length} items`} under an Extended Data heading or set so ${ed.length === 1 ? "is" : "are"} numbered with its supplementary ones (${shown}).`, { pos: ed[0].pos + 1 });
+    }
+  }
+
   // 6b. The Supplementary Information: items the main text never refers to, figures and tables out
   // of the order the main text first refers to them, what some journals ask of its legends
   const supp = supplementOf(doc);

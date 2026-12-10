@@ -228,9 +228,11 @@ def _caption_style(styles: dict, legends: dict, own: dict | None = None) -> dict
 # How each journal names the items of its Supplementary Information (Insert ▸ Supplementary
 # Information; editor/src/supplement.js and the filter): for figures ("fig"), tables ("tbl"), data
 # files ("data"), notes ("note": numbered text sections; None: the journal doesn't number them) and
-# Nature's Extended Data figures ("extended": a journal with them takes its supplementary figures as
-# them; Nature's Supplementary Information holds no figures) and tables ("extended_tbl"; where a
-# journal has none, a table placed as Extended Data is one of its supplementary tables): the words before and after the number
+# Extended Data figures ("extended") and tables ("extended_tbl"): Nature's, bioRxiv's (in house) and
+# General's, for those under a heading naming Extended Data or set so; where a journal has none, an
+# item placed as Extended Data is one of its supplementary ones ("si_extended": the Supplementary
+# Information's figures are Extended Data figures, Nature's, whose Supplementary Information holds
+# none). For each: the words before and after the number
 # in the running text, one and several ([before, after]), whether the number is written S3 ("s"), and
 # the words of the item's own legend ("legend"). Also: "title", what the supplement is called;
 # "refs", how the references it cites are numbered ("own": its own list from 1; "continue": on from
@@ -315,15 +317,20 @@ def house_style(key: str, own: dict | None = None) -> dict | None:
     return spec or None
 
 
-def supplement_spec(key: str, own: dict | None = None) -> dict:
+def supplement_spec(key: str, own: dict | None = None, user: bool = False) -> dict:
     """A journal's names for supplementary items (Nature's for what it doesn't say); a house
-    template's own (house.json "supplement") win."""
-    base = {k: v for k, v in SUPPLEMENT["nature"].items() if k not in ("refs", "guide", "extended", "extended_tbl")}
-    spec = {**base, "extended": None, "extended_tbl": None, "refs": "own", "list": None, "list_where": "section", "list_heading": None,
+    template's own (house.json "supplement") win. Extended Data ("extended", "extended_tbl") only
+    where the journal names it: Nature, bioRxiv (in house) and General, and your own journals
+    (user); elsewhere what's set as Extended Data is numbered with the supplementary items.
+    "si_extended": the Supplementary Information's figures are Extended Data figures (Nature's)."""
+    base = {k: v for k, v in SUPPLEMENT["nature"].items() if k not in ("refs", "guide", "extended", "extended_tbl", "si_extended")}
+    spec = {**base, "extended": None, "extended_tbl": None, "si_extended": False, "refs": "own", "list": None, "list_where": "section", "list_heading": None,
             "large_tables": None, "large_rows": 40, "data_after_file": False, "guide": False, "contents": None,
             "cover_title": None, "files": "one", "file_names": None, "formats": ["pdf"], "legends_file": False,
             **SUPPLEMENT.get(key, {}), **(own or {})}
-    if key == "nature":
+    # (one of your own journals: Extended Data where a heading names it or an item is set so, in
+    # Nature's words, unless its file says otherwise; it has no rule against it)
+    if user and "extended" not in (own or {}):
         spec["extended"] = SUPPLEMENT["nature"]["extended"]
         spec["extended_tbl"] = SUPPLEMENT["nature"].get("extended_tbl")
     return spec
@@ -560,7 +567,7 @@ def _build_house(key: str) -> dict:
                           if h.get("figure_fit_text") else None),
         "label": h.get("label", "Figure"), "bar": bool(h.get("bar")), "manuscript_font": h.get("manuscript_font"), "class_font": None,
         "figure_refs": refs, "legends": legends, "structure": h.get("structure"),
-        "submission": submission_rules(key, h.get("submission")), "supplement": supplement_spec(key, h.get("supplement")),
+        "submission": submission_rules(key, h.get("submission")), "supplement": supplement_spec(key, h.get("supplement"), user=bool(h.get("_user"))),
         "author_url": author_page(h.get("sources")),
         "house_style": house_style(h.get("house_style_of", ""), h.get("house_style")),
         "abbreviations": {**ABBREVIATIONS.get(h.get("house_style_of", ""), {}), **h.get("abbreviations", {})},

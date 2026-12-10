@@ -288,7 +288,7 @@ export function legendParts(state) {
     const want = legendPart(cap ? cap.textContent : "");
     const now = nums.partOf.get(node.attrs.id);
     // (a legend's "Figure 1" leaves it where its heading or place puts it: only a supplementary label moves it)
-    const same = !want || want === "main" || want === now || (want === "supp" && now === "si") || (want === "extended" && now === "si" && numberingStyle.extended);
+    const same = !want || want === "main" || want === now || (want === "supp" && now === "si") || (want === "extended" && now === "si" && numberingStyle.siExtended);
     if (!same) tr.setNodeMarkup(pos, null, { ...node.attrs, part: want });
     return false;
   });
@@ -350,6 +350,8 @@ export function suppForms(journal) {
   if (!own.extended) out.extended = false;
   // (Extended Data tables: a journal's that has them, Nature's; elsewhere its supplementary tables)
   if (!own.extended_tbl) out.extended_tbl = false;
+  // (Nature's: its Supplementary Information holds no figures, those in it its Extended Data figures)
+  out.si_extended = !!(own.si_extended && own.extended);
   out.title = own.title || "Supplementary Information";
   out.refs = own.refs || "own";
   if (own.cover_title) out.cover = own.cover_title;

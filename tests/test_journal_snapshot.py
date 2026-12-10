@@ -35,29 +35,26 @@ def deliberate(before: dict) -> dict:
         t["public"][key]["statements"]["credit"] = policy
         t["each"][key]["statements"]["credit"] = dict(policy)
     # Every journal's supplement says how it names Extended Data tables ("extended_tbl", 2026-12-09:
-    # supplementary figures and tables placed in the text, numbered on their own): Nature's Extended
-    # Data Table 1, the others none (numbered with their supplementary tables). The sample has no
-    # supplementary figure or table: its pages and exports don't change
+    # supplementary figures and tables placed in the text, numbered on their own: Nature's Extended
+    # Data Table 1, the others none) and whether its Supplementary Information's figures are Extended
+    # Data figures ("si_extended": Nature's alone); bioRxiv and General gain Extended Data of their
+    # own, for a heading naming it. General's supplementary figures and tables are named as its main
+    # ones are ("Figure S1" in the text, "Supplementary Figure S1" over the legend; before, Nature's
+    # "Supplementary Fig. 1"). The journals' data only: the sample has no supplementary figure or
+    # table, so its pages and exports don't change
+    changed = {"extended_tbl", "si_extended"}
     for key in t["public"]:
+        own = changed | ({"extended", "fig", "tbl"} if key in ("general", "biorxiv_monroe") else set())
         for where, now in ((t["public"][key]["supplement"], journals.public()[key]["supplement"]),
                            (t["journals"][key]["supplement"], journals.JOURNALS[key]["supplement"]),
-                           (t["each"][key]["supplement"], journals.supplement_spec(key)),
-                           (t["SUPPLEMENT"].get(key, {}), journals.SUPPLEMENT.get(key, {}))):
-            if "extended_tbl" not in now:
-                continue
+                           (t["each"][key]["supplement"], journals.supplement_spec(key))):
             # (in its place among the others, as the journal's data has it)
-            kept = {k: (now.get("extended_tbl") if k == "extended_tbl" else where[k]) for k in now if k in where or k == "extended_tbl"}
+            kept = {k: (json.loads(json.dumps(now[k])) if k in own else where[k]) for k in now if k in where or k in own}
             kept.update({k: v for k, v in where.items() if k not in kept})
             where.clear()
             where.update(kept)
-    # General's supplementary figures and tables named as its main ones are (2026-12-09: "Figure S1"
-    # in the text, "Supplementary Figure S1" over the legend; before, Nature's "Supplementary Fig. 1"):
-    # its data only, the sample having none
-    gen = journals.SUPPLEMENT["general"]
-    t["SUPPLEMENT"]["general"] = json.loads(json.dumps(gen))
-    for where in (t["public"]["general"]["supplement"], t["journals"]["general"]["supplement"], t["each"]["general"]["supplement"]):
-        for kind in ("fig", "tbl"):
-            where[kind] = json.loads(json.dumps(gen[kind]))
+    for key in ("nature", "general", "biorxiv_monroe"):
+        t["SUPPLEMENT"][key] = json.loads(json.dumps(journals.SUPPLEMENT[key]))
     return before
 
 

@@ -12,6 +12,7 @@ const { pandoc, supplement: spec = {}, part = null, submission = false, tableNot
 labelStyle.supp = suppForms({ supplement: spec });
 numberingStyle.extended = !!labelStyle.supp.extended;
 numberingStyle.extendedTables = !!labelStyle.supp.extended_tbl;
+numberingStyle.siExtended = !!labelStyle.supp.si_extended;
 numberingStyle.suppRefs = spec.refs || "own";
 numberingStyle.dataAfterFile = !!spec.data_after_file;
 const { doc, meta } = pandocToDoc(pandoc);

@@ -13,6 +13,7 @@ import { schema } from "../src/schema.js";
 import { computeNumbers, labelStyle, numberingStyle, itemLabel, xrefLabel, headingPart, numberTable } from "../src/numbering.js";
 import { suppForms, partChoices, setPart, legendParts, legendPart, moveToMain } from "../src/supplement.js";
 import { contextFor, convert } from "../src/figrefs.js";
+import { checkDocument } from "../src/check.js";
 
 const N = schema.nodes;
 const t = (s) => schema.text(s);
@@ -24,8 +25,10 @@ const journal = (key) => {
   // (prose/journals.py supplement_spec: Nature's names for what a journal leaves out; Nature's Extended Data its own)
   const nat = FILE("nature").supplement;
   const s = { ...Object.fromEntries(Object.entries(nat).filter(([k]) => !["extended", "extended_tbl", "refs", "guide"].includes(k))), ...(f.supplement || {}) };
-  if (key !== "nature") { delete s.extended; delete s.extended_tbl; }
-  return { label, bar: !!(f.captions && f.captions.bar), figure_refs: { main: [label, `${label}s`], ...(f.figure_refs || {}) }, supplement: s };
+  if (key !== "nature") { delete s.extended; delete s.extended_tbl; delete s.si_extended; }
+  // (Extended Data where the journal's file names it: Nature, bioRxiv, General)
+  for (const k of ["extended", "extended_tbl"]) if (f.supplement && f.supplement[k]) s[k] = f.supplement[k];
+  return { name: f.name, label, bar: !!(f.captions && f.captions.bar), figure_refs: { main: [label, `${label}s`], ...(f.figure_refs || {}) }, supplement: s };
 };
 const use = (j) => {
   labelStyle.fig = j.label;
@@ -34,9 +37,10 @@ const use = (j) => {
   labelStyle.supp = suppForms(j);
   numberingStyle.extended = !!labelStyle.supp.extended;
   numberingStyle.extendedTables = !!labelStyle.supp.extended_tbl;
+  numberingStyle.siExtended = !!labelStyle.supp.si_extended;
   numberingStyle.byChapter = false;
 };
-const NATURE = journal("nature"), SCIENCE = journal("science"), PLOS = journal("plos_genetics"), CELL = journal("cell");
+const NATURE = journal("nature"), SCIENCE = journal("science"), PLOS = journal("plos_genetics"), CELL = journal("cell"), BIORXIV = journal("biorxiv_monroe");
 
 const fig = (id, legend = "A figure.", part = null) => N.figure.create({ id, asset: "a.pdf", width: 89, height: 50, part }, N.figcaption.create(null, t(legend)));
 const table = (id, caption = "A table.", part = null) => N.table_figure.create({ id, part }, [N.table_caption.create(null, t(caption)),
@@ -174,4 +178,29 @@ test("typed references link to the kind they name, and switching journals rewrit
   assert.equal(shown(d), "Trees die ([Fig 1]). Leaves fall ([S1 Fig]). Bark peels ([S2 Fig]).");
   d = to(d, NATURE);
   assert.equal(shown(d), "Trees die ([Fig. 1]). Leaves fall ([Supplementary Fig. 1]). Bark peels ([Extended Data Fig. 1]).");
+});
+
+test("a bioRxiv draft's Extended data figures heading inside Supplemental materials: Extended Data Fig. 1–7, the nearest heading winning; a left-out Supplemental tables heading still names its tables; the Supplementary Information's figures stay supplementary there", () => {
+  use(BIORXIV);
+  const leftOut = (text) => N.heading.create({ level: 2 }, schema.text(text, [schema.marks.leftout.create()]));
+  const mains = [1, 2, 3, 4, 5].map((i) => fig(`fig-m${i}`));
+  const eds = [1, 2, 3, 4, 5, 6, 7].map((i) => fig(`fig-e${i}`));
+  const doc = docOf(h("Main text"), p("See ", ref("fig-e7"), "."), ...mains, h("Supplemental materials"), leftOut("Supplemental materials and methods"),
+    h("Extended data figures", 2), ...eds, leftOut("Supplemental tables"), table("tbl-s1"), h("References"));
+  const l = labelsOf(doc);
+  assert.deepEqual(eds.map((f) => l[f.attrs.id]), [1, 2, 3, 4, 5, 6, 7].map((i) => `Extended Data Fig. ${i}`));
+  assert.equal(l["fig-m5"], "Figure 5");
+  assert.equal(l["tbl-s1"], "Supplementary Table 1");
+  assert.equal(xrefLabel("fig-e7", computeNumbers(doc)), "Extended Data Fig. 7");
+  // (the Supplementary Information block: supplementary figures, not Nature's Extended Data)
+  const si = docOf(h("Results"), fig("fig-a"), N.supplement.create(null, [fig("sfig-x")]));
+  assert.equal(labelsOf(si)["sfig-x"], "Supplementary Figure 1");
+  // (Science: no Extended Data; numbered with its supplementary figures, and Check says so)
+  use(SCIENCE);
+  assert.equal(labelsOf(doc)["fig-e1"], "Fig. S1");
+  const out = checkDocument({ doc, journal: SCIENCE, meta: {}, references: [], placeholders: new Set(), limits: null });
+  const note = out.find((i) => /has no Extended Data/.test(i.text));
+  assert.ok(note && note.severity === "note" && /7 items/.test(note.text) && /Fig\. S1, Fig\. S2/.test(note.text), note && note.text);
+  use(BIORXIV);
+  assert.ok(!checkDocument({ doc, journal: BIORXIV, meta: {}, references: [], placeholders: new Set(), limits: null }).some((i) => /has no Extended Data/.test(i.text)));
 });

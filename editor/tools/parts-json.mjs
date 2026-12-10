@@ -22,6 +22,7 @@ labelStyle.outside = (j.figure_refs || {}).outside || null;
 labelStyle.supp = suppForms(j);
 numberingStyle.extended = !!labelStyle.supp.extended;
 numberingStyle.extendedTables = !!labelStyle.supp.extended_tbl;
+numberingStyle.siExtended = !!labelStyle.supp.si_extended;
 numberingStyle.suppRefs = (j.supplement && j.supplement.refs) || "own";
 numberingStyle.dataAfterFile = !!(j.supplement && j.supplement.data_after_file);
 numberingStyle.byChapter = !!j.thesis;

@@ -17,7 +17,7 @@ import { viewOf } from "./versionmarks.js";
 // file of a manuscript and its supplement kept apart ([{id, kind, number, title}])
 // extendedTables: the journal names Extended Data tables too (Nature's "Extended Data Table 1"; without
 // them an Extended Data table is one of its supplementary tables)
-export const numberingStyle = { byChapter: false, extended: false, extendedTables: false, headings: false, suppRefs: "own", dataAfterFile: false, linked: [] };
+export const numberingStyle = { byChapter: false, extended: false, extendedTables: false, siExtended: false, headings: false, suppRefs: "own", dataAfterFile: false, linked: [] };
 
 // A chapter starts at each numbered Heading 1 (not front or back matter)
 const startsChapter = (node) => node.type.name === "heading" && node.attrs.level === 1 && !node.attrs.unnumbered && !isBackMatter(node.textContent);
@@ -60,12 +60,13 @@ const shownText = (node) => {
   node.forEach((c) => { if (c.isText && !c.marks.some((m) => m.type.name === "deletion")) t += c.text; });
   return t;
 };
-// The map an item of a part is numbered in: fig/sfig/efig, tbl/stbl/etbl. "si": in the Supplementary
-// Information with no part of its own (Nature's figures there are its Extended Data figures, as
-// before: numberingStyle.extended)
+// The map an item of a part is numbered in: fig/sfig/efig, tbl/stbl/etbl. "extended": Extended Data
+// where the journal has it (numberingStyle.extended: Nature, bioRxiv, General, your own journals),
+// else supplementary. "si": in the Supplementary Information with no part of its own (Nature's
+// figures there are its Extended Data figures, as before: numberingStyle.siExtended)
 export function mapFor(type, part) {
   const ed = numberingStyle.extended;
-  if (type === "figure") return part === "main" ? "fig" : (part === "extended" || part === "si") && ed ? "efig" : "sfig";
+  if (type === "figure") return part === "main" ? "fig" : (part === "extended" && ed) || (part === "si" && numberingStyle.siExtended) ? "efig" : "sfig";
   return part === "main" ? "tbl" : part === "extended" && ed && numberingStyle.extendedTables ? "etbl" : "stbl";
 }
 
@@ -112,6 +113,13 @@ export function computeNumbers(source) {
     if (out) {
       if (node.attrs.id) leftOut.add(node.attrs.id);
       node.descendants((n) => { if (n.attrs.id) leftOut.add(n.attrs.id); return true; });
+      // (a heading left out still ends the section before it and names its own: "Supplemental
+      // tables", left out, after "Extended data figures" makes the tables under it supplementary)
+      if (node.type.name === "heading" && !byChapter && !node.marks.some((m) => m.type.name === "deletion")) {
+        const level = node.attrs.level || 1;
+        while (sections.length && sections[sections.length - 1].level >= level) sections.pop();
+        sections.push({ level, part: headingPart(shownText(node)) });
+      }
     }
     if (out || node.marks.some((m) => m.type.name === "deletion")) return false;
     if (unused.some(([a, b]) => pos >= a && pos < b)) return false;

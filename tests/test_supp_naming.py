@@ -303,3 +303,69 @@ def test_submission_package_files_each_part_s_figures_as_the_journal_names_them(
     assert [(f["kind"], f["n"]) for f in inv["part_figures"]] == [("sfig", "1"), ("efig", "1")]
     names = [e["name"] for e in exporting.package_manifest({"figures": "separate", "formats": ["docx"]}, inv) if e["kind"] in ("figure", "part_figure")]
     assert [os.path.splitext(n)[0] for n in names] == ["Fig1", "Fig2", "Fig S1", "Extended Data Fig1"]
+
+
+# A draft's shape (2026-12-09, Matthew's bioRxiv manuscript: its structure, not its words): five main
+# figures, then "Supplemental materials" with a left-out methods heading, "Extended data figures"
+# with seven figures, and a left-out "Supplemental tables" with one table
+DRAFT = "\n\n".join(
+    ["---\ntitle: \"Trees\"\n---", "# Main text", "Shown in @fig-m1, @fig-e1 and @fig-e7, with @tbl-s1."]
+    + [f"![Main {i}.](assets/22222222.png){{#fig-m{i} width=\"40mm\" height=\"20mm\"}}" for i in range(1, 6)]
+    + ["# Supplemental materials", "## [Supplemental materials and methods]{.leftout}", "[Methods.]{.leftout}",
+       "## Extended data figures {#supplemental-figures}"]
+    + [f"![Extended {i}.](assets/22222222.png){{#fig-e{i} width=\"40mm\" height=\"20mm\"}}" for i in range(1, 8)]
+    + ["## [Supplemental tables]{.leftout}", f"::: {{#tbl-s1}}\n{TABLE}\n\n: Sites.\n:::", "# References"])
+
+# Which journals take a heading naming Extended Data as Extended Data (their own kind), and which
+# number those figures with their supplementary ones (a firm rule of their own)
+HONOUR = {"nature", "biorxiv_monroe", "general"}
+
+
+def test_extended_data_heading_in_a_bioRxiv_draft():
+    got = editor("biorxiv_monroe", DRAFT)
+    labels = got["labels"]
+    assert [labels[f"fig-m{i}"] for i in range(1, 6)] == [f"Figure {i}" for i in range(1, 6)]
+    assert [labels[f"fig-e{i}"] for i in range(1, 8)] == [f"Extended Data Fig. {i}" for i in range(1, 8)]
+    # (the heading nearest wins: "Extended data figures" inside "Supplemental materials"; the table
+    # under the left-out "Supplemental tables" is a supplementary one)
+    assert labels["tbl-s1"] == "Supplementary Table 1"
+    assert got["text"][0] == "Shown in [Fig. 1], [Extended Data Fig. 1] and [Extended Data Fig. 7], with [Supplementary Table 1]."
+
+
+def test_extended_data_heading_in_every_route(ws, tmp_path):
+    from prose import exporting
+    got = editor("biorxiv_monroe", DRAFT)
+    src = typst_text(pandoc_io.json_to_typst(got["pandoc"], "biorxiv_monroe", journals.typst_variables("biorxiv_monroe", False, {}, None, None), cwd=ws.dir))
+    assert 'kind: "efig", supplement: [Extended Data Fig.], numbering: _ => "7"' in src and "Extended Data Fig. 7" in flat(src)
+    path = str(tmp_path / "m.docx")
+    exporting.export_docx(ws, got["pandoc"], {"journal": "biorxiv_monroe"}, [], path)
+    with zipfile.ZipFile(path) as z:
+        text = flat("".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", z.read("word/document.xml").decode("utf-8"))))
+    assert "Extended Data Fig. 7" in text and "Figure 6" not in text
+    if journals.template_spec("biorxiv_monroe"):
+        path = str(tmp_path / "m.zip")
+        exporting.export_latex(ws, got["pandoc"], {"journal": "biorxiv_monroe"}, [], path, build_pdf=False)
+        with zipfile.ZipFile(path) as z:
+            tex = z.read("manuscript/manuscript.tex").decode("utf-8").replace("\\hspace{0pt}", "")
+        assert "\\def\\figurename{Extended Data Fig.}\\def\\thefigure{7}" in tex
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_which_journals_take_extended_data_headings(key):
+    """bioRxiv, General and Nature: Extended Data; every other shipped journal: its supplementary
+    figures (Science's Fig. S1–S7), and Check for Submission says so."""
+    got = editor(key, DRAFT)
+    j = journals.public()[key]
+    s = j["supplement"]
+    if key in HONOUR:
+        assert s.get("extended"), key
+        assert got["numbers"]["fig-e7"] == "efig:7"
+    else:
+        assert not s.get("extended"), f"{key} takes Extended Data now: add it to HONOUR and the guide"
+        assert got["numbers"]["fig-e7"] == "sfig:7"
+        assert got["labels"]["fig-e1"] == joined(*legend(s["fig"], 1))
+
+
+def test_your_own_journals_take_extended_data():
+    assert journals.supplement_spec("my_lab", None, user=True)["extended"]["one"] == ["Extended Data Fig. ", ""]
+    assert journals.supplement_spec("my_lab", {"extended": None}, user=True)["extended"] is None
