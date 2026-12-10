@@ -1,8 +1,8 @@
 {
  "note": "A copy of labapp. Don't edit it here: change labapp and run its tools/vendor.py.",
  "version": "0.1.0",
- "commit": "6687af0",
- "branch": "agent-model-effort",
+ "commit": "8c901f2",
+ "branch": "lo-supp-naming",
  "files": {
   "__init__.py": "31a5f079dced0670595cd1e2d977994f631cca696ddcd2e3eca56fa2aaf8b09a",
   "agentchat.py": "2923eb1e6110277a40c36da2079dc892c642db1f2aecf8b3d02012d748c04322",
@@ -27,7 +27,7 @@
   "historysync.py": "550f5d381f7e4e38234d0333e1cf08baad3856d31a872769f6815493e32651dc",
   "i18n.py": "e0a016909de5d2e8948036139e1c7e1a3a5e3452a4fc94c7cdc339f90ce278fc",
   "installcheck.py": "c4f719d53eba847217a3a567ec457452b2f647a7f394bdb7155b7f68b740e4e2",
-  "journal.schema.json": "4ba98a9b90a2f2908ae709aa6edc8fed4642abef497dae7629a3036fa8fe1238",
+  "journal.schema.json": "fb507e7b309d823a3a95ae2c98805d2c23fc1b071bc5ee1bb381205e92fc70d9",
   "journalfile.py": "7536aec48e871c18ca08a2fe1577c4a5f5a2e27ff700882b23b84b30f1fbe738",
   "journallibrary.py": "ad6427fbf1a1c3ee7ecedec7bf7572fa0689371ed658e163bb10d0fe420821cc",
   "journals.py": "8c35702528dc4763802e56df1edc8a54402036dea634a5426e792c7f46735527",
@@ -72,7 +72,7 @@
   "builtin_journals/library_index.json": "145ab2c77d537c516fae1519a53343e31b303b98bd692a6ec7f765fca586b90d",
   "builtin_journals/mbe.json": "ec770a854fdb4b02efb403b2648162d4faa71aa48e125edff21b6cc3b75bbb1a",
   "builtin_journals/molecular_plant.json": "9d570a1b1774fbfe6104316aa6f2cf8b21facd7f0435e49124b780a0d636acbb",
-  "builtin_journals/nature.json": "61a733d19b626885cb394112ff3bc69ed7856b3b176885fd4948df18e5e86702",
+  "builtin_journals/nature.json": "4a06bdbb4c8bf457ad9a5b6a35ae1f3ada7ab381e180f3a3f88e4ac64383feb0",
   "builtin_journals/new_phytologist.json": "4f17b01537887ecec546ea1097a3a74ea8240df7e6c2cb36d03f9bb819436d43",
   "builtin_journals/plant_cell.json": "c9595194d188da5eee69f0c16f114d3c4c4cbec7b48741e4fa583c14db0a10ca",
   "builtin_journals/plant_journal.json": "5b4337d2c57cb7c965c7ece32d2a0977df068fa47c7b88750036a7f6e49536a8",
