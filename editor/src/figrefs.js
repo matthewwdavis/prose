@@ -14,7 +14,7 @@ import { closeHistory, undo } from "prosemirror-history";
 import { ReplaceStep, Transform } from "prosemirror-transform";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
-import { computeNumbers, pluralLabel, textPlace, placedLabel, abbreviation } from "./numbering.js";
+import { computeNumbers, pluralLabel, textPlace, placedLabel, abbreviation, idKind } from "./numbering.js";
 
 const N = schema.nodes, M = schema.marks;
 
@@ -52,11 +52,27 @@ export function formsOf(journal) {
   };
 }
 
+// The kind each figure and table of a document is numbered as (numbering.js kindOf: fig, sfig,
+// efig…), as a lookup by id; figures' ids else (a document's are immutable: worked out once each)
+const KINDS = new WeakMap();
+export function kindsOf(doc) {
+  let get = KINDS.get(doc);
+  if (!get) {
+    let map = null;
+    get = (id) => { if (!map) map = computeNumbers(doc).kindOf; return map.get(id) || idKind(id); };
+    KINDS.set(doc, get);
+  }
+  return get;
+}
+// (a live reference's figure: a main one, or a supplementary one, Extended Data's included)
+const mainFig = (id, kindOf) => (kindOf ? kindOf(id) : idKind(id)) === "fig";
+const suppFig = (id, kindOf) => ["sfig", "efig"].includes(kindOf ? kindOf(id) : idKind(id));
+
 // What a conversion needs to know: the forms, the placed figures by number ("2", or "2.3" in a
 // dissertation) and by id, and how to go about it (toExtended: supplementary figures become
 // Nature's Extended Data figures, a switch's choice)
 export function contextFor(doc, journal, extra = {}) {
-  let byNumber = null, numOf = null, firstSupp, suppByNumber;   // (worked out only when a reference needs them, not at every keystroke)
+  let byNumber = null, numOf = null, firstSupp, suppByNumber, suppMaps;   // (worked out only when a reference needs them, not at every keystroke)
   const count = () => {
     byNumber = new Map();
     numOf = new Map();
@@ -79,6 +95,24 @@ export function contextFor(doc, journal, extra = {}) {
       }
       return suppByNumber;
     },
+    // (the supplementary figures by number, of the kind a typed reference names: ed, Extended Data
+    // ("Extended Data Fig. 3"), else supplementary ("Supplementary Fig. 3", "Fig. S3"); where the
+    // document has none of that kind, the other's, as before: Nature's Supplementary Information's
+    // figures are Extended Data figures, which "Supplementary Fig. 3" typed links to)
+    suppMap(ed) {
+      if (!suppMaps) {
+        const nums = computeNumbers(doc);
+        const by = (map) => new Map([...map].map(([id, n]) => [String(n), id]));
+        // (a journal without Extended Data numbers them with its supplementary figures: "Extended
+        // Data Fig. 2" is still the second figure placed as Extended Data)
+        const ext = [...nums.sfig.keys()].filter((id) => nums.partOf.get(id) === "extended");
+        suppMaps = { s: by(nums.sfig), e: nums.efig.size ? by(nums.efig) : new Map(ext.map((id, i) => [String(i + 1), id])) };
+      }
+      const [want, other] = ed ? [suppMaps.e, suppMaps.s] : [suppMaps.s, suppMaps.e];
+      return want.size ? want : other;
+    },
+    // (the kind each figure is numbered as: a figure under a supplementary heading is a supplementary one)
+    get kindOf() { return kindsOf(doc); },
   };
 }
 
@@ -160,10 +194,10 @@ export function panelGroup(s, at) {
 
 // One item of a chain: a number (S3 for a supplementary figure) with its panels, or a live
 // reference already in the chain (the number alone, as in "Figs. 2 and 3")
-function itemAt(s, at, { sNumbers = "no", dotted = false, live = null }) {
+function itemAt(s, at, { sNumbers = "no", dotted = false, live = null, kindOf = null }) {
   if (s[at] === XREF) {
     const node = live && live(at);
-    if (!node || node.type !== N.xref || !/^fig-/.test(node.attrs.target) || node.attrs.form !== "number") return null;
+    if (!node || node.type !== N.xref || !mainFig(node.attrs.target, kindOf) || node.attrs.form !== "number") return null;
     const panels = panelGroup(s, at + 1);
     return { start: at, numStart: at, numEnd: at + 1, live: node, s: false, num: null, panels, end: panels ? panels.end : at + 1 };
   }
@@ -179,8 +213,8 @@ function itemAt(s, at, { sNumbers = "no", dotted = false, live = null }) {
 // The items after a label: 2, 2a, 2.3 (a dissertation's), joined by commas, "and", "to" or dashes
 // ("Figs. 2 and 3", "Figures 2–4"). After a label in the singular only a range joins them, or the
 // same figure again (Cell's "Figure 1B–1D"), so "Fig. 2 and 30 trees" stays one reference.
-function chain(s, at, { s: sNumbers = "no", dotted = false, joins = "any", live = null, first = null, mixed = false } = {}) {
-  const opts = { sNumbers, dotted, live };
+function chain(s, at, { s: sNumbers = "no", dotted = false, joins = "any", live = null, first = null, mixed = false, kindOf = null } = {}) {
+  const opts = { sNumbers, dotted, live, kindOf };
   let it = first || itemAt(s, at, opts);
   if (!it) return null;
   const nextAt = (from) => itemAt(s, from, opts) || (mixed ? itemAt(s, from, { ...opts, sNumbers: "yes" }) : null);
@@ -207,7 +241,7 @@ function chain(s, at, { s: sNumbers = "no", dotted = false, joins = "any", live 
 // to supplementary figures with their panel letters and a journal's words after them: linkedSupp)
 // and "keep" (BMC's
 // "Additional file 1: Fig. S3": left as typed, its file numbers can't be made up)
-export function findRefs(s, { dotted = false, live = null } = {}) {
+export function findRefs(s, { dotted = false, live = null, kindOf = null } = {}) {
   const refs = [], taken = [];
   const free = (a, b) => !taken.some(([x, y]) => a < y && b > x);
   const claim = (r) => { taken.push([r.start, r.end]); refs.push(r); };
@@ -252,7 +286,7 @@ export function findRefs(s, { dotted = false, live = null } = {}) {
   while ((m = MAIN.exec(s))) {
     const plural = isPlural(m[1]);
     // (a supplementary figure among them stays as typed: Cell's "Figures 7 and S12")
-    const c = chain(s, MAIN.lastIndex, { s: "no", dotted, joins: plural ? "any" : "dash", live, mixed: true });
+    const c = chain(s, MAIN.lastIndex, { s: "no", dotted, joins: plural ? "any" : "dash", live, mixed: true, kindOf });
     if (!c || !free(m.index, c.end)) continue;
     claim({ kind: "main", start: m.index, label: m[1], sep: m[2], labelEnd: m.index + m[1].length, plural, ...c });
   }
@@ -262,15 +296,15 @@ export function findRefs(s, { dotted = false, live = null } = {}) {
       const node = live(i);
       if (!node || node.type !== N.xref || !free(i, i + 1)) continue;
       // (a supplementary figure's: "slive", linkedSupp)
-      if (/^sfig-/.test(node.attrs.target)) {
-        const r = linkedSupp(s, i, live);
+      if (suppFig(node.attrs.target, kindOf)) {
+        const r = linkedSupp(s, i, live, kindOf);
         if (r && free(r.start, r.end)) claim(r);
         continue;
       }
-      if (!/^fig-/.test(node.attrs.target) || node.attrs.form === "number") continue;
+      if (!mainFig(node.attrs.target, kindOf) || node.attrs.form === "number") continue;
       const panels = panelGroup(s, i + 1);
       const anchor = { start: i, numStart: i, numEnd: i + 1, live: node, s: false, num: null, panels, end: panels ? panels.end : i + 1 };
-      const c = chain(s, i, { s: "no", dotted, live, first: anchor });
+      const c = chain(s, i, { s: "no", dotted, live, first: anchor, kindOf });
       claim({ kind: "live", start: i, end: c.end, node, ...c });
     }
   }
@@ -284,10 +318,10 @@ export function findRefs(s, { dotted = false, live = null } = {}) {
 // figures ("Supplementary Fig. 3b and 4" keeps 4 as text). null for one bare reference in the label
 // form: it relabels by itself
 const SUPP_TAIL = new RegExp(`${SP}Figs?(?![\\p{L}\\p{N}]|\\.?${SP}?\\d)`, "uy");
-function linkedSupp(s, i, live) {
+function linkedSupp(s, i, live, kindOf = null) {
   const suppAt = (at) => {
     const n = s[at] === XREF ? live(at) : null;
-    return n && n.type === N.xref && /^sfig-/.test(n.attrs.target) ? n : null;
+    return n && n.type === N.xref && suppFig(n.attrs.target, kindOf) ? n : null;
   };
   const first = suppAt(i);
   if (!first) return null;
@@ -536,7 +570,7 @@ function plan(doc, s, r, pos, ctx) {
     // journal's words (Nature's: Extended Data). Their panel letters follow each number as text
     // ("Supplementary Fig. 3b,c"), in the journal's case; not where the journal's words follow the
     // numbers (PLOS's "S3 Fig": its letters go inside, "S3A Fig"), which stay as typed
-    const sMap = ctx.link && !otherPaper(s, r.start, r.end) ? ctx.suppByNumber : null;
+    const sMap = ctx.link && !otherPaper(s, r.start, r.end) ? (ctx.suppMap ? ctx.suppMap(!!r.ed) : ctx.suppByNumber) : null;
     if (sMap && sMap.size && figs.every((f) => sMap.has(String(f.num)))) {
       const out = suppNodes(doc, s, pos, ctx, figs.map((f) => ({ ...f, id: sMap.get(String(f.num)) })), between, joins, place, r);
       if (out) return { nodes: out.nodes, read: out.read, linked: true, figs, panelPlural: false, many, head: pieces[0] };
@@ -689,7 +723,7 @@ function sameMarks(doc, from, nodes) {
 // only the references that link to a placed figure (the link pass: nothing else rewritten)
 function planBlock(doc, block, pos, ctx, only = null) {
   const s = blockText(block);
-  const refs = findRefs(s, { dotted: ctx.dotted, live: (i) => block.nodeAt(i) });
+  const refs = findRefs(s, { dotted: ctx.dotted, live: (i) => block.nodeAt(i), kindOf: ctx.kindOf || kindsOf(doc) });
   const out = { ops: [], linked: 0, rewritten: 0 };
   for (const r of refs) {
     if (only && !only(r)) continue;
@@ -847,7 +881,7 @@ export function planTyping(state, pos, text, ctx) {
   const offset = $pos.parentOffset;
   const s = blockText(block).slice(0, offset);
   if (!/[\d.a-zA-Z)]$/.test(s)) return null;   // (a reference ends in a number, a panel letter, Fig or a bracket)
-  const refs = findRefs(s, { dotted: ctx.dotted, live: (i) => block.nodeAt(i) });
+  const refs = findRefs(s, { dotted: ctx.dotted, live: (i) => block.nodeAt(i), kindOf: ctx.kindOf || kindsOf(out.doc) });
   const r = refs.reverse().find((x) => x.end === offset || (ctx.dotted && x.end === offset - 1 && s[offset - 1] === "."));
   if (!r || r.kind === "keep") return null;
   const typing = Object.create(ctx);   // (ctx's figures, counted only if needed)
@@ -916,7 +950,7 @@ export function writeOut(doc, from = 0, to = doc.content.size) {
 }
 
 // A block's content with each cross-reference's letters taken into it, or null when it has them already
-export function absorbed(block) {
+export function absorbed(block, kindOf = null) {
   let wrote = false;
   const parts = [];
   block.forEach((c) => { if (c.type === N.xref && c.attrs.panels) { wrote = true; parts.push(...writtenOut(c)); } else parts.push(c); });
@@ -925,7 +959,7 @@ export function absorbed(block) {
   const s = blockText(fb);
   const runs = [];
   if (s.includes(XREF)) {
-    for (const r of findRefs(s, { live: (i) => fb.nodeAt(i) })) {
+    for (const r of findRefs(s, { live: (i) => fb.nodeAt(i), kindOf })) {
       if (!r.items) continue;
       let run = null;
       for (const it of r.items) {
@@ -984,12 +1018,14 @@ export function absorbRange(tr, from = 0, to = tr.doc.content.size, ranges = nul
     if (y > x) tr.doc.nodesBetween(x, y, visit);
   }
   const base = tr.steps.length;
+  // (the kind each figure is numbered as, as the document stood: a supplementary one's letters as its own)
+  const kindOf = kindsOf(tr.doc);
   // (from the end back; each block read as it is then, so a footnote's change is in its paragraph's)
   for (const pos0 of [...new Set(blocks)].sort((a, b) => b - a)) {
     const pos = tr.mapping.slice(base).map(pos0, 1);
     const n = tr.doc.nodeAt(pos);
     if (!n || !n.inlineContent || n.type === N.title) continue;
-    const want = absorbed(n);
+    const want = absorbed(n, kindOf);
     if (!want) continue;
     const cur = n.content, start = pos + 1;
     const a = cur.findDiffStart(want);

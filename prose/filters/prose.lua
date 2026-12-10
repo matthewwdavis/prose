@@ -736,20 +736,39 @@ end
 -- LaTeX: a supplementary or Extended Data figure or table in the main text (under a supplementary
 -- heading, or set so: the editor's numbering.js PARTS), named and numbered as the journal names it
 -- with the class's own caption: its label's words and its number set for it alone (\figurename and
--- \thefigure, or the table's), and the counter given back after, so the main text's numbers go on.
--- (A whole document of them, a supplement exported alone, is the Supplementary Information's own
--- file: its PDF.) Returns the LaTeX before and after it, or nil for one of the main text's.
+-- \thefigure, or the table's), counted on a counter of its own (prosesupp), so the main text's
+-- numbers go on. Set inside the figure (a group: a class that places its figures later, PNAS's,
+-- carries them with it) or, for a table, globally around its caption and back after (longtable's
+-- caption is a row of its own). (A whole document of them, a supplement exported alone, is the
+-- Supplementary Information's own file: its PDF.) nil for one of the main text's.
 local function latex_part(id, env)
   local sk = supp_key(id)
   if not sk or sk == "eq" or not numbers[id] then return nil end
   local before, num = supp_legend(sk, numbers[id])
   local function esc(t) return (t:gsub("\\", "\\textbackslash{}"):gsub("([#$%%&_{}])", "\\%1"):gsub("\u{00A0}", "~")) end
-  local name = env == "figure" and "\\figurename" or "\\tablename"
-  local open = "{\\renewcommand{" .. name .. "}{" .. esc(before) .. "}\\renewcommand{\\the" .. env .. "}{" .. esc(num) .. "}%\n"
-    .. "\\providecommand{\\theH" .. env .. "}{}\\renewcommand{\\theH" .. env .. "}{" .. id .. "}%"
-  -- (no words before the number, PLOS's "S1 Fig": the label is the number and its words alone)
-  if before == "" then open = open .. "\n\\expandafter\\def\\csname fnum@" .. env .. "\\endcsname{\\the" .. env .. "}%" end
-  return open, "}\\addtocounter{" .. env .. "}{-1}"
+  -- (no words before the number, PLOS's "S1 Fig": its first word as the label's name, the rest as
+  -- its number, which the class sets with a space between)
+  local name, the = before, num
+  if before == "" then
+    local a, b = num:gsub("\u{00A0}", " "):match("^(%S+) +(.+)$")
+    if a then name, the = a, b end
+  end
+  name, the = esc(name), esc(the)
+  local plain = name == "" and ("\\expandafter\\def\\csname fnum@" .. env .. "\\endcsname{\\the" .. env .. "}") or ""
+  local count = "\\ifcsname c@prosesupp\\endcsname\\else\\newcounter{prosesupp}\\fi"
+  if env == "figure" then
+    return "\\def\\figurename{" .. name .. "}\\def\\thefigure{" .. the .. "}\\ifdefined\\theHfigure\\def\\theHfigure{" .. id .. "}\\fi" .. plain .. "%\n"
+      .. count .. "\\expandafter\\let\\csname c@figure\\expandafter\\endcsname\\csname c@prosesupp\\endcsname%"
+  end
+  return "\\noalign{\\global\\let\\prosesuppthe\\thetable\\global\\let\\prosesuppname\\tablename"
+      .. "\\expandafter\\global\\expandafter\\let\\expandafter\\prosesuppfnum\\csname fnum@table\\endcsname%\n"
+      .. count .. "\\expandafter\\global\\expandafter\\let\\expandafter\\prosesuppc\\csname c@table\\endcsname%\n"
+      .. "\\expandafter\\global\\expandafter\\let\\csname c@table\\expandafter\\endcsname\\csname c@prosesupp\\endcsname%\n"
+      .. "\\gdef\\tablename{" .. name .. "}\\gdef\\thetable{" .. the .. "}\\ifdefined\\theHtable\\global\\let\\prosesuppH\\theHtable\\gdef\\theHtable{" .. id .. "}\\fi"
+      .. (plain ~= "" and ("\\expandafter\\gdef\\csname fnum@table\\endcsname{\\thetable}") or "") .. "}",
+    "\\noalign{\\global\\let\\thetable\\prosesuppthe\\global\\let\\tablename\\prosesuppname"
+      .. "\\expandafter\\global\\expandafter\\let\\csname fnum@table\\endcsname\\prosesuppfnum%\n"
+      .. "\\expandafter\\global\\expandafter\\let\\csname c@table\\endcsname\\prosesuppc\\ifdefined\\prosesuppH\\global\\let\\theHtable\\prosesuppH\\fi}"
 end
 
 -- LaTeX: a legend's title as its short caption, the List of Figures' entry ("" with none)
@@ -891,24 +910,25 @@ local function Figure(fig)
     local col = img.attributes["prose-col"]
     local env = col == "wide" and "figure*" or "figure"
     local box = col == "body" and "\\linewidth" or "\\textwidth"
-    local lopen, lclose = latex_part(id, "figure")
-    local function wrapped(text) return lopen and (lopen .. "\n" .. text .. "\n" .. lclose) or text end
+    -- (a supplementary figure's own label and number, after the line that opens it: latex_part)
+    local own = not again and latex_part(id, "figure")
+    own = own and ("\n" .. own) or ""
     if col == "front" then
-      return pandoc.RawBlock("latex", wrapped(table.concat({
-        "\\par\\noindent\\begin{minipage}{\\linewidth}\\centering" .. (where and ("\n" .. where) or ""),
+      return pandoc.RawBlock("latex", table.concat({
+        "\\par\\noindent\\begin{minipage}{\\linewidth}\\centering" .. (where and ("\n" .. where) or "") .. own,
         "\\makebox[\\linewidth][c]{\\includegraphics[" .. opts .. "]{" .. src .. "}}",
         "\\captionof{figure}" .. short_caption(id) .. "{" .. cap .. "}" .. (id ~= "" and ("\\label{" .. id .. "}") or ""),
-        "\\end{minipage}\\par\\medskip" }, "\n")))
+        "\\end{minipage}\\par\\medskip" }, "\n"))
     end
-    return pandoc.RawBlock("latex", wrapped(table.concat({
+    return pandoc.RawBlock("latex", table.concat({
       -- (a copy stays under its heading: [H] needs the float package, which such templates load)
       -- (Keep Here: here if it possibly fits, before the top or bottom of a page)
       again and "\\begin{figure}[H]" or (img.attributes.pin == "true" and ("\\begin{" .. env .. "}[!htbp]") or ("\\begin{" .. env .. "}[tbp]")),
-      "\\centering" .. (where and ("\n" .. where) or ""),
+      "\\centering" .. (where and ("\n" .. where) or "") .. own,
       "\\makebox[" .. box .. "][c]{\\includegraphics[" .. opts .. "]{" .. src .. "}}",
       again and ("\\caption*{\\textbf{" .. again_label .. "} " .. cap .. "}")
         or ("\\caption" .. short_caption(id) .. "{" .. cap .. "}" .. (id ~= "" and ("\\label{" .. id .. "}") or "")),
-      again and "\\end{figure}" or ("\\end{" .. env .. "}") }, "\n")))
+      again and "\\end{figure}" or ("\\end{" .. env .. "}") }, "\n"))
   end
   -- Word: the PNG copy beside the PDF, at its true width, with its number in the caption
   fig = fig:walk({ Image = function(i)
@@ -1486,6 +1506,18 @@ local function Div(div)
             src = src:gsub(",%s*kind: table", ', kind: "' .. (sk == "extended_tbl" and "etbl" or "stbl") .. '", supplement: ' .. (before == "" and "none" or ("[" .. before .. "]"))
               .. ', numbering: _ => "' .. num:gsub('"', '\\"') .. '"', 1)
             b = pandoc.RawBlock("typst", src)
+          elseif is_latex then
+            -- (a supplementary or Extended Data table: its label and number set around its caption, latex_part)
+            local open, close = latex_part(div.identifier, "table")
+            if open then
+              local tex = pandoc.write(pandoc.Pandoc({ b }), "latex")
+              local at = tex:find("\\caption", 1, true)
+              local after = at and tex:find("\\tabularnewline", at, true)
+              if after then
+                after = after + #"\\tabularnewline"
+                b = pandoc.RawBlock("latex", tex:sub(1, at - 1) .. open .. "\n" .. tex:sub(at, after - 1) .. "\n" .. close .. tex:sub(after))
+              end
+            end
           end
           -- Filling the page, as a figure does: a table with no notes under it, not kept where it is
           -- (pin), that doesn't fit in what's left of the page and takes less than 0.6 of a page goes
@@ -1531,13 +1563,6 @@ local function Div(div)
       local env = col == "wide" and "prosewidetable" or "prosecoltable"
       out:insert(1, pandoc.RawBlock("latex", "\\begin{" .. env .. "}[" .. (div.attributes.pin == "true" and "!htbp" or "tbp") .. "]"))
       out:insert(pandoc.RawBlock("latex", "\\end{" .. env .. "}"))
-    end
-    -- (a supplementary or Extended Data table in the main text: its own label and number, latex_part)
-    local lopen, lclose = nil, nil
-    if is_latex and k then lopen, lclose = latex_part(div.identifier, "table") end
-    if lopen then
-      out:insert(1, pandoc.RawBlock("latex", lopen))
-      out:insert(pandoc.RawBlock("latex", lclose))
     end
     return out
   end
