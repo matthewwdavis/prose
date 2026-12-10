@@ -64,3 +64,15 @@ style"), `[right]lineno` and the template's own `\maketitle`. Departures:
   email address per corresponding author"); an author without an e-mail in Document Info is
   named there instead. The template's lead contact footnote isn't made (prose doesn't record
   one).
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Cell names supplementary figures and tables, from its author guidelines (unconfirmed):
+- the Internet Archive's copy (2025-08-04) of https://www.cell.com/cell/information-for-authors
+
+Headings only there; cell.com refuses automated reading. Cell's articles typeset in 2026 cite "Figure S1", "Table S1" and list "Table S1. … related to Figure 2".
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Figure S1" over its legend, "Figure S1" in the text
+- a table: "Table S1" over its legend, "Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

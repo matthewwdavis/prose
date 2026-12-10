@@ -164,3 +164,15 @@ The journal's guidelines (https://nph.onlinelibrary.wiley.com/hub/journal/146981
 read through the Internet Archive's copy of 18 Apr 2025 because Wiley Online Library refuses
 automated requests) say LaTeX files can be uploaded but ScholarOne won't convert them: staff and
 reviewers can open them only if they have the software.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How New Phytologist names supplementary figures and tables, from its author guidelines (confirmed):
+- the Internet Archive's copy (2025-04-18) of https://nph.onlinelibrary.wiley.com/hub/journal/14698137/about/author-guidelines
+
+"SI must be referred to in the main text in the following format: Supporting Information Fig. S1, Table S1 … and cited in order numerically by type (Fig. S1, Fig. S2, etc.)"; a one-sentence legend for each after the References. The legend's "Fig. S1" is inferred.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Fig. S1" over its legend, "Fig. S1" in the text
+- a table: "Table S1" over its legend, "Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

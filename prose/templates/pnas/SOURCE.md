@@ -65,3 +65,15 @@ None of the files above is modified. Adjustments live in journal.latex:
   (`\setboolean{displaywatermark}{false}`) and no margin line-number ruler (the class's
   `\PNAS@linecount…` head macros emptied, and page 1's header cleared after its `firststyle` runs), so it is a clean copy; the submission version keeps both,
   as PNAS's template prints them.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How PNAS names supplementary figures and tables, from its author guidelines (partly confirmed):
+- the Internet Archive's copy (2026-06-17) of https://www.pnas.org/author-center/submitting-your-manuscript
+
+"Number supporting figures and tables starting with S1, S2, etc.", in one SI Appendix PDF. The text's "SI Appendix, Fig. S1" is from articles typeset in 2026; the legend's "Fig. S1" from the PNAS Overleaf SI template.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Fig. S1" over its legend, "SI Appendix, Fig. S1" in the text
+- a table: "Table S1" over its legend, "SI Appendix, Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

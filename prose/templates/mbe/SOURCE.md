@@ -62,3 +62,15 @@ The class and .bst are copied unchanged. `journal.latex` uses OUP's options for 
 ## Known limits
 
 - OUP's typesetters re-set accepted papers in the journal's two-column layout.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Molecular Biology and Evolution names supplementary figures and tables, from its author guidelines (unconfirmed):
+- the Internet Archive's copy (2026-03-09) of https://academic.oup.com/mbe/pages/author-guidelines
+
+No labels given; articles typeset in 2026 cite "Fig. S1", "Table S1" (sometimes "Figure S1"). prose keeps "supplementary fig. S1" (unsettled).
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Supplementary Figure S1" over its legend, "supplementary fig. S1" in the text
+- a table: "Supplementary Table S1" over its legend, "supplementary table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

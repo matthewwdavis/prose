@@ -56,3 +56,15 @@ The `sn-vancouver-num` class option loads natbib (`numbers,sort&compress`, squar
 sets `\bibliographystyle{sn-vancouver-num}` itself, so the template only writes
 `\bibliography{...}`; a second `\bibliographystyle` would stop BibTeX. sn-jnl also loads hyperref
 and geometry. No fontspec; nothing needed adapting for Tectonic (XeTeX).
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Genome Biology names supplementary figures and tables, from its author guidelines (partly confirmed):
+- https://link.springer.com/journal/13059/submission-guidelines/preparing-your-manuscript
+
+Read 2026-12-09. Additional files "should be named "Additional file 1" and so on and should be referenced explicitly by file name". Labels inside a file aren't stated: articles typeset in 2026 cite "Additional file 1: Fig. S1".
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Figure S1" over its legend, "Additional file 1: Fig. S1" in the text
+- a table: "Table S1" over its legend, "Additional file 1: Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

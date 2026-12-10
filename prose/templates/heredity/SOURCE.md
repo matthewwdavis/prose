@@ -88,3 +88,15 @@ These come from prose's export rather than the template:
   form, not keywords; any keywords in the document are printed under the abstract.
 - natbib keeps citations in the order they are written; Heredity lists them chronologically within
   the brackets.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Heredity names supplementary figures and tables, from its author guidelines (unconfirmed):
+- https://www.nature.com/hdy/authors-and-referees/gta
+
+Read 2026-12-09: no labels given ("submit supplementary figures, small tables and text as a single combined PDF document"). Its articles mix "Supplementary Fig. 1", "Fig. S1" and "Table S1"; prose uses the Nature family's "Supplementary Fig. 1".
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Supplementary Figure 1" over its legend, "Supplementary Fig. 1" in the text
+- a table: "Supplementary Table 1" over its legend, "Supplementary Table 1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

@@ -66,3 +66,15 @@ The class and .bst are copied unchanged. `journal.latex` uses OUP's options for 
 
 - The journal asks for the manuscript text as a Word file (prose's Word export).
 - OUP's typesetters re-set accepted papers in the journal's two-column layout.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Plant Cell names supplementary figures and tables, from its author guidelines (conflicting):
+- https://academic.oup.com/plcell/pages/general-instructions
+
+Read 2026-12-09 (through a reader that rewords): "Briefly refer to each item in Results or Methods (e.g., Supplementary Figure 1)"; each supplementary legend says which main figure it supports. Articles typeset in 2026 print "Figure S1", "Table S1", "Data Set S1". prose keeps the page's "Supplementary Figure 1".
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Supplementary Figure 1" over its legend, "Supplementary Figure 1" in the text
+- a table: "Supplementary Table 1" over its legend, "Supplementary Table 1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

@@ -164,3 +164,15 @@ The journal's guidelines (https://onlinelibrary.wiley.com/page/journal/1365313x/
 read through the Internet Archive's copy of 25 Oct 2022 because Wiley Online Library refuses
 automated requests) don't mention LaTeX; Wiley's template page says many of its journals take
 LaTeX at submission and others want a PDF first and the LaTeX files later.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How The Plant Journal names supplementary figures and tables, from its author guidelines (unconfirmed):
+- the Internet Archive's copy (2022-10-25) of https://onlinelibrary.wiley.com/page/journal/1365313x/homepage/forauthors.html
+
+The only copy readable: "Supporting figures: Figure S1, Figure S2 etc.", "Supporting tables: Table S1"; articles typeset in 2026 agree.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Figure S1" over its legend, "Figure S1" in the text
+- a table: "Table S1" over its legend, "Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

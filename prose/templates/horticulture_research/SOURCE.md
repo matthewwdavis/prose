@@ -72,3 +72,15 @@ The class and .bst are copied unchanged. `journal.latex` uses OUP's options for 
 "[2, 1]". Horticulture Research numbers references in the order they are cited, as prose's
 pages and Word files do, so the package uses `oup-plain-unsorted.bst`: the same style with
 its `ITERATE {presort}` and `SORT` lines removed (how `unsrt.bst` is made from `plain.bst`).
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Horticulture Research names supplementary figures and tables, from its author guidelines (unconfirmed):
+- the Internet Archive's copy (2026-02-20) of https://academic.oup.com/hr/pages/general-instructions
+
+No labels given ("Supplementary material must be cited in the text of the main manuscript"); its articles typeset in 2026 cite "Fig. S1", "Table S1", as prose does.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Figure S1" over its legend, "Fig. S1" in the text
+- a table: "Table S1" over its legend, "Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

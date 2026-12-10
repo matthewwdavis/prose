@@ -54,3 +54,15 @@ As in PLOS's own template, the main text starts on a new page with 1-inch margin
 (\newgeometry). The template keeps its footer offset for the 2.75-inch title-page margin, so on
 later pages the footer rule starts at the page edge and the date falls off the page; PLOS's own
 compiled template does the same, and it is left as PLOS has it.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How PLOS Genetics names supplementary figures and tables, from its author guidelines (confirmed):
+- https://journals.plos.org/plosgenetics/s/supporting-information
+
+Read 2026-12-09. Each item "S1 Fig", "S1 Table" ("an "S" and number"), cited so; captions at the end of the manuscript. Its files: "a PDF file for "S2 Fig." must be named "S2_fig.pdf"" (prose names it S2_Fig: not changed).
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "S1 Fig" over its legend, "S1 Fig" in the text
+- a table: "S1 Table" over its legend, "S1 Table" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

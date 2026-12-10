@@ -44,3 +44,15 @@ Once the guidelines can be read (save
 - the reference format, against the CSL style used here
 
 Then set `"provisional"` to false or remove it.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Genome Research names supplementary figures and tables, from its author guidelines (partly confirmed):
+- the Internet Archive's copy (2025-11-04) of https://genome.cshlp.org/site/misc/ifora_mspreparation.xhtml
+
+"citations and supplemental files themselves must be named as follows … Supplemental_Fig_S1.pdf, … Supplemental_Table_S1.xls"; the text's "Supplemental Fig. S1" from articles typeset in 2026. The legend's label isn't stated.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Supplemental Figure S1" over its legend, "Supplemental Fig. S1" in the text
+- a table: "Supplemental Table S1" over its legend, "Supplemental Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables

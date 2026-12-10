@@ -60,3 +60,15 @@ spacing with line numbers for the submission version, as Molecular Plant asks.
 - The guidelines want a running title (50 characters at most) on the title page, which prose
   doesn't record. The corresponding authors' e-mail addresses are on Correspondence lines, as in
   the Cell Press template (cell/SOURCE.md).
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Molecular Plant names supplementary figures and tables, from its author guidelines (conflicting):
+- the Internet Archive's copy (2025-05-28) of https://www.cell.com/molecular-plant/authors
+
+"Each legend should refer to any supporting items in the supplemental information (e.g., "See also Figure S1.")"; articles typeset in 2025-2026 print "Supplemental Figure 1", "Supplemental Table 1". prose keeps the page's "Figure S1".
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Figure S1" over its legend, "Figure S1" in the text
+- a table: "Table S1" over its legend, "Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables
