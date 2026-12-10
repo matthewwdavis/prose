@@ -1598,9 +1598,16 @@ local function chapter_citations(doc)
             h.level = 2
             h.identifier = "bibliography" .. sfx
             if not h.classes:includes("unnumbered") then h.classes:insert("unnumbered") end
-            -- (on the typeset pages a chapter's reference list starts a new page, as every reference
-            -- list does: after_citeproc.lua; weak, so none where the page is still empty)
+            -- (a chapter's reference list starts a new page, as every reference list does:
+            -- after_citeproc.lua. Typst's weak break and LaTeX's \clearpage add none at a page's top;
+            -- Word: "page break before" on the heading, from the bookmark: exporting.word_page_breaks)
             if is_typst then return { pandoc.RawBlock("typst", "#pagebreak(weak: true)"), h } end
+            if is_latex then return { pandoc.RawBlock("latex", "\\clearpage"), h } end
+            if is_word then
+              local c = h.content
+              c:insert(1, pandoc.Span({}, pandoc.Attr("prosepagebreak_c" .. gi)))
+              h.content = c
+            end
             return h
           end
         end,
@@ -1849,6 +1856,24 @@ local function refs_under_heading(blocks)
       local t = pandoc.utils.stringify(b.content):lower():gsub("^%s+", ""):gsub("%s+$", "")
       if REF_HEADINGS[t] then
         blocks:insert(i + 1, pandoc.Div({}, pandoc.Attr("refs")))
+        return blocks
+      end
+    end
+  end
+  return blocks
+end
+
+-- (LaTeX with BibTeX, above: the References heading among the top-level blocks, when anything is cited)
+local function mark_refs_heading(blocks)
+  local cited = false
+  pandoc.Blocks(blocks):walk({ Cite = function() cited = true end })
+  if not cited then return blocks end
+  for i, b in ipairs(blocks) do
+    if b.t == "Header" and b.level == 1 then
+      local t = pandoc.utils.stringify(b.content):lower():gsub("^%s+", ""):gsub("%s+$", "")
+      if REF_HEADINGS[t] then
+        blocks:insert(i + 1, pandoc.RawBlock("latex", "%prose-references-end"))
+        blocks:insert(i, pandoc.RawBlock("latex", "%prose-references-begin"))
         return blocks
       end
     end
@@ -2648,6 +2673,10 @@ function Pandoc(doc)
   -- highlighting macros pandoc's own template has)
   if is_latex then doc = doc:walk({ CodeBlock = function(cb) cb.classes = {}; return cb end }) end
   if is_latex and uses_color then doc.meta["prose-color"] = true end
+  -- LaTeX citing with BibTeX: the document's References heading marked (%prose-references-begin/
+  -- -end around it), where the class's own list, with its own heading, takes its place
+  -- (pandoc_io.bibliography_in_place), so the PDF has one References heading, the list under it
+  if is_latex and not citeproc and not chapter_refs then doc.blocks = mark_refs_heading(doc.blocks) end
   -- Numbered in LaTeX whatever the journal's class does: its sections counted to three levels
   if numbering == "on" and is_latex then doc.blocks:insert(1, pandoc.RawBlock("latex", "\\setcounter{secnumdepth}{3}")) end
   -- Left-aligned throughout (Layout ▸ Justify Text off)

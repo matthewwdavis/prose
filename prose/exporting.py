@@ -1098,7 +1098,8 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
         progress.begin("Setting the journal's styles and fonts", converted, styled)
         layout = word_layout_of(settings, key)
         submission = bool(settings.get("submission"))
-        steps = [lambda: word_alignment(tmp, ragged), lambda: word_hyphenation(tmp, bool(settings.get("hyphenate"))),
+        # (the reference list on a new page: "page break before" on its heading, word_page_breaks)
+        steps = [lambda: word_page_breaks(tmp), lambda: word_alignment(tmp, ragged), lambda: word_hyphenation(tmp, bool(settings.get("hyphenate"))),
                  lambda: word_comment_threads(tmp, threads)]
         if layout:
             # (the journal's printed layout, then the document's own choices of font and size over it)
@@ -1452,6 +1453,44 @@ def word_hyphenation(path: str, on: bool) -> None:
         for n, data in items.items():
             z.writestr(n, data)
     os.replace(tmp, path)
+
+
+def word_page_breaks(path: str) -> None:
+    """The reference list on a new page in Word: the paragraph the filter marked with a bookmark
+    (prosepagebreak…, after_citeproc.lua: the References heading; a dissertation's chapter lists,
+    prose.lua) gets "page break before" of its own (Word adds no page where it's at a page's top
+    already, and it stays with the heading when the heading is edited), and the bookmark goes."""
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        if "prosepagebreak" not in z.read("word/document.xml").decode("utf-8"):
+            return
+    infos, items = _zip_items(path)
+    doc = items["word/document.xml"].decode("utf-8")
+
+    prev = [""]
+
+    def mark(m):
+        par, before = m.group(0), prev[0]
+        prev[0] = par
+        b = re.search(r'<w:bookmarkStart w:id="(\d+)" w:name="_?prosepagebreak[\w-]*"\s*/>', par)   # (pandoc hides it: a leading _)
+        if not b:
+            return par
+        par = re.sub(rf'<w:bookmarkEnd w:id="{b.group(1)}"\s*/>', "", par.replace(b.group(0), ""))
+        pb = "<w:pageBreakBefore/>"
+        # (straight after a page's start already, a two-column template's end: its small empty
+        # paragraph starting the page, prose.lua set_columns: a second break would leave a page empty)
+        if "<w:pageBreakBefore/>" in before and "<w:t" not in before:
+            return par
+        empty = re.match(r"(<w:p\b[^>]*>)<w:pPr\s*/>", par)
+        if empty:
+            return par.replace(empty.group(0), f"{empty.group(1)}<w:pPr>{pb}</w:pPr>", 1)
+        ppr = re.match(r"(<w:p\b[^>]*>)<w:pPr>(.*?)</w:pPr>", par, flags=re.S)
+        if ppr:
+            inner = _props_with(ppr.group(2), {"pageBreakBefore": pb}, PPR_ORDER)
+            return par.replace(ppr.group(0), f"{ppr.group(1)}<w:pPr>{inner}</w:pPr>", 1)
+        return re.sub(r"(<w:p\b[^>]*>)", rf"\1<w:pPr>{pb}</w:pPr>", par, count=1)
+    items["word/document.xml"] = re.sub(r"<w:p\b[^>]*>.*?</w:p>", mark, doc, flags=re.S).encode("utf-8")
+    _zip_write(path, infos, items, ".pagebreaks.tmp")
 
 
 # Word's order for a run's properties: an element out of order, or one there twice, makes Word

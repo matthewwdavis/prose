@@ -937,7 +937,46 @@ def json_to_latex(doc: dict, journal: str, variables: dict, cwd: str | None = No
         args += ["-M", "prose-text-width-mm={:g}".format(float(pg["width_mm"]) - float(pg["margin_mm"]["left"]) - float(pg["margin_mm"]["right"]))]
     args.append(f"--lua-filter={LONGWORDS}")
     from .indexing import with_index_package   # (an index: imakeidx in the preamble, indexing.py)
-    return with_index_package(run(args, json.dumps(doc), cwd=cwd).decode("utf-8"), bool(thesis))
+    tex = bibliography_in_place(run(args, json.dumps(doc), cwd=cwd).decode("utf-8"), keep_heading=journal in LIST_WITHOUT_HEADING)
+    return with_index_package(tex, bool(thesis))
+
+
+# The journals whose class prints the reference list with no heading of its own (pnas-new.cls:
+# \bibsection empty): the document's References heading stays, the list straight under it
+LIST_WITHOUT_HEADING = {"pnas"}
+
+
+_BIBLIOGRAPHY = re.compile(r"^[ \t]*\\bibliography\{[^}]*\}[ \t]*\n", re.M)
+_REFS_HEADING = re.compile(r"^%prose-references-begin\n.*?^%prose-references-end\n?", re.M | re.S)
+
+
+def bibliography_in_place(tex: str, keep_heading: bool = False) -> str:
+    """LaTeX citing with BibTeX: the reference list starts a new page, and prints once. The class
+    prints the list, under its own heading, where \\bibliography is (the template has it at the
+    end); the document's References heading (marked by prose.lua) gives its place: the
+    \\bibliography goes there, in place of the heading, so the PDF has one References heading, the
+    list under it, and what the document has after it (figure legends, tables) after it again.
+    keep_heading: the class's list has no heading (PNAS's): the document's heading stays, the list
+    under it. Either way a \\clearpage before it (none where the template has one: Science's), which in two
+    columns starts a new page and at a page's top adds none. A document citing nothing has no
+    \\bibliography: its heading stays as it is."""
+    bib = _BIBLIOGRAPHY.search(tex)
+    marked = _REFS_HEADING.search(tex)
+    if not bib:
+        return _REFS_HEADING.sub(lambda m: m.group(0).replace("%prose-references-begin\n", "").replace("%prose-references-end\n", "").replace("%prose-references-end", ""), tex)
+    line = bib.group(0).strip()
+    if marked and marked.start() < bib.start():
+        tex = tex[:bib.start()] + tex[bib.end():]
+        heading = ""
+        if keep_heading:
+            heading = marked.group(0).replace("%prose-references-begin\n", "").replace("%prose-references-end\n", "").replace("%prose-references-end", "")
+            heading = heading.rstrip("\n") + "\n"
+        return tex[:marked.start()] + "\\clearpage\n" + heading + line + "\n" + tex[marked.end():]
+    before = tex[:bib.start()].rstrip()
+    last = before.splitlines()[-1].split("%")[0].strip() if before else ""
+    if last != "\\clearpage":
+        tex = tex[:bib.start()] + "\\clearpage\n" + tex[bib.start():]
+    return tex
 
 
 def csljson_to_bibtex(items: list[dict]) -> str:
