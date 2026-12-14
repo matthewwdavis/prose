@@ -4650,6 +4650,9 @@ export async function runSelfTest(app) {
     if (sw) sw.checked = false;
     [...(sd?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Save")?.click();
     await waitFor(() => app.prefs.archive_cite_published === false);
+    // (words between: a citation dropped right next to another joins it, citejoin.js)
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    v.dispatch(v.state.tr.insertText(" and "));
     await app.archive.dropCite([], [s.a], null, `[@${s.a}]`);
     const off = cites()[2] === s.a && app.references.some((r) => r.id === s.a && r.title === s.titles.a);
     app.prefs = await call("prefs_set", { archive_cite_published: true });
@@ -4657,6 +4660,7 @@ export async function runSelfTest(app) {
     const paper = (await call("archive_entries_for", [s.c], [])).entries[0].csl;
     const pre = (await call("archive_entries_for", [s.b], [])).entries[0].csl;
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    v.dispatch(v.state.tr.insertText(" and "));
     app.archiveCite([paper]);
     const n = cites().length;
     app.archiveCite([pre], [paper.id]);

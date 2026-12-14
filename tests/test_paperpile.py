@@ -168,3 +168,11 @@ def test_numbered_without_a_reference_list():
     pd["blocks"] = pd["blocks"][:2]
     _, r = resolve(find(pd), [])
     assert {m["label"] for m in r["missing"]} == {"(a numbered citation the document's reference list doesn't have)"}
+
+
+def test_a_genome_research_paper_is_no_preprint():
+    """14 Dec: the rule archive uses (labapp preprintrule), not a word in the journal's name."""
+    from prose import paperpile
+    assert paperpile.is_preprint({"container-title": "bioRxiv", "DOI": "10.1101/2023.01.01.000001"})
+    assert not paperpile.is_preprint({"type": "article-journal", "container-title": "Genome Research", "DOI": "10.1101/gr.209601.116"})
+    assert not paperpile.is_preprint({"type": "article-journal", "container-title": "Genome Biol.", "volume": "25", "page": "194"})

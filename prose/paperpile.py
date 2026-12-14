@@ -21,6 +21,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from ._labapp.references import preprintrule
+
 CITE = re.compile(r"^https?://paperpile\.com/c/([^/?#]+)/([^?#/]+)/?$")
 BIB = re.compile(r"^https?://paperpile\.com/b/([^/?#]+)/([^?#/]+)/?$")
 COMMENT_MARKERS = ("comment-start", "comment-end")
@@ -172,9 +174,9 @@ def candidates(parsed: dict, items: list[dict]) -> list[dict]:
 
 
 def is_preprint(item: dict) -> bool:
-    """A preprint (bioRxiv, arXiv...), which a library often has beside the published paper."""
-    where = f"{item.get('container-title', '')} {item.get('publisher', '')}"
-    return bool(re.search(r"rxiv|preprint|research square|ssrn", where, re.I))
+    """A preprint (bioRxiv, arXiv...), which a library often has beside the published paper: the rule
+    archive uses too (labapp preprintrule; Genome Research's 10.1101/gr. DOIs are a journal's)."""
+    return preprintrule.is_preprint(item or {})
 
 
 def _narrow(pool: list[dict], keep) -> list[dict]:

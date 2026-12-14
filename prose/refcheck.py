@@ -22,6 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from ._labapp.references import preprintrule
 from .constants import CACHE_DIR
 
 UA = {"User-Agent": "prose/1.0 (writing app; references check)"}
@@ -231,33 +232,34 @@ def duplicates(items: list[dict]) -> list[dict]:
 
 
 def _preprint(item: dict) -> bool:
-    doi = norm_doi(item.get("DOI"))
-    where = f"{item.get('container-title', '')} {item.get('publisher', '')}".lower()
-    return item.get("type") in ("posted-content", "article") or doi.startswith("10.1101/") or any(w in where for w in ("biorxiv", "medrxiv", "arxiv", "research square", "preprints"))
+    """A preprint by its own details: the rule archive uses too (labapp preprintrule: a server's DOI
+    or name and nothing that says journal; Genome Research's 10.1101/gr., eLife, a software record
+    typed "article" are no preprints)."""
+    return preprintrule.is_preprint(item or {})
 
 
 def published_version(item: dict) -> dict | None:
     """A preprint's published paper, {"doi", "journal", "date"}, or None (bioRxiv's API for bioRxiv
-    and medRxiv; Crossref's "is-preprint-of" for the rest)."""
+    and medRxiv; Crossref's "is-preprint-of" for the rest, and for those bioRxiv's API doesn't know
+    or names none). Never the preprint's own work, another preprint (preprintrule.not_published_version)."""
     doi = norm_doi(item.get("DOI"))
     if not doi:
         return None
-    if doi.startswith("10.1101/"):
+    if doi.startswith("10.1101/") and preprintrule.server_of_doi(doi):
         for server in ("biorxiv", "medrxiv"):
             try:
                 got = json.loads(_get(f"{BIORXIV}/pubs/{server}/{urllib.parse.quote(doi, safe='/')}"))
             except (LookupError_, ValueError):
                 continue
             for rec in got.get("collection") or []:
-                if rec.get("published_doi"):
+                if rec.get("published_doi") and not preprintrule.not_published_version(item, rec["published_doi"]):
                     return {"doi": norm_doi(rec["published_doi"]), "journal": rec.get("published_journal") or "", "date": rec.get("published_date") or ""}
-        return None
     try:
         msg = json.loads(_get(f"{CROSSREF}/works/{urllib.parse.quote(doi, safe='/')}"))["message"]
     except (LookupError_, ValueError, KeyError):
         return None
     for rel in (msg.get("relation") or {}).get("is-preprint-of") or []:
-        if rel.get("id-type") == "doi" and rel.get("id"):
+        if rel.get("id-type") == "doi" and rel.get("id") and not preprintrule.not_published_version(item, rel["id"]):
             return {"doi": norm_doi(rel["id"]), "journal": "", "date": ""}
     return None
 
@@ -310,7 +312,7 @@ def health(items: list[dict], online: bool = True, progress=None, index: dict | 
             say(f"Checking {_who(it)} ({i + 1} of {len(items)})")
             if _preprint(it):
                 pub = published_version(it)
-                if pub and pub["doi"] != norm_doi(it.get("DOI")):
+                if pub and not preprintrule.same_work(pub["doi"], it.get("DOI")):
                     issues.append({"kind": "published", "key": it["id"], "who": _who(it), **pub})
             elif not it.get("DOI") and it.get("type", "article-journal") in CHECKS_DOI:
                 found = find_doi(it)

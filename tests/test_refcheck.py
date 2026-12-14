@@ -65,6 +65,10 @@ class Fake(http.server.BaseHTTPRequestHandler):
             doi = urllib.parse.unquote(u.path[len("/crossref/works/"):])
             if doi == "10.21203/rs.3.rs-1/v1":
                 return self._send({"message": {"relation": {"is-preprint-of": [{"id": "10.1/published", "id-type": "doi"}]}}})
+            if doi == "10.1101/2023.02.02.000002":   # (bioRxiv's API names none: Crossref does)
+                return self._send({"message": {"relation": {"is-preprint-of": [{"id": "10.2/later", "id-type": "doi"}]}}})
+            if doi == "10.64898/2025.01.01.000003":   # (a preprint "published" as another preprint: not offered)
+                return self._send({"message": {"relation": {"is-preprint-of": [{"id": "10.1101/2024.01.01.000009", "id-type": "doi"}]}}})
             return self._send({"message": {}})
         if u.path == "/crossref/works":
             title = q["query.bibliographic"][0]
@@ -168,3 +172,20 @@ def test_api_key_for_a_paper(rc, monkeypatch):
     got = a.lookup_reference("10.1038/s41586-024-00001-1", ["lee2024shade"])
     assert got["id"] == "lee2024shadea", "a letter when the key is taken"
     assert "error" in a.lookup_reference("10.1/missing", [])
+
+
+def test_only_preprints_are_checked_for_a_published_version(rc):
+    """14 Dec: Genome Research's DOIs are bioRxiv's prefix (10.1101/gr.…) and a software record is
+    typed "article": neither is a preprint (labapp preprintrule, the rule archive uses), so neither is
+    looked up for a published version. bioRxiv's API naming none, Crossref is asked."""
+    items = [
+        {"id": "gr2017", "DOI": "10.1101/gr.209601.116", "type": "article-journal", "container-title": "Genome Research", "title": "Somatic variants"},
+        {"id": "agat", "type": "article", "publisher": "Zenodo", "DOI": "10.5281/zenodo.3552717", "title": "AGAT: another GTF/GFF analysis toolkit"},
+        {"id": "pre2023b", "DOI": "10.1101/2023.02.02.000002", "type": "posted-content", "title": "Shoot counts (preprint)"},
+        {"id": "srv2025", "DOI": "10.64898/2025.01.01.000003", "type": "posted-content", "title": "A new server's preprint"},
+    ]
+    assert [rc._preprint(i) for i in items] == [False, False, True, True]
+    res = rc.health(items)
+    pub = {i["key"]: i["doi"] for i in res["issues"] if i["kind"] == "published"}
+    assert pub == {"pre2023b": "10.2/later"}
+    assert not any("gr.209601" in h or "zenodo" in h for h in Fake.hits), "neither looked up as a preprint"
