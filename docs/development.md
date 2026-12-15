@@ -65,6 +65,16 @@ next prose reads for What's new or the reason it failed. Going back never goes b
   it sets the version, tags it, uploads the ZIP and `release.json` signed with the release key, and
   a `--test` release is a GitHub pre-release that only the test channel takes until it's promoted.
 
+## The README's pictures
+
+`python tools/readme_shots.py` (the `prose` environment's Python, on a Mac) takes every picture in
+both themes into `docs/images/`: `window` (the sample document), `cite` (Insert Citation over a
+made-up manuscript, searching a made-up archive library) and `history` (File ▸ History… on that
+manuscript, with made-up checkpoints). `python tools/readme_shots.py dark cite` takes one. Each runs
+prose in a window of its own with scratch settings, cache and archive folders, and never asks
+Zotero, so nothing of yours is in a picture. The screen must be on and unlocked, and at least
+1500 x 950 points; a picture that comes back blank is named at the end: take that one again.
+
 ## The app running this folder's code
 
 The app in Applications can run this folder's code live, as mosaic's does.

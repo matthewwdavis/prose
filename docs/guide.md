@@ -9,6 +9,7 @@ Shortcuts are written for a Mac; on Windows and Linux use **Ctrl** for **⌘**.
 - [A journal prose doesn't list](#a-journal-prose-doesnt-list)
 - [Writing](#writing)
 - [Files](#files)
+- [AI agents](#ai-agents)
 - [Updates](#updates)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Known limitations](#known-limitations)
@@ -228,6 +229,7 @@ it too. mosaic has the same command search on the same keys.
 | Table | (while the cursor is in a table) Insert Above/Below/Left/Right, Delete Row/Column/Table, Merge Cells, Split Cell, Header Row, Note; for a table linked to a file, Update Now and Unlink |
 | Equation | (while an equation is selected) Edit, Inline or Numbered, fractions and other structures, Greek letters and symbols |
 | Code | (while the cursor is in a code box) Language (bash, R, python…, shown on the box), Remove Box (back to normal paragraphs, one a line) |
+| AI Agents | (unless you turn AI agents off in Settings) Chat Pane and which agent program, its Model (and effort), What It May Do, New Conversation, Stop, Settings: see [AI agents](#ai-agents) |
 
 **Moving a figure or table.** Select it and choose **Picture ▸ Move Up** or **Move Down** (or
 press ⌥↑ / ⌥↓, or right-click it): it goes above or below the paragraph, heading or figure beside
@@ -437,6 +439,8 @@ Track Changes on doesn't flip tabs.
   - **archive:** your archive libraries are searched first, whether archive is open or not, and each
     paper says which library it's from. A paper cited from archive keeps where it came from, so
     archive's **Cite in prose** and papers dragged from archive's list become citations too.
+    Without archive on this computer, prose shows nothing of it: no archive menu items, buttons,
+    settings or notices.
     - **Preprints since published:** when a preprint in your library has a published paper archive
       knows of, Insert Citation lists the paper in the preprint's place, with the preprint under it
       (marked "preprint"). Citing a preprint like that, by clicking it, dragging it or pasting its key
@@ -479,10 +483,21 @@ Track Changes on doesn't flip tabs.
     and the citation key. A citation typed as it prints works too: "Smith et al., 2020". The best
     matches come first (a paper by Li before those with "li" inside a word), and Zotero's whole
     library is searched this way, not only its titles and names.
-  - **Choosing:** click a paper and it's cited straight away. To cite several papers together,
-    ⌘-click each (they gather under the list), then click Insert. Return cites the gathered papers,
-    or the paper marked in the list (↑ and ↓ move the mark). The list stays the same size while you
-    search, so nothing moves as you aim.
+  - **Choosing:** click a paper to add it to the papers chosen, listed at the top of the window.
+    The window stays open, so you can search again and add more; click a paper again, or its chip at
+    the top, to take it out. **Insert** (or Return) cites the chosen papers as one citation, in the
+    order you chose them. A double-click cites a paper straight away (with any already chosen). With
+    none chosen, Return cites the paper marked in the list (↑ and ↓ move the mark), and ⌘↩ (or ⇧↩)
+    adds the marked paper to the chosen or takes it out. Escape closes the window without citing.
+    The list stays the same size while you search, so nothing moves as you aim.
+  - **Citations side by side become one:** a paper cited right next to a citation (nothing but a
+    space between them: archive's Cite in prose, a paper dropped there, or Insert Citation used once
+    per paper) joins it, so the journal's style prints them together ("1–3", "(Smith, 2020; Jones,
+    2021)"). Citations already side by side in a document are joined when it opens, and a notice
+    says how many, with **Keep Separate**. ⌘Z takes a join back, and Track Changes tracks it like any
+    edit. Only citations in brackets join, and never one that's part of a tracked change.
+    Right-click a citation ▸ **Join Citations Side by Side** turns this off (or on again) for the
+    document.
   - **How a citation reads:** right-click a citation and choose one of four forms; the menu shows how
     each would read:
     - **Author in the Sentence:** "Smith et al. (2020) showed…". In a journal that numbers its
@@ -543,7 +558,7 @@ Track Changes on doesn't flip tabs.
     height (9.5 in, 241.3 mm), legend aside. There are no fixed widths: "one column" (3.375 in) and
     "full width" (7 in) are just handy sizes to make figures at in mosaic, and a figure's size line
     under it says which it fits.
-    - **Up to 180 mm wide** (a Nature double-column figure, as in his drafts) is fine too. Such a
+    - **Up to 180 mm wide** (a Nature double-column figure) is fine too. Such a
       figure, or one taller than 9.5 in, is printed slightly smaller to fit the text area (180 mm:
       at 98.8%), in Typeset Pages, the PDF, the LaTeX package and Word. The size line says so. The
       typing view shows it at its true size.
@@ -641,7 +656,7 @@ Track Changes on doesn't flip tabs.
       Abstract section (a switch to bioRxiv used to put the abstract first) has it moved back up
       when it opens, with a note and **Undo**; Check for Submission notes it too ("Move Them Up").
       An abstract kept in the abstract box prints after the authors as well.
-  - **Running head** (the line at the top of each page, "Davis et al. Short title"): the first
+  - **Running head** (the line at the top of each page, "Smith et al. Short title"): the first
     author in Document Info, "et al." when there are more, and Document Info's **Short title**.
     - **Setting it:** Layout ▸ Document Info ▸ Short title (the first box), or double-click the
       running head on the typeset pages. The box counts the
@@ -724,7 +739,7 @@ Track Changes on doesn't flip tabs.
   - **List of Abbreviations** (References ▸ List of Abbreviations): the ones used, spelled out, for a
     dissertation's front matter.
 - **Defined terms** (Insert ▸ Defined Term…), as LaTeX's `\newcommand`: a name for a piece of text,
-  formatting and all, such as `\ucb` for "*Prunus dulcis* UCB-1". Type `\ucb` then a space or
+  formatting and all, such as `\ecoli` for "*Escherichia coli* K-12". Type `\ecoli` then a space or
   punctuation and the text goes in (Settings ▸ LaTeX-style typing). Change the term once and every
   use follows, italics included; the pages, PDF, Word and LaTeX print its text.
   - **Making one:** select the text (with its italics) and choose Insert ▸ Defined Term… (or
@@ -831,8 +846,9 @@ Track Changes on doesn't flip tabs.
     prose finds the labels in a figure made in mosaic (it asks mosaic), in a PDF's own text (bold
     letters standing on their own, as R and mosaic print them), and in a picture (PNG, JPEG,
     TIFF) through the Mac's text recognition where it can read them; where it can't, it asks how
-    many panels there are. The figure goes in straight away either way. Turn it off in Settings
-    ("Fill a new figure's legend from its panel labels").
+    many panels there are. The figure goes in straight away either way. A figure of one panel gets
+    no panel label: a figure's labels are taken only when there are two or more, starting at a. Turn it
+    off in Settings ("Fill a new figure's legend from its panel labels").
   - **Pasting a legend into a legend tidies it**: a "Figure 1." at its start is taken out (prose
     writes the number), the title's own bold is taken off so it shows the journal's way, and the
     panel labels, however they were written ("a,", "(a)", "A.", "a |", bold or not, with
@@ -1186,8 +1202,8 @@ Track Changes on doesn't flip tabs.
     they followed (wherever you've moved it); where you both added something at the same place,
     yours comes first, and a new section after the new paragraphs, so nothing lands under someone
     else's new heading. prose knows the version a
-    Word file was made from: every Export as Word keeps it (named "Sent as Word", kept for good: a
-    named version, or with History on a named checkpoint) and stamps its id in the file. A file without the stamp (Google Docs drops it) asks which version it
+    Word file was made from: every Export as Word keeps it (a named checkpoint, "Sent as Word", kept
+    for good, with History on or off) and stamps its id in the file. A file without the stamp (Google Docs drops it) asks which version it
     came from, the ones named when they were sent first.
   - **Google Docs:** File ▸ Copy for Google Docs… makes the Word file to upload and says how to bring
     it back (download it as Word, then Combine). With your own Google Cloud key (File ▸ Google Docs
@@ -2122,6 +2138,69 @@ Track Changes on doesn't flip tabs.
   - **The Supplementary Information** goes beside each export as a file of its own (in the LaTeX
     zip, as a PDF).
 
+## AI agents
+
+The **AI Agents** tab lets you ask an AI agent to work on your manuscript's files: tidy the
+reference list's .bib, rename a folder of figure files, re-make a plot with the R script that
+draws it, explain what a script does. It doesn't bring an AI of its own. It talks to an agent
+program you already have on your computer, signed in with your own account: **Claude Code**,
+**Codex**, **Gemini CLI**, or a command of your own. prose runs it in the background, in the
+folder your document is saved in.
+
+**It's optional.** The tab is there from the start, but nothing is sent anywhere and no agent runs
+until you send a message. To turn it off, untick **AI agents** in **Settings ▸ AI agents** (⌘,):
+the AI Agents tab, the chat, its menu items and its commands all go, any agent that's working
+stops, and prose doesn't look for agent programs any more. Tick it again to bring it all back.
+
+The tab:
+
+- **Agent:** **Chat Pane** (⌥⌘I, or View ▸ AI Agents ▸ Chat Pane) shows the chat beside the page,
+  as the Thesaurus is; an agent at work carries on while it's hidden. Beside it, choose which agent
+  program to use, from those prose found on this computer. With none found, the chat says so, with
+  a link to each one's install page.
+- **Model:** the model the agent uses, and under it the effort where the program has such a
+  setting. **Default** leaves it to the program's own setting.
+- **What It May Do:** a slider with four steps, from the most careful to the least. Rest the
+  pointer on a step for what it means.
+  - **Look only:** it reads files and answers. It changes nothing and runs no commands.
+  - **Ask me first** (where it starts): it asks you before it changes a file or runs a command.
+    Each question shows in the chat with **Allow** and **Deny**.
+  - **Edit files, ask before commands:** it changes files in the document's folder by itself, and
+    asks before it runs a command.
+  - **Work on its own:** it changes files and runs commands without asking you. prose asks you
+    once before allowing this, since the agent then works with your account's access. Use it only
+    for work you'd let it do unwatched.
+
+  Some programs can't ask questions inside prose: with Codex and Gemini CLI, **Ask me first** only
+  looks, and **Edit files, ask before commands** is greyed out (the slider skips it and says why).
+  The step applies from your next message.
+- **Conversation:** **New Conversation** starts again, clearing the conversation so far; **Stop**
+  stops what the agent is doing now (Escape in the chat does too). Each is greyed while it would do
+  nothing.
+- **Settings** opens Settings ▸ AI agents.
+
+**Chatting:** type in the box at the foot of the chat and press **Return** to send (Shift-Return
+for a new line). The agent is told which document is open, its folder, and the text you have
+selected (up to 4,000 characters), and works in that folder. Save a new document before chatting
+about it: it has no folder yet, so the chat says so and **Send** waits until it's saved. The
+agent's answers, the files it reads and changes, and the commands it runs show in the chat as it
+works. The next message carries on the same conversation.
+
+**When the agent changes your document's file:** prose never reads it back by itself. The window
+keeps showing your version, and a note in the chat says the agent changed the file, with
+**Compare…** (what the agent changed) and **Reopen from Disk** (its version in this window). With
+unsaved changes here, Reopen from Disk asks first: **Save My Version as a Copy…** keeps your
+changes in a file of their own, **Discard My Changes** drops them. If you save instead, prose asks
+before replacing the agent's version (Save a Copy, Compare, Replace It), and with Replace It the
+agent's version is kept in [History](#files) first.
+
+**Settings ▸ AI agents**, while it's on, lists each agent program prose found and where (with a
+box for its place, if prose can't find it) and **Look Again**; a **custom command** (its name and
+command line, with what prose expects of the program); and the **Activity** list: what was sent
+to an agent, what you allowed or refused, and what it changed, never what was said.
+
+Closing a window stops the agents it started; quitting prose stops them all.
+
 ## Updates
 
 prose looks for a new version a few seconds after it opens and every 6 hours after that, and
@@ -2194,6 +2273,8 @@ Updates says where things stand and when it last looked.
 | ⇧↩ | Line break |
 | Tab / ⇧Tab | Indent or outdent a list item; next or previous table cell |
 | ⌘S, ⇧⌘S, ⌘O, ⌘N, ⌘P | Save, Save As, Open, New, Export as PDF |
+| ⌥⌘S / ⇧⌘H | Save Checkpoint (with a note) / History |
+| ⌥⌘I | The AI agents' chat pane (while AI agents are on) |
 
 ## Known limitations
 
