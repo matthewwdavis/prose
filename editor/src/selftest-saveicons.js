@@ -95,9 +95,16 @@ export async function saveIconsChecks({ check, app }) {
       // The full ribbon: three big buttons, the group named File under them
       await app.toggleRibbonCompact();
       await wait(80);
+      // (where Home is wider than the window, its groups give way from the last (ribbon.js fit): in a
+      // 1291 px window, a 14" MacBook Pro's beside Stage Manager's strip, Home's full ribbon with
+      // Checkpoint is about 20 px too wide and File comes to the compact layout, its names beside the
+      // icons, its name under them still, 12-14)
       const fullGroup = btn("save")?.closest(".ribbon-group");
-      r.full = ["save", "saveAs", "saveCheckpoint"].every((id) => shows(btn(id)) && btn(id).classList.contains("large"))
+      const fullSize = fullGroup?.classList.contains("gave-way") ? "medium" : "large";
+      r.full = !document.querySelector(".ribbon-body").classList.contains("compact")
+        && ["save", "saveAs", "saveCheckpoint"].every((id) => shows(btn(id)) && btn(id).classList.contains(fullSize) && !!btn(id).querySelector(".label"))
         && fullGroup?.querySelector(".ribbon-group-label")?.textContent === "File";
+      why.full = { size: fullSize, width: document.querySelector(".ribbon-body").clientWidth };
       await app.toggleRibbonCompact();
       await wait(80);
       // The icons in the button's own colour: light and dark, glass on and off
