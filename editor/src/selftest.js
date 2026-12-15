@@ -9751,6 +9751,42 @@ export async function runSelfTest(app) {
     return (!Object.keys(over).length && !Object.keys(bare).length && order && back) || JSON.stringify({ over, bare, narrow, order, back, widths });
   });
 
+  await check("The full ribbon's Home a little too wide for the window: Styles, its last group, gives way to the compact ribbon's smaller chips, which gains the room, and File, first, keeps its big buttons", async () => {
+    // (12-14: Styles' chips stayed full size when it gave way, so it gained nothing and File gave way
+    // after it: in a 1291 px window, a 14" MacBook Pro's beside Stage Manager's strip, with History on)
+    app.dirty = false;
+    await app.newDocument(true);
+    const ribbon = document.getElementById("ribbon"), body = () => ribbon.querySelector(".ribbon-body");
+    const was = app.prefs.ribbonCompact, tabWas = app.ribbon.current;
+    const settle = async () => { window.dispatchEvent(new Event("resize")); await wait(30); };
+    const r = {};
+    try {
+      if (app.prefs.ribbonCompact !== false) await app.toggleRibbonCompact();
+      app.ribbon.select("home", "auto");
+      const sizes = () => app.ribbon.drawn.map((d) => d.size[0]).join("");
+      const at = async (w) => { ribbon.style.width = `${w}px`; await settle(); return sizes(); };
+      const allBig = (s) => !/[mb]/.test(s);
+      // The narrowest ribbon with every group full size, found by halving; then a pixel narrower
+      let lo = 300, hi = 3000;
+      r.wide = allBig(await at(hi));
+      while (r.wide && hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (allBig(await at(mid))) hi = mid; else lo = mid; }
+      await at(hi);
+      const styles = () => app.ribbon.drawn.find((d) => d.g.name === "Styles");
+      const bigW = styles().el.offsetWidth;
+      const just = await at(hi - 1);
+      r.styles = styles().size === "medium" && styles().el.classList.contains("gave-way") && styles().el.offsetWidth < bigW;
+      r.file = app.ribbon.drawn[0].g.name === "File" && app.ribbon.drawn[0].size === "large";
+      r.fits = body().scrollWidth <= body().clientWidth;
+      r.why = { at: hi, just, big: bigW, gave: styles().el.offsetWidth };
+    } finally {
+      ribbon.style.width = "";
+      await settle();
+      if ((app.prefs.ribbonCompact !== false) !== (was !== false)) await app.toggleRibbonCompact();
+      app.ribbon.select(tabWas, "auto");
+    }
+    return (r.wide && r.styles && r.file && r.fits) || JSON.stringify(r);
+  });
+
   await check("Home ▸ Styles shows each style as the journal prints it:Nature's Times New Roman headings, bold, Heading 3 italic; the lab's bioRxiv's Arial and blue Heading 1, Heading 3 upright; Numbered Headings puts 1, 1.1, 1.1.1 on them; switching back puts Nature's back", async () => {
     app.dirty = false;
     await app.newDocument(true);
