@@ -155,7 +155,8 @@ DEFAULT = "nature"
 #            (numbers written S3), "first" (words the document's first supplementary item gets, New
 #            Phytologist's "Supporting Information"), "outside" (as above). None: no one confirmed
 #            form (journals that print what the author wrote, or need what can't be made up, like
-#            BMC's "Additional file 1:"): typed supplementary references are left as they are.
+#            BMC's "Additional file 1:"): typed references to supplementary figures the document
+#            holds are linked to them (shown in the supplement's words below), others left as typed.
 # Genetics and The Plant Cell follow their author instructions ("See Figure S1", "Supplementary
 # Figure 1"), which their copyeditors change for print. (editor/src/figrefs.js rewrites typed
 # references into these; live ones take them too.)
@@ -227,8 +228,11 @@ def _caption_style(styles: dict, legends: dict, own: dict | None = None) -> dict
 # How each journal names the items of its Supplementary Information (Insert ▸ Supplementary
 # Information; editor/src/supplement.js and the filter): for figures ("fig"), tables ("tbl"), data
 # files ("data"), notes ("note": numbered text sections; None: the journal doesn't number them) and
-# Nature's Extended Data figures ("extended": a journal with them takes its supplementary figures as
-# them; Nature's Supplementary Information holds no figures): the words before and after the number
+# Extended Data figures ("extended") and tables ("extended_tbl"): Nature's, bioRxiv's (in house) and
+# General's, for those under a heading naming Extended Data or set so; where a journal has none, an
+# item placed as Extended Data is one of its supplementary ones ("si_extended": the Supplementary
+# Information's figures are Extended Data figures, Nature's, whose Supplementary Information holds
+# none). For each: the words before and after the number
 # in the running text, one and several ([before, after]), whether the number is written S3 ("s"), and
 # the words of the item's own legend ("legend"). Also: "title", what the supplement is called;
 # "refs", how the references it cites are numbered ("own": its own list from 1; "continue": on from
@@ -313,16 +317,22 @@ def house_style(key: str, own: dict | None = None) -> dict | None:
     return spec or None
 
 
-def supplement_spec(key: str, own: dict | None = None) -> dict:
+def supplement_spec(key: str, own: dict | None = None, user: bool = False) -> dict:
     """A journal's names for supplementary items (Nature's for what it doesn't say); a house
-    template's own (house.json "supplement") win."""
-    base = {k: v for k, v in SUPPLEMENT["nature"].items() if k not in ("refs", "guide", "extended")}
-    spec = {**base, "extended": None, "refs": "own", "list": None, "list_where": "section", "list_heading": None,
+    template's own (house.json "supplement") win. Extended Data ("extended", "extended_tbl") only
+    where the journal names it: Nature, bioRxiv (in house) and General, and your own journals
+    (user); elsewhere what's set as Extended Data is numbered with the supplementary items.
+    "si_extended": the Supplementary Information's figures are Extended Data figures (Nature's)."""
+    base = {k: v for k, v in SUPPLEMENT["nature"].items() if k not in ("refs", "guide", "extended", "extended_tbl", "si_extended")}
+    spec = {**base, "extended": None, "extended_tbl": None, "si_extended": False, "refs": "own", "list": None, "list_where": "section", "list_heading": None,
             "large_tables": None, "large_rows": 40, "data_after_file": False, "guide": False, "contents": None,
             "cover_title": None, "files": "one", "file_names": None, "formats": ["pdf"], "legends_file": False,
             **SUPPLEMENT.get(key, {}), **(own or {})}
-    if key == "nature":
+    # (one of your own journals: Extended Data where a heading names it or an item is set so, in
+    # Nature's words, unless its file says otherwise; it has no rule against it)
+    if user and "extended" not in (own or {}):
         spec["extended"] = SUPPLEMENT["nature"]["extended"]
+        spec["extended_tbl"] = SUPPLEMENT["nature"].get("extended_tbl")
     return spec
 
 
@@ -557,7 +567,7 @@ def _build_house(key: str) -> dict:
                           if h.get("figure_fit_text") else None),
         "label": h.get("label", "Figure"), "bar": bool(h.get("bar")), "manuscript_font": h.get("manuscript_font"), "class_font": None,
         "figure_refs": refs, "legends": legends, "structure": h.get("structure"),
-        "submission": submission_rules(key, h.get("submission")), "supplement": supplement_spec(key, h.get("supplement")),
+        "submission": submission_rules(key, h.get("submission")), "supplement": supplement_spec(key, h.get("supplement"), user=bool(h.get("_user"))),
         "author_url": author_page(h.get("sources")),
         "house_style": house_style(h.get("house_style_of", ""), h.get("house_style")),
         "abbreviations": {**ABBREVIATIONS.get(h.get("house_style_of", ""), {}), **h.get("abbreviations", {})},
@@ -899,6 +909,43 @@ def credit_policy(key: str, forms: dict | None = None) -> dict:
     return {"system": "credit" if credit else "none", "by": "role" if credit else None, "names": None}
 
 
+# Each journal's way of marking authors who contributed equally (Document Info's "Contributed
+# equally": editor/src/authorblock.js EQUAL, pandoc_io.author_numbering): the marks for the groups in
+# the order they first appear ("marks": symbols, or "numbers": numbered on from the affiliations, as
+# Cell Press prints them), the note's words ("text": {names} and {initials} are the group's; a list,
+# each group's in turn), where the notes go ("place": "before" the correspondence line, else after
+# it), what the journal limits ("limit": {"groups", "authors" (in a group), "positions" ("first",
+# "last": where in the author list they may be), "note"}: Check for Submission says), and how sure
+# it is ("status": "stated" in its author guidelines or LaTeX template, "print" from its typeset
+# articles, "none": the journal has no rule, "general": not confirmed; the last two take the General
+# template's convention). With the guidelines' words and where
+# they were read (data/equal_contribution.json; each template's SOURCE.md). A journal not listed (one
+# of your own, or from the library) takes the General template's.
+EQUAL_GENERAL = {"marks": ["†", "‡", "§", "¶"], "text": "These authors contributed equally to this work."}
+
+
+def _equal_policies() -> dict:
+    try:
+        with open(os.path.join(HERE, "data", "equal_contribution.json"), encoding="utf-8") as fh:
+            got = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in got.items() if not k.startswith("_") and isinstance(v, dict)}
+
+
+EQUAL_CONTRIBUTION: dict = _equal_policies()
+
+
+def equal_policy(key: str | None) -> dict:
+    """{"marks", "text", "place", "limit", "status"} for a journal's equal-contribution marks (see
+    EQUAL_CONTRIBUTION)."""
+    known = EQUAL_CONTRIBUTION.get(journal(key)["key"]) or {}
+    marks = known.get("marks")
+    return {"marks": marks if marks == "numbers" or (isinstance(marks, list) and marks) else list(EQUAL_GENERAL["marks"]),
+            "text": known.get("text") or EQUAL_GENERAL["text"], "place": "before" if known.get("place") == "before" else "after",
+            "limit": known.get("limit") or None, "status": known.get("status") or "general"}
+
+
 def statement_forms(key: str) -> dict:
     """How a journal takes the statements: its file's "statements" (a journal of your own's too),
     with its CRediT policy ("credit")."""
@@ -918,4 +965,6 @@ def public() -> dict:
     lib = ("library", "library_version", "verified")   # (a journal from the library: its badge)
     return {k: {**{f: v[f] for f in keep}, **{f: v.get(f) for f in more}, **{f: v[f] for f in lib if f in v}, "latex": has_latex(k), "latex_provisional": latex_provisional(k),
                 "starter": bool(v["starter"]), "word_limits": LIMITS.get(k), "mosaic_name": mosaic_name(k), "statements": statement_forms(k),
-                "citation_format": citation_format(v.get("csl")), "author_url": v.get("author_url")} for k, v in JOURNALS.items()}
+                "citation_format": citation_format(v.get("csl")), "author_url": v.get("author_url"),
+                # (how it marks authors who contributed equally: authorblock.js equalPolicy)
+                "equal": equal_policy(k)} for k, v in JOURNALS.items()}

@@ -306,7 +306,7 @@ def test_backup_signed_out_offline_refused_and_renewed(home, github):
         api.backups.target(uid)
     api.history("backup_now", {"doc": uid})
     st = backed_up(api, uid)
-    assert "“Repository creation” or “Administration”" in st["last_error"] and not github.repos(), st
+    assert "“Repository creation”" in st["last_error"] and "Administration" not in st["last_error"] and not github.repos(), st   # (labapp main 43f13b5: named as Repository creation only)
     assert api.history_backup("check")["state"] == "missing_permission"
     github.install("alice")
     # (offline)

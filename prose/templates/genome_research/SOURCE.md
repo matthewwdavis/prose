@@ -44,3 +44,30 @@ Once the guidelines can be read (save
 - the reference format, against the CSL style used here
 
 Then set `"provisional"` to false or remove it.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Genome Research names supplementary figures and tables, from its author guidelines (partly confirmed):
+- the Internet Archive's copy (2025-11-04) of https://genome.cshlp.org/site/misc/ifora_mspreparation.xhtml
+
+"citations and supplemental files themselves must be named as follows … Supplemental_Fig_S1.pdf, … Supplemental_Table_S1.xls"; the text's "Supplemental Fig. S1" from articles typeset in 2026. The legend's label isn't stated.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Supplemental Figure S1" over its legend, "Supplemental Fig. S1" in the text
+- a table: "Supplemental Table S1" over its legend, "Supplemental Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: a number continuing the affiliation numbers, with them (before the corresponding author's *).
+- Note: “These authors contributed equally to this work.”, with the affiliations, before the correspondence line.
+- Where the journal prints it: Numbered on from the affiliations, a note at the foot of the first column, before the corresponding authors' e-mails.
+- LaTeX: the number among the author's affiliation numbers (authblk's `\author[1,3]`) and the note as `\affil[3]{…}` after the affiliations, before the correspondence lines.
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: 7These authors contributed equally to this work.
+- Source: https://doi.org/10.1101/gr.281473.125; https://doi.org/10.1101/gr.281732.125
+- Read: 2026-12-09 (the instructions, https://genome.cshlp.org/site/misc/ifora.xhtml, need a login: no stated rule found)
+- Note: A second group takes the next number (10.1101/gr.281888.126).

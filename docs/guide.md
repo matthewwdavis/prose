@@ -609,6 +609,25 @@ Track Changes on doesn't flip tabs.
       ↓; × removes it. **Affiliations ▾** ticks the author's affiliations from the list below. The
       affiliations move the same way, and each shows the number it prints with (– for one no
       author has).
+    - **Authors who contributed equally:** in Document Info, set **Contributed equally** on each
+      of them to the same group: two co-first authors Group 1, two co-senior authors Group 2. Each
+      group of two or more gets the journal's mark after the affiliation numbers (and after the
+      corresponding author's asterisk), "Ana López¹†, Li Wei²†", and a note in the journal's words,
+      "†These authors contributed equally to this work." The card shows the mark the group prints
+      with (– for an author alone in a group, who isn't marked: Check for Submission says so).
+      - **The journal's way:** most use †, then ‡; Cell Press, Molecular Plant and Genome Research
+        number the note on from the affiliations ("³These authors contributed equally"); PNAS
+        names the authors by their initials ("A.L. and L.W. contributed equally to this work.");
+        PLOS Genetics marks the first group ☯ and the second ‡. Switching journals changes the
+        marks and the note with it. Nature and Heredity allow one group: Check for Submission
+        warns when there are more.
+      - **Everywhere it prints:** the block, the typeset pages and PDF, Word, the LaTeX package
+        (through the journal's own class), Copy ▾, the Submission Package's title page, Copy for
+        Google Docs and the Submission Form (a "Contributed equally" field, and each author's
+        co-contributors).
+      - **Coming back in:** a Word file from prose, author lines typed with a † and its note (or a
+        note naming the authors), and a LaTeX manuscript's `\equalcont`, `\equalauthors` or a shared
+        `\thanks` all give Document Info the same groups.
     - **ORCIDs (not printed):** under the block, a grey list of every author's ORCID iD, "—" where
       it's blank. It's for you: it isn't on the pages, in the PDF, LaTeX or Word.
     - **Documents from before:** a document with the authors typed under the title has them read
@@ -824,6 +843,14 @@ Track Changes on doesn't flip tabs.
     the label of a panel the figure no longer has is underlined in red. Nothing you wrote is taken
     out; Check for Submission also says which panels the legend describes that the figure doesn't
     have, or misses, with Go To.
+  - **Labels set by hand** (Picture or Table tab ▸ Legend Label, or right-click in the legend ▸
+    Legend Label / Panel Label): a legend's "Fig. 1 |" can be words of your own or none, and a
+    panel label can be words of your own ("(i)") or taken out (or select it and press Backspace).
+    They print exactly as set on the pages, in Word and in LaTeX, and stay through a journal
+    switch; the other figures are numbered as before, and references to the figure still say the
+    journal's label. In the editor they're underlined with dots (taken out: faint and struck
+    through, never printed). **Use Automatic** puts the journal's back; ⌘Z takes a change back;
+    Check for Submission lists each one.
 - **Species and genes in italics** (Format ▸ Italicize Species and Genes; Format ▸ Species and
   Genes…): a species name goes into italics as you finish typing it (Backspace straight after puts
   it back), and on paste; Check for Submission lists any left and its Fix puts them in. The species
@@ -867,7 +894,36 @@ Track Changes on doesn't flip tabs.
     Cell).
   - **Each journal's rules** come from its author pages (looked up 2026-11-14; `prose/journals.py`,
     SUPPLEMENT). Science, Cell, Molecular Plant, PNAS, Genome Research, New Phytologist and The
-    Plant Journal refused automated reading, so theirs come from summaries of those pages.
+    Plant Journal refused automated reading, so theirs come from summaries of those pages. Checked
+    again 2026-12-09: each journal's `prose/templates/<journal>/SOURCE.md` gives the page, its date,
+    and which rules are unconfirmed or conflict with the journal's published articles.
+- **Supplementary figures and tables in the text.** A figure or table doesn't have to be in the
+  Supplementary Information block to be supplementary:
+  - **Under a supplementary heading:** figures and tables under a heading such as "Supplementary
+    Figures", "Supplementary Information", "Supporting Information", "Supplemental Tables" or
+    "Extended Data" are numbered on their own from 1 and named as the journal names them: Nature's
+    "Supplementary Figure 1" (and "Extended Data Fig. 1" under an Extended Data heading), Science's
+    "Fig. S1", PLOS's "S1 Fig", Cell's "Figure S1", General's "Supplementary Figure S1". The main
+    text's figures after them go on from the main text's own: a figure in the Discussion after
+    three supplementary ones is still Fig. 2. Tables work the same way, each kind with its own count.
+  - **Numbered As** (Picture or Table tab, or right-click ▸ Numbered As): sets one figure or table
+    whatever heading it's under: Main Text, Supplementary, or Extended Data where the journal has it
+    (Nature, figures and tables). Each choice shows the label it would get. Automatic puts it back to
+    what its heading says. ⌘Z takes a choice back; with Track Changes on it's a tracked change. In a
+    dissertation, numbered by chapter, there's no choice to make.
+  - **Journals with one kind:** where a journal has no Extended Data, figures set or headed so are
+    numbered with its supplementary figures (Nature's Extended Data Fig. 1 becomes Science's Fig. S2
+    after Fig. S1). Switch back and they're Extended Data again: the setting is kept.
+  - **Cross-references and typed references** follow: "Supplementary Fig. 1", "Fig. S1" and
+    "Extended Data Fig. 1" typed in the text become live references to that kind of figure, and a
+    journal switch puts them in the new journal's form, both ways.
+  - **Everywhere the same:** the pages, the PDF, Word and LaTeX print the same labels and numbers;
+    the Submission Package names their files as the journal names supplementary files ("Fig S1",
+    "Extended Data Fig1"); Check for Submission counts Extended Data figures and tables together
+    against Nature's 10; the word count leaves supplementary sections out.
+  - **Opening files:** a Word file's legends "Figure S1", "Extended Data Fig. 1" or "Supplementary
+    Table 2" come in as that kind, and so do a LaTeX file's figures and tables after
+    `\renewcommand{\thefigure}{S\arabic{figure}}` or a supplementary `\figurename`.
 - **Figure references follow the journal, typed or inserted.** Type "Figure 2" and it becomes the
   journal's form ("Fig. 2" in Nature):
   - **Placed figures:** a reference to a figure that's placed becomes a live cross-reference, so it
@@ -1576,7 +1632,10 @@ Track Changes on doesn't flip tabs.
     reference the document has no details for says so. Anyone who opens the document sees these,
     whether or not the papers are in their own Zotero or Paperpile, because every cited reference
     is kept in the document itself.
-  All of these update as you cite and when you switch journal.
+  All of these update as you cite and when you switch journal. On the typeset pages, in the PDF,
+  in Word (as "page break before" on the References heading) and in LaTeX, the reference list
+  always starts on a new page, its References heading at the top (in a dissertation, each
+  chapter's list), without a blank page when it would start a page anyway.
 - **Citations in the text** read as the journal prints them: numbers for a journal that numbers
   them, "(Smith and Lee 2020)" for an author–year journal (Genetics, G3, The Plant Cell, New
   Phytologist, MBE…). View ▸ Citations While Writing ▸ Author–Year (or References ▸ Author–Year)

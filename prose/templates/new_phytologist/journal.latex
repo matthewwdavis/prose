@@ -134,8 +134,22 @@ $endif$
 
 \title{$title$}
 
+$if(prose-equal-notes)$
+%% Who contributed equally (Document Info's "Contributed equally"): each group's mark after the
+%% name's affiliation numbers (\proseequal, added to the class's author line), and the notes under
+%% the Correspondence line (the class's \contributed, a note in the first page's footer that
+%% Wiley's 2026 class prints only once the article has a copyright line, if the class changes)
+\makeatletter
+\def\proseequal#1{\g@addto@macro\artauthors{\textsuperscript{#1}}}
+\def\prose@equalnotes{$for(prose-equal-notes)$\textsuperscript{$it.mark$}$it.text$$sep$\par $endfor$}
+\patchcmd\printabstractpart{\removelastskip\vskip4.25\@p@t}{{\reset@font\FIfont\prose@equalnotes\par}\removelastskip\vskip4.25\@p@t}{}{\contributed{\prose@equalnotes}}
+\makeatother
+$endif$
 $for(authors)$
 \proseauthor{$it.affiliation$}{$it.given$ $it.family$}
+$if(it.equal-mark)$
+\proseequal{$it.equal-mark$}
+$endif$
 $if(it.corresponding)$
 \prosecorres{$it.given$ $it.family$$if(it.email)$ (\email{$it.email$})$endif$}
 $endif$

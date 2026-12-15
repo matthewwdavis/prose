@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { schema } from "../src/schema.js";
 import { pagesPlugin, pagesKey, keptLean, withLean } from "../src/pages.js";
-import { bandSide, inBand } from "../src/breakcaret.js";
+import { bandSide, inBand, wordAround, multiClickRange } from "../src/breakcaret.js";
 import { chordTracker } from "../src/cmdchord.js";
 
 const N = schema.nodes;
@@ -161,4 +161,28 @@ test("⌘-click selects the sentence only when ⌘ went down for it: still down 
   assert.ok(w.commandClick({ ctrlKey: true, metaKey: false }));
   w.key({ type: "keydown", key: "c", ctrlKey: true, metaKey: false });
   assert.ok(!w.commandClick({ ctrlKey: true, metaKey: false }) && w.staleCommand({ ctrlKey: true, metaKey: false }));
+});
+
+// A double- or triple-click on a page mark, its label or its gap (breakcaret.js multiClickOnMark):
+// the word at the spot a click puts the cursor, or the paragraph (WebKit's own selected nothing there)
+test("a double-click's word: the word the spot is in or at the end of, its punctuation left out", () => {
+  const t = "Shoots branch, at node’s end-points (Fig. 2).";
+  assert.deepEqual(wordAround(t, 2), [0, 6]);           // in "Shoots"
+  assert.deepEqual(wordAround(t, 6), [0, 6]);           // at its end
+  assert.deepEqual(wordAround(t, 7), [7, 13]);          // at "branch"'s start
+  assert.equal(wordAround(t, 14), null);                // between ", " and "at"? on the space
+  assert.deepEqual(wordAround(t, 20), [18, 24]);        // "node’s", apostrophe kept inside
+  assert.deepEqual(wordAround(t, 27), [25, 35]);        // "end-points", hyphen inside
+  assert.equal(wordAround("", 0), null);
+});
+
+test("a double-click on a mark selects the nearer line's word; a triple-click the whole paragraph, both sides of the mark", () => {
+  const N = schema.nodes;
+  const doc = N.doc.create(null, [N.paragraph.create(null, schema.text("Leaves grow early. Its sentences run on over a page."))]);
+  const at = (word) => 1 + doc.textContent.indexOf(word);
+  assert.deepEqual(multiClickRange(doc, at("early") + 2, 2), { from: at("early"), to: at("early") + 5 });
+  assert.deepEqual(multiClickRange(doc, at("Its"), 2), { from: at("Its"), to: at("Its") + 3 });
+  // (on a space: the cursor there, nothing selected)
+  assert.deepEqual(multiClickRange(doc, at(" Its"), 2), { from: at(" Its"), to: at(" Its") });
+  assert.deepEqual(multiClickRange(doc, at("Its"), 3), { from: 1, to: 1 + doc.textContent.length });
 });

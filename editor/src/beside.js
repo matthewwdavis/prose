@@ -394,6 +394,10 @@ export class PagesBeside {
   // The pane's width for the share remembered (or one being dragged to); the typing column and its
   // figures to match unless `quick` (while dragging: the text is laid out again once, at the end)
   fit(width = null, quick = false) {
+    // (a drag of the divider under way owns the pages' width: a layout meanwhile, as the pages finish
+    // typesetting or the zoom changes, put back the width remembered under the pointer until it moved
+    // again; the drag fits them once it's let go)
+    if (this.dragging) return;
     if (!this.on()) { this.clear(); return; }
     const total = this.main.clientWidth;
     if (!total) return;
@@ -573,6 +577,7 @@ export class PagesBeside {
     const shift = glassPanes() ? splitterInset(this.main, "right") - DIVIDER_PX / 2 : 0;
     this.divider.style.right = `${start.w + shift}px`;
     this.divider.classList.add("dragging");
+    this.dragging = true;
     const shield = document.createElement("div");
     shield.className = "beside-shield";
     document.body.append(shield);
@@ -607,6 +612,7 @@ export class PagesBeside {
       const r = dragRelease(startHidden, s, startHidden ? 0 : dragFrame(start, start.x, room));
       // (let go: the row as before, the pane at its new width, the text laid out for it once)
       document.body.classList.remove("beside-dragging", "beside-collapsing");
+      this.dragging = false;
       app.preview.scaleEnd();
       shield.remove();
       scroller.style.width = "";

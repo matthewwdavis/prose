@@ -30,9 +30,17 @@ const N = schema.nodes, M = schema.marks;
 
 // A label's pieces ({text, bold, italic}): its letters and sub-panel as the journal writes them
 export function labelPieces(attrs, spec = legendStyle.spec) {
+  // (set by hand, legendlabels.js: taken out, nothing printed; its own words, in the journal's bold or italic)
+  if (attrs.off) return [];
+  if (attrs.text != null) {
+    const p = spec.panels || {};
+    return attrs.text ? [{ text: attrs.text, bold: p.bold === "letter" || p.bold === "all", italic: !!p.italic }] : [];
+  }
   const { letters, range } = lettersOf(attrs.letters);
   return panelPieces({ letters: letters.length ? letters : [0], range, sub: attrs.sub || "" }, spec);
 }
+// The journal's own label, whatever's set by hand
+export const autoPieces = (attrs, spec) => labelPieces({ letters: attrs.letters, sub: attrs.sub }, spec);
 export const labelText = (attrs, spec) => labelPieces(attrs, spec).map((p) => p.text).join("");
 
 // A panel's name in words, as its legend's prompt says it: "a", "A(ii)" (the journal's case)
@@ -58,6 +66,16 @@ export function figurePanels(fig) {
   return t ? t.split(",").map((x) => x.trim()).filter(Boolean) : null;
 }
 export const panelsAttr = (panels) => (panels || []).map((p) => keyOf(p.panel, p.sub)).join(",");
+// The panels a legend labels: two or more from a, or a with sub-panels; a figure of one panel gets no
+// label (2026-12-09: a one-panel supplementary figure's legend was filled with "(v)" and "Describe
+// panel v" from a lone "V." mosaic read on it; prose/panels.py plausible() is the same)
+export function labelledPanels(keys) {
+  const list = (keys || []).filter(Boolean);
+  const letters = new Set(list.map((k) => splitKey(k).panel));
+  if (letters.size >= 2 && letters.has("a")) return list;
+  if (letters.size === 1 && letters.has("a") && list.some((k) => splitKey(k).sub)) return list;
+  return [];
+}
 
 // Live label views: redrawn when the journal changes
 const views = new Set();
@@ -74,7 +92,12 @@ export class PanelLabelView {
   }
   draw() {
     this.dom.textContent = "";
-    for (const p of labelPieces(this.node.attrs)) {
+    // (set by hand, legendlabels.js: marked as such; one taken out shown faintly, never printed)
+    const { off, text } = this.node.attrs;
+    this.dom.classList.toggle("label-own", text != null && !off);
+    this.dom.classList.toggle("label-off", !!off);
+    this.dom.title = off ? "Panel label taken out: not printed. Right-click for Use Automatic." : text != null ? "Panel label set by hand. Right-click for Use Automatic." : "";
+    for (const p of off ? autoPieces(this.node.attrs) : labelPieces(this.node.attrs)) {
       let el = document.createTextNode(p.text);
       if (p.italic) { const i = document.createElement("em"); i.appendChild(el); el = i; }
       if (p.bold) { const b = document.createElement("strong"); b.appendChild(el); el = b; }
@@ -237,9 +260,10 @@ function panelRun(key) {
 
 // The legend of the figure at figPos filled for its panels (keys), as one undo step with the title's
 // prompt selected (typing writes the title); null if the legend isn't empty
-export function fillLegend(state, figPos, panels) {
+export function fillLegend(state, figPos, keys) {
   const fig = state.doc.nodeAt(figPos);
   if (!fig || fig.type !== N.figure || !legendEmpty(fig.firstChild)) return null;
+  const panels = labelledPanels(keys);
   const nodes = [N.legend_prompt.create({ kind: "title" })];
   for (const key of panels) nodes.push(...panelRun(key));
   const tr = state.tr;
@@ -255,9 +279,10 @@ export function fillLegend(state, figPos, panels) {
 // A figure's panels changed (Replace Picture, its file re-exported): prompts for the panels its
 // legend doesn't describe, each in its place among the others; nothing written is taken out. The
 // figure's panels attribute set too. null: nothing to do
-export function addMissingPanels(state, figPos, panels) {
+export function addMissingPanels(state, figPos, keys) {
   const fig = state.doc.nodeAt(figPos);
   if (!fig || fig.type !== N.figure) return null;
+  const panels = labelledPanels(keys);
   const tr = state.tr;
   const attr = panels.join(",");
   if (fig.attrs.panels !== attr) tr.setNodeMarkup(figPos, null, { ...fig.attrs, panels: attr });

@@ -6,11 +6,12 @@
 // anyway (its copy accepts tracked changes and leaves comments out).
 
 import { schema } from "./schema.js";
-import { computeNumbers, idKind } from "./numbering.js";
+import { computeNumbers, idKind, itemLabel } from "./numbering.js";
 import { supplementOf, supplementIssues, supplementFigureCount, listItems } from "./supplement.js";
 import { planHouse, describeHouse } from "./housestyle.js";
 import { planLegends, describeLegends, panelExample } from "./legends.js";
 import { promptsLeft, compareLegend, panelName } from "./panels.js";
+import { ownLabels } from "./legendlabels.js";
 import { undefinedAbbreviations, definitionsIn } from "./abbrev.js";
 import { tableNotes } from "./tablenotes.js";
 import { planItalics } from "./italics.js";
@@ -18,7 +19,7 @@ import { planSections, sectionsOf, sectionMarks } from "./structure.js";
 import { planDoc, contextFor, formsOf, supplementaryFigures } from "./figrefs.js";
 import { missingPanels } from "./panelrefs.js";
 import { typedAuthors, abstractSection, abstractBox } from "./switching.js";
-import { findBlock, numbering, authorsInText, blockMisplaced } from "./authorblock.js";
+import { findBlock, numbering, authorsInText, blockMisplaced, equalPolicy, equalOf } from "./authorblock.js";
 import { PARTS, countWords } from "./wordcount.js";
 import { headFromTitle, runningTitle, shortLength } from "./shorttitle.js";
 import { baseName, dirName, isAbsolute, joinPath } from "./paths.js";
@@ -32,6 +33,39 @@ import { todoIssues } from "./todos.js";
 const N = schema.nodes;
 const words = countWords;   // (as Word Count counts them: wordcount.js)
 const quote = (t) => `“${t.length > 70 ? `${t.slice(0, 67)}…` : t}”`;
+
+// Who contributed equally (Document Info's "Contributed equally", authorblock.js): a group of one
+// isn't marked; the journal's limits on equal-contribution statements (its policy's "limit": none
+// at all, how many groups, how many in a group, only at the start or the end of the author list);
+// and, where the journal's own rule couldn't be confirmed, that the marks follow the General
+// template's (prose/data/equal_contribution.json)
+export function equalChecks(journal, meta, name, add) {
+  const authors = Array.isArray(meta.authors) ? meta.authors : [];
+  if (!authors.some((a) => equalOf(a))) return;
+  const fix = { fix: { key: "docInfo", label: "Document Info…" } };
+  const policy = equalPolicy(journal);
+  const nb = numbering(meta, policy);
+  for (const who of nb.lone) add("warning", `${who} is the only author in their “Contributed equally” group, so no mark is printed: give the co-author the same group in Document Info.`, fix);
+  if (!nb.notes.length) return;
+  const lim = policy.limit || {};
+  const why = lim.note ? ` (${lim.note})` : "";
+  if (lim.allowed === false) { add("warning", `${name} doesn’t print equal-contribution marks${why}: the marks and the note print as Document Info has them.`, fix); return; }
+  if (lim.groups && nb.notes.length > lim.groups) add("warning", `${name} allows ${lim.groups === 1 ? "one group" : `${lim.groups} groups`} of authors who contributed equally${why}; Document Info has ${nb.notes.length}.`, fix);
+  if (lim.authors) for (const n of nb.notes) if (n.members.length > lim.authors) add("warning", `${name} allows ${lim.authors} authors at most to have contributed equally${why}; ${n.mark} marks ${n.members.length}.`, fix);
+  if (Array.isArray(lim.positions) && lim.positions.length) {
+    // (the members one run at the start of the author list, co-first, or at its end, co-senior)
+    const count = nb.authors.length, at = new Map(nb.authors.map((p, k) => [p.index, k]));
+    for (const n of nb.notes) {
+      const ks = n.members.map((i) => at.get(i)).sort((x, y) => x - y);
+      const run = ks.every((k, j) => !j || k === ks[j - 1] + 1);
+      const first = run && ks[0] === 0, last = run && ks[ks.length - 1] === count - 1;
+      if (!((lim.positions.includes("first") && first) || (lim.positions.includes("last") && last))) {
+        add("warning", `${name} marks equal contribution only for ${lim.positions.map((x) => (x === "first" ? "the first authors" : "the last authors")).join(" or ")}${why}; those marked ${n.mark} aren’t.`, fix);
+      }
+    }
+  }
+  if (policy.status === "general" && !journal.house && journal.key !== "general") add("note", `${name}’s own way of marking authors who contributed equally couldn’t be confirmed: the marks and note follow the General template’s (${nb.notes.map((n) => n.mark).join(", ")}).`, fix);
+}
 
 // c: {doc, journal (its public data), meta, references (the document's), placeholders (text that's
 // only a placeholder), limits ({counts, limits, over}: app.js limitCheck)}. Each issue: {severity:
@@ -162,6 +196,7 @@ export function checkDocument(c) {
     // (an affiliation no author has isn't printed)
     const nb = numbering(meta), affs = Array.isArray(meta.affiliations) ? meta.affiliations : [];
     if (nb.unused.length) add("note", `${nb.unused.length === 1 ? "An affiliation" : `${nb.unused.length} affiliations`} in Document Info ${nb.unused.length === 1 ? "isn’t" : "aren’t"} printed, as no author has ${nb.unused.length === 1 ? "it" : "them"}: ${nb.unused.map((k) => `“${affs[k].name}”`).join(", ")}.`, { fix: { key: "docInfo", label: "Document Info…" } });
+    equalChecks(journal, meta, name, add);
   }
   if (spec && spec.keywords) {
     const n = Array.isArray(meta.keywords) ? meta.keywords.length : 0;
@@ -247,12 +282,45 @@ export function checkDocument(c) {
     add("note", `${one ? "A figure is placed from an exported PDF whose mosaic document is" : `${links.length} figures are placed from exported PDFs whose mosaic document${docs.length === 1 ? " is" : "s are"}`} beside ${one ? "it" : "them"} (${docs.join(", ")}). Linked to the mosaic document, ${one ? "it follows" : "they follow"} it each time mosaic saves it.`,
       { pos: links[0].pos + 1, fix: { key: "linkMosaic", label: links.length === 1 ? "Link It" : "Link Them" } });
   }
+  // (Extended Data, where the journal has it: its figures and tables numbered as such, under an
+  // "Extended Data" heading, set so, or in the Supplementary Information; else those the text names)
   if (formsOf(journal).extended) {
-    const placed = supplementFigureCount(doc);
-    const supp = placed || supplementaryFigures(doc).size;
+    const placed = nums.efig.size + nums.etbl.size;
+    const supp = placed || supplementFigureCount(doc) || supplementaryFigures(doc).size;
     if (supp > 10) add(placed ? "error" : "warning", placed
-      ? `${name}’s Supplementary Information holds no figures, and it takes 10 Extended Data figures at most; the supplement has ${supp} figures.`
+      ? `${name} takes 10 Extended Data figures and tables at most; this document has ${supp}.`
       : `${name} allows 10 Extended Data figures; this document names ${supp} supplementary figures.`);
+  }
+
+  // (a journal with no Extended Data of its own: what's under a heading naming Extended Data, or set
+  // so, is numbered with its supplementary figures and tables; said, with what they'll be called)
+  if (!((journal.supplement || {}).extended)) {
+    const ed = [];
+    doc.descendants((n, pos) => {
+      if ((n.type.name === "figure" || n.type.name === "table_figure") && n.attrs.id && nums.partOf.get(n.attrs.id) === "extended") ed.push({ id: n.attrs.id, pos });
+      return !n.isTextblock;
+    });
+    if (ed.length) {
+      const labels = ed.map((x) => itemLabel(x.id, nums)).filter(Boolean);
+      const shown = labels.length > 6 ? `${labels.slice(0, 5).join(", ")} … ${labels[labels.length - 1]}` : labels.join(", ");
+      add("note", `${name} has no Extended Data: the ${ed.length === 1 ? "item" : `${ed.length} items`} under an Extended Data heading or set so ${ed.length === 1 ? "is" : "are"} numbered with its supplementary ones (${shown}).`, { pos: ed[0].pos + 1 });
+    }
+  }
+
+  // 6a'. Legend labels set by hand (legendlabels.js): printed as set, not the journal's; references
+  // to the item still say the journal's
+  {
+    const own = ownLabels(doc);
+    const items = own.filter((o) => o.what === "label"), panels = own.filter((o) => o.what === "panel");
+    for (const o of items.slice(0, 12)) {
+      const auto = itemLabel(o.id, nums) || "This item";
+      add("note", o.off ? `${auto}’s legend label is taken out by hand: its legend prints with none (references to it still say “${auto}”).`
+        : `${auto}’s legend label is set by hand: it prints “${o.text}” (references to it still say “${auto}”).`, { pos: o.pos + 1 });
+    }
+    if (panels.length) {
+      const what = [...new Set(panels.map((o) => itemLabel(o.id, nums)).filter(Boolean))];
+      add("note", `${panels.length === 1 ? "A panel label is" : `${panels.length} panel labels are`} set by hand or taken out${what.length ? ` (${what.slice(0, 6).join(", ")})` : ""}: printed as set, whatever the journal’s style.`, { pos: panels[0].pos });
+    }
   }
 
   // 6b. The Supplementary Information: items the main text never refers to, figures and tables out
@@ -261,7 +329,7 @@ export function checkDocument(c) {
   if (supp && !supp.linked) {
     const si = supplementIssues(doc, nums);
     for (const it of si.unreferenced.slice(0, 12)) add("warning", `${it.label} isn’t referred to in the main text.`, { pos: it.pos + 1 });
-    const words = { sfig: "figures", efig: "Extended Data figures", stbl: "tables", sdata: "data files" };
+    const words = { sfig: "figures", efig: "Extended Data figures", stbl: "tables", etbl: "Extended Data tables", sdata: "data files" };
     for (const kind of Object.keys(si.outOfOrder)) add("warning", `The supplement’s ${words[kind]} aren’t in the order the main text first refers to them.`, { fix: { key: "orderSupplement", label: "Put in Order", kind } });
     // (each supplementary figure's legend says which main figure it goes with, where the journal's
     // file asks it: supplement.legend_link, Cell's "related", The Plant Cell's "supports")
@@ -281,7 +349,8 @@ export function checkDocument(c) {
     if (n.type === N.citation) for (const k of n.attrs.keys) if (!refIds.has(k) && !missing.has(k)) missing.set(k, pos);
     if (n.type === N.xref) {
       const t = n.attrs.target, kind = idKind(t);
-      const map = kind === "sfig" ? (nums.sfig.has(t) ? nums.sfig : nums.efig) : kind === "snote" ? nums.sec : nums[kind];
+      // (a figure or table: numbered as whatever kind it is now, a supplementary one under a heading)
+      const map = nums.kindOf.has(t) ? nums[nums.kindOf.get(t)] : kind === "sfig" ? (nums.sfig.has(t) ? nums.sfig : nums.efig) : kind === "snote" ? nums.sec : nums[kind];
       if (map && !map.has(t)) dangling.push(pos);
     }
     return true;
@@ -394,7 +463,7 @@ export function checkDocument(c) {
 
   // 8c. Legends' prompts left unfilled (they never print), and legends that don't describe the panels
   // their figure prints, where its labels were read (panels.js)
-  const figName = (id) => `${journal.label || "Figure"} ${nums.fig.get(id) || nums.sfig.get(id) || nums.efig.get(id) || "?"}`;
+  const figName = (id) => itemLabel(id, nums) || `${journal.label || "Figure"} ?`;
   const prompts = promptsLeft(doc);
   if (prompts.length) {
     const byFig = new Map();

@@ -72,3 +72,30 @@ The class and .bst are copied unchanged. `journal.latex` uses OUP's options for 
 "[2, 1]". Horticulture Research numbers references in the order they are cited, as prose's
 pages and Word files do, so the package uses `oup-plain-unsorted.bst`: the same style with
 its `ITERATE {presort}` and `SORT` lines removed (how `unsrt.bst` is made from `plain.bst`).
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Horticulture Research names supplementary figures and tables, from its author guidelines (unconfirmed):
+- the Internet Archive's copy (2026-02-20) of https://academic.oup.com/hr/pages/general-instructions
+
+No labels given ("Supplementary material must be cited in the text of the main manuscript"); its articles typeset in 2026 cite "Fig. S1", "Table S1", as prose does.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Figure S1" over its legend, "Fig. S1" in the text
+- a table: "Table S1" over its legend, "Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: Under the affiliations, after "*Corresponding authors. E-mail".
+- LaTeX: `\author[1,\ensuremath{\dagger}]` and the class's `\corresp[\ensuremath{\dagger}]{…}`, each note on a line of its own after the corresponding author's.
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: ‡These authors contributed equally to this work.
+- Source: https://doi.org/10.1093/hr/uhag243; https://doi.org/10.1093/hr/uhag186
+- Read: 2026-12-09 (the general instructions, https://academic.oup.com/hr/pages/general-instructions, read in full: nothing on it)
+- Note: Two papers, both ‡; a second group's mark isn't confirmed.

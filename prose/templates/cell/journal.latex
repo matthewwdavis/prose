@@ -97,7 +97,7 @@ $for(authors)$
 $if(it.corresponding)$
 \prosestar
 $endif$
-\proseauthor{$if(it.affiliation)$$it.affiliation$$if(it.corresponding)$,\prosestars$endif$$else$$if(it.corresponding)$\prosestars$endif$$endif$}{$it.given$ $it.family$}
+\proseauthor{$if(it.affiliation)$$it.affiliation$$if(it.equal-number)$,$it.equal-number$$endif$$if(it.corresponding)$,\prosestars$endif$$if(it.equal-mark)$,$it.equal-mark$$endif$$else$$if(it.equal-number)$$it.equal-number$$if(it.corresponding)$,\prosestars$endif$$else$$if(it.corresponding)$\prosestars$if(it.equal-mark)$,$endif$$endif$$endif$$if(it.equal-mark)$$it.equal-mark$$endif$$endif$}{$it.given$ $it.family$}
 $if(it.corresponding)$
 $if(it.email)$\prosecorresmail{$it.email$}$else$\prosecorres{$it.given$ $it.family$}$endif$
 $endif$
@@ -110,8 +110,21 @@ $endif$
 $for(affiliations)$
 \affil[$it.id$]{$it.name$}
 $endfor$
+$if(prose-equal-before)$
+%% Who contributed equally (Document Info's "Contributed equally"): numbered on from the
+%% affiliations, each group's note with them, before the correspondence lines, as Cell Press has it
+$for(prose-equal-notes)$
+\affil[$it.mark$]{$it.text$}
+$endfor$
+$endif$
 \makeatletter
 \prose@corres
+$if(prose-equal-before)$
+$else$
+$for(prose-equal-notes)$
+\affil[$it.mark$]{$it.text$}
+$endfor$
+$endif$
 \makeatother
 
 %% prose: figures kept in their section (a float barrier before each heading, prose.lua)

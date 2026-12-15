@@ -98,13 +98,28 @@ $endif$
 
 \title[$if(short-title)$$short-title$$else$$title$$endif$]{$title$}
 
+$if(prose-equal-notes)$
+%% Who contributed equally (Document Info's "Contributed equally"): the class's \equalcont marks
+%% the first group with its dagger and prints the note under the correspondence lines; a second
+%% group (and on) gets its own mark after the name and its own note under the first
+\makeatletter
+\def\proseequal#1#2{\ifnum#1=\@ne\equalcont{}\else\g@addto@macro\artauthors{\textsuperscript{#2}}\fi}
+\def\proseequalnote#1#2#3{\ifnum#1=\@ne\gdef\@equalconttext{#3}\else\g@addto@macro\@equalconttext{\par\textsuperscript{#2}#3}\fi}
+\makeatother
+$endif$
 $for(authors)$
 \author$if(it.corresponding)$*$endif$$if(it.affiliation)$[$it.affiliation$]$endif${\fnm{$it.given$} \sur{$it.family$}}$if(it.corresponding)$$if(it.email)$
 \email{$it.email$}$endif$$endif$
+$if(it.equal-group)$
+\proseequal{$it.equal-group$}{$it.equal-mark$}
+$endif$
 $endfor$
 
 $for(affiliations)$
 \affil[$it.id$]{\orgname{$it.name$}}
+$endfor$
+$for(prose-equal-notes)$
+\proseequalnote{$it.group$}{$it.mark$}{$it.text$}
 $endfor$
 
 $if(submission)$

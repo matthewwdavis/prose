@@ -15,6 +15,11 @@
 //   below. Typing there carries on along the line above, as you'd expect.
 // - ↑ and ↓ next to a mark go to the next line of text that way, by where the lines are on screen
 //   (WebKit's own skipped the line just above a mark).
+// - A double-click on a mark, its label or in its gap selects the word at that spot on the nearer
+//   line, a triple-click the paragraph, as anywhere else in the text (9 Dec 2026: the mark can't be
+//   selected, so WebKit's own double-click there selected nothing; and a triple-click on a line of a
+//   paragraph with a mark in it selected only the paragraph's part on that side of the mark, WebKit
+//   taking the mark for a paragraph's end: the whole paragraph now).
 
 import { TextSelection, Selection } from "prosemirror-state";
 
@@ -142,6 +147,32 @@ function marksAt(view, pos) {
   return null;
 }
 
+// A word round an offset in a line's text: [from, to] (offsets), the word the offset is in or at the
+// end of; null on a space or a mark of punctuation between words
+const WORD = /[\p{L}\p{N}_'’-]/u;
+export function wordAround(text, at) {
+  let from = at, to = at;
+  if (!(at < text.length && WORD.test(text[at])) && !(at > 0 && WORD.test(text[at - 1]))) return null;
+  while (from > 0 && WORD.test(text[from - 1])) from--;
+  while (to < text.length && WORD.test(text[to])) to++;
+  // (an apostrophe or hyphen at either end is the word's punctuation, not part of it)
+  while (from < to && /['’-]/.test(text[from])) from++;
+  while (to > from && /['’-]/.test(text[to - 1])) to--;
+  return from < to ? [from, to] : null;
+}
+
+// What a double-click (2) or triple-click (3) at a place selects: its word, or its paragraph's text
+export function multiClickRange(doc, pos, count) {
+  const $p = doc.resolve(pos);
+  if (!$p.parent.inlineContent) return null;
+  const start = $p.start();
+  if (count >= 3) return { from: start, to: $p.end() };
+  // (the paragraph's text, a non-text piece (a citation, a mark's place) as one character that isn't a letter)
+  const text = $p.parent.textBetween(0, $p.parent.content.size, null, "\ufffc");
+  const w = wordAround(text, pos - start);
+  return w ? { from: start + w[0], to: start + w[1] } : { from: pos, to: pos };
+}
+
 function selectionTo(state, anchor, head) {
   const doc = state.doc;
   const $a = doc.resolve(Math.min(Math.max(anchor, 0), doc.content.size)), $h = doc.resolve(Math.min(Math.max(head, 0), doc.content.size));
@@ -151,7 +182,8 @@ function selectionTo(state, anchor, head) {
 // A press in a mark's band (pages.js handleDOMEvents): the cursor along the nearer line, and a drag
 // from it selecting; withLean(tr, pos) says which place leans. true when it was one
 export function pressOnMark(view, event, withLean) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.detail > 1) return false;
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey) return false;
+  if (event.detail > 1) return multiClickOnMark(view, event);
   const t = event.target && event.target.nodeType === 1 ? event.target : event.target?.parentElement;
   if (t && t.closest && t.closest(".pb-band, .pb-rail, .pb-edge")) return false;
   // (on the mark or its label: always, as the browser's own press there does nothing)
@@ -185,6 +217,38 @@ export function pressOnMark(view, event, withLean) {
   document.addEventListener("mousemove", move, true);
   document.addEventListener("mouseup", up, true);
   return true;
+}
+
+// A double- or triple-click on a mark, its label or in its gap: the word, or the paragraph, at the spot
+// a single click there puts the cursor. true when it was one
+function multiClickOnMark(view, event) {
+  if (event.shiftKey || event.detail > 3) return false;
+  const t = event.target && event.target.nodeType === 1 ? event.target : event.target?.parentElement;
+  if (t && t.closest && t.closest(".pb-band, .pb-rail, .pb-edge")) return false;
+  const on = t && t.closest ? t.closest(MARK_SELECTOR) : null;
+  const b = bandAt(view, event.clientX, event.clientY, on && view.dom.contains(on) ? on : null);
+  let pos;
+  if (b) pos = onLine(view, b, event.clientX).pos;
+  else if (event.detail === 3) {
+    // (on a line of text: only a paragraph a mark is in, where WebKit's own stops at the mark)
+    const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+    if (!hit || !hasMark(view, hit.pos)) return false;
+    pos = hit.pos;
+  } else return false;
+  const range = multiClickRange(view.state.doc, pos, event.detail);
+  if (!range) return false;
+  event.preventDefault();
+  view.focus();
+  view.dispatch(view.state.tr.setSelection(selectionTo(view.state, range.from, range.to)).setMeta("pointer", true));
+  return true;
+}
+
+// The paragraph at pos has a page or column mark inside it
+function hasMark(view, pos) {
+  const $p = view.state.doc.resolve(pos);
+  if (!$p.parent.inlineContent || $p.depth < 1) return false;
+  const dom = view.nodeDOM($p.before());
+  return !!dom && dom.nodeType === 1 && !!dom.querySelector(MARK_SELECTOR);
 }
 
 // ↑ / ↓ with a mark near (within two lines that way): the next line of text that way, at the same

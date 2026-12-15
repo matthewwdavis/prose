@@ -16,6 +16,7 @@ import { Plugin, PluginKey, NodeSelection, Selection, TextSelection, AllSelectio
 import { schema } from "./schema.js";
 import { parseAuthors, matchAuthor, typedAuthors } from "./switching.js";
 import { copyButtonHTML, openCopyMenu } from "./copymenu.js";
+import { distinctInitials } from "./credit.js";
 
 const N = schema.nodes, M = schema.marks;
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -39,8 +40,23 @@ export const infoJSON = (meta) => JSON.stringify(infoOf(meta));
 const STYLE = { last: ", ", correspondence: "*Corresponding author. E-mail: ", correspondenceMany: "*Corresponding authors. E-mail: ", correspondenceLast: ", " };
 export function blockStyle(journal) {
   const own = ((journal && journal.look) || {})["author-block"] || {};
-  return { ...STYLE, ...own, correspondenceMany: own.correspondenceMany || own.correspondence || STYLE.correspondenceMany };
+  return { ...STYLE, ...own, correspondenceMany: own.correspondenceMany || own.correspondence || STYLE.correspondenceMany, equal: equalPolicy(journal) };
 }
+
+// Equal contribution (Document Info's "Contributed equally"): each author's group, "1", "2"… (the
+// author's "equal"; none: not marked). Two co-first authors share a group, two co-senior authors
+// another. A group of two or more is marked, in the order the groups first appear in the author
+// list, with the journal's marks (its "equal" policy, prose/data/equal_contribution.json: the
+// General template's † ‡ § ¶, after the affiliation numbers and the corresponding author's *;
+// "numbers": numbered on from the affiliations, as Cell Press prints them), and gets a note in the
+// journal's words ("†These authors contributed equally to this work."; {names} and {initials} in
+// them are the group's; a list: each group's in turn, the last for the rest), after the
+// correspondence line (its "place" "before": before it, as are numbered ones). A group of one
+// isn't printed (Check says so). An older prose keeps "equal" with the rest of the author and
+// prints nothing for it.
+export const EQUAL = { marks: ["†", "‡", "§", "¶"], text: "These authors contributed equally to this work." };
+export const equalOf = (a) => String((a && a.equal) ?? "").trim();
+export const equalPolicy = (journal) => ({ ...EQUAL, ...(((journal && journal.equal) || {})) });
 
 // Whether a journal has the author block in the text (made from Document Info) rather than printing
 // the authors from Document Info itself
@@ -57,9 +73,12 @@ export const authorBlockShown = (journal) => !!journal && !journal.thesis && !jo
 // 1. The numbering: affiliations by first appearance, in the authors' order, as journals number
 // them; an author's own numbers in order ("1,3"). An affiliation no author has isn't printed (and
 // isn't numbered), except when no author has any: then all are printed, without numbers.
-// {authors: [{index, name, sup: [numbers], corresponding, email, orcid}], affiliations: [{index, n,
-// name}], unused: [indexes of affiliations not printed], emails: [corresponding authors' e-mails]}
-export function numbering(meta) {
+// {authors: [{index, name, sup: [numbers], corresponding, email, orcid, equal (the author's
+// equal-contribution mark, "" for none), equalNumber (the mark is a number, among the affiliations')}],
+// affiliations: [{index, n, name}], unused: [indexes of affiliations not printed], emails:
+// [corresponding authors' e-mails], notes: [{mark, number, group, members: [author indexes], text}]
+// (one per equal-contribution group, see EQUAL), lone: [names of authors alone in their group]}
+export function numbering(meta, policy = EQUAL) {
   const authors = list(meta.authors), affs = list(meta.affiliations);
   const byId = new Map();
   affs.forEach((f, k) => { const id = String(f.id ?? k + 1).trim(); if (!byId.has(id)) byId.set(id, k); });
@@ -78,13 +97,63 @@ export function numbering(meta) {
   const named = affs.map((f, k) => k).filter((k) => (affs[k].name || "").trim());
   const none = !order.length;
   const shown = none ? named : order;
+  const eq = equalMarks(people, authors, policy, num.size);
   return {
     authors: people,
     affiliations: shown.map((k) => ({ index: k, n: none ? null : num.get(k), name: String(affs[k].name).trim() })),
     unused: none ? [] : named.filter((k) => !num.has(k)),
     emails: people.filter((p) => p.corresponding && p.email).map((p) => p.email),
+    notes: eq.notes, lone: eq.lone,
   };
 }
+
+// "A, B and C" ("A and B")
+const andJoin = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+// The equal-contribution groups marked (numbering's notes): each person's mark set (people's equal,
+// equalNumber); the note for each group of two or more, in the order the groups first appear;
+// the names of those alone in theirs. affs: how many affiliations are numbered (a "numbers" policy
+// numbers on from them)
+function equalMarks(people, authors, policy, affs) {
+  const pol = { ...EQUAL, ...(policy || {}) };
+  const groups = new Map();
+  people.forEach((p, k) => {
+    p.equal = "";
+    p.equalNumber = false;
+    const g = equalOf(authors[p.index]);
+    if (!g) return;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(k);
+  });
+  const marks = Array.isArray(pol.marks) && pol.marks.length ? pol.marks : EQUAL.marks;
+  const numbers = pol.marks === "numbers";
+  const notes = [], lone = [];
+  // (initials as the CRediT statement tells them apart: credit.js distinctInitials, over every author)
+  let labels = null;
+  for (const [group, ks] of groups) {
+    if (ks.length < 2) { lone.push(people[ks[0]].name); continue; }
+    const i = notes.length;
+    // (past the last mark, the marks doubled: ††, ‡‡, as footnote symbols go on)
+    const mark = numbers ? String(affs + i + 1) : marks[i % marks.length].repeat(Math.floor(i / marks.length) + 1);
+    for (const k of ks) { people[k].equal = mark; people[k].equalNumber = numbers; }
+    const who = ks.map((k) => people[k]);
+    const texts = Array.isArray(pol.text) ? pol.text : [pol.text];
+    let text = String(texts[Math.min(i, texts.length - 1)] || EQUAL.text);
+    if (text.includes("{names}")) text = text.replaceAll("{names}", andJoin(who.map((p) => p.name)));
+    if (text.includes("{initials}")) {
+      labels = labels || distinctInitials(authors);
+      text = text.replaceAll("{initials}", andJoin(who.map((p) => labels[p.index])));
+    }
+    notes.push({ mark, number: numbers, before: numbers || pol.place === "before", group, members: who.map((p) => p.index), text });
+  }
+  return { notes, lone };
+}
+
+// An author's raised marks, as printed: the affiliation numbers ("1,3"), then * for a corresponding
+// author and the equal-contribution mark ("1,3*†"); a numbered one goes with the affiliations' ("1,3,5*")
+export const marksOf = (p) => (p.equalNumber
+  ? `${[...p.sup, p.equal].join(",")}${p.corresponding ? "*" : ""}`
+  : `${p.sup.join(",")}${p.corresponding ? "*" : ""}${p.equal || ""}`);
 
 // Document Info with the affiliations numbered as printed: the affiliations in that order (those no
 // author has left out), each author's numbers the printed ones (for the title page's lines)
@@ -113,13 +182,16 @@ function joined(items, sep, last) {
   return out;
 }
 
-// The block's lines: [{role: "author"|"affiliation"|"correspondence", runs: [{text, sup?, author?,
-// affiliation?, href?}]}] (author, affiliation: the index in Document Info, for a click)
+// The block's lines: [{role: "author"|"affiliation"|"correspondence"|"equal", runs: [{text, sup?,
+// author?, affiliation?, href?}]}] (author, affiliation: the index in Document Info, for a click).
+// The equal-contribution notes ("†These authors contributed equally to this work.") after the
+// correspondence line, in their marks' order after its *; before it where the journal has them
+// there (its policy's "place"), as numbered ones (Cell Press's), after the affiliations
 export function blockLines(meta, style = STYLE) {
-  const nb = numbering(meta);
+  const nb = numbering(meta, style.equal || EQUAL);
   if (!nb.authors.length) return [];
   const names = nb.authors.map((p) => {
-    const sup = `${p.sup.join(",")}${p.corresponding ? "*" : ""}`;
+    const sup = marksOf(p);
     return [{ text: p.name, author: p.index }, ...(sup ? [{ text: sup, sup: true, author: p.index }] : [])];
   });
   // (style.bold: the author line in bold, as bioRxiv's starter and his draft have it)
@@ -127,11 +199,14 @@ export function blockLines(meta, style = STYLE) {
   for (const f of nb.affiliations) {
     lines.push({ role: "affiliation", runs: [...(f.n !== null ? [{ text: String(f.n), sup: true, affiliation: f.index }] : []), { text: f.name, affiliation: f.index }] });
   }
+  const notes = nb.notes.map((n) => ({ role: "equal", runs: [{ text: n.mark, sup: true, author: n.members[0], field: "equal" }, { text: n.text, author: n.members[0], field: "equal" }] }));
+  if (notes.length && nb.notes[0].before) lines.push(...notes);
   if (nb.emails.length) {
     const lead = nb.emails.length > 1 ? style.correspondenceMany : style.correspondence;
     const mails = nb.emails.map((e) => [{ text: e, href: `mailto:${e}` }]);
     lines.push({ role: "correspondence", runs: [{ text: lead }, ...joined(mails, [{ text: ", " }], [{ text: style.correspondenceLast }]).flat()] });
   }
+  if (notes.length && !nb.notes[0].before) lines.push(...notes);
   return lines;
 }
 
@@ -140,23 +215,24 @@ export function blockLines(meta, style = STYLE) {
 // letter, an email), each as HTML (superscripts kept) and as plain text. kind:
 //   "names"   the names in order on one line, as the block prints them: "Ana López, Li Wei and
 //             Matthew Davis" (a template that joins the last with its own, bioRxiv's ", &", keeps it)
-//   "marked"  the same with each name's affiliation numbers and * (corresponding), raised in the
-//             HTML, as superscript characters in the plain text ("Ana López¹,²*")
-//   "full"    the whole block: the author line, the affiliations numbered, the correspondence line
+//   "marked"  the same with each name's affiliation numbers, * (corresponding) and equal-contribution
+//             mark, raised in the HTML, as superscript characters in the plain text ("Ana López¹,²*†")
+//   "full"    the whole block: the author line, the affiliations numbered, the correspondence line,
+//             the equal-contribution notes
 // {text, html} ("" with no authors)
 const SUP_DIGIT = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹" };
 export const supText = (s) => String(s).replace(/[0-9]/g, (d) => SUP_DIGIT[d]);
 export const COPY_KINDS = [
   ["names", "Names Only", "The authors’ names in order, on one line"],
-  ["marked", "Names with Affiliation Numbers", "The names with their affiliation numbers and * for corresponding authors, raised"],
-  ["full", "Full Author Information", "The author line, the affiliations and the correspondence line, as the block shows them"],
+  ["marked", "Names with Affiliation Numbers", "The names with their affiliation numbers, * for corresponding authors and the marks of those who contributed equally, raised"],
+  ["full", "Full Author Information", "The author line, the affiliations, the correspondence line and any equal-contribution note, as the block shows them"],
 ];
 export function authorCopy(meta, style = STYLE, kind = "names") {
   const escH = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const nb = numbering(meta);
+  const nb = numbering(meta, style.equal || EQUAL);
   if (!nb.authors.length) return { text: "", html: "" };
   const last = style.last && style.last !== ", " ? style.last : " and ";
-  const mark = (p) => `${p.sup.join(",")}${p.corresponding ? "*" : ""}`;
+  const mark = marksOf;
   const names = (marked) => {
     const t = [], h = [];
     nb.authors.forEach((p, i) => {
@@ -285,6 +361,8 @@ export function mergeTyped(typed, meta) {
   const oldAffName = (id) => { const f = oldAffs.find((x, k) => String(x.id ?? k + 1) === String(id)); return f ? String(f.name || "").trim() : ""; };
   const typedAffName = (id) => { const f = read.affiliations.find((x) => String(x.id) === String(id)); return f ? f.name.trim() : ""; };
   const anyStar = read.authors.some((a) => a.corresponding);
+  // (who contributed equally: as typed where the lines mark any, else as Document Info has it)
+  const anyEqual = read.authors.some((a) => equalOf(a));
   const pool = [...old];
   const differences = [];
   const merged = read.authors.map((t) => {
@@ -304,9 +382,11 @@ export function mergeTyped(typed, meta) {
     const email = pick("email", "e-mail"), orcid = pick("orcid", "ORCID");
     const out = { ...was, given: t.given, family: t.family, affNames: tAffs.length ? tAffs : dAffs,
       corresponding: anyStar ? !!t.corresponding : isTrue(was.corresponding) };
-    delete out.email; delete out.orcid; delete out.affiliation;
+    delete out.email; delete out.orcid; delete out.affiliation; delete out.equal;
     if (email) out.email = email;
     if (orcid) out.orcid = orcid;
+    const equal = anyEqual ? equalOf(t) : equalOf(was);
+    if (equal) out.equal = equal;
     return out;
   });
   // (the affiliations by first appearance, then the rest of the typed ones, kept unused; Document
@@ -459,7 +539,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 export function blockHTML(info) {
   const lines = blockLines(info.meta, info.style);
   const run = (r) => {
-    const data = r.author !== undefined ? ` data-author="${r.author}"` : r.affiliation !== undefined ? ` data-aff="${r.affiliation}"` : "";
+    const data = r.author !== undefined ? ` data-author="${r.author}"${r.field ? ` data-field="${r.field}"` : ""}` : r.affiliation !== undefined ? ` data-aff="${r.affiliation}"` : "";
     const text = esc(r.text);
     if (r.bold) return `<b>${run({ ...r, bold: false })}</b>`;
     if (r.sup) return `<sup${data}>${text}</sup>`;

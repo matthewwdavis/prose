@@ -72,3 +72,29 @@ The class and .bst are copied unchanged. `journal.latex` uses OUP's options for 
   format at initial submission (one PDF is allowed); final references must follow CSE author-date
   style.
 - OUP's typesetters re-set accepted papers in the journal's two-column layout.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Genetics names supplementary figures and tables, from its author guidelines (conflicting):
+- the Internet Archive's copy (2026-02-07) of https://academic.oup.com/genetics/pages/author-guidelines (and the live page, the same)
+
+Files named "Supplementary Figure 1", "Supplementary Table 1", yet "the citation must match the file name. Example: See Figure S1." Articles typeset in 2026 cite "Supplementary Fig. 1". prose keeps "Figure S1" (the page's example) (unsettled).
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Figure S1" over its legend, "Figure S1" in the text
+- a table: "Table S1" over its legend, "Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: The title page's notes under the affiliations, after the corresponding author's.
+- LaTeX: `\author[1,\ensuremath{\dagger}]` and the class's `\corresp[\ensuremath{\dagger}]{…}`, each note on a line of its own after the corresponding author's.
+- Status: Stated.
+- Words read: \author[1,$\dagger$]{Author One} ... \affil[$\dagger$]{These authors contributed equally to this work.}
+- Source: https://www.overleaf.com/latex/templates/stmpddtqcxtx (GSA's GENETICS template, updated 3 March 2023)
+- Read: 2026-12-09 (the author guidelines, https://academic.oup.com/genetics/pages/author-guidelines, say nothing on it; printed so in 10.1093/genetics/iyag209)

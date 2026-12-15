@@ -207,3 +207,50 @@ def test_archive_cite_the_preprint_instead_replaces(scratch, monkeypatch):
     assert calls[0].startswith("archiveCite(") and calls[0].endswith(', ["Ruiz2024-ab"])')
     api._applink_message({"action": "cite", "items": [item], "replaces": [7, None]})   # (nothing usable: a plain citation)
     assert calls[1].endswith("}])")
+
+
+def test_a_paper_cited_is_never_listed_as_a_preprint(world):
+    """14 Dec: the published paper itself, cited, was listed as a preprint now published. A Paperpile
+    import had merged the paper into its preprint by title (bioRxiv's DOI with the journal's volume and
+    pages, the paper's Paperpile key an alias of it), and archive later folded that into the paper; a
+    Genome Research paper (10.1101/gr.…) taken for a preprint and linked to another paper. The entry's
+    own details decide (labapp preprintrule, the rule archive uses): a journal paper is never listed,
+    replaced or swapped when cited."""
+    p, lib = world["p"], world["lib"]
+    goel = {"type": "article-journal", "title": "Pan-genome of a clonal crop", "author": [{"family": "Goel", "given": "Manish"}],
+            "issued": {"date-parts": [[2024]]}, "container-title": "Genome Biology", "DOI": "10.1186/s13059-024-00001-0"}
+    mixed = {**goel, "DOI": "10.1101/2023.03.03.000004", "container-title": "Genome Biol.", "volume": "25", "page": "194"}
+    gr = {"type": "article-journal", "title": "Somatic variants in long-lived trees", "author": [{"family": "Smith", "given": "Ann"}],
+          "issued": {"date-parts": [[2017]]}, "container-title": "Genome Research", "volume": "27", "page": "1-10", "DOI": "10.1101/gr.000001.116"}
+    with lib.lock():
+        g = lib.add(dict(goel), key="Goel2024-wo")
+        h = lib.add(dict(mixed), key="Goel2024-lr")
+        lib.change(h["id"], aliases=["Goel2024-xc"])
+        preprints.link(lib, h["id"], paper=g)
+        preprints.fold(lib, h["id"], g["id"])
+        s = lib.add(dict(gr), key="Smith2017-xb")
+        other = lib.add({**gr, "title": "Somatic variants in old orchards", "DOI": "10.1000/other.paper"})
+        lib.change(s["id"], related={"published_as": other["id"]})
+        lib.checkpoint("A paper merged into its preprint by title, folded; a Genome Research paper linked wrongly")
+    p.archive._index.clear()
+    cited = [{"id": "Goel2024-xc", "type": "article-journal", "title": goel["title"], "author": goel["author"], "issued": goel["issued"],
+              "container-title": "Genome Biol.", "volume": "25", "page": "194"},
+             {"id": "Smith2017-xb", **gr}]
+    got = p.archive.published(cited + world["refs"], world["settings"])
+    assert set(by_key(got["items"])) == {"Okafor2023-pre", "Ruiz2022-pre", "Ito2023-pre"}
+    assert p.archive.replace(["Goel2024-xc", "Smith2017-xb"], cited, world["settings"])["swaps"] == []
+    assert p.archive.cite_rule(cited, [])["swaps"] == []
+    # (opened: set beside the paper, never the merged preprint's details, which Use Mine would have put in)
+    opened = p.archive.document_opened(cited, world["settings"], "Draft")
+    assert "folded" not in opened["known"]["Goel2024-xc"] and opened["known"]["Goel2024-xc"]["id"] == g["id"]
+    assert not any(d.get("preprint") or d["mine"].get("DOI") == mixed["DOI"] for d in opened["differs"])
+    # (the same folded preprint cited by its own bioRxiv details is still listed: it is one)
+    pre = [{"id": "Goel2024-lr", "type": "article", "title": goel["title"], "author": goel["author"], "issued": {"date-parts": [[2023]]},
+            "container-title": "bioRxiv", "DOI": mixed["DOI"]}]
+    assert [it["key"] for it in p.archive.published(pre, world["settings"])["items"]] == ["Goel2024-lr"]
+    # (marked a paper by hand in archive: never listed)
+    with lib.lock():
+        lib.change(s["id"], related={}, health={"kind": {"is": "paper", "by": "hand"}})
+        lib.checkpoint("Smith marked a paper")
+    p.archive._index.clear()
+    assert p.archive.published([cited[1]], world["settings"])["items"] == []

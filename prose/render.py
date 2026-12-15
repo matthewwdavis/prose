@@ -482,6 +482,14 @@ class Renderer:
         self.last_source = None
         self.last_refs = None
         self.maps: dict[int, dict] = {}   # rev -> what's where on its pages (spot)
+        self.closed = False   # (its document closed: no more renders, close)
+
+    def close(self) -> None:
+        """Its document closed (Workspace.close, before its folder goes): a render under way finishes
+        first, and none starts after (render answers {"closed": True}), so closing or switching
+        documents quickly never leaves a render writing into a folder that's gone."""
+        with self.lock:
+            self.closed = True
 
     def _references(self, references: list, cites: bool) -> str | None:
         """The reference list as a file pandoc's citeproc reads, when the document cites anything."""
@@ -525,6 +533,8 @@ class Renderer:
     def render(self, pandoc_doc: dict, blocks: list[dict], settings: dict, references: list) -> dict:
         import typst
         with self.lock:
+            if self.closed:
+                return {"closed": True}
             t0 = time.perf_counter()
             try:
                 source = self.typst_source(pandoc_doc, settings, references)

@@ -54,3 +54,30 @@ As in PLOS's own template, the main text starts on a new page with 1-inch margin
 (\newgeometry). The template keeps its footer offset for the 2.75-inch title-page margin, so on
 later pages the footer rule starts at the page edge and the date falls off the page; PLOS's own
 compiled template does the same, and it is left as PLOS has it.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How PLOS Genetics names supplementary figures and tables, from its author guidelines (confirmed):
+- https://journals.plos.org/plosgenetics/s/supporting-information
+
+Read 2026-12-09. Each item "S1 Fig", "S1 Table" ("an "S" and number"), cited so; captions at the end of the manuscript. Its files: "a PDF file for "S2 Fig." must be named "S2_fig.pdf"" (prose names it S2_Fig: not changed).
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "S1 Fig" over its legend, "S1 Fig" in the text
+- a table: "S1 Table" over its legend, "S1 Table" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: ☯, ‡ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.” / “These authors also contributed equally to this work.”, before the correspondence line.
+- Where the journal prints it: Under the affiliations, before the corresponding author's e-mail.
+- LaTeX: the mark in `\textsuperscript{1\Yinyang}` (marvosym, which the template loads) and the notes as the template sets them, between the affiliations and the e-mail.
+- Status: Stated.
+- Words read: \Yinyang These authors contributed equally to this work. ... \ddag These authors also contributed equally to this work.
+- Source: https://journals.plos.org/plosgenetics/s/file?id=1457/PLOS_latex_template.zip
+- Read: 2026-12-09 (PLOS LaTeX template version 3.8, April 2026; printed so in 10.1371/journal.pgen.1011562)
+- Note: PLOS's older sample title page (April 2021) gives ¶ and & instead; the template and the journal's print use ☯ and ‡.

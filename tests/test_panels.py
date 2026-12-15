@@ -75,7 +75,10 @@ def fake_mosaic(tmp_path, monkeypatch):
     """A mosaic command line that answers `info --json` with a page's labels."""
     info = {"title": "Fig", "pages": [{"number": 1, "labels": [{"text": "a", "x": 0, "y": 0, "level": 1}, {"text": "b", "x": 90, "y": 0, "level": 1},
                                                                 {"text": "i", "x": 100, "y": 40, "level": 2}, {"text": "ii", "x": 140, "y": 40, "level": 2}]},
-                                      {"number": 2, "alt": ""}]}
+                                      {"number": 2, "alt": ""},
+                                      # (a one-panel micrograph whose only "label" is a note's V., for Vasculature; one labelled a alone)
+                                      {"number": 3, "labels": [{"text": "V.", "x": 130, "y": 37, "level": 1}]},
+                                      {"number": 4, "labels": [{"text": "a", "x": 0, "y": 0, "level": 1}]}]}
     script = tmp_path / "mosaic"
     script.write_text(f"#!{sys.executable}\nimport sys, json\nif sys.argv[1:3] == ['export', '--help']: print('--journal')\n"
                       f"elif sys.argv[1] == 'info': print(json.dumps({info!r}))\n", encoding="utf-8")
@@ -97,6 +100,22 @@ def test_a_figure_from_mosaic_takes_its_labels_from_the_document(tmp_path, fake_
     # (page 2 from a mosaic that gives no labels there: the PDF read instead, which has none)
     panels._cache.clear()
     assert panels.figure_panels(str(pdf), None, 2)["source"] == "pdf"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the fake mosaic is a script")
+def test_a_one_panel_mosaic_figure_has_no_panels(tmp_path, fake_mosaic):
+    """2026-12-09: a one-panel supplementary figure's legend was filled with "(v)" and "Describe panel
+    v": mosaic gave its page's one bold "V." (a note: V. = Vasculature) as a label, and prose took
+    mosaic's labels as they came. Now as a PDF's text: two at least, from a."""
+    pdf = tmp_path / "figs.pdf"
+    pdf.write_bytes(b"%PDF-1.4 not read")
+    (tmp_path / "figs.mff").write_bytes(b"")
+    (tmp_path / "figs.mosaic").write_bytes(b"")
+    for page in (3, 4):
+        panels._cache.clear()
+        got = panels.figure_panels(str(pdf), None, page)
+        assert got["source"] == "mosaic" and got["panels"] == [], page
+    assert panels.plausible([{"panel": "a", "sub": ""}, {"panel": "a", "sub": "(i)"}, {"panel": "a", "sub": "(ii)"}]) != []
 
 
 def test_a_picture_nobody_can_read_asks(tmp_path, monkeypatch):

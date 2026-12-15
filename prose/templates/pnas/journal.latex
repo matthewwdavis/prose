@@ -223,13 +223,18 @@ $endif$
 \title{$title$}
 
 $for(authors)$
-\author[$it.affiliation$$if(it.corresponding)$$if(it.affiliation)$,$endif$*$endif$]{$it.given$ $it.family$}
+\author[$it.affiliation$$if(it.corresponding)$$if(it.affiliation)$,$endif$*$endif$$if(it.equal-mark)$$if(it.affiliation)$,$else$$if(it.corresponding)$,$endif$$endif$$it.equal-mark$$endif$]{$it.given$ $it.family$}
 $endfor$
 
 $for(affiliations)$
 \affil[$it.id$]{$it.name$}
 $endfor$
 
+$if(prose-equal-notes)$
+%% Who contributed equally (Document Info's "Contributed equally"): the class's \equalauthors,
+%% printed before the correspondence note, as PNAS's template words it (the authors' initials)
+\equalauthors{$for(prose-equal-notes)$\textsuperscript{$it.mark$}$it.text$$sep$\par $endfor$}
+$endif$
 $for(authors)$
 $if(it.corresponding)$
 \correspondingauthor{\textsuperscript{*}To whom correspondence should be addressed.$if(it.email)$ Email: $it.email$$endif$}

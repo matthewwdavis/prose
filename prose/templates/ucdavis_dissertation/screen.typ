@@ -81,7 +81,12 @@
 #show figure.caption: set align(left)
 #show figure.caption: set par(leading: 0.65em, first-line-indent: 0pt)
 // (the legend as wide as the text, so it starts at the text's left edge however long its lines)
-#show figure.caption: it => context block(width: 100%)[*#if it.supplement != none [#it.supplement ]#it.counter.display(it.numbering).* #it.body]
+// (a label set by hand, own-label: the mark at the legend's start, printed instead; "" none)
+#let prose-own-label(body) = {
+  let first = if body.func() == metadata { body } else if body.has("children") and body.children.len() > 0 { body.children.first() } else { none }
+  if first != none and first.func() == metadata and type(first.value) == dictionary and "prose-label" in first.value { first.value.at("prose-label") } else { none }
+}
+#show figure.caption: it => context { let own = prose-own-label(it.body); block(width: 100%)[#if own == none [*#if it.supplement != none [#it.supplement ]#it.counter.display(it.numbering).* #it.body] else if own == "" [#it.body] else [*#own* #it.body]] }
 #show footnote.entry: set par(leading: 0.65em, first-line-indent: 0pt)
 #show quote.where(block: true): set par(leading: 0.65em)
 #show table: set par(leading: 0.65em, first-line-indent: 0pt, justify: false)

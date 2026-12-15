@@ -53,7 +53,7 @@ import time
 import uuid
 
 from ._labapp import applink
-from ._labapp.references import documents, locate, lookup, match, preprints
+from ._labapp.references import documents, locate, lookup, match, preprintrule, preprints
 from ._labapp.references import format as rfmt
 from ._labapp.references.index import Index
 from ._labapp.references.store import Library, LibraryError
@@ -714,9 +714,13 @@ class Archive:
     @staticmethod
     def _folded_for(ref: dict, entry: dict) -> dict | None:
         """The preprint folded into `ref` that a document's entry cites (by the preprint's old id, its key,
-        its DOI or its arXiv id), or None (the entry cites the paper itself, or ref has none folded)."""
+        its DOI or its arXiv id), or None (the entry cites the paper itself, or ref has none folded). An
+        entry that is a journal paper by its own details (labapp preprintrule) cites the paper, whatever
+        key it has: a Paperpile import that merged a paper into its preprint left the paper's key on it."""
         fs = preprints.folded(ref)
         if not fs or not isinstance(entry, dict):
+            return None
+        if preprintrule.kind({k: v for k, v in entry.items() if not str(k).startswith("_")}) == preprintrule.PAPER:
             return None
         a = documents.archive_of(entry).get("id")
         if a:
@@ -740,23 +744,46 @@ class Archive:
             return next((p for p in fs if match.arxiv_id(p.get("csl") or {}) == aid), None)
         return None
 
+    @staticmethod
+    def _cites_preprint(entry: dict, library_side: str) -> bool:
+        """Whether a document's entry cites a preprint: by its own details first (labapp preprintrule,
+        the rule archive uses: a journal paper, or a record mixing a preprint with its paper, never is,
+        whatever it matched in the library), else by what it matched there (library_side: its kind)."""
+        own = preprintrule.kind({k: v for k, v in (entry or {}).items() if not str(k).startswith("_")})
+        if own != preprintrule.OTHER:
+            return own == preprintrule.PREPRINT
+        return library_side == preprintrule.PREPRINT
+
     def _published_of(self, entry: dict, libs, findings: bool = True) -> dict | None:
         """A document's entry that cites a preprint whose published paper the reader's library knows:
         {"kind": "folded" (folded into the paper) | "linked" (both kept, linked) | "finding" (archive found
         it and kept the finding; not added yet), "lib", "preprint": {"id", "key", "csl"}, "paper": the
-        paper's reference (None for a finding), "finding": {"doi", "journal", "date"} | None}, else None."""
+        paper's reference (None for a finding), "finding": {"doi", "journal", "date"} | None}, else None.
+        Never for an entry that is itself the published paper (its own details say journal: a key the
+        paper and its folded preprint share, Paperpile's for the paper, is the paper's), nor one whose
+        published version would be its own work."""
         lib, ref, how = self.find(entry, libs)
         if ref is None or how == "close":
             return None
         p = self._folded_for(ref, entry)
         if p is not None:
-            return {"kind": "folded", "lib": lib, "preprint": {"id": p["id"], "key": p["key"], "csl": p.get("csl") or {}},
+            pcsl = p.get("csl") or {}
+            hand = preprintrule.hand_kind({"health": (p.get("ref") or {}).get("health")})
+            if hand == preprintrule.PAPER or not self._cites_preprint(entry, hand or preprintrule.kind(pcsl)) \
+                    or preprintrule.same_work(entry.get("DOI"), (ref.get("csl") or {}).get("DOI")) \
+                    or preprintrule.same_work(pcsl.get("DOI"), (ref.get("csl") or {}).get("DOI")):
+                return None
+            return {"kind": "folded", "lib": lib, "preprint": {"id": p["id"], "key": p["key"], "csl": pcsl},
                     "paper": ref, "finding": None}
+        if not self._cites_preprint(entry, preprintrule.ref_kind(ref)) or preprintrule.hand_kind(ref) == preprintrule.PAPER:
+            return None
         paper = preprints.published_paper(lib, ref)
         if paper is not None:
+            if preprintrule.same_work(entry.get("DOI"), (paper.get("csl") or {}).get("DOI")):
+                return None
             return {"kind": "linked", "lib": lib, "preprint": {"id": ref["id"], "key": ref["key"], "csl": ref.get("csl") or {}},
                     "paper": paper, "finding": None}
-        if findings and preprints.is_preprint(ref.get("csl") or {}):
+        if findings and preprints.ref_is_preprint(ref):
             f = preprints.kept_finding(lib, ref)
             if f is not None:
                 return {"kind": "finding", "lib": lib, "preprint": {"id": ref["id"], "key": ref["key"], "csl": ref.get("csl") or {}},

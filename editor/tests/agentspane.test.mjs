@@ -183,7 +183,7 @@ test("one controller for the ribbon and the pane: made at the start, the agents 
   const ctl = pane.start();
   assert.ok(ctl && pane.start() === ctl, "one controller");
   await settle();
-  assert.deepEqual(calls[0], ["agentchat", "state", { wait: false }]);
+  assert.deepEqual(calls[0], ["agentchat", "state", { wait: false, context: { folder: "/Users/me/Papers/Draft", path: "/Users/me/Papers/Draft/paper.pwf" } }]);   // (the folder the panel names: labapp reads its project settings for Default)
   assert.ok(doc.getElementById("agentchat-css"), "its style sheet, for the ribbon's slider");
   assert.equal(doc.getElementById("agents"), null, "no pane until it's opened");
   // The ribbon's picker and slider: the same elements each time the tab is drawn
@@ -265,7 +265,7 @@ test("on: the pane opens beside the page (before the typeset pages), mounts the 
   assert.ok(doc.getElementById("agentchat-css"));
   assert.ok(doc.body.classList.contains("show-agents") && pane.visible);
   assert.equal(el.byClass("labapp-agentchat").length, 1);
-  assert.deepEqual(calls[0], ["agentchat", "state", { wait: false }]);
+  assert.deepEqual(calls[0], ["agentchat", "state", { wait: false, context: { folder: "/Users/me/Papers/Draft", path: "/Users/me/Papers/Draft/paper.pwf" } }]);   // (the folder the panel names: labapp reads its project settings for Default)
   assert.equal(app.thesaurus.closed, 1);
   pane.close();
   assert.ok(!pane.visible && doc.getElementById("agents"), "closed, it's kept (with its conversation)");

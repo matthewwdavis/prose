@@ -14,7 +14,9 @@ import { Plugin, PluginKey, TextSelection, NodeSelection } from "prosemirror-sta
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema, newId } from "./schema.js";
-import { computeNumbers, idKind, DEFAULT_SUPP, suppLegend, suppTarget, numberTable, isNote, suppSpec } from "./numbering.js";
+import { Transform } from "prosemirror-transform";
+import { closeHistory } from "prosemirror-history";
+import { computeNumbers, idKind, DEFAULT_SUPP, suppLegend, suppTarget, numberTable, isNote, suppSpec, PARTS, labelStyle, numberingStyle } from "./numbering.js";
 import { sectionsOf, kindOf } from "./structure.js";
 
 const N = schema.nodes;
@@ -221,10 +223,87 @@ export function moveToMain(pos) {
     if (alone) tr.delete(s.pos, s.pos + s.node.nodeSize);
     else tr.delete(pos, pos + node.nodeSize);
     const where = tr.mapping.map(at, -1);
-    tr.insert(where, node);
+    // (into the main text: one of its figures or tables, whatever it was set to be in the supplement)
+    tr.insert(where, node.attrs.part ? node.type.create({ ...node.attrs, part: null }, node.content, node.marks) : node);
     fixIds(null, tr);
     tr.setSelection(NodeSelection.create(tr.doc, where));
     dispatch(tr.scrollIntoView());
+    return true;
+  };
+}
+
+// Numbered As: a figure's or table's own part (numbering.js PARTS), over the section it's under
+// (Matthew's decision, 2026-12-09): the Picture and Table tabs and the right-click menu. The choices
+// for the one at pos, each with the label it would then have: [{value, label, checked}] ("" as its
+// section or place says, "main", "supp", "extended" where the journal has Extended Data of its kind),
+// or null where there's nothing to choose (a dissertation, numbered by chapter). One in the
+// Supplementary Information can't be a main-text one: Move to Main Text does that.
+export function partChoices(doc, pos) {
+  const node = doc.nodeAt(pos);
+  if (!node || (node.type !== N.figure && node.type !== N.table_figure) || !node.attrs.id || numberingStyle.byChapter) return null;
+  const id = node.attrs.id, fig = node.type === N.figure;
+  const si = inSupplement(doc, pos);
+  const labelWith = (part) => {
+    const d = (node.attrs.part || null) === part ? doc : new Transform(doc).setNodeMarkup(pos, null, { ...node.attrs, part }).doc;
+    const nums = computeNumbers(d);
+    const st = suppTarget(id, nums);
+    if (st) return suppLegend(st[0], st[1]);
+    return fig ? `${labelStyle.fig || "Figure"} ${nums.fig.get(id) ?? ""}`.trim() : `Table ${nums.tbl.get(id) ?? ""}`.trim();
+  };
+  const ed = numberingStyle.extended && (fig || numberingStyle.extendedTables);
+  const out = [{ value: "", label: `Automatic: ${labelWith(null)}` }];
+  if (!si) out.push({ value: "main", label: `Main Text: ${labelWith("main")}` });
+  out.push({ value: "supp", label: `Supplementary: ${labelWith("supp")}` });
+  if (ed) out.push({ value: "extended", label: `Extended Data: ${labelWith("extended")}` });
+  // (a part this journal doesn't have, Extended Data where it has none, shows as the one it's numbered as)
+  const own = PARTS.includes(node.attrs.part) ? node.attrs.part : "";
+  const cur = out.some((o) => o.value === own) ? own : own === "extended" ? "supp" : "";
+  return out.map((o) => ({ ...o, checked: o.value === cur }));
+}
+
+// The part a legend's typed label names, as a Word or LaTeX file's captions have them: "extended"
+// (Extended Data Fig. 1, Extended Data Table 2), "supp" (Supplementary Figure 1, Figure S1, Fig. S1,
+// Table S2, S1 Fig, S2 Table, SI Appendix, Fig. S1, Additional file 1: Figure S1), "main" (Figure 1,
+// Fig. 2, Table 3), or null (no label)
+const LEGEND_ED = /^\s*Extended\s+Data\s+(?:Fig(?:ure)?s?\.?|Table)\s*\d/i;
+const LEGEND_SUPP = /^\s*(?:(?:Supplementa(?:ry|l)|Supporting)(?:\s+(?:Information|Material))?\s+(?:Fig(?:ure)?\.?|Table)\s*S?\d|(?:SI\s+Appendix,?\s+|Additional\s+file\s+\d+:?\s+)?(?:Fig(?:ure)?\.?|FIG(?:URE)?\.?|Table|TABLE)\s*S\d|S\d+\s+(?:Fig|Table)\b)/i;
+const LEGEND_MAIN = /^\s*(?:Fig(?:ure)?\.?|FIG(?:URE)?\.?|Table|TABLE)\s*\d/;
+export function legendPart(text) {
+  if (LEGEND_ED.test(text)) return "extended";
+  if (LEGEND_SUPP.test(text)) return "supp";
+  if (LEGEND_MAIN.test(text)) return "main";
+  return null;
+}
+
+// A Word file's figures and tables, each in the part its legend's typed label names where
+// its heading or place doesn't already make it one ("Figure S1" under no supplementary heading): a
+// transaction, or null. The labels stay as typed; the link pass makes them the figure's own reference
+export function legendParts(state) {
+  const nums = computeNumbers(state.doc);
+  const tr = state.tr;
+  state.doc.descendants((node, pos) => {
+    if (node.type !== N.figure && node.type !== N.table_figure) return true;
+    if (!node.attrs.id || node.attrs.part) return false;
+    const cap = node.firstChild;   // (a figure's legend, a table's caption)
+    const want = legendPart(cap ? cap.textContent : "");
+    const now = nums.partOf.get(node.attrs.id);
+    // (a legend's "Figure 1" leaves it where its heading or place puts it: only a supplementary label moves it)
+    const same = !want || want === "main" || want === now || (want === "supp" && now === "si") || (want === "extended" && now === "si" && numberingStyle.siExtended);
+    if (!same) tr.setNodeMarkup(pos, null, { ...node.attrs, part: want });
+    return false;
+  });
+  return tr.docChanged ? tr : null;
+}
+
+// A figure's or table's own part set ("" or null: none, as its section says): one step, undone with ⌘Z
+export function setPart(pos, value) {
+  return (state, dispatch) => {
+    const node = state.doc.nodeAt(pos);
+    if (!node || (node.type !== N.figure && node.type !== N.table_figure)) return false;
+    const part = PARTS.includes(value) ? value : null;
+    if ((node.attrs.part || null) === part) return false;
+    // (a step of its own: two choices made quickly aren't undone together)
+    if (dispatch) dispatch(closeHistory(state.tr.setNodeMarkup(pos, null, { ...node.attrs, part })));
     return true;
   };
 }
@@ -269,6 +348,10 @@ export function suppForms(journal) {
     else out[k] = DEFAULT_SUPP[k];
   }
   if (!own.extended) out.extended = false;
+  // (Extended Data tables: a journal's that has them, Nature's; elsewhere its supplementary tables)
+  if (!own.extended_tbl) out.extended_tbl = false;
+  // (Nature's: its Supplementary Information holds no figures, those in it its Extended Data figures)
+  out.si_extended = !!(own.si_extended && own.extended);
   out.title = own.title || "Supplementary Information";
   out.refs = own.refs || "own";
   if (own.cover_title) out.cover = own.cover_title;

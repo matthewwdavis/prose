@@ -3,7 +3,7 @@
 // abstract as plain text, the keywords, each author's details, the counts, the statements.
 // [{group, fields: [{label, text, note?}]}], fields with nothing to copy left out.
 
-import { printedMeta } from "./authorblock.js";
+import { printedMeta, numbering, EQUAL } from "./authorblock.js";
 import { schema } from "./schema.js";
 import { abstractBox, abstractSection } from "./switching.js";
 import { STATEMENTS, statementText, fullName } from "./statements.js";
@@ -39,9 +39,10 @@ export function affiliationsOf(author, meta) {
 const n = (x) => Number(x || 0).toLocaleString("en-US");
 
 // c: {doc, meta, counts (wordcount.js countParts, or null), forms (the journal's statement forms),
-// supplementItems (how many figures and tables the supplement has), reviewers ({suggested, excluded}, or null)}
+// supplementItems (how many figures and tables the supplement has), reviewers ({suggested, excluded}, or null),
+// equal (the journal's equal-contribution marks: authorblock.js equalPolicy)}
 export function formFields(c) {
-  const { doc, meta = {}, counts = null, forms = {}, supplementItems = 0, reviewers = null } = c;
+  const { doc, meta = {}, counts = null, forms = {}, supplementItems = 0, reviewers = null, equal = EQUAL } = c;
   const authors = Array.isArray(meta.authors) ? meta.authors : [];
   const groups = [];
   const group = (name, fields) => { const kept = fields.filter((f) => f && String(f.text || "").trim()); if (kept.length) groups.push({ group: name, fields: kept }); };
@@ -54,17 +55,23 @@ export function formFields(c) {
     { label: "Keywords, one on each line", text: (meta.keywords || []).length > 1 ? (meta.keywords || []).join("\n") : "" },
   ]);
 
+  // (the equal-contribution groups as printed: authorblock.js numbering)
+  const notes = numbering(meta, equal).notes;
+  const equallyWith = (i) => { const n = notes.find((x) => x.members.includes(i)); return n ? n.members.filter((k) => k !== i).map((k) => fullName(authors[k])) : []; };
   group("Authors", [
     { label: "All authors, in order", text: authors.map(fullName).join(", ") },
     { label: "Corresponding author", text: authors.filter((a) => a.corresponding === true || a.corresponding === "true")
       .map((a) => [fullName(a), a.email].filter(Boolean).join(", ")).join("; ") },
     // (numbered as printed: by first appearance, authorblock.js)
     { label: "Affiliations", text: (printedMeta(meta).affiliations || []).map((a) => `${a.id ? `${a.id}. ` : ""}${a.name}`).join("\n") },
+    // (who contributed equally, a group on each line, with its mark and note as printed)
+    { label: "Contributed equally", text: notes.map((n) => `${n.members.map((k) => fullName(authors[k])).join(", ")} (${n.mark}: ${n.text})`).join("\n") },
   ]);
   authors.forEach((a, i) => group(`Author ${i + 1}: ${fullName(a)}`, [
     { label: "Given name", text: a.given || "" }, { label: "Family name", text: a.family || "" },
     { label: "Email", text: a.email || "" }, { label: "ORCID", text: a.orcid || "" },
     { label: "Affiliation", text: affiliationsOf(a, meta).join("; ") },
+    { label: "Contributed equally with", text: equallyWith(i).join(", ") },
   ]));
 
   if (counts) {

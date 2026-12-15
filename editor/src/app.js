@@ -31,7 +31,7 @@ import { call, assetUrl } from "./rpc.js";
 import { computeNumbers, xrefLabel, citeLabel, labelStyle, numberingStyle, numberTable, idKind, rememberNumbers, resetXrefMemory } from "./numbering.js";
 import { supplementPlugin, supplementKey, supplementOf, inSupplement, insertSupplement, removeSupplement, moveToSupplement, moveToMain, insertDataFile,
   suppForms, supplementItems, supplementIssues, orderSupplement, supplementFigureCount, extendedParts, withoutExtended, dataFiles, citeLists,
-  withListing, supplementForExport, itemFiles, legendsDoc, itemIndex } from "./supplement.js";
+  withListing, supplementForExport, itemFiles, legendsDoc, itemIndex, partChoices, setPart, legendParts } from "./supplement.js";
 import { nodeViews, labels, mathMarkup, cropping, tocs, objectLabel } from "./nodeviews.js";
 import { equationDialog } from "./mathdialog.js";
 import * as cmd from "./commands.js";
@@ -81,6 +81,7 @@ import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
+import { joinNeighbours, joinAround } from "./citejoin.js";
 import { combineRest, describeRest } from "./combinerest.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
@@ -100,6 +101,7 @@ import { AbbrevPane, offerTyped, offerFollows, takeInTyped } from "./abbrevpane.
 import { OpenClock } from "./openclock.js";
 import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan as planFigrefs, formsOf, describe as describeFigrefs, supplementaryFigures, linkPass, absorbChanged, absorbRange, panelsText } from "./figrefs.js";
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
+import { setItemLabel, removeSelectedLabel, itemLabelText } from "./legendlabels.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
 import { drawnFigure, autosaveHint, updatedText, refreshBeside, linkable, labelsBeforeExport, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
 import { insertFigureFiles, readOneFigure, figureDone, figureDropped, slowWork } from "./addfigs.js";   // (figure files added with progress past a second)
@@ -111,7 +113,7 @@ import { parIndentPlugin } from "./parindent.js";
 import { longWordsPlugin } from "./longwords.js";
 import { sectionUse, sectionMarks, sectionKinds, planSections, renameSections, orderSections, addSections, structurePlugin, structureLimits } from "./structure.js";
 import { typedAuthorsPlugin } from "./typedauthors.js";
-import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL, INFO_KEYS } from "./authorblock.js";
+import { authorBlockPlugin, authorBlocks, authorsInText, authorBlockShown, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL, INFO_KEYS, equalPolicy } from "./authorblock.js";
 import * as creditApp from "./creditblock.js";
 import { setNativeCopy } from "./copymenu.js";
 import { withAuthorIds, followAuthors, creditByDefault } from "./credit.js";
@@ -119,6 +121,7 @@ import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
 import { commandSearch, installSearchKey, MENU_ITEM as SEARCH_MENU_ITEM } from "./commandsearch.js";   // (⇧⌘P: labapp's web/cmdsearch.js, shared with mosaic)
+import { patch as patchStatusParts } from "./statusparts.js";
 import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPasteSetting, latexPasteFromSettings } from "./latexio.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf, hasLeftOut } from "./leaveout.js";
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
@@ -152,7 +155,7 @@ import { HIGHLIGHTS, FONT_COLORS, HIGHLIGHT_HEX } from "./colors.js";
 import { baseName, dirName, isAbsolute, joinPath, splitExt } from "./paths.js";
 import { CloseTimer, exportNotes, closesByItself } from "./exportdone.js";
 import { submissionPackage } from "./packagedialog.js";
-import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLegend, addMissingPanels, livenLabels, styleAndLiven, tidyLegend, panelsAttr, figurePanels, compareLegend } from "./panels.js";
+import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLegend, addMissingPanels, livenLabels, styleAndLiven, tidyLegend, panelsAttr, figurePanels, compareLegend, labelledPanels } from "./panels.js";
 
 const N = schema.nodes;
 const MM_PX = 96 / 25.4;
@@ -708,6 +711,7 @@ export class App {
     clearTimeout(this.docTimer);
     if (this.settings.response) { clearTimeout(this.snapTimer); this.snapTimer = setTimeout(() => this.pushManuscriptSnapshot(), 1500); }
     this.docTimer = setTimeout(() => {
+      this.docTimer = null;   // (none waiting: the self-test's sign that the lists and numbers are current)
       // (each item's number remembered: a reference whose item is then deleted keeps it, numbering.js)
       const nums = computeNumbers(this.view.state.doc);
       rememberNumbers(nums);
@@ -954,7 +958,9 @@ export class App {
       // (the AI agents pane, only while Settings ▸ AI agents is on; off, the keys are as they were)
       "Mod-Alt-i": () => (agentsOn(this.prefs) ? run(AGENTS_ACTION)() : false),
       // Straight after AutoCorrect, a smart quote or a figure reference, Backspace puts back what was typed
-      "Backspace": chainCommands(undoPanels, undoFigref, undoHouse, undoCapital, undoLegend, undoAbbrev, undoItalics, undoInputRule, undoMove, tableNoteBackspace, peelPanels),
+      // (a selected panel label: taken out, shown faintly, Use Automatic to put it back: legendlabels.js)
+      "Backspace": chainCommands(undoPanels, removeSelectedLabel, undoFigref, undoHouse, undoCapital, undoLegend, undoAbbrev, undoItalics, undoInputRule, undoMove, tableNoteBackspace, peelPanels),
+      "Delete": removeSelectedLabel,
       "Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(1)(state, dispatch) : sinkListItem(N.list_item)(state, dispatch) || true),
       "Shift-Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(-1)(state, dispatch) : liftListItem(N.list_item)(state, dispatch) || true),
       "Mod-s": run("save"), "Mod-Shift-s": run("saveAs"), "Mod-o": run("open"), "Mod-n": run("new"),
@@ -1277,6 +1283,10 @@ export class App {
       const note = authorApp.takeRows(this, rows, "the co-author table");
       if (note) res.tidied = { ...(res.tidied || {}), coauthors: note };
     }
+    // Its figures and tables whose legends say they're supplementary ("Figure S1", "Extended Data
+    // Fig. 1", "Supplementary Table 2") numbered as such, where no heading makes them so already
+    const parts = legendParts(this.view.state);
+    if (parts) this.view.dispatch(parts.setMeta("addToHistory", false));
     // Its typed figure references in the template's form, linked to the figures that came with it
     if (this.prefs.figrefs !== false) {
       const refs = convertFigrefs(this.view.state, contextFor(this.view.state.doc, this.journal()));
@@ -1579,6 +1589,8 @@ export class App {
       limits: settings.limits || null, raggedRight: !!settings.raggedRight, hyphenate: !!settings.hyphenate,
       // (whether Methods count in the main text, where Word Count's switch set it for this document: countRules)
       countMethods: typeof settings.countMethods === "boolean" ? settings.countMethods : null,
+      // (citations side by side joined into one: false, kept separate in this document: citejoin.js)
+      joinCitations: settings.joinCitations === false ? false : undefined,
       journalName: (this.info.journals[settings.journal] || {}).user || (this.info.journals[settings.journal] || {}).library ? this.info.journals[settings.journal].name : (wanted ? settings.journalName : undefined),
       journalVersion: settings.journalVersion || undefined, journalWanted: wanted || settings.journalWanted || undefined,
       // (a supplement in a file of its own: its manuscript, and that manuscript's items for its cross-references)
@@ -1663,6 +1675,7 @@ export class App {
     this.scroller.scrollTop = 0;
     this.refreshBibliography(true);
     this.refreshCitationTexts(true);
+    this.joinNeighbourCitations("open");   // (citations side by side: one each, citejoin.js)
     if (path) this.archive.opened();   // (its references beside your archive libraries: archivelink.js)
     else this.archive.closed();
     this.grammar?.setDoc();
@@ -2796,7 +2809,9 @@ export class App {
     try {
       const res = await call("render", docId, pandoc, blocks.map((b) => ({ id: b.id, text: b.text })),
         this.renderSettings(state.doc), this.citedReferences(state.doc));
-      if (docId !== this.docId) { this.renderAgain = true; return; }
+      // (a render of a document closed or switched away from meanwhile: nothing to show; the one
+      // open now renders next)
+      if (docId !== this.docId || res.closed) { if (docId !== this.docId) this.renderAgain = true; return; }
       if (res.error) {
         this.setStatus("render", `Pages not updated: ${res.error.split("\n")[0]}`, true);
         this.openClock.pages(false);
@@ -2829,7 +2844,9 @@ export class App {
         this.layoutSoon();
       }
     } catch (e) {
-      this.setStatus("render", `Pages not updated: ${e.message}`, true);
+      // (a failed call for a document no longer open isn't this one's: no error shown for it)
+      if (docId !== this.docId) this.renderAgain = true;
+      else this.setStatus("render", `Pages not updated: ${e.message}`, true);
     } finally {
       this.rendering = false;
       this.inflightMaps = null;
@@ -3885,7 +3902,7 @@ export class App {
   }
 
   typeInAuthors() {
-    const paras = authorParagraphs(this.meta);
+    const paras = authorParagraphs(this.meta, equalPolicy(this.journal()));
     if (!paras.length) return false;
     const st = this.view.state, first = st.doc.firstChild;
     const box = abstractBox(st.doc);
@@ -5003,6 +5020,8 @@ export class App {
     labelStyle.supp = suppForms(j);
     labelStyle.pageOf = (id) => this.pageOfId(id);
     numberingStyle.extended = !!labelStyle.supp.extended;
+    numberingStyle.extendedTables = !!labelStyle.supp.extended_tbl;
+    numberingStyle.siExtended = !!labelStyle.supp.si_extended;
     numberingStyle.suppRefs = (j.supplement && j.supplement.refs) || "own";
     numberingStyle.dataAfterFile = !!(j.supplement && j.supplement.data_after_file);
     numberingStyle.headings = this.numberedHeadings();
@@ -5392,6 +5411,63 @@ export class App {
 
   moveObjectToMain(pos) {
     if (moveToMain(pos)(this.view.state, this.view.dispatch)) this.flash("Moved into the main text: numbered with its figures now (⌘Z puts it back)");
+  }
+
+  // Numbered As (the Picture and Table tabs, the right-click menu): a figure or table numbered with
+  // the main text's, the supplementary ones or Extended Data, whatever heading it's under; Automatic
+  // puts it back to what its heading or place says (supplement.js partChoices)
+  setItemPart(pos, value) {
+    if (!setPart(pos, value)(this.view.state, this.view.dispatch)) return false;
+    const now = (partChoices(this.view.state.doc, pos) || []).find((c) => c.checked);
+    if (now) this.flash(`Numbered as ${now.label.replace(/^[^:]+: /, "")} now (⌘Z puts it back)`);
+    this.scheduleRender(0);
+    return true;
+  }
+
+  // A line typed in a small dialog (legendlabels.js: Edit Legend Label…); null: cancelled
+  askText(title, label, value = "") { return ask(title, label, value); }
+
+  // Legend Label (the Picture and Table tabs; the right-click menu's, legendlabels.js): the selected
+  // figure's or table's label the journal's (Automatic), words of its own, or none
+  labelOptions(state) {
+    const at = movableAt(state);
+    if (!at || at.node.type === N.math_display) return [{ value: "auto", label: "Automatic" }];
+    const t = itemLabelText(at.node, labels.nums, objectLabel);
+    const own = at.node.attrs.label;
+    return [{ value: "auto", label: t.auto ? `Automatic: ${t.auto}` : "Automatic" }, { value: "own", label: own ? `Own Words: ${own}` : "Own Words…" }, { value: "none", label: "None" }];
+  }
+  labelValue(state) {
+    const at = movableAt(state);
+    const own = at && at.node.type !== N.math_display ? at.node.attrs.label : null;
+    return own == null ? "auto" : own === "" ? "none" : "own";
+  }
+  async changeItemLabel(value) {
+    const at = movableAt(this.view.state);
+    if (!at || at.node.type === N.math_display) return;
+    let v = value === "auto" ? null : value === "none" ? "" : undefined;
+    if (v === undefined) {
+      const t = itemLabelText(at.node, labels.nums, objectLabel);
+      v = await this.askText("Edit Legend Label", "Printed in place of the journal's label and what follows it:", t.now);
+      if (v == null) { this.refreshUI?.(); return; }
+    }
+    const pos = movableAt(this.view.state)?.pos ?? at.pos;
+    if (setItemLabel(pos, v)(this.view.state, this.view.dispatch)) {
+      this.flash(v == null ? "The journal's label again (⌘Z puts it back)" : v === "" ? "Label taken out: not printed (⌘Z puts it back)" : "Label set by hand: printed as you wrote it (⌘Z puts it back)");
+      this.scheduleRender(0);
+    }
+    this.view.focus();
+  }
+
+  // (the ribbon's Numbered As list for the selected figure or table)
+  partOptions(state) {
+    const at = movableAt(state);
+    const list = at && at.node.type !== N.math_display ? partChoices(state.doc, at.pos) : null;
+    return list ? list.map((c) => ({ value: c.value, label: c.label })) : [{ value: "", label: "Automatic" }];
+  }
+  partValue(state) {
+    const at = movableAt(state);
+    const c = at && at.node.type !== N.math_display ? (partChoices(state.doc, at.pos) || []).find((x) => x.checked) : null;
+    return c ? c.value : "";
   }
 
   // A data file's Open (in its own app), Replace… (another file, its legend kept) and Show in Finder
@@ -5848,7 +5924,7 @@ export class App {
     if (!inside) tr.setSelection(before.map(tr.doc, tr.mapping)).setMeta(panelsKey, {});
     this.view.dispatch(tr);
     if (inside) this.view.focus();
-    const n = keys.length;
+    const n = labelledPanels(keys).length;
     this.flash(n ? `Legend filled from the figure’s ${n} panel label${n === 1 ? "" : "s"}: type over each grey prompt (⌘Z takes it out)`
       : "Legend ready for its title: type over the grey prompt (⌘Z takes it out)", 7000);
   }
@@ -5862,7 +5938,9 @@ export class App {
     this.view.state.doc.descendants((n) => {
       if (n.type !== N.figure) return !n.isTextblock;
       const a = n.attrs, key = `${a.journalCopy || a.original}#${a.page}#${a.asset}`;
-      if (!a.panels && a.original && !this.panelsAsked.has(key)) { asks.push({ id: a.id, original: a.journalCopy || a.original, page: a.page, asset: a.asset }); this.panelsAsked.add(key); }
+      // (and those an older prose read as one panel's label, a lone "v": read again, to be forgotten)
+      const lone = !!a.panels && !labelledPanels(figurePanels(n)).length;
+      if ((!a.panels || lone) && a.original && !this.panelsAsked.has(key)) { asks.push({ id: a.id, original: a.journalCopy || a.original, page: a.page, asset: a.asset }); this.panelsAsked.add(key); }
       return false;
     });
     if (!asks.length) return;
@@ -5872,7 +5950,10 @@ export class App {
     this.view.state.doc.descendants((n, pos) => {
       if (n.type !== N.figure) return !n.isTextblock;
       const g = got.find((x) => x.id === n.attrs.id);
-      if (g && g.panels && g.panels.length && !n.attrs.panels) tr.setNodeMarkup(pos, null, { ...n.attrs, panels: panelsAttr(g.panels) });
+      if (!g || !g.panels) return false;
+      const now = labelledPanels(g.panels.map((p) => `${String(p.panel).toLowerCase()}${p.sub || ""}`)).join(",");
+      const lone = !!n.attrs.panels && !labelledPanels(figurePanels(n)).length;
+      if ((now && !n.attrs.panels) || (lone && n.attrs.panels !== now)) tr.setNodeMarkup(pos, null, { ...n.attrs, panels: now });
       return false;
     });
     if (tr.docChanged) this.rawDispatch(tr.setMeta("addToHistory", false).setMeta("noDirty", true));
@@ -5921,10 +6002,10 @@ export class App {
     const at = this.figurePos(id);
     if (at === null) return;
     const fig = this.view.state.doc.nodeAt(at);
-    const keys = got.panels.map((p) => `${p.panel}${p.sub || ""}`);
+    const keys = labelledPanels(got.panels.map((p) => `${p.panel}${p.sub || ""}`));
     // (a figure whose panels weren't known before, its file just read again: only learnt, nothing added)
     if (!replaced && !figurePanels(fig)) {
-      if (keys.length) this.rawDispatch(this.view.state.tr.setNodeMarkup(at, null, { ...fig.attrs, panels: panelsAttr(got.panels) }).setMeta("addToHistory", false));
+      if (keys.length) this.rawDispatch(this.view.state.tr.setNodeMarkup(at, null, { ...fig.attrs, panels: keys.join(",") }).setMeta("addToHistory", false));
       return;
     }
     const tr = addMissingPanels(this.view.state, at, keys);
@@ -6780,9 +6861,50 @@ export class App {
     const { items, swaps } = await this.archive.citeRule(picked);
     const keys = this.addReferences(items);
     const at = this.view.state.selection.from;
-    cmd.insertInline(N.citation.create({ keys }))(this.view.state, this.view.dispatch);
+    // (right next to another citation: joined into it, one citation of all their papers: citejoin.js)
+    cmd.insertInline(N.citation.create({ keys }))(this.view.state, (tr) => { this.joinCitationsAround(tr, tr.mapping.map(at, -1)); this.view.dispatch(tr); });
     this.archive.saidSwapped(swaps, keys, at);
     this.view.focus();
+  }
+
+  // Citations side by side joined into one (citejoin.js), unless this document's switch is off
+  // (settings.joinCitations false: the citation's right-click menu, or the notice's Keep Separate).
+  // In tr, around pos (a position in tr's document); the count joined
+  joinCitationsAround(tr, pos) {
+    if (this.settings.joinCitations === false) return 0;
+    return joinAround(tr, pos);
+  }
+
+  // On opening (and the switch turned on): the document's citations already side by side joined, as
+  // an edit of its own (⌘Z takes it back), with a notice: Keep Separate takes it back and turns the
+  // switch off for this document
+  joinNeighbourCitations(why = "open") {
+    if (this.settings.joinCitations === false) return 0;
+    const tr = closeHistory(this.view.state.tr);
+    const n = joinNeighbours(tr);
+    if (!n) return 0;
+    this.view.dispatch(tr);
+    const after = this.view.state.doc;
+    this.markDirty?.();
+    const text = why === "open"
+      ? `Citations that sat side by side are now one citation each, drawn as the journal groups them (${n === 1 ? "1 citation" : `${n} citations`} joined into ${n === 1 ? "its neighbour" : "their neighbours"}).`
+      : `Joined ${n === 1 ? "1 citation" : `${n} citations`} into the one beside ${n === 1 ? "it" : "them"}.`;
+    this.archive.notice(text, [{ label: "Keep Separate", run: () => this.keepCitationsSeparate(after) }], 20000);
+    return n;
+  }
+
+  // Keep Separate: the join taken back (while it's still the last change) and the switch turned off
+  keepCitationsSeparate(after = null) {
+    if (after && this.view.state.doc === after) undo(this.view.state, this.view.dispatch);
+    this.setJoinCitations(false);
+  }
+
+  setJoinCitations(on) {
+    const was = this.settings.joinCitations !== false;
+    this.settings.joinCitations = on ? undefined : false;
+    if (was !== on) this.markDirty?.();
+    if (on && !was) this.joinNeighbourCitations("switch");
+    else if (!on) this.flash("Citations side by side stay separate in this document (the citation's right-click menu turns joining back on)", 6000);
   }
 
   // (opts.focus "prefix": straight to its text before: the right-click's Text Before and After…)
@@ -6817,14 +6939,16 @@ export class App {
     const nums = computeNumbers(doc);
     const out = [];
     const s = supplementOf(doc);
+    // (one numbered as supplementary or Extended Data, under such a heading or set so, with those)
+    const title = labelStyle.supp.title;
+    const groupOf = (id, main) => ({ efig: "Extended Data", etbl: "Extended Data", sfig: title, stbl: title }[nums.kindOf.get(id)] || main);
     doc.descendants((n, pos) => {
       if (s && !s.linked && pos > s.pos) return false;
-      if (n.type === N.figure && n.attrs.id) out.push({ group: "Figures", id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.textContent });
-      if (n.type === N.table_figure && n.attrs.id) out.push({ group: "Tables", id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.firstChild.textContent });
+      if (n.type === N.figure && n.attrs.id) out.push({ group: groupOf(n.attrs.id, "Figures"), id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.textContent });
+      if (n.type === N.table_figure && n.attrs.id) out.push({ group: groupOf(n.attrs.id, "Tables"), id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.firstChild.textContent });
       if (n.type === N.math_display && n.attrs.id) out.push({ group: "Equations", id: n.attrs.id, label: xrefLabel(n.attrs.id, nums), text: n.attrs.tex });
       return true;
     });
-    const title = labelStyle.supp.title;
     for (const it of supplementItems(doc, nums)) {
       if (it.kind === "snote") continue;
       out.push({ group: title, id: it.id, label: xrefLabel(it.id, nums), text: it.title });
@@ -7561,10 +7685,14 @@ export class App {
   // A double-click on a typeset page (fy: how far down it, a fraction of its height): on a running
   // head, Document Info opens at the Short title, as Word opens a header on a double-click
   pageDoubleClick(page, fy) {
-    if (!onRunningHead(this.journal(), fy)) return false;
+    if (!this.onRunningHead(fy)) return false;
     this.documentInfo({ focus: "short-title" });
     return true;
   }
+
+  // A spot on a page (fy, its height's fraction from the top) on the running head the journal prints
+  // (shorttitle.js): the pages beside the text's, Print Preview's (printpreview.js)
+  onRunningHead(fy) { return onRunningHead(this.journal(), fy); }
 
   // opts.focus "short-title": opened at the Short title (a double-click on a running head, Check's
   // fix); {author: i, field} or {affiliation: i}: at that author or affiliation (a click on the block
@@ -7582,7 +7710,7 @@ export class App {
       <h3>Whole running head (optional)</h3><input class="running-head" placeholder="Replaces the authors and short title at the top of each page" value="${esc(m["running-head"] || "")}">
       ${authorsInText(this.journal()) ? `<p class="hint">${esc(this.journal().name)} prints the authors under the title, made from these: the block there follows every change here.</p>` : ""}
       <p class="hint">The title and abstract are typed in the document itself (Home ▸ Title, Insert ▸ Abstract).</p>`;
-    attachAuthors(body);
+    attachAuthors(body, { equal: equalPolicy(this.journal()) });
     emailsButton(this, body);   // (Copy Emails…, beside Add Author: coauthoremails.js)
     // (the Short title's words and characters as it's typed, counted as the title is, against the
     // journal's limit: "6 words · 37 of 50 characters", the part over it red: shorttitle.js)
@@ -7603,16 +7731,21 @@ export class App {
   }
 
   async citationSources(opts = {}) {
-    const status = await call("citations_status").catch(() => ({ zotero: "unknown", paperpile: "", bib_files: [] }));
+    // (the libraries' state asked for, not waited for: Settings opens at once and the lines fill in when
+    // it comes. Asking Zotero, which isn't there, took Windows a second or two, and a BibTeX link due
+    // again is downloaded first: the dialog came late, 9 Dec 2026)
+    const asked = call("citations_status").catch(() => ({ zotero: "unknown", paperpile: "", bib_files: [] }));
+    const zoteroLine = (status) => status.zotero === "connected" ? "Connected: prose searches your Zotero library while Zotero is open." : `Not connected (${esc(status.zotero)}). Use Zotero 7 or later, and turn on Zotero ▸ Settings ▸ Advanced ▸ “Allow other applications on this computer to communicate with Zotero”.`;
+    const bibsHTML = (files) => files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>';
     const body = document.createElement("div");
     body.className = "sources";
     body.innerHTML = `<label class="field">Your name (on comments and tracked changes)<input class="name" value="${esc(this.prefs.user_name || "")}"></label>
       <h3 class="theme-head">Theme</h3><div class="theme-slot"></div>
-      ${this.archive.settingsHTML(this.prefs, status.archive)}
-      <h3>Zotero</h3><p>${status.zotero === "connected" ? "Connected: prose searches your Zotero library while Zotero is open." : `Not connected (${esc(status.zotero)}). Use Zotero 7 or later, and turn on Zotero ▸ Settings ▸ Advanced ▸ “Allow other applications on this computer to communicate with Zotero”.`}</p>
+      <div class="archive-slot"></div>
+      <h3>Zotero</h3><p class="zotero-line muted">Looking for Zotero…</p>
       <h3>Paperpile</h3><p>In Paperpile, open Workflows and Integrations, set up a BibTeX export as a private web link, and paste the link here. A BibTeX file on GitHub works too: paste the file's page or its Raw link (the repository has to be public). prose checks for new references every minute.</p>
       <input class="paperpile" placeholder="https://paperpile.com/eb/…" value="${esc(this.prefs.paperpile_url || "")}">
-      <div class="pp-row"><p class="muted pp-status">${esc(libraryStatus(status))}</p><button class="pp-update">Update Now</button></div>
+      <div class="pp-row"><p class="muted pp-status">${this.prefs.paperpile_url ? "Looking…" : esc(libraryStatus(null))}</p><button class="pp-update">Update Now</button></div>
       <h3>AutoCorrect</h3><label class="check"><input type="checkbox" class="autocorrect" ${this.prefs.autocorrect === false ? "" : "checked"}> Replace typing shortcuts with symbols as you type (+- → ±, --> → →, \\alpha → α). Backspace straight after one puts back what you typed.</label>
       <label class="check"><input type="checkbox" class="hold-menu-pref" ${this.prefs.holdMenu === false ? "" : "checked"}> Hold a key for its symbols, as the Mac holds a letter for its accents: m for µ, d for °, a for α and Å, - for – and —. A number picks one.${IS_MAC ? " (Off, the Mac's own accent menu comes back the next time prose starts.)" : ""}</label>
       <p class="sk-open-row"><button type="button" class="sk-open">Symbol Shortcuts…</button> <span class="muted">The keys to hold and the codes to type, yours to change</span></p>
@@ -7630,10 +7763,21 @@ export class App {
       <h3>AI agents</h3><div class="agents-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
       ${this.updates.settingsHTML(this.prefs)}
-      <h3>BibTeX files</h3><div class="bibs">${status.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>'}</div><button class="add-bib">Add a .bib File…</button>`;
+      <h3>BibTeX files</h3><div class="bibs">${bibsHTML(this.prefs.bib_files || [])}</div><button class="add-bib">Add a .bib File…</button>`;
+    // (filled in as the state comes; a line Update Now or Add a .bib File… changed meanwhile is theirs)
+    let ppTouched = false, bibsTouched = false;
+    asked.then((status) => {
+      // (archive's part as its libraries are: nothing there before, so Save before it comes keeps them as they were)
+      body.querySelector(".archive-slot").innerHTML = this.archive.settingsHTML(this.prefs, status.archive);
+      body.querySelector(".zotero-line").classList.remove("muted");
+      body.querySelector(".zotero-line").innerHTML = zoteroLine(status);
+      if (!ppTouched) body.querySelector(".pp-status").textContent = libraryStatus(status);
+      if (!bibsTouched) body.querySelector(".bibs").innerHTML = bibsHTML(status.bib_files || []);
+    });
     // Update Now: the link as typed here, downloaded again straight away
     body.querySelector(".pp-update").onclick = async () => {
       const btn = body.querySelector(".pp-update"), line = body.querySelector(".pp-status");
+      ppTouched = true;
       btn.disabled = true;
       line.textContent = "Updating…";
       try {
@@ -7651,7 +7795,8 @@ export class App {
     };
     body.querySelector(".add-bib").onclick = async () => {
       const s = await call("add_bib_file");
-      body.querySelector(".bibs").innerHTML = s.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("");
+      bibsTouched = true;
+      body.querySelector(".bibs").innerHTML = bibsHTML(s.bib_files);
       this.prefs = await call("prefs_get");
     };
     // (Settings ▸ Updates: how it's going, with buttons that act straight away: updates.js)
@@ -8166,7 +8311,7 @@ export class App {
         // (each block read again only when it changed: the one typed in; sectioncount.js)
         const how = this.countHow();
         // (and what references print: how many figures and tables there are, and the journal's label for them)
-        const refs = `${this.settings.journal}|${["fig", "tbl", "eq", "sfig", "stbl", "efig"].map((k) => (labels.nums && labels.nums[k] ? labels.nums[k].size : "")).join(",")}`;
+        const refs = `${this.settings.journal}|${["fig", "tbl", "eq", "sfig", "stbl", "efig", "etbl"].map((k) => (labels.nums && labels.nums[k] ? labels.nums[k].size : "")).join(",")}`;
         if (!this.wcCache || this.wcCache.key !== how.citations || this.wcCache.cites !== labels.citeText || this.wcCache.refs !== refs) this.wcCache = { key: how.citations, cites: labels.citeText, refs, map: new WeakMap() };
         const counts = this.countsNow(doc, { ...how, cache: this.wcCache.map });
         this.wc = counts.main;
@@ -8216,7 +8361,8 @@ export class App {
     parts.push(`<button class="status-font${fu.who === "document" ? " own" : ""}" data-tip-name="Font for Whole Document" title="${esc(this.fontStory().html.replace(/<[^>]+>/g, ""))} Click to change it (Format ▸ Font for Whole Document…)">`
       + `${esc(fontWords(fu))} · ${fu.who === "document" ? "your font" : `${esc(this.journal().name)}’s`}</button>`);
     if (this.settings.submission) parts.push("<span>Submission version</span>");
-    for (const v of Object.values(this.statusParts || {})) if (v.text) parts.push(`<span class="${v.error ? "error" : ""}">${esc(v.text)}</span>`);
+    // (a note gives way to the zoom on a narrow bar: cut short with "…", the whole of it on hover)
+    for (const v of Object.values(this.statusParts || {})) if (v.text) parts.push(`<span class="status-note${v.error ? " error" : ""}" title="${esc(v.text)}">${esc(v.text)}</span>`);
     const html = parts.join("");
     if (html !== this.lastStatus) {
       // (the zoom's own part, made once: zoomBar)
@@ -8229,7 +8375,10 @@ export class App {
         this.el.workHost.className = "status-work";
         this.el.status.replaceChildren(...[this.el.statusText, this.el.workHost, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
       }
-      this.el.statusText.innerHTML = html;
+      // (drawn again in place: the button under the pointer stays the same one, so its callout goes as
+      // any button's does; one made out of date taken away: statusparts.js)
+      const { stale } = patchStatusParts(this.el.statusText, html);
+      if (stale) this.tips?.hide();
       this.lastStatus = html;
       this.el.status.querySelector(".status-track").onclick = () => this.run("trackToggle");
       this.el.status.querySelector(".status-journal").onclick = () => this.run("journal");
@@ -8295,6 +8444,16 @@ export class App {
   ribbonTabs() {
     const st = () => this.view.state;
     const R = (label, icon, action, extra = {}) => ({ label, icon, action, run: () => this.run(action), ...extra });
+    // (a figure's or table's part: numbered with the main text's, the supplementary ones or Extended
+    // Data, else as its heading says; not in a dissertation, numbered by chapter)
+    const numberedAs = (what) => ({ name: "Numbered As", rows: [[{ type: "select", width: "220px",
+      title: `Which ${what}s this ${what} is numbered with: the main text's, the supplementary ones, or Extended Data where the journal has them. Automatic: as the heading it's under says (“Supplementary Figures”, “Extended Data”…)`,
+      options: (s) => this.partOptions(s), value: (s) => this.partValue(s), change: (v) => { const at = movableAt(this.view.state); if (at) this.setItemPart(at.pos, v); },
+      shown: () => !this.journal().thesis }]] });
+    // (its legend's label: the journal's, words of its own, or none: legendlabels.js)
+    const legendLabel = (what) => ({ name: "Legend Label", rows: [[{ type: "select", width: "200px",
+      title: `The label at the start of this ${what}'s legend (“Fig. 1 |”): the journal's (Automatic), words of your own, or none. Printed as set; references to it still say the journal's`,
+      options: (s) => this.labelOptions(s), value: (s) => this.labelValue(s), change: (v) => this.changeItemLabel(v) }]] });
     // (a table linked to R's file keeps its rows and columns: datalinks.js)
     const unlocked = (s) => !cmd.tableAt(s)?.node.attrs.source;
     const mark = (name) => (state) => cmd.markActive(state, schema.marks[name]);
@@ -8502,6 +8661,8 @@ export class App {
           R("Move Down", "moveDown", "moveItemDown", { keys: "⌥↓", title: "Below the paragraph, heading or figure after it, its legend with it (the keys work while it's selected)", enabled: (s) => canMove(s, 1) }),
           R("Keep Here", "keepHere", "keepHere", { title: "Print it exactly where it's placed. Off: when it doesn't fit here it goes, with its legend, to the top or bottom of a page, so the text fills the page",
             active: (s) => !!(movableAt(s) && movableAt(s).node.attrs.pin), enabled: (s) => { const at = movableAt(s); return !!at && at.node.type !== N.math_display; } })] },
+        numberedAs("figure"),
+        legendLabel("figure"),
         { name: "mosaic", items: [R("Relabel", "relabel", "relabelFigures", { title: "The panel labels in the journal’s style, in a copy mosaic makes beside the figure (Format ▸ Relabel Figures from mosaic)" })] },
       ] },
       { id: "table", name: "Table", object: true, title: "The table's tools", groups: [
@@ -8519,6 +8680,8 @@ export class App {
           R("Move Down", "moveDown", "moveItemDown", { keys: "⌥↓", title: "Below the paragraph, heading or figure after it, its caption with it (the keys work while it's selected)", enabled: (s) => canMove(s, 1) }),
           R("Keep Here", "keepHere", "keepHere", { title: "Print it exactly where it's placed. Off: a table that takes less than about half a page and has no notes goes, with its caption, to the top or bottom of a page, so the text fills the page",
             active: (s) => !!(movableAt(s) && movableAt(s).node.attrs.pin) })] },
+        numberedAs("table"),
+        legendLabel("table"),
         { name: "Merge", items: [
           R("Merge Cells", "mergeCells", "tableMerge", { title: "Drag across cells to select them, then Merge", enabled: (s) => unlocked(s) && mergeCells(s) }),
           R("Split Cell", "splitCell", "tableSplit", { title: "A merged cell back into its cells", enabled: (s) => unlocked(s) && splitCell(s) })] },

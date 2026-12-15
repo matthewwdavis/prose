@@ -29,7 +29,17 @@ local M = {}
 
 local XREF = { fig = true, tbl = true, eq = true, sfig = true, stbl = true, seq = true, sdata = true, snote = true, sec = true }
 local DONE = "@prose-cf"           -- a Cite this filter has made or seen (its text: citeproc writes it)
-local SFX = "PROSECITESFX"         -- the stand-in for a text after: PROSECITESFX<n in letters>X
+local SFX = "PROSECITESFX"         -- the stand-in for a text after: PROSECITESFX<n in letters>X (Y: see DELIM)
+-- A numbered style's papers with their own text, in a citation of several: the style's comma between
+-- numbers ("1,2") can't tell "1, p. 3" from the next paper ("see 1, p. 3,2, p. 5"; citeproc itself
+-- writes a text after so, the style having no rule for one: its locators it leaves out). Between such
+-- a paper and the papers either side, "; ", as a citation of several reads in an author-year style
+-- ("see 1, p. 3; 2, p. 5", "1; also 2"), the papers without one still the style's ("1–3; 4, p. 5"); a
+-- text after only the last is the whole citation's ("1,2, and references therein"), left as it was.
+-- DELIM goes before such a paper (in its text before, citeproc keeping it with the paper wherever it
+-- puts it), and its text after's stand-in ends in Y: the after half puts "; " in place of the comma
+-- before the one and after the other.
+local DELIM = "PROSECITEDELIMX"
 
 -- (in letters: citeproc takes a word with a digit in it for a page number)
 local function letters(n)
@@ -147,11 +157,12 @@ local function convert(el, form, ctx)
   local cits = el.citations
   local first, last = cits[1], cits[#cits]
   local prefix, suffix = first.prefix, last.suffix
-  -- (the text after, held back from citeproc: a stand-in word it can't read as a locator)
-  local function hold(sfx)
+  -- (the text after, held back from citeproc: a stand-in word it can't read as a locator; delim: its
+  -- paper set apart from the others with "; ", DELIM)
+  local function hold(sfx, delim)
     if ctx.natbib or #sfx == 0 then return sfx end
     ctx.held:insert(pandoc.MetaInlines(sfx))
-    return pandoc.Inlines({ pandoc.Str(","), pandoc.Space(), pandoc.Str(SFX .. letters(#ctx.held) .. "X") })
+    return pandoc.Inlines({ pandoc.Str(","), pandoc.Space(), pandoc.Str(SFX .. letters(#ctx.held) .. (delim and "Y" or "X")) })
   end
   local function before_text(out)
     if #prefix > 0 then out:extend(prefix); out:insert(pandoc.Space()) end
@@ -214,8 +225,22 @@ local function convert(el, form, ctx)
   end
   -- The usual bracket, and year only in an author-year style: citeproc's, the text after held back
   el.content = { pandoc.Str(DONE) }
-  for _, cit in ipairs(cits) do
-    if #cit.suffix > 0 then cit.suffix = hold(cit.suffix) end
+  -- (only where a paper has its own text: after it, before the last, or before it, after the first. The
+  -- last's text after alone is the citation's, "1,2, and references therein", as the style writes it)
+  local delim = false
+  if ctx.numbered and not ctx.natbib then
+    for i, cit in ipairs(cits) do
+      if (i < #cits and #cit.suffix > 0) or (i > 1 and #cit.prefix > 0) then delim = true end
+    end
+  end
+  for i, cit in ipairs(cits) do
+    local own = delim and (#cit.suffix > 0 or (i > 1 and #cit.prefix > 0))
+    if #cit.suffix > 0 then cit.suffix = hold(cit.suffix, delim) end
+    if own then
+      local pre = pandoc.Inlines({ pandoc.Str(DELIM) })
+      if #cit.prefix > 0 then pre:insert(pandoc.Space()); pre:extend(cit.prefix) end
+      cit.prefix = pre
+    end
   end
   el.citations = cits
   return pandoc.Inlines({ el })
@@ -279,6 +304,20 @@ local function starts_with_comma(sfx)
   return #sfx > 0 and sfx[1].t == "Str" and sfx[1].text:sub(1, 1) == ","
 end
 
+-- The text before `out`'s end, the style's comma between two papers made "; " (DELIM): true when
+-- there was one (or a "; " already), false at the citation's start
+local function semicolon_before(out)
+  local n = #out
+  if n > 0 and out[n].t == "Space" then n = n - 1 end
+  local prev = out[n]
+  if not (prev and prev.t == "Str") then return false end
+  local t = prev.text
+  if t:sub(-1) == "," then out[n] = pandoc.Str(t:sub(1, -2) .. ";")
+  elseif t:sub(-1) ~= ";" then return false end
+  if n == #out then out:insert(pandoc.Space()) end
+  return true
+end
+
 local function put_back(list, held)
   local out, changed = pandoc.Inlines({}), false
   local queue = pandoc.List({})
@@ -287,32 +326,53 @@ local function put_back(list, held)
   while i < #queue do
     i = i + 1
     local el = queue[i]
-    local s, e, n = nil, nil, nil
-    if el.t == "Str" then s, e, n = el.text:find(SFX .. "(%l+)X") end
-    local sfx = n and held[number(n)]
-    if sfx then
+    local s, e, n, kind = nil, nil, nil, nil
+    if el.t == "Str" then s, e, n, kind = el.text:find(SFX .. "(%l+)([XY])") end
+    local ds, de = nil, nil
+    if el.t == "Str" then ds, de = el.text:find(DELIM, 1, true) end
+    if ds and (not s or ds < s) then
+      -- (DELIM: the comma before it made "; ", or nothing at the citation's start; it goes, with the space after it)
       changed = true
-      sfx = pandoc.Inlines(sfx)
-      if starts_with_comma(sfx) then
-        -- ("Fig. 3" after the comma citeproc put before the stand-in)
-        sfx = sfx:clone()
-        if #sfx[1].text > 1 then sfx[1] = pandoc.Str(sfx[1].text:sub(2)) else sfx:remove(1) end
-        while #sfx > 0 and sfx[1].t == "Space" do sfx:remove(1) end
-      else
-        -- ("; also": the comma and space citeproc put before it taken away)
-        if #out > 0 and out[#out].t == "Space" then out:remove(#out) end
-        local prev = out[#out]
-        if prev and prev.t == "Str" and prev.text:sub(-1) == "," then
-          if #prev.text > 1 then out[#out] = pandoc.Str(prev.text:sub(1, -2)) else out:remove(#out) end
-        end
-      end
-      if s > 1 then out:insert(pandoc.Str(el.text:sub(1, s - 1))) end
-      out:extend(sfx)
-      -- (the rest of the word looked at again: a second paper's text may be in it)
-      if e < #el.text then queue:insert(i + 1, pandoc.Str(el.text:sub(e + 1))) end
-    else
-      out:insert(el)
+      if ds > 1 then out:insert(pandoc.Str(el.text:sub(1, ds - 1))) end
+      semicolon_before(out)
+      if de < #el.text then queue:insert(i + 1, pandoc.Str(el.text:sub(de + 1)))
+      elseif queue[i + 1] and queue[i + 1].t == "Space" then queue:remove(i + 1) end
+      goto continue
     end
+    do
+      local sfx = n and held[number(n)]
+      if sfx then
+        changed = true
+        sfx = pandoc.Inlines(sfx)
+        if starts_with_comma(sfx) then
+          -- ("Fig. 3" after the comma citeproc put before the stand-in)
+          sfx = sfx:clone()
+          if #sfx[1].text > 1 then sfx[1] = pandoc.Str(sfx[1].text:sub(2)) else sfx:remove(1) end
+          while #sfx > 0 and sfx[1].t == "Space" do sfx:remove(1) end
+        else
+          -- ("; also": the comma and space citeproc put before it taken away)
+          if #out > 0 and out[#out].t == "Space" then out:remove(#out) end
+          local prev = out[#out]
+          if prev and prev.t == "Str" and prev.text:sub(-1) == "," then
+            if #prev.text > 1 then out[#out] = pandoc.Str(prev.text:sub(1, -2)) else out:remove(#out) end
+          end
+        end
+        if s > 1 then out:insert(pandoc.Str(el.text:sub(1, s - 1))) end
+        out:extend(sfx)
+        local rest = el.text:sub(e + 1)
+        -- (Y: the style's comma to the next paper made "; ", DELIM)
+        if kind == "Y" and rest:sub(1, 1) == "," then
+          out:insert(pandoc.Str(";"))
+          rest = rest:sub(2)
+          if rest ~= "" then out:insert(pandoc.Space()) end
+        end
+        -- (the rest of the word looked at again: a second paper's text may be in it)
+        if rest ~= "" then queue:insert(i + 1, pandoc.Str(rest)) end
+      else
+        out:insert(el)
+      end
+    end
+    ::continue::
   end
   if changed then return out end
 end

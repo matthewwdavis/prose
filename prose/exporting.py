@@ -663,6 +663,37 @@ def with_block_marks(doc: dict) -> None:
             b["c"].insert(0, {"t": "Span", "c": [[f"{BLOCK_MARK}{i}", [], []], []]})
 
 
+LABEL_PROP = "prose-label-"   # (a Word file's custom properties: each legend label set by hand, word_own_labels)
+
+
+def word_own_labels(doc: dict) -> list[dict]:
+    """The legend labels set by hand in a document (own-label: editor/src/legendlabels.js), in order:
+    [{"label": its words ("" none), "legend": its legend's first 40 letters, spaces left out}], for a
+    Word file's custom properties prose-label-<n>; read back by pandoc_io.own_labels_home."""
+    from .pandoc_io import _plain_key
+    out: list = []
+
+    def walk(blocks):
+        for b in blocks:
+            t = b.get("t")
+            if t == "Figure":
+                img = _first_image(b)
+                own = dict(img["c"][0][2]).get("own-label") if img else None
+                if own is not None and "prose-again" not in (b["c"][0][1] or []):
+                    out.append({"label": own, "legend": _plain_key(b["c"][1][1])[:40]})
+            elif t == "Div":
+                own = dict(b["c"][0][2]).get("own-label")
+                tbl = next((x for x in b["c"][1] if x.get("t") == "Table"), None)
+                if own is not None and tbl is not None:
+                    out.append({"label": own, "legend": _plain_key(tbl["c"][1][1])[:40]})
+                else:
+                    walk(b["c"][1])
+            elif t == "BlockQuote":
+                walk(b["c"])
+    walk(doc.get("blocks", []))
+    return out
+
+
 def word_figures_of(doc: dict) -> list[dict]:
     """The figures Word shows, in order: [{"block": its top-level index or None, "pin": kept where it
     is (Keep Here)}] (a copy repeated at the end isn't in Word)."""
@@ -1098,7 +1129,8 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
         progress.begin("Setting the journal's styles and fonts", converted, styled)
         layout = word_layout_of(settings, key)
         submission = bool(settings.get("submission"))
-        steps = [lambda: word_alignment(tmp, ragged), lambda: word_hyphenation(tmp, bool(settings.get("hyphenate"))),
+        # (the reference list on a new page: "page break before" on its heading, word_page_breaks)
+        steps = [lambda: word_page_breaks(tmp), lambda: word_alignment(tmp, ragged), lambda: word_hyphenation(tmp, bool(settings.get("hyphenate"))),
                  lambda: word_comment_threads(tmp, threads)]
         if layout:
             # (the journal's printed layout, then the document's own choices of font and size over it)
@@ -1134,6 +1166,10 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
             run()
         if carried:
             word_carrier(tmp, carried)
+        # (legend labels set by hand: which they are, to be theirs again when the file comes back)
+        owned = word_own_labels(doc)
+        if owned:
+            word_custom_properties(tmp, {f"{LABEL_PROP}{n}": json.dumps(v, ensure_ascii=False) for n, v in enumerate(owned, 1)})
         if floats:
             # (last, with the pages as they'll be: the figures floating, each where Word has room for it)
             progress.begin("Placing the figures on the pages", styled, floated)
@@ -1312,6 +1348,39 @@ def word_comment_threads(path: str, links: dict) -> None:
     os.replace(path + ".part", path)
 
 
+# Word's order: in its compatibility options (CT_Compat), "Don't expand character spaces on a line
+# that ends with SHIFT+RETURN" comes after these (and every w:compatSetting after it); in its
+# settings (CT_Settings), w:compat comes before these
+COMPAT_BEFORE_SHIFT_RETURN = ("useSingleBorderforContiguousCells", "wpJustification", "noTabHangInd", "noLeading", "spaceForUL",
+                              "noColumnBalance", "balanceSingleByteDoubleByteWidth", "noExtraLineSpacing",
+                              "doNotLeaveBackslashAlone", "ulTrailSpace")
+SETTINGS_AFTER_COMPAT = ("w:docVars", "w:rsids", "m:mathPr", "w:attachedSchema", "w:themeFontLang", "w:clrSchemeMapping",
+                         "w:doNotIncludeSubdocsInStats", "w:doNotAutoCompressPictures", "w:forceUpgrade", "w:captions",
+                         "w:readModeInkLockDown", "w:smartTagType", "sl:schemaLibrary", "w:shapeDefaults",
+                         "w:doNotEmbedSmartTags", "w:decimalSymbol", "w:listSeparator")
+
+
+def settings_without_shift_return_expansion(settings: str) -> str:
+    """A Word file's settings.xml with "Don't expand character spaces on a line that ends with
+    SHIFT+RETURN" (w:doNotExpandShiftReturn) on: in a justified paragraph, Word otherwise spreads a
+    line that ends in a line break across the full width (a legend's title on a line of its own,
+    then its text). In w:compat, where Word's schema has it; w:compat made where the template has
+    none. Once only."""
+    if re.search(r"<w:doNotExpandShiftReturn\b", settings):
+        return settings
+    el = "<w:doNotExpandShiftReturn/>"
+    settings = re.sub(r"<w:compat\s*/>", "<w:compat></w:compat>", settings, count=1)
+    compat = re.search(r"<w:compat\b[^>]*>(.*?)</w:compat>", settings, re.S)
+    if compat:
+        before = [m for m in re.finditer(r"<w:(\w+)\b[^>]*/>|<w:(\w+)\b[^>]*>.*?</w:\2>", compat.group(1), re.S)
+                  if (m.group(1) or m.group(2)) in COMPAT_BEFORE_SHIFT_RETURN]
+        at = compat.start(1) + (before[-1].end() if before else 0)
+        return settings[:at] + el + settings[at:]
+    after = re.search(r"<(?:" + "|".join(SETTINGS_AFTER_COMPAT) + r"|w1[45]:|w16\w*:)\w*\b", settings)
+    at = after.start() if after else settings.rindex("</w:settings>")
+    return settings[:at] + f"<w:compat>{el}</w:compat>" + settings[at:]
+
+
 def word_alignment(path: str, ragged: bool) -> None:
     """Alignment in a Word file: the document's (Normal justified, or left with Justify Text off;
     headings and the title left as Word has them; pictures centred), and each paragraph aligned by hand (the filter
@@ -1364,6 +1433,9 @@ def word_alignment(path: str, ragged: bool) -> None:
                     lambda m: m.group(1) + m.group(2) + ('' if "<w:pPr" in m.group(2) else '<w:pPr><w:spacing w:before="0" w:after="40"/><w:jc w:val="left"/></w:pPr>')
                     + ('' if "<w:rPr" in m.group(2) else '<w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr>') + m.group(3), styles, flags=re.S)
     items["word/styles.xml"] = styles.encode("utf-8")
+    # (a justified line ending in a line break left as it is, not spread across the page: a legend's
+    # title on a line of its own, its panels' lines)
+    items["word/settings.xml"] = settings_without_shift_return_expansion(items["word/settings.xml"].decode("utf-8")).encode("utf-8")
     tmp = path + ".align.tmp"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for n, data in items.items():
@@ -1452,6 +1524,44 @@ def word_hyphenation(path: str, on: bool) -> None:
         for n, data in items.items():
             z.writestr(n, data)
     os.replace(tmp, path)
+
+
+def word_page_breaks(path: str) -> None:
+    """The reference list on a new page in Word: the paragraph the filter marked with a bookmark
+    (prosepagebreak…, after_citeproc.lua: the References heading; a dissertation's chapter lists,
+    prose.lua) gets "page break before" of its own (Word adds no page where it's at a page's top
+    already, and it stays with the heading when the heading is edited), and the bookmark goes."""
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        if "prosepagebreak" not in z.read("word/document.xml").decode("utf-8"):
+            return
+    infos, items = _zip_items(path)
+    doc = items["word/document.xml"].decode("utf-8")
+
+    prev = [""]
+
+    def mark(m):
+        par, before = m.group(0), prev[0]
+        prev[0] = par
+        b = re.search(r'<w:bookmarkStart w:id="(\d+)" w:name="_?prosepagebreak[\w-]*"\s*/>', par)   # (pandoc hides it: a leading _)
+        if not b:
+            return par
+        par = re.sub(rf'<w:bookmarkEnd w:id="{b.group(1)}"\s*/>', "", par.replace(b.group(0), ""))
+        pb = "<w:pageBreakBefore/>"
+        # (straight after a page's start already, a two-column template's end: its small empty
+        # paragraph starting the page, prose.lua set_columns: a second break would leave a page empty)
+        if "<w:pageBreakBefore/>" in before and "<w:t" not in before:
+            return par
+        empty = re.match(r"(<w:p\b[^>]*>)<w:pPr\s*/>", par)
+        if empty:
+            return par.replace(empty.group(0), f"{empty.group(1)}<w:pPr>{pb}</w:pPr>", 1)
+        ppr = re.match(r"(<w:p\b[^>]*>)<w:pPr>(.*?)</w:pPr>", par, flags=re.S)
+        if ppr:
+            inner = _props_with(ppr.group(2), {"pageBreakBefore": pb}, PPR_ORDER)
+            return par.replace(ppr.group(0), f"{ppr.group(1)}<w:pPr>{inner}</w:pPr>", 1)
+        return re.sub(r"(<w:p\b[^>]*>)", rf"\1<w:pPr>{pb}</w:pPr>", par, count=1)
+    items["word/document.xml"] = re.sub(r"<w:p\b[^>]*>.*?</w:p>", mark, doc, flags=re.S).encode("utf-8")
+    _zip_write(path, infos, items, ".pagebreaks.tmp")
 
 
 # Word's order for a run's properties: an element out of order, or one there twice, makes Word
@@ -3060,6 +3170,38 @@ def _figure_elements(node, found: list | None = None) -> list:
     return found
 
 
+def _numbered_kinds(pandoc_doc: dict | None) -> dict:
+    """{id: (kind, number)} from the editor's numbers (prose-numbers, "sfig:1"): each figure's and
+    table's kind as numbered (a figure under a supplementary heading, or set so, is an sfig; Nature's
+    Extended Data ones efig)."""
+    given = ((pandoc_doc or {}).get("meta") or {}).get("prose-numbers") or {}
+    out = {}
+    for k, v in (given.get("c") or {}).items() if given.get("t") == "MetaMap" else []:
+        text = v.get("c") if v.get("t") == "MetaString" else "".join(x.get("c", " ") if x.get("t") == "Str" else " " for x in v.get("c") or [])
+        kind, _, n = str(text).partition(":")
+        out[k] = (kind, n.split("|")[0])
+    return out
+
+
+def _main_and_part_figures(pandoc_doc: dict) -> tuple[list, list]:
+    """The figures in use (_figures_in_use), split: the main text's, and those numbered as
+    supplementary or Extended Data in it ([{"img", "kind", "n"}]), each named as such in a package."""
+    kinds = _numbered_kinds(pandoc_doc)
+    owner = {}
+    for fig in _figure_elements(pandoc_doc):
+        img = _first_image(fig)
+        if img is not None:
+            owner[id(img)] = fig["c"][0][0]
+    main, part = [], []
+    for img in _figures_in_use(pandoc_doc):
+        kind, n = kinds.get(owner.get(id(img), ""), ("fig", ""))
+        if kind in ("sfig", "efig"):
+            part.append({"img": img, "kind": kind, "n": n})
+        else:
+            main.append(img)
+    return main, part
+
+
 def _first_image(fig: dict):
     found: list = []
     _images(fig, found)
@@ -3115,8 +3257,11 @@ def package_inventory(variants: dict) -> dict:
         img = _first_image(fig)
         if fig["c"][0][0]:
             supp_figures[fig["c"][0][0]] = img["c"][2][0] if img else None
+    main, part = _main_and_part_figures(variants["clean"]) if variants.get("clean") else ([], [])
     return {
-        "figures": [img["c"][2][0] for img in _figures_in_use(variants["clean"])] if variants.get("clean") else [],
+        "figures": [img["c"][2][0] for img in main],
+        # (the main text's figures numbered as supplementary or Extended Data ones: under such a heading, or set so)
+        "part_figures": [{"src": f["img"]["c"][2][0], "kind": f["kind"], "n": f["n"]} for f in part],
         "extended": [img["c"][2][0] for img in _figures_in_use(variants["extended"])] if variants.get("extended") else [],
         "supp_figures": supp_figures, "supplement": bool(supp),
         **{k: bool(variants.get(k)) for k in ("marked", "marked_pdf", "blinded", "title_page", "legends", "cover_letter")},
@@ -3227,6 +3372,14 @@ def package_manifest(plan: dict, inv: dict) -> list[dict]:
             add(_pattern_name(plan.get("naming", "Fig{n}"), n, surname) + ext,
                 f"figure {n}" + (" (vector PDF: its text still text)" if ext == ".pdf" else f" (TIFF, {dpi} dpi)"), "figure",
                 f"Figure {n} of {len(figs)}", "figure", n=n)
+        # (the main text's supplementary and Extended Data figures, named as the journal names those files)
+        for k, f in enumerate(inv.get("part_figures") or []):
+            ed = f["kind"] == "efig"
+            pattern = (plan.get("extended_naming") or "Extended Data Fig{n}") if ed else (plan.get("supp_naming") or "Fig S{n}")
+            ext = _figure_ext(plan, f["src"])
+            add(_pattern_name(pattern, f["n"], surname) + ext,
+                f"{'Extended Data' if ed else 'supplementary'} figure {f['n']} (its legend is in the manuscript)", "part_figure",
+                f"{'Extended Data' if ed else 'Supplementary'} figure {f['n']}", "figure", index=k)
     # 4b. The cover letter (File ▸ Cover Letter…)
     if inv.get("cover_letter"):
         add("Cover letter.pdf", "the cover letter", "cover_letter", "The cover letter")
@@ -3288,7 +3441,7 @@ def _package_files(ws, variants: dict, settings: dict, references: list, folder:
     main = variants.get("blinded") or variants["clean"]
     s = {**settings, "submission": review}
     plain = {**settings, "submission": False}
-    figures = _figures_in_use(variants["clean"]) if any(e["kind"] == "figure" for e in entries) else []
+    figures, part_figures = _main_and_part_figures(variants["clean"]) if any(e["kind"] in ("figure", "part_figure") for e in entries) else ([], [])
     extended = _figures_in_use(variants["extended"]) if variants.get("extended") else []
     sfigs = {f["c"][0][0]: f for f in _figure_elements(variants["supplement"])} if variants.get("supplement") else {}
     # (the supplement with only its figures' legends, where they go as files of their own)
@@ -3354,6 +3507,8 @@ def _package_files(ws, variants: dict, settings: dict, references: list, folder:
             figure_out(extended[e["n"] - 1], name)
         elif kind == "figure":
             figure_out(figures[e["n"] - 1], name)
+        elif kind == "part_figure":
+            figure_out(part_figures[e["index"]]["img"], name)
         elif kind == "cover_letter":
             # (its PDF, as the letter's own template typesets it)
             got = export_letter_pdf(ws, variants["cover_letter"], {"journal": "cover_letter"}, [], path)

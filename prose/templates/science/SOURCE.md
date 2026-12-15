@@ -74,3 +74,29 @@ The two files are unmodified. In journal.latex, compared with science_template.t
   template's supplement.
 - Under XeTeX (prose's compile check) newtxtext loads its OpenType Times; under pdfLaTeX, which
   publishers use, it loads the Type 1 fonts as usual. No change was needed.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How Science names supplementary figures and tables, from its author guidelines (confirmed):
+- the Internet Archive's copy (2025-08-10) of https://www.science.org/content/page/instructions-preparing-initial-manuscript
+
+The live page refuses automated reading. "numbered starting at 1, with the prefix "S"—e.g., fig. S1 (note the lowercase "f")", "table S1". The legend's own label in the Supplementary Materials file (Fig. S1, Table S1) isn't stated: inferred.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Fig. S1" over its legend, "fig. S1" in the text
+- a table: "Table S1" over its legend, "table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: Author notes at the end of the affiliations, after the corresponding author's.
+- LaTeX: the mark in the author's superscript (`$^{1\ast\dagger}$`), the note after the corresponding author's in `\author{…}`, as the AAAS template sets them.
+- Status: Stated.
+- Words read: First~Author$^{1\ast\dagger}$ ... $^\dagger$These authors contributed equally to this work.
+- Source: https://www.overleaf.com/latex/templates/latex-template-for-science-family-journals/kjytmmfyxthd
+- Read: 2026-12-09 (science.org refuses automated reading; its instructions' snippet: no co-first or co-senior labels, the standard "These authors contributed equally to this work" instead; further notes take ‡, §, ¶, #)

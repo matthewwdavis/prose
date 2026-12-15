@@ -21,7 +21,7 @@
 // to show its own count as "Main text: …" beside the main text's, two different main-text counts.
 
 import { kindOf } from "./structure.js";
-import { suppLegend } from "./numbering.js";
+import { suppLegend, suppTarget } from "./numbering.js";
 import { countNodeFull, countTitle, methodsInMain } from "./wordcount.js";
 import { against, headingLimits, partsText, titleLimits, titleParts } from "./titlecount.js";
 
@@ -118,13 +118,16 @@ export function sectionLabel(at, counts, limits = {}, o = {}) {
     const fig = at.kind === "figure";
     const words = c.items ? c.items.get(at.id) : null;
     let name;
-    if (fig && nums && nums.efig && nums.efig.has(at.id)) name = `${suppLegend("extended", nums.efig.get(at.id))} legend`;
+    // (one numbered as supplementary or Extended Data: its own label, as its legend shows it)
+    const st = nums && nums.kindOf && nums.kindOf.has(at.id) ? suppTarget(at.id, nums) : null;
+    if (st) name = `${suppLegend(st[0], st[1])} ${fig ? "legend" : "caption"}`;
+    else if (fig && nums && nums.efig && nums.efig.has(at.id)) name = `${suppLegend("extended", nums.efig.get(at.id))} legend`;
     else if (fig && at.supp) name = nums && nums.sfig && nums.sfig.has(at.id) ? `${suppLegend("fig", nums.sfig.get(at.id))} legend` : "Supplementary figure legend";
     else if (fig) name = nums && nums.fig && nums.fig.has(at.id) ? `Figure ${nums.fig.get(at.id)} legend` : "Figure legend";
     else if (at.supp) name = nums && nums.stbl && nums.stbl.has(at.id) ? `${suppLegend("tbl", nums.stbl.get(at.id))} caption` : "Supplementary table caption";
     else name = nums && nums.tbl && nums.tbl.has(at.id) ? `Table ${nums.tbl.get(at.id)} caption` : "Table caption";
     // (the journal's legend limit is for each of the main text's figure legends)
-    const lim = fig && !at.supp ? limits.legend_words : null;
+    const lim = fig && !at.supp && !st ? limits.legend_words : null;
     if (lim && words > lim.value) { shown.push("legend"); over = true; }
     text = `${name}: ${against(words, lim)}${charsText(c.itemChars && c.itemChars.get(at.id))}`;
   } else if (at.kind === "footnote") {

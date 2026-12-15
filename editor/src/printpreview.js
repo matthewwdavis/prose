@@ -54,7 +54,23 @@ export class PrintPreview {
     this.unwatch = watchZoomGestures(this.pagesEl, { zoom: () => this.liveScale ?? this.scale ?? 1,
       by: (f, x, y) => this.zoomBy(f, x, y), end: () => this.endZoom() });
     window.addEventListener("resize", this.resize);
+    // (a double-click on a sheet's running head: as on the typeset pages beside the text, Document
+    // Info at its Short title, app.pageDoubleClick; the preview closed first, as Export PDF… closes it,
+    // so the dialog and its keys are the window's own)
+    this.pagesEl.addEventListener("dblclick", (e) => this.headDoubleClick(e));
     this.layout();
+  }
+
+  headDoubleClick(e) {
+    const box = e.target.closest(".pp-sheet");
+    if (!box) return false;
+    const r = box.getBoundingClientRect();
+    const fy = r.height ? (e.clientY - r.top) / r.height : -1;
+    if (!this.app.onRunningHead(fy)) return false;
+    const page = [...this.pagesEl.children].indexOf(box) + 1;
+    e.preventDefault();
+    this.close();
+    return this.app.pageDoubleClick(page, fy);
   }
 
   close() {

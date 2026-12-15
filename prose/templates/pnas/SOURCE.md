@@ -65,3 +65,30 @@ None of the files above is modified. Adjustments live in journal.latex:
   (`\setboolean{displaywatermark}{false}`) and no margin line-number ruler (the class's
   `\PNAS@linecount…` head macros emptied, and page 1's header cleared after its `firststyle` runs), so it is a clean copy; the submission version keeps both,
   as PNAS's template prints them.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How PNAS names supplementary figures and tables, from its author guidelines (partly confirmed):
+- the Internet Archive's copy (2026-06-17) of https://www.pnas.org/author-center/submitting-your-manuscript
+
+"Number supporting figures and tables starting with S1, S2, etc.", in one SI Appendix PDF. The text's "SI Appendix, Fig. S1" is from articles typeset in 2026; the legend's "Fig. S1" from the PNAS Overleaf SI template.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Fig. S1" over its legend, "SI Appendix, Fig. S1" in the text
+- a table: "Table S1" over its legend, "SI Appendix, Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “{initials} contributed equally to this work.”, before the correspondence line.
+- Where the journal prints it: First-page notes, before the correspondence note (the class's \equalauthors).
+- LaTeX: `\author[1,*,\ensuremath{\dagger}]` and the class's `\equalauthors`, which prints before the correspondence note.
+- Status: Stated.
+- Words read: \equalauthors{\textsuperscript{1}A.O.(Author One) contributed equally to this work with A.T. (Author Two) (remove if not applicable).}
+- Source: https://www.overleaf.com/latex/templates/template-for-preparing-your-research-report-submission-to-pnas-using-overleaf-2025/whbdryzwztnd
+- Read: 2026-12-09 (pnas.org refuses automated reading; its "How to Submit" snippet: "Use asterisks (*) to designate co-corresponding authors and numbered footnotes to indicate equal contributions.")
+- Note: PNAS letters its affiliations and numbers these notes ("1K.S. and D.C.N. contributed equally to this work.", 10.1073/pnas.2409978122). prose's PNAS template numbers the affiliations and marks the corresponding author *, so the equal-contribution note takes a dagger, which can't be read as either.

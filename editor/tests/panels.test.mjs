@@ -10,7 +10,7 @@ import { history, undo } from "prosemirror-history";
 import { schema } from "../src/schema.js";
 import { setLegendStyle, legendParts } from "../src/legends.js";
 import {
-  insertPanelLabel, nextLabel, labelText, fillLegend, addMissingPanels, compareLegend, livenLabels, tidyLegend,
+  insertPanelLabel, nextLabel, labelText, fillLegend, addMissingPanels, compareLegend, livenLabels, tidyLegend, labelledPanels,
   panelsPlugin, undoPanels, promptsLeft, nextSub, firstSub, legendKeys, legendEmpty,
 } from "../src/panels.js";
 import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
@@ -143,6 +143,27 @@ test("a legend filled from its figure: title prompt, a label and prompt per pane
   assert.match(shown(capOf(s.doc), NATURE), /^Trees\. a, H b, \[b\]/);
   // A legend with something written isn't filled
   assert.equal(fillLegend(EditorState.create({ doc: doc(fig(cap("Mine."))) }), at, ["a"]), null);
+});
+
+test("a figure of one panel gets no panel label: not filled with (v) from a lone V. its file prints, nor a; added back on re-export neither", () => {
+  // (2026-12-09: a one-panel supplementary micrograph's legend filled with "(v)" and "Describe panel v")
+  setLegendStyle(SCIENCE);
+  for (const keys of [["v"], ["a"], ["v", "w"], []]) {
+    const d = doc(fig(cap("Figure caption.")));
+    const at = figPosOf(d);
+    const s = state(d, at + 3);
+    const after = s.apply(fillLegend(s, at, keys));
+    assert.equal(shown(capOf(after.doc), SCIENCE), "[Title]", keys.join(","));
+    assert.equal(after.doc.nodeAt(at).attrs.panels, "");
+  }
+  // (re-exported, still one panel: nothing added to what's written)
+  const d = doc(fig(cap("Leaf sections.")));
+  const at = figPosOf(d);
+  assert.equal(addMissingPanels(EditorState.create({ doc: d }), at, ["v"]), null);
+  // (two from a, or a with sub-panels: labelled)
+  assert.deepEqual(labelledPanels(["a", "b"]), ["a", "b"]);
+  assert.deepEqual(labelledPanels(["a", "a(i)", "a(ii)"]), ["a", "a(i)", "a(ii)"]);
+  assert.deepEqual(labelledPanels(["v"]), []);
 });
 
 test("a figure whose panels changed: prompts for new panels in their places, labels for panels gone marked, nothing taken out", () => {

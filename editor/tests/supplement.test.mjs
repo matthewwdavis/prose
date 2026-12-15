@@ -28,7 +28,7 @@ const table = (id, cap, rows = 2) => N.table_figure.create({ id, colspecs: COLS 
 // The journal's names, as the app sets them (prose/journals.py SUPPLEMENT)
 const SUPP = {
   nature: { title: "Supplementary Information", refs: "continue", fig: { one: ["Supplementary Fig. ", ""], many: ["Supplementary Figs. ", ""], s: false, legend: ["Supplementary Figure ", ""] },
-    extended: { one: ["Extended Data Fig. ", ""], many: ["Extended Data Figs. ", ""], s: false, legend: ["Extended Data Fig. ", ""] } },
+    extended: { one: ["Extended Data Fig. ", ""], many: ["Extended Data Figs. ", ""], s: false, legend: ["Extended Data Fig. ", ""] }, si_extended: true },
   plos: { title: "Supporting information", list: "legends", list_heading: "Supporting information", files: "each", file_names: { fig: "S{n}_Fig", tbl: "S{n}_Table", note: "S{n}_Text", data: "S{n}_Data" },
     fig: { one: ["", " Fig"], many: ["", " Figs"], s: true, legend: ["", " Fig"] }, tbl: { one: ["", " Table"], many: ["", " Tables"], s: true, legend: ["", " Table"] },
     data: { one: ["", " Data"], many: ["", " Data"], s: true, legend: ["", " Data"] }, note: { one: ["", " Text"], many: ["", " Texts"], s: true, legend: ["", " Text"] } },
@@ -45,6 +45,7 @@ function useJournal(key) {
   const spec = SUPP[key] || {};
   labelStyle.supp = suppForms({ supplement: spec });
   numberingStyle.extended = !!labelStyle.supp.extended;
+  numberingStyle.siExtended = !!labelStyle.supp.si_extended;
   numberingStyle.suppRefs = spec.refs || "own";
   numberingStyle.dataAfterFile = !!spec.data_after_file;
   return spec;
@@ -72,7 +73,7 @@ function sample() {
 
 test("ids say where an item is: into the supplement and out again, its cross-references following", () => {
   useJournal("nature");
-  numberingStyle.extended = false;
+  numberingStyle.extended = numberingStyle.siExtended = false;
   let state = EditorState.create({ doc: sample() });
   const mainFig = () => { let at = null; state.doc.descendants((n, pos) => { if (n.type === N.figure && at === null) at = pos; return true; }); return at; };
   assert.ok(moveToSupplement(mainFig())(state, (tr) => { state = state.apply(tr); }));
@@ -93,12 +94,12 @@ test("ids say where an item is: into the supplement and out again, its cross-ref
 
 test("numbered on its own; Nature's figures are Extended Data; Genome Biology's data files follow Additional file 1", () => {
   useJournal("nature");
-  numberingStyle.extended = false;
+  numberingStyle.extended = numberingStyle.siExtended = false;
   let nums = computeNumbers(sample());
   assert.deepEqual([...nums.sfig.values()], [1, 2]);
   assert.equal(nums.stbl.get("stbl-cccccc"), 1);
   assert.equal(nums.sdata.get("sdata-dddddd"), 1);
-  numberingStyle.extended = true;
+  numberingStyle.extended = numberingStyle.siExtended = true;
   nums = computeNumbers(sample());
   assert.equal(nums.sfig.size, 0);
   assert.deepEqual([...nums.efig.values()], [1, 2], "in Nature, Extended Data figures");
@@ -124,7 +125,7 @@ test("each journal's names: PLOS's S3 Fig, Science's fig. S3, notes by their hea
 
 test("pandoc: the supplement, its own file's link and data files go round; parts export alone with every number", () => {
   useJournal("nature");
-  numberingStyle.extended = false;
+  numberingStyle.extended = numberingStyle.siExtended = false;
   const doc = sample();
   const nums = computeNumbers(doc);
   const pd = docToPandoc(doc, {}, { numbers: numberTable(nums), supp: labelStyle.supp });
@@ -192,7 +193,7 @@ test("as exported: Science's cover contents, long tables as spreadsheets, PLOS's
 
 test("checks: items the main text doesn't refer to, and order put right; typed references link to placed figures", () => {
   useJournal("nature");
-  numberingStyle.extended = false;
+  numberingStyle.extended = numberingStyle.siExtended = false;
   let state = EditorState.create({ doc: sample() });
   const issues = supplementIssues(state.doc);
   assert.deepEqual(issues.unreferenced.map((i) => i.id), ["stbl-cccccc", "sdata-dddddd"]);

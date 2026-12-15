@@ -25,7 +25,9 @@ local LABEL = {
 
 local numbers = {}
 local present = {}   -- the items in this document (a part exported alone refers to the other's by number)
-local kinds = {}     -- an item's kind as the editor numbered it ("efig": one of Nature's Extended Data figures)
+local kinds = {}     -- an item's kind as the editor numbered it ("efig": one of Nature's Extended Data figures; a
+                     -- figure or table under a supplementary heading, or set so, "sfig", "stbl", "efig", "etbl"
+                     -- whatever its id: editor/src/numbering.js PARTS)
 local headings = {}  -- a heading's text and whether it's a dissertation's chapter, by id
 local pages = {}     -- a heading's page on prose's pages (prose-numbers' "sec:2.3|5"), for Word
 local last_numbers = {}   -- the number each referenced item last had ("fig:2", prose-xref-numbers): for one that's gone
@@ -43,16 +45,18 @@ local SUPP = {
   data = { one = { "Supplementary Data ", "" }, many = { "Supplementary Data ", "" }, s = false, legend = { "Supplementary Data ", "" } },
   note = { one = { "Supplementary Note ", "" }, many = { "Supplementary Notes ", "" }, s = false, legend = { "Supplementary Note ", "" } },
   extended = { one = { "Extended Data Fig. ", "" }, many = { "Extended Data Figs. ", "" }, s = false, legend = { "Extended Data Fig. ", "" } },
+  extended_tbl = { one = { "Extended Data Table ", "" }, many = { "Extended Data Tables ", "" }, s = false, legend = { "Extended Data Table ", "" } },
 }
 local SUPP_TITLE = "Supplementary Information"
 local SUPP_COVER = nil   -- (a journal's own words before the title on the supplement's cover: PNAS's "Supporting Information for")
-local SUPP_KEY = { sfig = "fig", efig = "extended", stbl = "tbl", seq = "eq", sdata = "data", snote = "note" }
+local SUPP_KEY = { sfig = "fig", efig = "extended", stbl = "tbl", etbl = "extended_tbl", seq = "eq", sdata = "data", snote = "note" }
 local doc_title, doc_authors = nil, nil   -- (for the supplement's own title)
 -- Word's highlight colours (editor/src/colors.js), and whether LaTeX's output used a colour
 local HIGHLIGHT_HEX = { yellow = "FFFF00", green = "00FF00", cyan = "00FFFF", magenta = "FF00FF", blue = "0000FF", red = "FF0000",
   darkBlue = "000080", darkCyan = "008080", darkGreen = "008000", darkMagenta = "800080", darkRed = "800000",
   darkYellow = "808000", darkGray = "808080", lightGray = "C0C0C0", black = "000000" }
 local uses_color = false
+local uses_etbl = false   -- (an Extended Data table was written: Typst's rule for it, so it runs on to the next page)
 local thesis = false        -- a dissertation (prose-thesis): numbered by chapter, its front matter arranged
 local is_back_matter        -- (defined below, with numbered headings)
 
@@ -74,6 +78,10 @@ local table_sep, table_title_bold, table_title_line = ".", true, false
 -- Journal): the editor marks where each panel starts (an empty Span.prose-panel, export only)
 local panel_newline = false
 local legend_titles = {}   -- a figure's or table's title, by id: LaTeX's short caption (\caption[title]{…})
+-- A figure's or table's legend label set by hand (own-label, editor/src/legendlabels.js), by id: printed
+-- in place of the journal's label and what follows it ("Fig. 1 |"), "" none. Its number is counted all
+-- the same, so the others' stay as they are, and references to it say the journal's
+local own_labels = {}
 local xref_bold = false     -- references to figures in bold (a house template's habit)
 local repeat_figures = false   -- figures again together under "Figures" at the end (PDF and LaTeX)
 -- Two columns (prose-columns, from pandoc_io.columns_spec: the in-house bioRxiv template): the
@@ -131,16 +139,35 @@ local function collect(doc)
         headings[h.identifier] = { text = pandoc.utils.stringify(h.content), chapter = thesis and is_chapter(h) }
       end
     end,
-    Figure = function(f) bump(f.identifier) end,
-    Div = function(d) bump(d.identifier) end,
-    Table = function(t) bump(t.identifier) end,
+    Figure = function(f)
+      bump(f.identifier)
+      f:walk({ Image = function(i) if i.attributes["own-label"] and f.identifier ~= "" then own_labels[f.identifier] = i.attributes["own-label"] end end })
+    end,
+    Div = function(d)
+      bump(d.identifier)
+      if d.attributes["own-label"] and d.identifier ~= "" then own_labels[d.identifier] = d.attributes["own-label"] end
+    end,
+    Table = function(t)
+      bump(t.identifier)
+      if t.attributes["own-label"] and t.identifier ~= "" then own_labels[t.identifier] = t.attributes["own-label"] end
+    end,
     Span = function(s) bump(s.identifier) end,
   })
 end
 
--- A supplementary item's words: its key (fig, extended, tbl, eq, data, note) or nil
+-- An item's kind as numbered: the editor's (prose-numbers), else its id's
+local function item_kind(id)
+  return kinds[id] or kind(id)
+end
+
+-- A supplementary item's words: its key (fig, extended, tbl, extended_tbl, eq, data, note) or nil
 local function supp_key(id)
-  return SUPP_KEY[kinds[id] or kind(id) or ""]
+  return SUPP_KEY[item_kind(id) or ""]
+end
+
+-- Whether an item is a table, whatever part it's numbered in
+local function is_table_kind(k)
+  return k == "tbl" or k == "stbl" or k == "etbl"
 end
 
 -- Its number as the journal writes it (S3 or 3)
@@ -170,6 +197,18 @@ local function supp_legend(key, n)
   local spec = SUPP[key] or NO_SPEC
   local l = spec.legend or spec.one
   return (l[1]:gsub("%s+$", "")), supp_num(key, n) .. l[2]
+end
+
+-- A figure's or table's label as its legend names it, in its part's words ("Extended Data Fig. 1",
+-- "Supplementary Figure 2", "Fig. S3", "S1 Table"), else the main text's (main: "Figure", "Table"),
+-- without the separator after it; space: between the words and the number
+local function part_label(id, main, space)
+  local sk = supp_key(id)
+  if sk and numbers[id] then
+    local before, num = supp_legend(sk, numbers[id])
+    return (before ~= "" and (before .. space) or "") .. num
+  end
+  return main .. space .. (numbers[id] and tostring(numbers[id]) or "")
 end
 
 local function write_inner(blocks, fmt)
@@ -305,12 +344,20 @@ end
 -- The item a reference stands for: its own; its item gone (a placeholder figure deleted and the real
 -- one put in as a new figure), the one that has the number it had, never one that was there when it
 -- was deleted (renumbered into its number: ??) (editor/src/numbering.js standingTarget)
+-- (what an item is, whatever part it's numbered in; and its kind as remembered: an Extended Data
+-- figure in the Supplementary Information as its id says, sfig, as the editor's numbering.js memKind)
+local BASE = { fig = "fig", sfig = "fig", efig = "fig", tbl = "tbl", stbl = "tbl", etbl = "tbl", eq = "eq", seq = "eq", sdata = "sdata" }
+local function mem_kind(id)
+  local k = item_kind(id)
+  if k == "efig" and kind(id) == "sfig" then return "sfig" end
+  return k
+end
 local function standing(id)
   if numbers[id] or not last_numbers[id] then return id end
   local k, n = last_numbers[id]:match("^(%a+):(.*)$")
-  if not k or k ~= kind(id) then return id end
+  if not k or not BASE[k] or BASE[k] ~= BASE[kind(id) or ""] then return id end
   for other, m in pairs(numbers) do
-    if kind(other) == k and tostring(m) == n then
+    if BASE[kind(other) or ""] == BASE[k] and mem_kind(other) == k and tostring(m) == n then
       if there_then[id] and there_then[id][other] then return id end
       return other
     end
@@ -320,10 +367,11 @@ end
 
 local function render_ref(id, form, place)
   id = standing(id)
-  local k = kind(id)
-  local bold = xref_bold and (k == "fig" or k == "sfig")
+  local k = item_kind(id)
+  local bold = xref_bold and (k == "fig" or k == "sfig" or k == "efig")
   -- (native references only to the main text's figures, tables and equations in this document;
-  -- supplementary items, headings and what's in the other part: their text)
+  -- supplementary items (a figure numbered as one, wherever it is), headings and what's in the other
+  -- part: their text)
   local native = present[id] and (k == "fig" or k == "tbl" or k == "eq")
   -- (a heading's page: the typeset page it's on; in Word, the page prose's own pages put it on)
   if form == "page" then
@@ -422,8 +470,8 @@ local function legend_prompts(inl)
   local out = pandoc.Inlines({})
   for _, el in ipairs(inl) do
     local blank = el.t == "Space" or el.t == "SoftBreak"
-    if el.t == "Span" and el.classes:includes("prose-prompt") then
-      -- (left out)
+    if el.t == "Span" and (el.classes:includes("prose-prompt") or (el.classes:includes("prose-panel-label") and el.attributes.off == "true")) then
+      -- (left out: a prompt, or a panel's label taken out by hand)
     elseif el.t == "Span" and el.classes:includes("prose-panel-label") then
       out:extend(el.content)
     elseif blank and (#out == 0 or out[#out].t == "Space" or out[#out].t == "SoftBreak") then
@@ -468,10 +516,12 @@ local function caption_label(id)
 end
 
 local function number_caption(long, id)
-  if not numbers[id] or #long == 0 then return long end
+  local own = own_labels[id]
+  if (not numbers[id] and not own) or #long == 0 then return long end
   local first = long[1]
   if first.t ~= "Plain" and first.t ~= "Para" then return long end
-  local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(caption_label(id) .. (kind(id) == "tbl" and table_sep or legend_sep)) }), pandoc.Space() })
+  if own == "" then return long end
+  local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(own or (caption_label(id) .. (is_table_kind(item_kind(id)) and table_sep or legend_sep))) }), pandoc.Space() })
   inl:extend(first.content)
   long[1] = pandoc.Plain(inl)
   return long
@@ -710,6 +760,85 @@ local function room_mark()
     .. "  let ends = side(\"top\") + side(\"bottom\")\n"
 end
 
+-- LaTeX: a supplementary or Extended Data figure or table in the main text (under a supplementary
+-- heading, or set so: the editor's numbering.js PARTS), named and numbered as the journal names it
+-- with the class's own caption: its label's words and its number set for it alone (\figurename and
+-- \thefigure, or the table's), counted on a counter of its own (prosesupp), so the main text's
+-- numbers go on. Set inside the figure (a group: a class that places its figures later, PNAS's,
+-- carries them with it) or, for a table, globally around its caption and back after (longtable's
+-- caption is a row of its own). (A whole document of them, a supplement exported alone, is the
+-- Supplementary Information's own file: its PDF.) nil for one of the main text's.
+local function latex_part(id, env)
+  local sk = supp_key(id)
+  if not sk or sk == "eq" or not numbers[id] then return nil end
+  local before, num = supp_legend(sk, numbers[id])
+  local function esc(t) return (t:gsub("\\", "\\textbackslash{}"):gsub("([#$%%&_{}])", "\\%1"):gsub("\u{00A0}", "~")) end
+  -- (no words before the number, PLOS's "S1 Fig": its first word as the label's name, the rest as
+  -- its number, which the class sets with a space between)
+  local name, the = before, num
+  if before == "" then
+    local a, b = num:gsub("\u{00A0}", " "):match("^(%S+) +(.+)$")
+    if a then name, the = a, b end
+  end
+  name, the = esc(name), esc(the)
+  local plain = name == "" and ("\\expandafter\\def\\csname fnum@" .. env .. "\\endcsname{\\the" .. env .. "}") or ""
+  local count = "\\ifcsname c@prosesupp\\endcsname\\else\\newcounter{prosesupp}\\fi"
+  if env == "figure" then
+    return "\\def\\figurename{" .. name .. "}\\def\\thefigure{" .. the .. "}\\ifdefined\\theHfigure\\def\\theHfigure{" .. id .. "}\\fi" .. plain .. "%\n"
+      .. count .. "\\expandafter\\let\\csname c@figure\\expandafter\\endcsname\\csname c@prosesupp\\endcsname%"
+  end
+  return "\\noalign{\\global\\let\\prosesuppthe\\thetable\\global\\let\\prosesuppname\\tablename"
+      .. "\\expandafter\\global\\expandafter\\let\\expandafter\\prosesuppfnum\\csname fnum@table\\endcsname%\n"
+      .. count .. "\\expandafter\\global\\expandafter\\let\\expandafter\\prosesuppc\\csname c@table\\endcsname%\n"
+      .. "\\expandafter\\global\\expandafter\\let\\csname c@table\\expandafter\\endcsname\\csname c@prosesupp\\endcsname%\n"
+      .. "\\gdef\\tablename{" .. name .. "}\\gdef\\thetable{" .. the .. "}\\ifdefined\\theHtable\\global\\let\\prosesuppH\\theHtable\\gdef\\theHtable{" .. id .. "}\\fi"
+      .. (plain ~= "" and ("\\expandafter\\gdef\\csname fnum@table\\endcsname{\\thetable}") or "") .. "}",
+    "\\noalign{\\global\\let\\thetable\\prosesuppthe\\global\\let\\tablename\\prosesuppname"
+      .. "\\expandafter\\global\\expandafter\\let\\csname fnum@table\\endcsname\\prosesuppfnum%\n"
+      .. "\\expandafter\\global\\expandafter\\let\\csname c@table\\endcsname\\prosesuppc\\ifdefined\\prosesuppH\\global\\let\\theHtable\\prosesuppH\\fi}"
+end
+
+local LATEX_ESC = { ["\\"] = "\\textbackslash{}", ["~"] = "\\textasciitilde{}", ["^"] = "\\textasciicircum{}" }
+local function latex_text(t) return (t:gsub("[\\#$%%&_{}~^]", function(c) return LATEX_ESC[c] or ("\\" .. c) end)) end
+local function typst_string(t) return '"' .. t:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"' end
+-- A legend label set by hand (own_labels), as each format prints it in the label's place: Typst, a
+-- mark at the legend's start that the templates' caption rule prints instead (screen.typ
+-- prose-own-label); LaTeX, the caption's label and separator left out (the caption package's
+-- labelformat, else the class's \@makecaption, longtable's \LT@makecaption) and the words in bold
+-- at its start, its counter stepped all the same
+local function own_mark(long, id)
+  local own = own_labels[id]
+  if own == nil or #long == 0 or (long[1].t ~= "Plain" and long[1].t ~= "Para") then return long end
+  local first = long[1]
+  local inl = pandoc.Inlines({})
+  if is_typst then
+    inl:insert(pandoc.RawInline("typst", "#metadata((prose-label: " .. typst_string(own) .. "))"))
+  elseif own ~= "" then
+    inl:insert(pandoc.Strong({ pandoc.Str(own) }))
+    inl:insert(pandoc.Space())
+  end
+  inl:extend(first.content)
+  long = pandoc.Blocks(long)
+  long[1] = first.t == "Plain" and pandoc.Plain(inl) or pandoc.Para(inl)
+  return long
+end
+local function own_latex_setup(id, env)
+  local own = own_labels[id]
+  if own == nil then return "" end
+  -- (the class's caption made without its label: defined under a name of prose's and let in, so that
+  -- prose's LaTeX import, which reads this, doesn't run it: prose/latexin.py own_labels)
+  local name, plain = "prosecaption", "#1#2{\\vskip\\abovecaptionskip\\noindent #2\\par\\vskip\\belowcaptionskip}"
+  local target = "@makecaption"
+  if env == "table" then
+    name, target = "proseltcaption", "LT@makecaption"
+    plain = "#1#2#3{\\csname LT@mcol\\endcsname{\\csname LT@cols\\endcsname}{c}{\\hbox to 0pt{\\hss\\parbox[t]\\LTcapwidth{#3\\endgraf\\vskip\\baselineskip}\\hss}}}"
+  end
+  return "\\def\\proseown" .. (env == "table" and "table" or "") .. "label{" .. latex_text(own) .. "}"
+    .. "\\ifdefined\\captionsetup\\captionsetup{labelformat=empty,labelsep=none}\\else"
+    .. "\\long\\def\\" .. name .. plain
+    .. "\\expandafter\\let\\csname " .. target .. "\\expandafter\\endcsname\\csname " .. name .. "\\endcsname\\fi%"
+end
+
 -- LaTeX: a legend's title as its short caption, the List of Figures' entry ("" with none)
 local function short_caption(id)
   local t = legend_titles[id]
@@ -773,10 +902,17 @@ local function Figure(fig)
   end
   -- A copy shown again at the end: its original's number, not counted again (no Word copy)
   local again = fig.classes:includes("prose-again")
-  local again_label = again and (LABEL.fig .. " " .. (fig.attributes["number"] or "") .. legend_sep) or nil
+  -- (named as its original is: a supplementary or Extended Data figure's copy in the journal's words
+  -- for that part, "Extended Data Fig. 1", not the main text's "Figure 1")
+  local of = fig.attributes["again-of"] or ""
+  local again_label = again and ((supp_key(of) and numbers[of]) and (part_label(of, LABEL.fig, " ") .. legend_sep)
+    or (LABEL.fig .. " " .. (fig.attributes["number"] or "") .. legend_sep)) or nil
+  -- (its label set by hand, the copy's too: own_labels)
+  local own = own_labels[again and (fig.attributes["again-of"] or "") or id]
+  if again and own ~= nil then again_label = is_typst and ("#" .. typst_string(own)) or latex_text(own) end
   if again and is_word then return {} end
   if is_typst then
-    local cap = write_inner(hold_cites(fig.caption.long), "typst")
+    local cap = write_inner(hold_cites(own_mark(fig.caption.long, id)), "typst")
     -- (its alt text, for a tagged, accessible PDF)
     local alt = img.attributes.alt
     local alt_arg = (alt and alt ~= "") and (', alt: "' .. alt:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"') or ""
@@ -832,7 +968,7 @@ local function Figure(fig)
       .. "  let f(p) = figure(placement: p,\n  " .. body .. ",\n  caption: [" .. cap .. "]" .. extra .. ",\n)\n"
       .. "  if measure(width: width, f(none)).height + 1.2em.to-absolute() <= free [#f(none)" .. label .. "] else [#f(auto)" .. label .. "]\n}")
   elseif is_latex then
-    local cap = write_inner(hold_cites(fig.caption.long), "latex")
+    local cap = write_inner(hold_cites(own_mark(fig.caption.long, id)), "latex")
     local opts = (is_pdf and ("page=" .. page) or (width and ("width=" .. width) or "")) .. latex_scale
     if ctop or cbottom or cleft or cright then
       -- trim takes left, bottom, right, top
@@ -849,9 +985,12 @@ local function Figure(fig)
     local col = img.attributes["prose-col"]
     local env = col == "wide" and "figure*" or "figure"
     local box = col == "body" and "\\linewidth" or "\\textwidth"
+    -- (a supplementary figure's own label and number, after the line that opens it: latex_part)
+    local own = not again and latex_part(id, "figure")
+    own = (own and ("\n" .. own) or "") .. ((not again and own_labels[id] ~= nil) and ("\n" .. own_latex_setup(id, "figure")) or "")
     if col == "front" then
       return pandoc.RawBlock("latex", table.concat({
-        "\\par\\noindent\\begin{minipage}{\\linewidth}\\centering" .. (where and ("\n" .. where) or ""),
+        "\\par\\noindent\\begin{minipage}{\\linewidth}\\centering" .. (where and ("\n" .. where) or "") .. own,
         "\\makebox[\\linewidth][c]{\\includegraphics[" .. opts .. "]{" .. src .. "}}",
         "\\captionof{figure}" .. short_caption(id) .. "{" .. cap .. "}" .. (id ~= "" and ("\\label{" .. id .. "}") or ""),
         "\\end{minipage}\\par\\medskip" }, "\n"))
@@ -860,9 +999,9 @@ local function Figure(fig)
       -- (a copy stays under its heading: [H] needs the float package, which such templates load)
       -- (Keep Here: here if it possibly fits, before the top or bottom of a page)
       again and "\\begin{figure}[H]" or (img.attributes.pin == "true" and ("\\begin{" .. env .. "}[!htbp]") or ("\\begin{" .. env .. "}[tbp]")),
-      "\\centering" .. (where and ("\n" .. where) or ""),
+      "\\centering" .. (where and ("\n" .. where) or "") .. own,
       "\\makebox[" .. box .. "][c]{\\includegraphics[" .. opts .. "]{" .. src .. "}}",
-      again and ("\\caption*{\\textbf{" .. again_label .. "} " .. cap .. "}")
+      again and ("\\caption*{" .. (again_label ~= "" and ("\\textbf{" .. again_label .. "} ") or "") .. cap .. "}")
         or ("\\caption" .. short_caption(id) .. "{" .. cap .. "}" .. (id ~= "" and ("\\label{" .. id .. "}") or "")),
       again and "\\end{figure}" or ("\\end{" .. env .. "}") }, "\n"))
   end
@@ -873,6 +1012,8 @@ local function Figure(fig)
     local ws = fit_scale(i.attributes)
     if ws < 1 then i.attributes.width, i.attributes.height = scaled_mm(i.attributes.width, ws), scaled_mm(i.attributes.height, ws) end
     i.attributes.pin = nil
+    i.attributes.part = nil
+    i.attributes["own-label"] = nil
     i.attributes["float-pos"] = nil
     i.attributes.page = nil
     i.attributes.original = nil
@@ -1048,16 +1189,16 @@ local function collect_toc(doc)
     doc:walk({
       Figure = function(f)
         if f.classes:includes("prose-again") then return nil end
-        local n = numbers[f.identifier]
-        local label = LABEL.fig .. " " .. (n and tostring(n) or "") .. legend_sep .. " "
+        local own = own_labels[f.identifier]
+        local label = own ~= nil and (own ~= "" and (own .. " ") or "") or (part_label(f.identifier, LABEL.fig, " ") .. legend_sep .. " ")
         toc_entries.figures[#toc_entries.figures + 1] = { level = 1, text = label .. pandoc.utils.stringify(f.caption.long) }
       end,
       Div = function(d)
         if kind(d.identifier) == "tbl" then
           local cap = ""
           d:walk({ Table = function(t) cap = pandoc.utils.stringify(t.caption.long) end })
-          local n = numbers[d.identifier]
-          toc_entries.tables[#toc_entries.tables + 1] = { level = 1, text = "Table " .. (n and tostring(n) or "") .. table_sep .. " " .. cap }
+          local own = own_labels[d.identifier]
+          toc_entries.tables[#toc_entries.tables + 1] = { level = 1, text = (own ~= nil and (own ~= "" and (own .. " ") or "") or (part_label(d.identifier, "Table", " ") .. table_sep .. " ")) .. cap }
         end
       end,
     })
@@ -1212,7 +1353,9 @@ end
 
 -- (the author block made from Document Info, live: each line's role in "roles", so Word gets its
 -- Author, Affiliation and Correspondence styles, which prose reads back into Document Info)
-local ROLE_STYLE = { author = "Author", affiliation = "Affiliation", correspondence = "Correspondence" }
+-- (an equal-contribution note, "†These authors contributed equally to this work.", takes the
+-- Correspondence style, as Word's front matter has it: word_front)
+local ROLE_STYLE = { author = "Author", affiliation = "Affiliation", correspondence = "Correspondence", equal = "Correspondence" }
 local function styled_lines(div, blocks)
   local roles = {}
   for r in (div.attributes.roles or ""):gmatch("%S+") do roles[#roles + 1] = r end
@@ -1428,16 +1571,35 @@ local function Div(div)
         local from = nil
         if b.t == "Table" and k then
           b.identifier = div.identifier
+          -- (its label set by hand: own_mark)
+          if (is_typst or is_latex) and own_labels[div.identifier] ~= nil then
+            b.caption = { long = own_mark(b.caption.long, div.identifier), short = b.caption.short }
+          end
           if is_word then
             b.caption = { long = number_caption(b.caption.long, div.identifier), short = b.caption.short }
-          elseif is_typst and k == "stbl" and numbers[div.identifier] then
-            -- (a supplementary table: a kind of its own, with the journal's words and the editor's number)
-            local before, num = supp_legend("tbl", numbers[div.identifier])
+          elseif is_typst and supp_key(div.identifier) and numbers[div.identifier] then
+            -- (a supplementary table, or one of Nature's Extended Data tables: a kind of its own, with the
+            -- journal's words and the editor's number)
+            local sk = supp_key(div.identifier)
+            if sk == "extended_tbl" then uses_etbl = true end
+            local before, num = supp_legend(sk, numbers[div.identifier])
             local src
             src, from = held_table(b)
-            src = src:gsub(",%s*kind: table", ', kind: "stbl", supplement: ' .. (before == "" and "none" or ("[" .. before .. "]"))
+            src = src:gsub(",%s*kind: table", ', kind: "' .. (sk == "extended_tbl" and "etbl" or "stbl") .. '", supplement: ' .. (before == "" and "none" or ("[" .. before .. "]"))
               .. ', numbering: _ => "' .. num:gsub('"', '\\"') .. '"', 1)
             b = pandoc.RawBlock("typst", src)
+          elseif is_latex then
+            -- (a supplementary or Extended Data table: its label and number set around its caption, latex_part)
+            local open, close = latex_part(div.identifier, "table")
+            if open then
+              local tex = pandoc.write(pandoc.Pandoc({ b }), "latex")
+              local at = tex:find("\\caption", 1, true)
+              local after = at and tex:find("\\tabularnewline", at, true)
+              if after then
+                after = after + #"\\tabularnewline"
+                b = pandoc.RawBlock("latex", tex:sub(1, at - 1) .. open .. "\n" .. tex:sub(at, after - 1) .. "\n" .. close .. tex:sub(after))
+              end
+            end
           end
           -- Filling the page, as a figure does: a table with no notes under it, not kept where it is
           -- (pin), that doesn't fit in what's left of the page and takes less than 0.6 of a page goes
@@ -1475,6 +1637,10 @@ local function Div(div)
     -- page with its notes (a long one, in Typst, stays in the text and runs on); one in a column as a
     -- float of its column. (LaTeX's longtable can't run in two columns: it's set in a box the
     -- column's or the page's width, prosecoltable and prosewidetable in the template.)
+    if is_latex and k and own_labels[div.identifier] ~= nil then
+      out:insert(1, pandoc.RawBlock("latex", "\\begingroup" .. own_latex_setup(div.identifier, "table")))
+      out:insert(pandoc.RawBlock("latex", "\\endgroup"))
+    end
     local col = div.attributes["prose-col"]
     if col == "wide" and is_typst then
       out:insert(1, pandoc.RawBlock("typst", "#prose-wide["))
@@ -1545,6 +1711,7 @@ local function add_repeats(doc)
       c.identifier = ""
       c.classes:insert("prose-again")
       c.attributes["number"] = tostring(numbers[f.identifier])
+      c.attributes["again-of"] = f.identifier
       copies:insert(c)
     end
   end
@@ -1598,6 +1765,16 @@ local function chapter_citations(doc)
             h.level = 2
             h.identifier = "bibliography" .. sfx
             if not h.classes:includes("unnumbered") then h.classes:insert("unnumbered") end
+            -- (a chapter's reference list starts a new page, as every reference list does:
+            -- after_citeproc.lua. Typst's weak break and LaTeX's \clearpage add none at a page's top;
+            -- Word: "page break before" on the heading, from the bookmark: exporting.word_page_breaks)
+            if is_typst then return { pandoc.RawBlock("typst", "#pagebreak(weak: true)"), h } end
+            if is_latex then return { pandoc.RawBlock("latex", "\\clearpage"), h } end
+            if is_word then
+              local c = h.content
+              c:insert(1, pandoc.Span({}, pandoc.Attr("prosepagebreak_c" .. gi)))
+              h.content = c
+            end
             return h
           end
         end,
@@ -1853,6 +2030,24 @@ local function refs_under_heading(blocks)
   return blocks
 end
 
+-- (LaTeX with BibTeX, above: the References heading among the top-level blocks, when anything is cited)
+local function mark_refs_heading(blocks)
+  local cited = false
+  pandoc.Blocks(blocks):walk({ Cite = function() cited = true end })
+  if not cited then return blocks end
+  for i, b in ipairs(blocks) do
+    if b.t == "Header" and b.level == 1 then
+      local t = pandoc.utils.stringify(b.content):lower():gsub("^%s+", ""):gsub("%s+$", "")
+      if REF_HEADINGS[t] then
+        blocks:insert(i + 1, pandoc.RawBlock("latex", "%prose-references-end"))
+        blocks:insert(i, pandoc.RawBlock("latex", "%prose-references-begin"))
+        return blocks
+      end
+    end
+  end
+  return blocks
+end
+
 -- A submission's manuscript whose figures go as files of their own (prose-figures=separate): the
 -- figures taken out, their legends together under "Figure legends" after the references, as the
 -- journal numbers them; tables after them where the journal wants them at the end (prose-tables=end)
@@ -1862,9 +2057,8 @@ local function legends_at_end(doc, figures_too, tables_too)
     Figure = function(f)
       if not figures_too then return nil end
       if f.classes:includes("prose-again") then return {} end
-      local n = numbers[f.identifier]
-      local label = LABEL.fig .. "\u{00A0}" .. (n and tostring(n) or "") .. legend_sep
-      local inl = pandoc.Inlines({ pandoc.Strong({ pandoc.Str(label) }), pandoc.Space() })
+      local label = own_labels[f.identifier] or (part_label(f.identifier, LABEL.fig, "\u{00A0}") .. legend_sep)
+      local inl = pandoc.Inlines(label ~= "" and { pandoc.Strong({ pandoc.Str(label) }), pandoc.Space() } or {})
       inl:extend(pandoc.utils.blocks_to_inlines(f.caption.long))
       legends:insert(pandoc.Para(inl))
       return {}
@@ -1980,11 +2174,16 @@ local function word_front(doc)
         if #names > 0 then names:insert(pandoc.Str(",")); names:insert(pandoc.Space()) end
         names:extend(words_of(name))
         local sup = pandoc.utils.stringify(a.affiliation or ""):gsub("%s+", "")
+        -- (an equal-contribution number goes with the affiliations' (Cell Press), a mark after the *:
+        -- pandoc_io.equal_meta)
+        local eqn = pandoc.utils.stringify(a["equal-number"] or "")
+        if eqn ~= "" then sup = sup ~= "" and (sup .. "," .. eqn) or eqn end
         if meta_true(a.corresponding) then
           sup = sup .. "*"
           local email = a.email and pandoc.utils.stringify(a.email) or ""
           if email ~= "" then emails[#emails + 1] = email end
         end
+        sup = sup .. pandoc.utils.stringify(a["equal-mark"] or "")
         if sup ~= "" then names:insert(pandoc.Superscript({ pandoc.Str(sup) })) end
       end
     end
@@ -2000,6 +2199,17 @@ local function word_front(doc)
           front:insert(pandoc.Div({ pandoc.Para(inl) }, pandoc.Attr("", {}, { ["custom-style"] = "Affiliation" })))
         end
       end
+      -- (the equal-contribution notes, "†These authors contributed equally to this work.", in the
+      -- Correspondence style: after the correspondence line, or before it where the journal has
+      -- them there, as numbered ones: pandoc_io.equal_meta)
+      local notes = pandoc.Blocks({})
+      for _, n in ipairs(type(doc.meta["prose-equal-notes"]) == "table" and doc.meta["prose-equal-notes"] or {}) do
+        local inl = pandoc.Inlines({ pandoc.Superscript({ pandoc.Str(pandoc.utils.stringify(n.mark or "")) }) })
+        inl:extend(words_of(pandoc.utils.stringify(n.text or "")))
+        notes:insert(pandoc.Div({ pandoc.Para(inl) }, pandoc.Attr("", {}, { ["custom-style"] = "Correspondence" })))
+      end
+      local before = meta_true(doc.meta["prose-equal-before"])
+      if before then front:extend(notes) end
       if #emails > 0 then
         local line = words_of("*Corresponding author" .. (#emails > 1 and "s" or "") .. ". E-mail: ")
         line:insert(pandoc.Space())
@@ -2009,6 +2219,7 @@ local function word_front(doc)
         end
         front:insert(pandoc.Div({ pandoc.Para(line) }, pandoc.Attr("", {}, { ["custom-style"] = "Correspondence" })))
       end
+      if not before then front:extend(notes) end
     end
   end
   if details then front:insert(details) end
@@ -2645,6 +2856,10 @@ function Pandoc(doc)
   -- highlighting macros pandoc's own template has)
   if is_latex then doc = doc:walk({ CodeBlock = function(cb) cb.classes = {}; return cb end }) end
   if is_latex and uses_color then doc.meta["prose-color"] = true end
+  -- LaTeX citing with BibTeX: the document's References heading marked (%prose-references-begin/
+  -- -end around it), where the class's own list, with its own heading, takes its place
+  -- (pandoc_io.bibliography_in_place), so the PDF has one References heading, the list under it
+  if is_latex and not citeproc and not chapter_refs then doc.blocks = mark_refs_heading(doc.blocks) end
   -- Numbered in LaTeX whatever the journal's class does: its sections counted to three levels
   if numbering == "on" and is_latex then doc.blocks:insert(1, pandoc.RawBlock("latex", "\\setcounter{secnumdepth}{3}")) end
   -- Left-aligned throughout (Layout ▸ Justify Text off)
@@ -2653,7 +2868,8 @@ function Pandoc(doc)
   -- rest of its page empty, start on a new one, and run off its end)
   if is_typst then
     doc.blocks:insert(1, pandoc.RawBlock("typst", '#show figure.where(kind: table): set block(breakable: true)\n'
-      .. '#show figure.where(kind: "stbl"): set block(breakable: true)'))
+      .. '#show figure.where(kind: "stbl"): set block(breakable: true)'
+      .. (uses_etbl and '\n#show figure.where(kind: "etbl"): set block(breakable: true)' or "")))
   end
   return doc
 end

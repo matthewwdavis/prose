@@ -164,3 +164,30 @@ The journal's guidelines (https://onlinelibrary.wiley.com/page/journal/1365313x/
 read through the Internet Archive's copy of 25 Oct 2022 because Wiley Online Library refuses
 automated requests) don't mention LaTeX; Wiley's template page says many of its journals take
 LaTeX at submission and others want a PDF first and the LaTeX files later.
+
+## Supplementary and Extended Data figures and tables (checked 2026-12-09)
+
+How The Plant Journal names supplementary figures and tables, from its author guidelines (unconfirmed):
+- the Internet Archive's copy (2022-10-25) of https://onlinelibrary.wiley.com/page/journal/1365313x/homepage/forauthors.html
+
+The only copy readable: "Supporting figures: Figure S1, Figure S2 etc.", "Supporting tables: Table S1"; articles typeset in 2026 agree.
+
+What prose writes for one placed in the document (under a supplementary heading, set so, or in the Supplementary Information):
+- a figure: "Figure S1" over its legend, "Figure S1" in the text
+- a table: "Table S1" over its legend, "Table S1" in the text
+- Extended Data (another journal's): numbered with its supplementary figures and tables
+
+## Equal contribution
+
+How prose marks authors who contributed equally (Document Info's "Contributed equally"; the
+rule is kept in `prose/data/equal_contribution.json`, where Check for Submission reads it).
+
+- Marks: †, ‡, §, ¶ (in the order the groups first appear in the author list), after the affiliation numbers and the corresponding author's *.
+- Note: “These authors contributed equally to this work.”, after the correspondence line.
+- Where the journal prints it: Under the affiliations, after "*For correspondence", above the Summary.
+- LaTeX: the mark added to the class's author line after the affiliation numbers; the notes under the Correspondence line (Wiley's `\contributed` first-page note if the class no longer has that line).
+- Status: Not stated in the guidelines; taken from the journal's typeset articles.
+- Words read: †These authors contributed equally to this work.
+- Source: https://onlinelibrary.wiley.com/page/journal/1365313x/homepage/forauthors.html; https://doi.org/10.1111/tpj.71251
+- Read: 2026-12-09 (snippet: the guidelines refuse automated reading; they ask for a footnote to the author list, e.g. "X and Y should be considered joint first author")
+- Note: A second group's mark isn't confirmed in print (none in six papers).

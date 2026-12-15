@@ -72,6 +72,9 @@ $endif$
 #show figure.where(kind: image): set figure(supplement: [$if(fig-label)$$fig-label$$else$Fig.$endif$])
 #show figure.where(kind: table): set figure(supplement: [Table])
 #show figure.where(kind: table): set figure.caption(position: top)
+// (a supplementary or Extended Data table: its caption above it and the tables' separator, as a table's)
+#show figure.where(kind: "stbl"): set figure.caption(position: top)
+#show figure.where(kind: "etbl"): set figure.caption(position: top)
 #show figure.caption: set align(left)
 $if(caption-size)$
 #show figure.caption: set text(size: $caption-size$pt)
@@ -84,7 +87,12 @@ $if(xref-bold)$
 $endif$
 // (the legend as wide as the text, so it starts at the text's left edge however long its lines;
 // its number in bold, then the journal's " |", full stop or nothing: prose/journals.py LEGENDS)
-#show figure.caption: it => context block(width: 100%)[*#if it.supplement != none [#it.supplement ]#it.counter.display(it.numbering)#if it.kind == table [$if(table-bar)$ |$elseif(table-nosep)$$else$.$endif$] else [$if(caption-bar)$ |$elseif(caption-nosep)$$else$.$endif$]* #it.body]
+// (a label set by hand, own-label: the mark at the legend's start, printed instead; "" none)
+#let prose-own-label(body) = {
+  let first = if body.func() == metadata { body } else if body.has("children") and body.children.len() > 0 { body.children.first() } else { none }
+  if first != none and first.func() == metadata and type(first.value) == dictionary and "prose-label" in first.value { first.value.at("prose-label") } else { none }
+}
+#show figure.caption: it => context { let own = prose-own-label(it.body); block(width: 100%)[#if own == none [*#if it.supplement != none [#it.supplement ]#it.counter.display(it.numbering)#if it.kind in (table, "stbl", "etbl") [$if(table-bar)$ |$elseif(table-nosep)$$else$.$endif$] else [$if(caption-bar)$ |$elseif(caption-nosep)$$else$.$endif$]* #it.body] else if own == "" [#it.body] else [*#own* #it.body]] }
 #set table(inset: 6pt, stroke: none)
 #set list(indent: 1em)
 #set enum(indent: 1em)
@@ -107,13 +115,25 @@ $endif$
 $if(authors-in-text)$
 $else$
 $if(authors)$
-#align(center)[$for(authors)$$it.given$ $it.family$$if(it.affiliation)$#super[$it.affiliation$]$endif$$if(it.corresponding)$#super[\*]$endif$$sep$, $endfor$]
+#align(center)[$for(authors)$$it.given$ $it.family$$if(it.affiliation)$#super[$it.affiliation$]$endif$$if(it.equal-number)$#super[$if(it.affiliation)$,$endif$$it.equal-number$]$endif$$if(it.corresponding)$#super[\*]$endif$$if(it.equal-mark)$#super[$it.equal-mark$]$endif$$sep$, $endfor$]
 $endif$
 $if(affiliations)$
 #align(center)[#text(10pt)[$for(affiliations)$#super[$it.id$]$it.name$$sep$ \ $endfor$]]
 $endif$
+$if(prose-equal-before)$
+// (who contributed equally, where the journal has it before the correspondence line, as numbered
+// on from the affiliations: pandoc_io.equal_meta)
+#align(center)[#text(10pt)[$for(prose-equal-notes)$#super[$it.mark$]$it.text$$sep$ \ $endfor$]]
+$endif$
 $if(prose-correspondence)$
 #align(center)[#text(10pt)[$prose-correspondence$]]
+$endif$
+$if(prose-equal-before)$
+$else$
+$if(prose-equal-notes)$
+// (who contributed equally: "†These authors contributed equally to this work.", pandoc_io.equal_meta)
+#align(center)[#text(10pt)[$for(prose-equal-notes)$#super[$it.mark$]$it.text$$sep$ \ $endfor$]]
+$endif$
 $endif$
 $endif$
 ]

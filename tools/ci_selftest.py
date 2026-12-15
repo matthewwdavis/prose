@@ -26,7 +26,11 @@ def verdict(text: str) -> tuple[bool, list[str]]:
             why.append(f"failed: {f}")
     for e in errors or []:
         why.append(f"error in the page: {e}")
-    print(f"self-test: {result.get('passed')} of {result.get('total')} passed; {len(errors or [])} errors in the page")
+    # (parts of checks this machine can't try, each with why: said, never left out silently; not failures)
+    for sk in result.get("skipped") or []:
+        print(f"skipped here: {sk.get('name')}: {sk.get('what')} ({sk.get('why')})")
+    print(f"self-test: {result.get('passed')} of {result.get('total')} passed; {len(errors or [])} errors in the page"
+          + (f"; {len(result['skipped'])} part{'' if len(result['skipped']) == 1 else 's'} skipped on this machine (above)" if result.get("skipped") else ""))
     return not why and result.get("total", 0) > 0 and result.get("passed") == result.get("total"), why
 
 
