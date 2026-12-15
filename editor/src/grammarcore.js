@@ -96,7 +96,7 @@ export function macIssues(text, ranges) {
 // a binomial's genus and its epithet), the abbreviations you've defined, words you've added, and the
 // scientific dictionary's (sci: "previous word\u0001word" -> whether it has it, as prose/scidict.py
 // answered: an epithet counts only after its genus). A lowercase entry matches in any case
-// ("aneuploidy", "Aneuploidy"); one with capitals only as written (Pistacia, DNase).
+// ("aneuploidy", "Aneuploidy"); one with capitals only as written (Betula, DNase).
 export class KnownWords {
   constructor(words = [], sci = null) {
     this.exact = new Set();

@@ -27,10 +27,10 @@ import { docToPandoc } from "%(root)s/editor/src/pandoc.js";
 import { termNode } from "%(root)s/editor/src/terms.js";
 const N = schema.nodes;
 const t = (s) => schema.text(s);
-const UCB = { name: "ucb", runs: [{ text: "Quercifolia", marks: ["em"] }, { text: " UCB-1" }] };
+const ECOLI = { name: "ecoli", runs: [{ text: "Quercifolia", marks: ["em"] }, { text: " K-12" }] };
 const doc = N.doc.create(null, [N.title.create(null, t("Roots in shade")),
   N.heading.create({ level: 1 }, t("Introduction")),
-  N.paragraph.create(null, [t("Leaves of "), termNode(UCB), t(" grew, as Fig.\\u00a02 shows; pages 4\\u20137 \\u2014 \\u201cquoted\\u201d hyphen\\u00adation of "), termNode(UCB), t(".")]),
+  N.paragraph.create(null, [t("Leaves of "), termNode(ECOLI), t(" grew, as Fig.\\u00a02 shows; pages 4\\u20137 \\u2014 \\u201cquoted\\u201d hyphen\\u00adation of "), termNode(ECOLI), t(".")]),
 ]);
 const out = {};
 for (const mode of ["editor", "saved"]) out[mode] = docToPandoc(doc, {}, { leaveOut: mode === "editor" });
@@ -72,7 +72,7 @@ def documents(tmp_path):
 
 def test_saved_the_use_keeps_its_name_and_text(tmp_path):
     saved = json.dumps(documents(tmp_path)["saved"])
-    assert '"prose-term"' in saved and '"ucb"' in saved and "Quercifolia" in saved
+    assert '"prose-term"' in saved and '"ecoli"' in saved and "Quercifolia" in saved
 
 
 @pytest.mark.parametrize("key", ["nature", "general"])
@@ -88,16 +88,16 @@ def test_terms_and_latex_typing_print(tmp_path, ws, key):
         p = os.path.join(ws.dir, f"{mode}.typ")
         open(p, "w", encoding="utf-8").write(src)
         pages = pdf_text(typst.compile(p, root=ws.dir, format="pdf")).replace(" ", " ")
-        assert pages.count("Quercifolia UCB-1") == 2, f"{where} pages\n{pages[:1500]}"
+        assert pages.count("Quercifolia K-12") == 2, f"{where} pages\n{pages[:1500]}"
         assert "Fig. 2" in pages and "4–7" in pages and "“quoted”" in pages, f"{where} pages\n{pages[:1500]}"
-        assert "ucb" not in pages and "prose-term" not in pages
+        assert "ecoli" not in pages and "prose-term" not in pages
         # Word: the text, the species in italics, the tie and the hyphenation point as Word's own
         docx = tmp_path / f"{mode}.docx"
         exporting.export_docx(ws, pd, {"journal": key, "cites": True}, [], str(docx))
         xml = zipfile.ZipFile(docx).read("word/document.xml").decode("utf-8")
         raw = re.sub(r"<[^>]+>", "", xml)
         word = flat(raw)
-        assert word.count("Quercifolia UCB-1") == 2, f"{where} Word\n{word[:1500]}"
+        assert word.count("Quercifolia K-12") == 2, f"{where} Word\n{word[:1500]}"
         assert re.search(r"<w:i\s*/>(?:(?!</w:r>).)*Quercifolia", xml, re.S), f"{where} Word: not in italics"
         assert "Fig.\N{NO-BREAK SPACE}2" in raw, f"{where} Word: the tie"
         assert "hyphen\N{SOFT HYPHEN}ation" in raw or re.search(r"<w:softHyphen\s*/>", xml), f"{where} Word: the hyphenation point"
@@ -106,7 +106,7 @@ def test_terms_and_latex_typing_print(tmp_path, ws, key):
         exporting.export_latex(ws, pd, {"journal": key, "cites": True}, [], str(out), build_pdf=False)
         z = zipfile.ZipFile(out)
         tex = "\n".join(z.read(n).decode("utf-8") for n in z.namelist() if n.endswith(".tex"))
-        assert tex.count("\\emph{Quercifolia} UCB-1") == 2, f"{where} LaTeX\n{tex[-2500:]}"
+        assert tex.count("\\emph{Quercifolia} K-12") == 2, f"{where} LaTeX\n{tex[-2500:]}"
         assert "Fig.~2" in tex, f"{where} LaTeX: the tie\n{tex[-2500:]}"
         assert "hyphen\\-ation" in tex or "hyphen\N{SOFT HYPHEN}ation" in tex, f"{where} LaTeX: the hyphenation point\n{tex[-2500:]}"
         assert "prose-term" not in tex

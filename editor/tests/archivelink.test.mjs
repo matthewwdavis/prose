@@ -40,8 +40,8 @@ test("the same archive reference", () => {
 });
 
 test("the notice's words", () => {
-  assert.equal(noticeText({ added: [{}, {}, {}], who: "Giulia", target: { folderName: "From pbts", libraryName: "My Library" } }),
-    "3 references from Giulia were added to your library (in “From pbts”, My Library).");
+  assert.equal(noticeText({ added: [{}, {}, {}], who: "Giulia", target: { folderName: "From lfcs", libraryName: "My Library" } }),
+    "3 references from Giulia were added to your library (in “From lfcs”, My Library).");
   assert.equal(noticeText({ added: [{}], target: {} }), "1 reference was added to your library.");
   assert.equal(noticeText({ added: [], missing: ["a"] }), "One reference this document cites isn't in your library.");
   assert.equal(noticeText({ added: [], missing: ["a", "b"] }), "2 references this document cites aren't in your library.");

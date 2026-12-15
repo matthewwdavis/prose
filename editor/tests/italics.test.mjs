@@ -18,9 +18,9 @@ const names = (para, lists) => { const { s, italic } = blockText(para); return f
 
 test("the built-in species, their short forms; genes from your list only; a genus alone only when learned alone", () => {
   assert.ok(SPECIES.length > 300 && SPECIES.includes("Helianthus annuus") && SPECIES.includes("Botrytis cinerea"));
-  const lists = makeLists({ genes: ["BRC1"], learned: ["Pistacia"] });
-  assert.deepEqual(names(p("In Arabidopsis thaliana and A. thaliana, BRC1 (not brc1) acts; Helianthus annuus and Pistacia trees; Arabidopsis alone."), lists),
-    ["Arabidopsis thaliana", "A. thaliana", "BRC1", "Helianthus annuus", "Pistacia"]);
+  const lists = makeLists({ genes: ["BRC1"], learned: ["Betula"] });
+  assert.deepEqual(names(p("In Arabidopsis thaliana and A. thaliana, BRC1 (not brc1) acts; Helianthus annuus and Betula trees; Arabidopsis alone."), lists),
+    ["Arabidopsis thaliana", "A. thaliana", "BRC1", "Helianthus annuus", "Betula"]);
   assert.deepEqual(names(p("Already ", t("Escherichia coli", em), " and E. coli."), lists), ["E. coli"]);
   assert.deepEqual(names(p("Note that Data analysis of SFL-1 is done."), lists), [], "no false friends");
 });
@@ -28,9 +28,9 @@ test("the built-in species, their short forms; genes from your list only; a genu
 test("learned from your italics, not from emphasis, and from your references' titles", () => {
   const lists = makeLists();
   const d = doc(p("We grew ", t("Helianthus petiolaris", em), " (a known genus) and ", t("Foobaria lutea", em), " twice: ", t("Foobaria lutea", em), "."),
-    p(t("Very important", em), " and ", t("Note that", em), "; ", t("Unknownia rara", em), " once; the genus ", t("Pistacia", em), " alone."));
-  const refs = [{ id: "r1", title: "A genome of <i>Juglans cinerea</i> and <i>BRC1</i> in <i>Data analysis</i>" }];
-  assert.deepEqual(learnFrom(d, lists, refs), ["Foobaria lutea", "Helianthus petiolaris", "Juglans cinerea", "Pistacia"]);
+    p(t("Very important", em), " and ", t("Note that", em), "; ", t("Unknownia rara", em), " once; the genus ", t("Betula", em), " alone."));
+  const refs = [{ id: "r1", title: "A genome of <i>Ostrya virginiana</i> and <i>BRC1</i> in <i>Data analysis</i>" }];
+  assert.deepEqual(learnFrom(d, lists, refs), ["Betula", "Foobaria lutea", "Helianthus petiolaris", "Ostrya virginiana"]);
 });
 
 test("as you type: the name in italics once what follows it is typed; Backspace straight after puts it back", async () => {

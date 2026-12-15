@@ -767,7 +767,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         os.makedirs(os.path.join(folder, "sections"))
         files = {
             "main.tex": "\\documentclass{article}\n\\usepackage{graphicx,booktabs,natbib}\n\\graphicspath{{figures/}}\n"
-                        "\\title{Leaf shape in \\emph{Pistacia}}\n\\author{Jane Doe \\and John Roe}\n\\begin{document}\n\\maketitle\n"
+                        "\\title{Leaf shape in \\emph{Betula}}\n\\author{Jane Doe \\and John Roe}\n\\begin{document}\n\\maketitle\n"
                         "\\begin{abstract}\nLeaves vary.\n\\end{abstract}\n\\section{Introduction}\\label{sec:intro}\n"
                         "Leaves differ \\citep{smith2020, doe2019}; \\citet{smith2020} measured them (Figure~\\ref{fig:leaf}, "
                         "Table~\\ref{tab:n}, equation~\\eqref{eq:area}).\n\\input{sections/methods}\n"

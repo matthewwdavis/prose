@@ -130,7 +130,7 @@ def inl(text):
 
 
 WORDS = ("alder birch cedar dogwood elm fir ginkgo hazel ironwood juniper kauri larch maple nutmeg oak pine quince "
-         "rowan spruce tamarack upas viburnum walnut yew zelkova acacia baobab carob durian ebony").split()
+         "rowan spruce tamarack upas viburnum willow yew zelkova acacia baobab carob durian ebony").split()
 
 
 def sentence(k, i):

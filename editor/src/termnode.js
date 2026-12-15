@@ -1,5 +1,5 @@
 // A defined term's use in the text (terms.js): an inline object that shows its definition's text,
-// formatting and all, as last brought up to date. name: the term's name (\ucb); runs: its text as
+// formatting and all, as last brought up to date. name: the term's name (\ecoli); runs: its text as
 // [{text, marks: ["em", …]}]. Its text counts as text (word counts, Find, checks), as a linked
 // value's number does. Kept apart from terms.js so schema.js can take it without a loop.
 

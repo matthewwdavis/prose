@@ -1,6 +1,6 @@
 // Citations side by side joined into one (citejoin.js): papers cited one at a time (archive's Cite in
 // prose, a drop, the picker clicked once per paper) used to stay separate citations, drawn "123"; a
-// document's neighbours (pbts_draft_v8: "...contested for over a decade[@a][@b][@c]") are joined on
+// document's neighbours (a manuscript draft: "...contested for over a decade[@a][@b][@c]") are joined on
 // opening, and a citation put in next to another joins it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ const doc = (...inl) => N.doc.create(null, [N.title.create(null, t("Shoots")), N
 const cites = (d) => { const out = []; d.descendants((n) => { if (n.type === N.citation) out.push(n.attrs); return true; }); return out; };
 const joined = (d) => { const tr = EditorState.create({ doc: d }).tr; joinNeighbours(tr); return tr.doc; };
 
-test("three citations side by side (pbts_draft_v8) become one citation of the three papers, numbered 1–3", () => {
+test("three citations side by side (as in a manuscript draft) become one citation of the three papers, numbered 1–3", () => {
   const d = doc(t("contested for over a decade"), cite(["stamler"]), cite(["savory"]), cite(["riely"]), t(" and has led to"));
   assert.equal(neighbourRuns(d).length, 1);
   const out = joined(d);

@@ -146,11 +146,11 @@ class ArchiveApi:
         home = os.environ.get("ARCHIVE_HOME") or ""
         if not home or not os.path.abspath(home).startswith(os.path.abspath(CACHE_DIR)):
             raise RuntimeError("The self-test's archive libraries go in prose's cache (ARCHIVE_HOME there)")
-        roots = {"type": "article-journal", "title": "Root hydraulics of pistachio under drought", "author": [{"family": "Lee", "given": "Ana"}],
+        roots = {"type": "article-journal", "title": "Root hydraulics of birch under drought", "author": [{"family": "Lee", "given": "Ana"}],
                  "issued": {"date-parts": [[2020]]}, "container-title": "Tree Physiology", "DOI": "10.1000/selftest-roots"}
-        genome = {"type": "article-journal", "title": "A chromosome-level genome of pistachio", "author": [{"family": "Kim", "given": "Su"}],
+        genome = {"type": "article-journal", "title": "A chromosome-level genome of birch", "author": [{"family": "Kim", "given": "Su"}],
                   "issued": {"date-parts": [[2019]]}, "container-title": "Genome Research", "DOI": "10.1000/selftest-genome"}
-        leaves = {"type": "article-journal", "title": "Leaf mass and canopy shape in bushy top trees", "author": [{"family": "Okafor", "given": "Chidi"}],
+        leaves = {"type": "article-journal", "title": "Leaf curl and canopy shape in alder trees", "author": [{"family": "Okafor", "given": "Chidi"}],
                   "issued": {"date-parts": [[2022]]}, "container-title": "Plant Cell", "DOI": "10.1000/selftest-leaves"}
         lib_id = str(_uuid.uuid4())
         path = os.path.join(home, "libraries", lib_id, "repo")
@@ -199,19 +199,19 @@ class ArchiveApi:
             raise RuntimeError("The self-test's archive libraries go in prose's cache (ARCHIVE_HOME there)")
         au = lambda f, g: [{"family": f, "given": g}]   # noqa: E731
         yr = lambda y: {"date-parts": [[y]]}   # noqa: E731
-        pre_a = {"type": "article", "title": "Leaf mass in bushy top trees (preprint)", "author": au("Okafor", "Chidi"), "issued": yr(2023),
+        pre_a = {"type": "article", "title": "Leaf curl in alder trees (preprint)", "author": au("Okafor", "Chidi"), "issued": yr(2023),
                  "container-title": "bioRxiv", "DOI": "10.1101/2023.01.01.900001"}
-        paper_p = {"type": "article-journal", "title": "Leaf mass in bushy top trees", "author": au("Okafor", "Chidi"), "issued": yr(2025),
+        paper_p = {"type": "article-journal", "title": "Leaf curl in alder trees", "author": au("Okafor", "Chidi"), "issued": yr(2025),
                    "container-title": "Genetics", "DOI": "10.1000/selftest.genetics"}
-        pre_b = {"type": "article", "title": "Somatic mutations in old pistachio", "author": au("Ruiz", "Mar"), "issued": yr(2022),
+        pre_b = {"type": "article", "title": "Somatic mutations in old birch", "author": au("Ruiz", "Mar"), "issued": yr(2022),
                  "container-title": "bioRxiv", "DOI": "10.1101/2022.05.05.900002"}
-        paper_c = {"type": "article-journal", "title": "Somatic mutations in old pistachio trees", "author": au("Ruiz", "Mar"), "issued": yr(2024),
+        paper_c = {"type": "article-journal", "title": "Somatic mutations in old birch trees", "author": au("Ruiz", "Mar"), "issued": yr(2024),
                    "container-title": "Plant Cell", "DOI": "10.1000/selftest.plantcell"}
         pre_d = {"type": "article", "title": "Chromoanagenesis in a clonal orchard", "author": au("Ito", "Ken"), "issued": yr(2023),
                  "container-title": "bioRxiv", "DOI": "10.1101/2023.07.07.900003"}
         e_doi = "10.1000/selftest.plantjournal"
         al.LOOKUP_STANDIN = {f"{lookup.CROSSREF}/works/{e_doi}": {"json": {"message": {
-            "type": "journal-article", "title": ["Chromoanagenesis in a clonal pistachio orchard"], "author": au("Ito", "Ken"),
+            "type": "journal-article", "title": ["Chromoanagenesis in a clonal birch orchard"], "author": au("Ito", "Ken"),
             "issued": {"date-parts": [[2025, 3]]}, "container-title": ["The Plant Journal"], "DOI": e_doi}}}}
         lib_id = str(_uuid.uuid4())
         path = os.path.join(home, "libraries", lib_id, "repo")

@@ -31,13 +31,13 @@ test("Only text that is clearly LaTeX source counts: a section, a citation, an e
     "\\citet[p.~3]{doe2019} found",
     "\\begin{table}\\begin{tabular}{lr}a & b\\end{tabular}\\end{table}",
     "\\begin{equation}E = mc^2\\end{equation}",
-    "\\textit{Pistacia} and \\textbf{vera} in \\emph{orchards}",
+    "\\textit{Betula} and \\textbf{pendula} in \\emph{orchards}",
     "\\begin{itemize}\n\\item One\n\\item Two\n\\end{itemize}",
     "\\documentclass{article}",
     "\\includegraphics[width=5cm]{fig1}",
   ]) assert.equal(looksLikeLatex(yes), true, yes);
   for (const no of [
-    "C:\\Users\\matt\\Documents\\Bushy_Top",   // (a Windows path)
+    "C:\\Users\\sam\\Documents\\Thesis",   // (a Windows path)
     "50% of the trees, 20% of the leaves",
     "a \\ b",
     "use \\textbf{} for bold",   // (one command, in a sentence about LaTeX)

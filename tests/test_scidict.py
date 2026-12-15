@@ -86,9 +86,9 @@ CHEBI = ("id\tname\tstatus_id\tsource\tparent_id\tmerge_type\tchebi_accession\td
          "3\tmadeupium\t1\tx\t\t\tCHEBI:3\t\"\"\tmadeupium\t2\t\t\n")
 
 NODES = "1\t|\t1\t|\tno rank\t|\n10\t|\t1\t|\tfamily\t|\n11\t|\t10\t|\tgenus\t|\n12\t|\t11\t|\tspecies\t|\n13\t|\t11\t|\tspecies\t|\n14\t|\t11\t|\tspecies\t|\n15\t|\t1\t|\tgenus\t|\n16\t|\t15\t|\tspecies\t|\n17\t|\t16\t|\tvarietas\t|\n"
-NAMES = ("1\t|\troot\t|\t\t|\tscientific name\t|\n10\t|\tAnacardiaceae\t|\t\t|\tscientific name\t|\n11\t|\tPistacia\t|\t\t|\tscientific name\t|\n"
-         "11\t|\tpistachios\t|\t\t|\tgenbank common name\t|\n12\t|\tPistacia vera\t|\t\t|\tscientific name\t|\n13\t|\tPistacia integerrima\t|\t\t|\tscientific name\t|\n"
-         "14\t|\tPistacia sp. SFL1\t|\t\t|\tscientific name\t|\n15\t|\tCapsella\t|\t\t|\tscientific name\t|\n16\t|\tCapsella bursa-pastoris\t|\t\t|\tscientific name\t|\n"
+NAMES = ("1\t|\troot\t|\t\t|\tscientific name\t|\n10\t|\tBetulaceae\t|\t\t|\tscientific name\t|\n11\t|\tBetula\t|\t\t|\tscientific name\t|\n"
+         "11\t|\tbirches\t|\t\t|\tgenbank common name\t|\n12\t|\tBetula pendula\t|\t\t|\tscientific name\t|\n13\t|\tBetula nana\t|\t\t|\tscientific name\t|\n"
+         "14\t|\tBetula sp. SFL1\t|\t\t|\tscientific name\t|\n15\t|\tCapsella\t|\t\t|\tscientific name\t|\n16\t|\tCapsella bursa-pastoris\t|\t\t|\tscientific name\t|\n"
          "17\t|\tCapsella bursa-pastoris var. minor\t|\t\t|\tscientific name\t|\n")
 
 
@@ -121,22 +121,22 @@ def test_the_sanity_words_are_known_and_plain_typos_are_not(sd):
     s, paths = sd
     counts = s.build(paths, s.db_path(), keep_floor=1)
     assert counts[1] > 0 and counts[2] > 0 and counts[3] > 0
-    sanity = ["aneuploidy", "heterozygosity", "chromoanagenesis", "chromothripsis", "trisomy", "Pistacia", "haplotype", "kinetochore", "µmol"]
+    sanity = ["aneuploidy", "heterozygosity", "chromoanagenesis", "chromothripsis", "trisomy", "Betula", "haplotype", "kinetochore", "µmol"]
     assert s.known(sanity) == [True] * len(sanity)
-    assert s.known([["vera", "Pistacia"], ["vera", "P."], ["vera", ""], ["vera", "Q."], ["pastoris", "Capsella"], ["minor", "Capsella"]]) == \
+    assert s.known([["pendula", "Betula"], ["pendula", "B."], ["pendula", ""], ["pendula", "Q."], ["pastoris", "Capsella"], ["minor", "Capsella"]]) == \
         [True, True, False, False, True, True], "an epithet only after its genus (or its initial)"
     assert s.known(["Aneuploidy", "KINETOCHORE", "Kinetochores", "haplotypes"]) == [True, True, True, True], "lowercase: any case; the other number"
-    assert s.known(["DNase", "dnase", "pistacia", "Anacardiaceae", "Holliday", "holliday"]) == [True, False, False, True, True, False], "capitals as written"
-    assert s.known(["teh", "Teh", "approachs", "recieve", "ocuring", "abate", "madeupium", "flubbery", "car", "pistachios"]) == [False] * 10, \
+    assert s.known(["DNase", "dnase", "betula", "Betulaceae", "Holliday", "holliday"]) == [True, False, False, True, True, False], "capitals as written"
+    assert s.known(["teh", "Teh", "approachs", "recieve", "ocuring", "abate", "madeupium", "flubbery", "car", "birches"]) == [False] * 10, \
         "typos, made-up plurals, scope notes, trade names, 2-star ChEBI, obsolete GO terms, name fragments, common names: none"
 
 
 def test_parts_switch_off(sd):
     s, paths = sd
     s.build(paths, s.db_path(), keep_floor=1)
-    assert s.known(["aneuploidy", "Pistacia", "glucosinolate", "µmol"], [2, 3]) == [False, True, True, True]
-    assert s.known(["aneuploidy", "Pistacia", "glucosinolate"], [1]) == [True, False, False]
-    assert s.known([["vera", "Pistacia"]], [1, 3]) == [False]
+    assert s.known(["aneuploidy", "Betula", "glucosinolate", "µmol"], [2, 3]) == [False, True, True, True]
+    assert s.known(["aneuploidy", "Betula", "glucosinolate"], [1]) == [True, False, False]
+    assert s.known([["pendula", "Betula"]], [1, 3]) == [False]
     assert s.known(["aneuploidy"], []) == [False]
     st = s.status()
     assert st["installed"] and [p["id"] for p in st["parts"]] == [1, 2, 3, 4] and st["parts"][0]["words"] > 0
@@ -156,7 +156,7 @@ def test_nearest_words_as_corrections(sd):
     s.build(paths, s.db_path(), keep_floor=1)
     assert s.suggest("kinetocore")[0] == {"text": "kinetochore", "distance": 1}
     assert s.suggest("Aneuplody")[0]["text"] == "Aneuploidy", "the typed capital kept"
-    assert s.suggest("Pistcia")[0]["text"] == "Pistacia"
+    assert s.suggest("Betla")[0]["text"] == "Betula"
     assert s.suggest("kinetocore", parts=[2, 3]) == [], "a part switched off offers nothing"
     assert s.distance("teh", "the") == 1 and s.distance("abc", "xyz") == 3
 
@@ -180,7 +180,7 @@ def test_your_own_words(sd):
                        "One chromoanagensis typo.", "Zelora trees.", "Zelora again.",
                        "Lorem ipsum dolor sit amet, consectetur adipiscing elit, viverra viverra.",
                        "Lorem ipsum viverra.", "Lorem ipsum viverra again."] + ["chromoanagenesis"] * 3)
-    refs = s.reference_texts([{"title": "Somaclonal variation in Pistacia", "abstract": "Somaclonal changes", "keyword": ["rootstock"]},
+    refs = s.reference_texts([{"title": "Somaclonal variation in Betula", "abstract": "Somaclonal changes", "keyword": ["rootstock"]},
                               {"title": "Somaclonal rootstock breeding"}])
     got = s.gather([doc], refs, s.english_words())
     assert got.get("somaclonal") == 2, "twice in your references"
@@ -238,6 +238,6 @@ def test_api_spelling_merges_the_dictionary(sd, monkeypatch):
     assert got["misspelled"] is True
     assert got["guesses"][:3] == ["kinetochore", "kinetosome", "kineticore"], "one letter off before the Mac's own, two after them"
     assert a.spelling("kinetochore", "en-US", [1]) == {"misspelled": False, "guesses": []}, "a word it has isn't misspelled"
-    assert a.spelling("vera", "en-US", [2], "Pistacia")["misspelled"] is False
+    assert a.spelling("pendula", "en-US", [2], "Betula")["misspelled"] is False
     assert a.spelling("kinetocore", "en-US", None)["guesses"] == ["kinetosome", "kineticore"], "no parts: the Mac's alone"
     assert a.scidict_known([["kinetochore", ""], ["teh", ""]], [1]) == [True, False]

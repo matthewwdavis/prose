@@ -371,7 +371,7 @@ def test_your_own_journals_take_extended_data():
     assert journals.supplement_spec("my_lab", {"extended": None}, user=True)["extended"] is None
 
 
-# 2026-12-10 (Matthew's report, pbts_draft_v8 in bioRxiv (in house)): the seven figures under his
+# 2026-12-10 (a report, a manuscript draft in bioRxiv (in house)): the seven figures under its
 # "Extended data figures" heading read "Figure 1"… on the pages: the copies of the figures repeated
 # together at the end (the house look's "repeat-figures") were labelled with the main text's word
 # whatever part their figure is in. Each part's items are named in its own words wherever a legend
@@ -468,7 +468,7 @@ As @fig-main01 shows, and Extended Data @fig-edhis1.
 
 
 def test_his_extended_data_figures_in_biorxiv(ws, tmp_path):
-    """pbts_draft_v8's layout in bioRxiv (in house): figures under "Extended data figures" inside
+    """A manuscript draft's layout in bioRxiv (in house): figures under "Extended data figures" inside
     "Supplemental materials" are Extended Data Fig. 1 and 2 in the editor, under the figures on the
     pages, in the copies repeated at the end, in Word and in LaTeX; never "Figure 1"."""
     from prose import exporting

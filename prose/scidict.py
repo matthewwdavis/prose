@@ -5,7 +5,7 @@ Four parts, each switched on or off in the Dictionary dialog:
   1. life sciences and medicine: MeSH's headings and entry terms (NLM) and the Gene Ontology's
      terms, plus a short list of genomics words neither has yet (chromoanagenesis);
   2. species and genes: NCBI Taxonomy's names. A genus, family or order as written (capitals
-     exact); a species' epithet only after its genus ("Pistacia vera", "P. vera"), so a Latin
+     exact); a species' epithet only after its genus ("Betula pendula", "B. pendula"), so a Latin
      epithet never hides a typo elsewhere. The species and genes in Format ▸ Species and Genes…
      are known whether or not this part is on, as they always were;
   3. chemistry and units: ChEBI's curated (3-star) names, and every SI prefix with every unit
@@ -23,7 +23,7 @@ file in prose's settings folder, and the downloads deleted. tools/build_scidict.
 build from files already on disk.
 
 Matching: a lowercase entry matches any case ("aneuploidy", "Aneuploidy"); an entry with capitals
-only as written (Pistacia, DNase)."""
+only as written (Betula, DNase)."""
 from __future__ import annotations
 
 import gzip
@@ -173,7 +173,7 @@ def _genus_ok(prev: str, genus: str) -> bool:
     prev = (prev or "").strip()
     if not prev:
         return False
-    if prev.endswith(".") and len(prev) == 2:          # (P. vera)
+    if prev.endswith(".") and len(prev) == 2:          # (B. pendula)
         return genus[:1] == prev[0]
     return prev == genus
 
@@ -762,5 +762,5 @@ def sample_sources(dest: str) -> dict[str, str]:
         fh.write("id\tname\tstars\n1\tglucosinolate\t3\n")
     with zipfile.ZipFile(paths["taxonomy"], "w") as z:
         z.writestr("nodes.dmp", "11\t|\t1\t|\tgenus\t|\n12\t|\t11\t|\tspecies\t|\n")
-        z.writestr("names.dmp", "11\t|\tPistacia\t|\t\t|\tscientific name\t|\n12\t|\tPistacia vera\t|\t\t|\tscientific name\t|\n")
+        z.writestr("names.dmp", "11\t|\tBetula\t|\t\t|\tscientific name\t|\n12\t|\tBetula pendula\t|\t\t|\tscientific name\t|\n")
     return paths
