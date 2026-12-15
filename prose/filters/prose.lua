@@ -876,6 +876,18 @@ local function fit_scale(a)
 end
 local function scaled_mm(v, s) return v and string.format("%.3fmm", mm_num(v) * s) or v end
 
+-- A Word picture's description when it has no alt text of its own: its legend's words as they read,
+-- without a comment's own words, deleted words or footnotes (pandoc's Word writer takes every word
+-- under the picture's caption as its description, a comment's text too)
+local function legend_description(inlines)
+  return pandoc.Inlines(inlines):walk({
+    Span = function(sp)
+      if sp.classes:includes("comment-start") or sp.classes:includes("comment-end") or sp.classes:includes("deletion") then return {} end
+    end,
+    Note = function() return {} end,
+  })
+end
+
 local function Figure(fig)
   local img
   fig:walk({ Image = function(i) img = img or i end })
@@ -1023,7 +1035,8 @@ local function Figure(fig)
     i.attributes["word-mark"] = nil
     i.attributes["prose-col"] = nil
     -- (its alt text: Word's picture description)
-    if i.attributes.alt and i.attributes.alt ~= "" then i.caption = pandoc.Inlines({ pandoc.Str(i.attributes.alt) }) end
+    if i.attributes.alt and i.attributes.alt ~= "" then i.caption = pandoc.Inlines({ pandoc.Str(i.attributes.alt) })
+    else i.caption = legend_description(i.caption) end
     i.attributes.alt = nil
     return i
   end })
