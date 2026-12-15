@@ -134,7 +134,8 @@ export function citationPicker(app, preselected = [], opts = {}) {
     const head = (text) => Object.assign(document.createElement("div"), { className: "cite-head", textContent: text });
     // (the whole list replaced at once: never empty in between)
     const first = [];
-    if (mine.length) first.push(head("In this document"), ...mine.map(row));
+    // (each row made from its paper alone: map's place in the list would be row()'s "a preprint under its paper")
+    if (mine.length) first.push(head("In this document"), ...mine.map((m) => row(m)));
     const waiting = q ? Object.assign(document.createElement("div"), { className: "cite-wait", textContent: "Searching your libraries…" }) : null;
     results.replaceChildren(...first, ...(waiting ? [waiting] : []));
     mark(0);

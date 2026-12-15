@@ -1904,6 +1904,40 @@ export async function runSelfTest(app) {
     return (picker && Object.entries(got).every(([k, x]) => x === true || (k === "clicked" && (x === "webkit" || (!IS_MAC && x === "events"))))) || JSON.stringify(got);
   });
 
+  await check("Insert Citation: every paper listed under “In this document” is the paper itself, none marked a preprint or cited as an exact entry (only a preprint listed under its published paper is)", async () => {
+    // (14 Dec 2026: the list's rows were made with mine.map(row), which handed each row its place in the
+    // list as row()'s "a preprint under its paper": the second paper on showed a "preprint" badge: cite.js)
+    const csl = (id, family, title, year) => ({ key: id, csl: { id, type: "article-journal", title, author: [{ family, given: "A" }], issued: { "date-parts": [[year]] },
+      "container-title": "Plant Journal" } });
+    app.addReferences([csl("rowsone2011", "Rowsone", "Rootstock vigour one", 2011), csl("rowstwo2012", "Rowstwo", "Rootstock vigour two", 2012),
+      csl("rowsthree2013", "Rowsthree", "Rootstock vigour three", 2013)]);
+    const done = app.insertCitation();
+    let picker = null;
+    for (let i = 0; i < 80 && !(picker = document.querySelector("dialog[open] .cite-picker")); i++) await wait(25);
+    const got = {};
+    if (picker) {
+      const input = picker.querySelector("input");
+      input.value = "Rootstock vigour";
+      input.dispatchEvent(new Event("input"));
+      const mine = () => {
+        const out = [];
+        for (const el of picker.querySelector(".cite-results").children) {
+          if (el.classList.contains("cite-head") && el.textContent !== "In this document") break;
+          if (el.classList.contains("cite-row")) out.push(el);
+        }
+        return out;
+      };
+      for (let i = 0; i < 80 && mine().length < 3; i++) await wait(25);
+      const rows = mine();
+      got.listed = rows.map((r) => r.dataset.key).sort().join(",") === "rowsone2011,rowsthree2013,rowstwo2012" || rows.map((r) => r.dataset.key).join(",");
+      got.noBadge = rows.every((r) => !r.classList.contains("cite-preprint") && !r.querySelector(".cite-badge")) || rows.map((r) => r.className).join("|");
+      got.notExact = rows.every((r) => r.__item && !r.__item.exact) || rows.map((r) => !!r.__item?.exact).join(",");
+      picker.closest("dialog").dispatchEvent(new Event("cancel"));
+      await Promise.race([done, wait(1500)]);
+    } else got.picker = "no picker";
+    return Object.values(got).every((x) => x === true) || JSON.stringify(got);
+  });
+
   await check("Insert Citation: clicks collect papers at the top and the window stays open, the search can change between picks, a click on a chip takes it out, Insert cites the chosen as one citation in the order chosen; ⌘↩ collects the marked paper; Escape cancels", async () => {
     // (Matthew, 10 Dec 2026: "the window closes after 1 is selected": cite.js)
     const csl = (id, family, title, year) => ({ key: id, csl: { id, type: "article-journal", title, author: [{ family, given: "A" }], issued: { "date-parts": [[year]] } } });
