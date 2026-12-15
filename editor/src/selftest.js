@@ -9222,43 +9222,56 @@ export async function runSelfTest(app) {
     const pdf = await call("selftest_pdf_pages", 1, "slow_one.pdf");
     await call("selftest_slow_adds", 0.7);
     const r = {};
+    // (what the status bar showed, as it changed: watched, not looked at now and then, as a window
+    // behind others has its timers slowed to once a second)
+    const seen = { shown: null, done: null, live: [] };
+    const t0 = performance.now();
+    const watch = new MutationObserver(() => {
+      const el = workEl();
+      if (el && !el.hidden && !el.classList.contains("done") && !seen.shown) {
+        const bar = el.querySelector(".labapp-work-bar");
+        seen.shown = { at: performance.now() - t0, name: el.querySelector(".labapp-work-name")?.textContent, step: el.querySelector(".labapp-work-step")?.textContent,
+          bar: bar?.getAttribute("role") === "progressbar" && bar.getAttribute("aria-valuenow") !== null };
+      }
+      if (el && el.classList.contains("done") && !seen.done) seen.done = el.textContent;
+      const live = document.querySelector("#status .labapp-work-live");
+      if (live && live.textContent && live.getAttribute("aria-live") === "polite" && !seen.live.includes(live.textContent)) seen.live.push(live.textContent);
+    });
+    watch.observe(document.getElementById("status"), { subtree: true, childList: true, attributes: true, characterData: true });
     try {
       v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
-      const t0 = performance.now();
       const placing = app.insertPicture(pdf);
-      await wait(600);
-      r.notYet = !workShown();
-      for (let i = 0; i < 80 && !workShown(); i++) await wait(25);
-      r.shownAfter = Math.round(performance.now() - t0);
-      r.shown = workShown() && r.shownAfter >= 950;
-      const el = workEl();
-      r.name = el?.querySelector(".labapp-work-name")?.textContent;
-      r.step = el?.querySelector(".labapp-work-step")?.textContent;
-      const bar = el?.querySelector(".labapp-work-bar");
-      r.bar = bar?.getAttribute("role") === "progressbar" && bar.getAttribute("aria-valuenow") !== null;
-      r.live = document.querySelector("#status .labapp-work-live")?.getAttribute("aria-live") === "polite";
       // (typing in the results paragraph while it works: not blocked, and the figure still goes after Methods)
+      await wait(300);
       const at = endOf("Results paragraph.");
       v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
       v.dispatch(v.state.tr.insertText(" Typed meanwhile."));
       r.typed = v.state.doc.textContent.includes("Results paragraph. Typed meanwhile.");
       await placing;
+      await wait(50);
       const top = []; v.state.doc.forEach((n) => top.push(n.type.name === "paragraph" ? n.textContent : n.type.name));
       r.where = top.join("|") === "title|Methods paragraph.|figure|Results paragraph. Typed meanwhile.";
-      const sel = v.state.selection;
-      r.selected = v.state.doc.textBetween(sel.from, sel.to) === "Figure caption.";
-      const done = workEl();
-      r.added = !!done && done.classList.contains("done") && done.textContent.includes("Added slow_one.pdf");
-      r.said = document.querySelector("#status .labapp-work-live")?.textContent === "Added slow_one.pdf";
+      // (the cursor in the new figure's legend, as a quick add leaves it; its prompt may be filled in already)
+      r.selected = v.state.selection.$from.parent.type === N.figcaption;
       // (its legend filled from it is a step of its own, taken back first: then the figure, the typing kept)
       for (let i = 0; i < 100 && v.state.doc.textContent.includes("Figure caption."); i++) await wait(50);
       for (let i = 0; i < 3 && figsNow().length; i++) undo(v.state, v.dispatch);
       r.undo = figsNow().length === 0 && v.state.doc.textContent.includes("Typed meanwhile.");
     } finally {
+      watch.disconnect();
       await call("selftest_slow_adds", 0);
     }
     app.dirty = false;
-    const ok = r.notYet && r.shown && r.name === "slow_one.pdf" && /^(Reading figure|Preparing preview)…$/.test(r.step || "") && r.bar && r.live && r.typed && r.where && r.selected && r.added && r.said && r.undo;
+    const sh = seen.shown || {};
+    r.shown = !!seen.shown && sh.at >= 950;
+    r.at = Math.round(sh.at || 0);
+    r.name = sh.name;
+    r.step = sh.step;
+    r.bar = sh.bar;
+    r.added = seen.done === "Added slow_one.pdf";
+    r.live = seen.live;
+    const ok = r.shown && r.name === "slow_one.pdf" && /^(Reading figure|Preparing preview)…$/.test(r.step || "") && r.bar && r.typed && r.where && r.selected
+      && r.added && seen.live.includes("Adding figures: slow_one.pdf") && seen.live.includes("Added slow_one.pdf") && r.undo;
     return ok || JSON.stringify(r);
   });
 
@@ -9267,7 +9280,7 @@ export async function runSelfTest(app) {
     const pdf = await call("selftest_pdf_pages", 2, "cancelled_two.pdf");
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
     const before = v.state.doc, depth = undoDepth(v.state), assets = JSON.stringify(await call("selftest_add_assets", app.docId));
-    await call("selftest_slow_adds", 1.0);
+    await call("selftest_slow_adds", 2.0);   // (long enough to be seen and cancelled with timers slowed: a window behind others)
     const r = {};
     try {
       const placing = app.insertPicture(pdf);
