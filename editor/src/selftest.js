@@ -1933,7 +1933,10 @@ export async function runSelfTest(app) {
         }
         return out;
       };
-      for (let i = 0; i < 80 && mine().length < 3; i++) await wait(25);
+      // (until the search has narrowed the list to the three: in a full run the document already
+      // cites earlier papers, listed before the search applies, 15 Dec 2026)
+      const keys = () => mine().map((r) => r.dataset.key).sort().join(",");
+      for (let i = 0; i < 80 && keys() !== "rowsone2011,rowsthree2013,rowstwo2012"; i++) await wait(25);
       const rows = mine();
       got.listed = rows.map((r) => r.dataset.key).sort().join(",") === "rowsone2011,rowsthree2013,rowstwo2012" || rows.map((r) => r.dataset.key).join(",");
       got.noBadge = rows.every((r) => !r.classList.contains("cite-preprint") && !r.querySelector(".cite-badge")) || rows.map((r) => r.className).join("|");
@@ -3107,7 +3110,10 @@ export async function runSelfTest(app) {
     const r = { early: [], others: [], maxPct: 0 };
     let doneAt = 0;
     for (let i = 0; i < 2400 && dlg; i++) {
+      // (the panel's state and its bar read together, before the wait for the file's check: the bar
+      // reaches 100% in the same moment the panel says Exported, 15 Dec 2026)
       const done = dlg.classList.contains("done") || dlg.classList.contains("failed");
+      const pct = Number(dlg.querySelector(".export-bar").getAttribute("aria-valuenow"));
       const there = await call("selftest_exists", path);
       if (!dlg.isConnected) { r.early.push(`closed at ${Date.now() - at} ms`); break; }
       if (done) {
@@ -3115,7 +3121,7 @@ export async function runSelfTest(app) {
         if (!there) r.early.push("Exported before the file was there");
         break;
       }
-      r.maxPct = Math.max(r.maxPct, Number(dlg.querySelector(".export-bar").getAttribute("aria-valuenow")));
+      r.maxPct = Math.max(r.maxPct, pct);
       for (const n of await call("selftest_list", folder)) if (n !== "stays.docx" && !r.others.includes(n)) r.others.push(n);
       await wait(100);
     }
