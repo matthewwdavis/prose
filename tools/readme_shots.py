@@ -108,7 +108,7 @@ INTRO = """# Introduction
 
 Plants grown in shade grow taller and thinner than plants in full sun, a response to the lower ratio
 of red to far-red light under leaves [@{phyb}; @{shade}]. In sunflower the response is strong in the
-first weeks after sowing [@{light}], and shaded plants flower later [@{canopy}]."""
+first weeks after sowing [@{light}]."""
 PARAS = [
     """Whether the taller stems of shaded seedlings carry on into taller plants is less clear. Most
 studies measured seedlings for a few days only [@{shade}], or grew plants under a canopy where shade
@@ -126,11 +126,23 @@ Each bar is the mean of 12 plants.](assets/FIGURE){{#fig-heights page="1" width=
 Shade made sunflowers taller at first and shorter later. A growth model with light as its only
 input reproduces both [@{model}].""",
 ]
+# The Methods, a sentence more at each checkpoint of the history picture (so no two are the same)
+METHODS = [
+    "Seeds were sown in 2 L pots of a peat and sand mix.",
+    "Half the pots stood under a frame of green shade cloth, half in full sun.",
+    "The cloth let through 40% of the light and lowered its ratio of red to far-red.",
+    "Pots were watered every second day and turned once a week.",
+    "Twelve plants were grown in each treatment.",
+    "Height was measured from the soil to the tip of the shoot.",
+    "Each plant was measured once a week for four weeks.",
+    "The means were compared with a two-sided t-test.",
+]
 
 
-def _manuscript(keys: dict, n: int, fig: dict) -> str:
-    """The made-up manuscript with its first n paragraphs after the introduction (n: its draft)."""
-    md = "\n\n".join([INTRO] + PARAS[:n]).format(**keys)
+def _manuscript(keys: dict, n: int, fig: dict, m: int = len(METHODS)) -> str:
+    """The made-up manuscript with its first n paragraphs after the introduction and m sentences of
+    its Methods (n and m: how far the draft has got)."""
+    md = "\n\n".join([INTRO] + PARAS[:n] + (["# Methods\n\n" + " ".join(METHODS[:m])] if m else [])).format(**keys)
     return (f"---\ntitle: {DOC_NAME}\n---\n\n" + md.replace("FIGURE", fig["asset"])
             .replace("WIDTH", f"{fig['width']}").replace("HEIGHT", f"{fig['height']}") + "\n")
 
@@ -170,7 +182,7 @@ def _made(tmp: str, kind: str) -> str:
     locate.register({"id": lib_id, "name": "My Library", "path": path, "remote": None, "sync": False, "kind": "personal"})
     keys = {k: v["key"] for k, v in made.items()}
     fig = _figure()
-    cited = [k for k in PAPERS if k != "canopy" or kind != "cite"]   # (one left to find in the cite picture)
+    cited = [k for k in PAPERS if k != "canopy"]   # (one left to find in the cite picture)
     refs = [documents.carried(lib.get(made[k]["id"]), lib_id) for k in cited]
     doc = os.path.join(tmp, "Manuscript", f"{DOC_NAME}.pwf")
     os.makedirs(os.path.dirname(doc), exist_ok=True)
@@ -187,20 +199,20 @@ def _history(doc: str, settings: dict, refs: list, keys: dict, fig: dict) -> Non
     from prose import history, pandoc_io
     service = history.make_service(lambda: {}, lambda _changes: None)
     now = time.time()
-    # (days ago, hour, paragraphs written, kind, note): one a day at most before today, as History's
-    # thinning would leave them
-    plan = [(12, 10.2, 0, "save", None), (11, 16.5, 1, "save", None), (9, 11.1, 2, "named", "First full draft"),
-            (8, 15.7, 2, "save", None), (6, 9.4, 3, "save", None), (5, 17.5, 3, "named", "Sent to co-authors"),
-            (3, 14.2, 4, "combine", "Sam's changes combined"), (2, 10.8, 4, "save", None), (1, 18.1, 4, "save", None),
-            (0, None, 4, "editing", None), (0, None, 4, "save", None)]
+    # (days ago, hour, paragraphs, Methods sentences, kind, note): one a day at most before today, as
+    # History's thinning would leave them, each a little further on than the one before
+    plan = [(12, 10.2, 0, 1, "save", None), (11, 16.5, 1, 1, "save", None), (9, 11.1, 2, 2, "named", "First full draft"),
+            (8, 15.7, 2, 3, "save", None), (6, 9.4, 3, 3, "save", None), (5, 17.5, 3, 4, "named", "Sent to co-authors"),
+            (3, 14.2, 4, 4, "combine", "Sam's changes combined"), (2, 10.8, 4, 5, "save", None),
+            (1, 18.1, 4, 6, "save", None), (0, None, 4, 7, "editing", None), (0, None, 4, 8, "save", None)]
     today = time.localtime(now)
-    for days, hour, n, kind, note in plan:
+    for days, hour, n, m, kind, note in plan:
         if hour is None:   # (today: the last two hours)
             t = now - (5400 if kind == "editing" else 1200)
         else:
             midnight = time.mktime((today.tm_year, today.tm_mon, today.tm_mday, 0, 0, 0, 0, 0, -1))
             t = midnight - days * DAY + hour * 3600
-        md = _manuscript(keys, n, fig)
+        md = _manuscript(keys, n, fig, m)
         pandoc = pandoc_io.md_to_json(md)
         files = history.files({"pandoc": pandoc, "review": {"comments": {}}, "references": refs,
                                "assets": [fig["asset"]] if n >= 2 else []}, settings, fig["assets"])
