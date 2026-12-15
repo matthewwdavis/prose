@@ -1,8 +1,15 @@
 """History (File ▸ History…): checkpoints of each document, kept on this computer by the shared
 History service (_labapp/historyservice.py; its store, a git repository, _labapp/history.py) in
-SETTINGS_DIR/history. Off until it's switched on (Settings ▸ History); while it's off prose keeps
-its earlier versions as before (versions.py), and once it's on those are brought in and new ones go
-to History instead.
+SETTINGS_DIR/history. On unless the person turns it off in Settings ▸ History (since prose 0.3.0,
+Matthew's decision of 9 Dec 2026: "Lets make history on by default so we can remove old code"; it
+was off until switched on before). With History off nothing new is kept, but for two copies kept
+all the same, so nothing is lost: a file changed outside prose, kept before prose saves over it,
+and the copy kept when a document is sent to Google Docs or as Word (Bring Back and Combine find
+it again). What History has stays, to look at, restore or open as a copy.
+
+The earlier versions prose kept before History (up to 0.2.0, versions.py's folder, now only read)
+are brought in at each start, History on or off, whenever some aren't in yet (HistoryService's
+resume_import, with their ids, times, names and words): they're never changed, moved or removed.
 
 A checkpoint holds the document as a save writes it (_labapp/historyimport.py's layout, the same as
 the versions brought in): document.json (the text, pandoc JSON), review.json, references.json,
@@ -19,6 +26,7 @@ import os
 from . import constants, docfile, pandoc_io
 from ._labapp import historyimport
 from ._labapp.history import MAIN, HistoryError, new_document_id   # noqa: F401 (the API's)
+from ._labapp.history import settings as _settings
 from ._labapp.historyservice import HistoryService
 from ._labapp.kept import read_json, same_path
 
@@ -49,7 +57,15 @@ def make_service(prefs_get, prefs_set, author=None, notify=None, backup_target=N
         prefs_get=lambda: prefs_get().get("history"),
         prefs_set=lambda rules: prefs_set({"history": rules}),
         author=author, log=diagnostics.note, notify=notify, backup_target=backup_target, backup_ready=backup_ready,
-        importer=lambda store, progress: historyimport.import_prose(store, versions_root(), progress))
+        importer=lambda store, progress: historyimport.import_prose(store, versions_root(), progress),
+        # (how many of those versions aren't in History yet: resume_import brings them in at each start)
+        waiting=lambda store_root: historyimport.prose_waiting(store_root, versions_root()))
+
+
+def rules(given) -> dict:
+    """History's settings whole, as the preferences' "history" holds them (None: never set): on
+    unless the person turned it off (labapp's history.settings)."""
+    return _settings(given)
 
 
 def files(payload: dict, settings: dict, assets_dir: str) -> dict:
@@ -121,7 +137,8 @@ def unsaved_copy(service: HistoryService, doc: str, path: str | None) -> bool:
 
 def earlier_versions() -> dict:
     """How many documents and versions prose kept before History (versions.py's folder):
-    {"documents", "versions"}."""
+    {"documents", "versions"}: whether someone used prose before History came on by default
+    (its one notice, api.history_start)."""
     top = versions_root()
     docs = versions = 0
     for name in os.listdir(top) if os.path.isdir(top) else []:

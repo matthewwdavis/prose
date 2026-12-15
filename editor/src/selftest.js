@@ -3256,50 +3256,31 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify(got);
   });
 
-  await check("each save is kept as a version: open an earlier one, save a copy of it, or delete one (asked first; never the last saved)", async () => {
-    // (run alone: a history of its own, as File ▸ Rename…'s check leaves one, its first version "Rename and history test.")
+  await check("History is on by default: each save is a checkpoint in File ▸ History… (prose keeps no versions of its own any more), and the File menu has no Browse Versions or Name This Version", async () => {
+    // (run alone: a history of its own, as File ▸ Rename…'s check leaves one)
     if (!app.path) {
       await app.newDocument(true);
       endText("Rename and history test.");
       await ensureSaved("history-alone");
-      endText("A second save.");
-      await app.save(false);
     }
+    const r = {};
+    const rules = (await call("history", "settings", {})).rules;
+    r.on = app.historyOn() && rules.enabled === true;
+    const before = (await call("history", "list", { doc: app.settings.id })).entries;
     endText("Second version.");
     await app.save(false);
-    const list = await call("versions_list", app.settings.id);
-    const vs = list.versions;
-    const newestFirst = vs.length >= 3 && vs.every((x, i) => !i || vs[i - 1].t >= x.t) && vs[0].words > 0;
-    const first = vs[vs.length - 1];   // the save as rename-me, before anything else
-    await app.openVersion(first);
-    const older = !textOf().includes("Second version.") && !textOf().includes("Recovered words.") && textOf().includes("Rename and history test.") && app.dirty;
-    const copy = `${dir}/older-copy.prose`;
-    await call("version_save_copy", app.settings.id, first.id, "older", copy);
-    const copied = await call("selftest_exists", copy);
-    await app.save(false);   // (the earlier version, now the current one: a version too)
-    const now = (await call("versions_list", app.settings.id)).versions.length === vs.length + 1;
-    // Browse Versions ▸ Delete… on the oldest: asked first, then gone (the last saved has no Delete)
-    const browsing = app.browseVersions();
-    let dlg = await settleDialog(browsing);
-    const rows = [...(dlg?.querySelectorAll(".version-row") || [])];
-    const lastHasNone = rows.length > 1 && !rows[0].querySelector('[data-act="delete"]');
-    rows[rows.length - 1]?.querySelector('[data-act="delete"]')?.click();
-    await wait(50);
-    dlg = await settleDialog();
-    const askedFirst = !!dlg && /can't be undone/.test(dlg.textContent);
-    [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Delete")?.click();
-    await wait(150);
-    dlg = await settleDialog();
-    [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Close")?.click();
-    await browsing;
-    const after = (await call("versions_list", app.settings.id)).versions;
-    const deleted = after.length === vs.length && !after.some((x) => x.id === first.id);
-    const got = { newestFirst, older, copied, now, sized: list.bytes > 0, lastHasNone, askedFirst, deleted };
-    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, n: vs.length });
+    const after = (await call("history", "list", { doc: app.settings.id })).entries;
+    r.kept = after.length === before.length + 1 && after[0].kind === "save" && after[0].words > 0
+      && after.every((x, i) => !i || after[i - 1].t >= x.t);
+    r.noVersions = !(await call("selftest_exists", `${await call("selftest_settings_dir")}/versions`));
+    const titles = app.menuSpec()[0].items.filter((x) => x && x.title).map((x) => x.title);
+    r.menu = !titles.includes("Browse Versions…") && !titles.includes("Name This Version…") && titles.includes("History…") && titles.includes("Save Checkpoint…");
+    r.gone = typeof app.browseVersions !== "function" && typeof app.nameThisVersion !== "function" && typeof app.offerHistory !== "function";
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, n: after.length });
   });
 
-  // History (File ▸ History…, prose/history.py; the panel is labapp's web/history.js): on for these
-  // checks only and off again after them, so the checks after find Browse Versions as before
+  // History (File ▸ History…, prose/history.py; the panel is labapp's web/history.js): on by default;
+  // a check that turns it off turns it on again after it, as the checks after expect
   const topDialog = () => [...document.querySelectorAll("dialog[open]")].pop() || null;
   const clickIn = (dlg, label) => { const b = [...(dlg?.querySelectorAll("button") || [])].find((x) => x.textContent.trim() === label); b?.click(); return !!b; };
   const untilTrue = async (fn, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await wait(40); } return !!(await fn()); };
@@ -3572,28 +3553,37 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
-  await check("History: offered once to someone with versions kept before it (never set); turned on, it brings them in with their ids and dates, and the File menu has Save Checkpoint… (⌥⌘S) and History… (⇧⌘H) in place of Name This Version and Browse Versions", async () => {
+  await check("History: the versions an earlier prose kept are brought in at the start, with their ids, dates and names, and left as they were; the one notice for someone who used prose before says History is on now, in the status bar, with Settings ▸ History…; the File menu has Save Checkpoint… (⌥⌘S) and History… (⇧⌘H), and with History off a line saying so, never Browse Versions", async () => {
     const r = {};
-    await ensureSaved("history-offer-alone");   // (run alone: a document with a version)
+    await ensureSaved("history-earlier-alone");
     if (app.dirty) await app.save(false);
-    const before = (await call("versions_list", app.settings.id)).versions;
-    const offMenu = fileItems().map((x) => x.title);
-    r.offMenu = offMenu.includes("Browse Versions…") && offMenu.includes("Name This Version…") && offMenu.includes("History…") && offMenu.includes("Save Checkpoint…");
+    const uid = app.settings.id;
     try {
-      const p = app.offerHistory();
-      const dlg = await settleDialog(p);
-      r.offered = !!dlg && /Turn On History/.test(dlg.textContent) && /earlier version/.test(dlg.textContent);
-      clickIn(dlg, "Turn On History");
-      r.on = (await p) === true && app.historyOn();
-      r.imported = !!(await historyImported());
-      const entries = (await call("history", "list", { doc: app.settings.id })).entries;
-      r.brought = before.length > 0 && before.every((x) => entries.some((e) => e.id === x.id && Math.abs(e.t - x.t) < 0.01));
+      // Two versions as prose 0.2.0 kept them (one named), then prose's start: brought in, left as they were
+      const old = await call("selftest_old_versions", uid, app.path);
+      const started = await call("selftest_history_start", true);
+      r.imported = !!(await historyImported()) && started.waited;
+      const entries = (await call("history", "list", { doc: uid })).entries;
+      r.brought = old.versions.length === 2 && old.versions.every((x) => entries.some((e) => e.id === x.id && Math.abs(e.t - x.t) < 0.01))
+        && entries.some((e) => e.named && e.note === "Sent to Sam");
+      r.untouched = (await call("selftest_old_versions", uid, app.path, true)).same === true;
+      // The notice, once, in the status bar (asked for as a window does at its start)
+      await app.takeHistoryNotices();
+      const note = app.el.historyNotices?.querySelector(".labapp-history-notice");
+      r.notice = !!note && /History is now on/.test(note.textContent) && /Settings ▸ History/.test(note.textContent) && !/git/i.test(note.textContent);
+      note?.querySelector('[data-act="close"]')?.click();
+      r.once = (await call("history", "notices", {})).every((n) => !n.kind.startsWith("history_"));
       const items = fileItems(), titles = items.map((x) => x.title);
-      r.onMenu = !titles.includes("Browse Versions…") && !titles.includes("Name This Version…")
+      r.onMenu = !titles.includes("Browse Versions…") && !titles.includes("Name This Version…") && !titles.some((x) => /^History Is Off/.test(x))
         && items.find((x) => x.title === "History…")?.keys === "⇧⌘H" && items.find((x) => x.title === "Save Checkpoint…")?.keys === "⌥⌘S";
-      r.once = (await call("history_offer")).due === false;
-    } finally { await historySwitch(false); }
-    r.offAgain = fileItems().some((x) => x.title === "Browse Versions…");
+      await historySwitch(false);
+      const off = fileItems().map((x) => x.title);
+      r.offMenu = off.some((x) => /^History Is Off/.test(x)) && !off.includes("Browse Versions…") && !off.includes("Name This Version…") && off.includes("History…");
+    } finally {
+      if (app.el.historyNotices) app.el.historyNotices.replaceChildren();
+      await historySwitch(true);
+    }
+    r.onAgain = app.historyOn();
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
@@ -3707,7 +3697,7 @@ export async function runSelfTest(app) {
     } finally {
       app.historyCopyPathForTest = null;
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
-      await historySwitch(false);
+      await historySwitch(true);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, why });
   });
@@ -3762,7 +3752,7 @@ export async function runSelfTest(app) {
     } finally {
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
       if (app.el.historyNotices) app.el.historyNotices.replaceChildren();
-      await historySwitch(false);
+      await historySwitch(true);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
@@ -3856,7 +3846,7 @@ export async function runSelfTest(app) {
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "OK");
       if (app.el.historyNotices) app.el.historyNotices.replaceChildren();
       app.dirty = false;
-      await historySwitch(false);
+      await historySwitch(true);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
@@ -3897,7 +3887,7 @@ export async function runSelfTest(app) {
       app.historyExportPathForTest = null;
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close") || clickIn(d, "Not Now");
       app.dirty = false;
-      await historySwitch(false);
+      await historySwitch(true);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
@@ -3970,7 +3960,7 @@ export async function runSelfTest(app) {
       await call("history", "set_settings", { changes: { backup: false, backup_when: "named" } }).catch(() => {});
       await call("selftest_github", false).catch(() => {});
       await app.backupFollow();
-      await historySwitch(false);
+      await historySwitch(true);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
@@ -4025,7 +4015,7 @@ export async function runSelfTest(app) {
       app.prefs = { ...app.prefs, compareView: before };
       await call("prefs_set", { compareView: before }).catch(() => {});
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
-      await historySwitch(false);
+      await historySwitch(true);
     }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
@@ -4039,11 +4029,23 @@ export async function runSelfTest(app) {
       await untilTrue(() => box?.querySelector('[data-key="enabled"]'));
       const keys = [...box.querySelectorAll("[data-key]")].map((x) => x.dataset.key);
       r.knobs = ["enabled", "on_save", "every_minutes", "keep_all_hours", "hourly_days", "daily_days", "weekly_days", "after", "thin_imported", "duplicates", "warn_gb"].every((k) => keys.includes(k));
-      r.offFirst = !box.querySelector('[data-key="enabled"]').checked && box.querySelector("fieldset").disabled;
-      const master = box.querySelector('[data-key="enabled"]');
-      master.checked = true;
+      r.onFirst = box.querySelector('[data-key="enabled"]').checked && !box.querySelector("fieldset").disabled;
+      r.offNote = /nothing new is kept/.test(box.textContent) && /Google Docs or as Word/.test(box.textContent);
+      // Turned off the first time: what that means asked first
+      let master = box.querySelector('[data-key="enabled"]');
+      master.checked = false;
       master.dispatchEvent(new Event("change"));
       let ask = null;
+      await untilTrue(() => (ask = topDialog()) !== dlg);
+      r.offAsked = /Turn Off History/.test(ask?.textContent || "") && /nothing new is kept/.test(ask?.textContent || "");
+      clickIn(ask, "Turn Off");
+      await untilTrue(() => box.querySelector("fieldset").disabled);
+      const offRules = (await call("history", "settings", {})).rules;
+      r.off = offRules.enabled === false && offRules.chosen === true && offRules.told_off === true;
+      master = box.querySelector('[data-key="enabled"]');
+      master.checked = true;
+      master.dispatchEvent(new Event("change"));
+      ask = null;
       await untilTrue(() => (ask = topDialog()) !== dlg);
       r.asked = /Turn On History/.test(ask?.textContent || "");
       clickIn(ask, "OK");
@@ -4059,7 +4061,7 @@ export async function runSelfTest(app) {
     } finally {
       await call("history", "set_settings", { changes: { every_minutes: 10 } }).catch(() => {});
       await historyImported();
-      await historySwitch(false);
+      await historySwitch(true);
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
@@ -10640,7 +10642,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, texts, by });
   });
 
-  await check("With History on, Combine finds what a Word copy was made from by the id stamped in it: a version kept before History (brought in with its id) and a “Sent as Word” checkpoint kept by History", async () => {
+  await check("Combine finds what a Word copy was made from by the id stamped in it: a copy sent while History was off (kept all the same, a named checkpoint) and a “Sent as Word” checkpoint kept with History on", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     await app.newDocument(true);
@@ -10664,7 +10666,8 @@ export async function runSelfTest(app) {
       return ok;
     };
     try {
-      await exported("trip-before.docx");   // (History off: a version)
+      await historySwitch(false);
+      await exported("trip-before.docx");   // (History off: kept all the same, a named checkpoint)
       await historySwitch(true);
       const before = await call("selftest_coauthor", `${dir}/trip-before.docx`, "grow tall", "grow very tall", "trip-before-nora.docx");
       r.beforeFound = await combined(before);
@@ -10678,7 +10681,7 @@ export async function runSelfTest(app) {
       r.onFound = await combined(on);
       r.onIn = (textOf().includes("dark green") && !textOf().includes("very tall")) || JSON.stringify(textOf().slice(0, 120));
       app.dirty = false;
-    } finally { await historySwitch(false); }
+    } finally { await historySwitch(true); }
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
@@ -10720,7 +10723,7 @@ export async function runSelfTest(app) {
       r.notDeleted = !deleted;
       app.dirty = false;
       return Object.values(r).every(Boolean) || JSON.stringify({ ...r, texts });
-    } finally { await historySwitch(false); }
+    } finally { await historySwitch(true); }
   });
 
   await check("Combine with several co-authors' Word copies of one paragraph: edits to different words all come in, tracked under each one's name; the same words both tracked, with a note naming both", async () => {
@@ -11198,7 +11201,7 @@ export async function runSelfTest(app) {
   // The panes over the glass (labapp panes.css), the combo boxes (selftest-panes.js)
   await panesChecks({ check, app, focusEventsCome, skipPart, NO_FOCUS });
 
-  await check("A code box from ``` (house style keeps out of it); Find with Word's wildcards, Replace with a group; Name This Version, in Browse Versions by its name", async () => {
+  await check("A code box from ``` (house style keeps out of it); Find with Word's wildcards, Replace with a group; Save Checkpoint… with a note, in History by its name", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     await app.newDocument(true);
@@ -11225,10 +11228,10 @@ export async function runSelfTest(app) {
     app.closeFind();
     bar.querySelector(".find-mode").value = "plain";
     bar.querySelector(".find-case").checked = false;
-    // Name This Version (a saved document's)
+    // Save Checkpoint… with a note (a saved document's; History on, as by default)
     app.path = `${dir}/named.prose`;
     await app.save(false);
-    const naming = app.nameThisVersion();
+    const naming = app.saveCheckpoint();
     const box = await settleDialog(naming);
     if (box) { box.querySelector("input").value = "Submitted to Nature"; box.querySelector(".dialog-buttons button.primary").click(); }
     await naming;
@@ -11964,7 +11967,7 @@ export async function runSelfTest(app) {
     bar.querySelector(".menubar-top").click();
     await wait(50);
     const labels = [...document.querySelectorAll(".context-menu .cm-item")].map((b) => b.textContent);
-    r.file = labels.some((l) => l.startsWith("Save")) && labels.some((l) => /Export/.test(l)) && labels.some((l) => /Browse Versions/.test(l));
+    r.file = labels.some((l) => l.startsWith("Save")) && labels.some((l) => /Export/.test(l)) && labels.some((l) => /^History…/.test(l)) && !labels.some((l) => /Browse Versions/.test(l));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     await wait(30);
     // (View's ticks: the layout as it is)

@@ -574,8 +574,10 @@ export class App {
     document.body.classList.add("ready");
     setInterval(() => this.recoveryTick(), 1000);
     if (!params.get("selftest")) this.recoveryRecheck();
-    // (versions kept before History, which was never set: offered once, a moment after start-up)
-    if (!params.get("selftest") && (this.info.firstWindow ?? true)) setTimeout(() => this.offerHistory(), 8000);
+    // (History's news kept for this window: its one notice that it's on now, given at prose's start
+    // in the background, api.history_start; a long import's progress. Asked now and once more a
+    // little later: the windows are told when there's more, but one still opening may miss it)
+    if (!params.get("selftest")) { this.takeHistoryNotices(); setTimeout(() => this.takeHistoryNotices(), 6000); }
     this.backupFollow();   // (File ▸ Restore from Backup… once signed in to GitHub for backups)
   }
 
@@ -976,7 +978,7 @@ export class App {
     const styleBy = (id) => cmd.styles.find((s) => s.id === id).run;
     const actions = {
       new: () => this.newDocument(), open: () => this.openPath(null), save: () => this.save(false), saveAs: () => this.save(true),
-      rename: () => this.rename(), browseVersions: () => this.browseVersions(), recover: () => this.offerRecovery(null, true),
+      rename: () => this.rename(), recover: () => this.offerRecovery(null, true),
       history: () => this.openHistory(), saveCheckpoint: () => this.saveCheckpoint(),
       combineCopy: () => this.historyCombineCopy(), exportWithHistory: () => this.exportWithHistory(), restoreBackup: () => this.restoreFromBackup(),
       historySettings: () => this.openHistorySettings(),
@@ -1011,7 +1013,7 @@ export class App {
       tableRowAbove: () => d(addRowBefore), tableColumnLeft: () => d(addColumnBefore), tableDelete: () => d(cmd.deleteTableFigure),
       tableNote: () => d(insertTableNote), insertLinkedTable: () => this.insertLinkedTable(), insertLinkedValue: () => this.insertLinkedValue(),
       insertPaperChapter: () => this.insertPaperChapter(), addByDoi: () => this.addByDoi(), checkReferences: () => this.checkReferences(),
-      nameThisVersion: () => this.nameThisVersion(), insertCodeBox: () => d(cmd.insertCodeBox), codeLanguage: () => this.codeLanguage(), removeCodeBox: () => d(cmd.removeCodeBox),
+      insertCodeBox: () => d(cmd.insertCodeBox), codeLanguage: () => this.codeLanguage(), removeCodeBox: () => d(cmd.removeCodeBox),
       coverLetter: () => this.coverLetter(), yourDetails: () => this.yourDetails(), letterReviewers: () => this.letterReviewers(),
       annotatedPdf: () => this.importAnnotatedPdf(),
       speciesGenes: () => this.speciesGenesDialog(), toggleItalics: () => this.toggleItalics(),
@@ -1809,9 +1811,9 @@ export class App {
     this.recoveredRev = rev;   // (saved, so the recovery copy went)
     this.dirty = this.editRev !== rev;   // (unless it changed while saving)
     this.updateTitle();
-    // (saved; a version that couldn't be kept is said, so a full disk or a locked folder isn't a surprise later)
-    if (res.versionError) this.flash(`Saved ${res.name}, but prose couldn't keep a version of it (File ▸ Browse Versions): ${res.versionError}`, 8000);
-    else if (res.historyError) this.flash(`Saved ${res.name}, but prose couldn't keep a checkpoint of it in History: ${res.historyError}`, 8000);
+    // (saved; a checkpoint that couldn't be kept is said, so a full disk or a locked folder isn't a surprise later)
+    if (res.historyError) this.flash(`Saved ${res.name}, but prose couldn't keep a checkpoint of it in History: ${res.historyError}`, 8000);
+    else if (res.outside) this.flash(`Saved ${res.name}; the version it replaced was kept first (File ▸ History…)`, 7000);
     else this.flash(`Saved ${res.name}`);
     if (this.historyOn()) { this.historyDraftFollow(); setTimeout(() => this.takeHistoryNotices(), 1500); }   // (History's size notice, if this save passed it)
     return res;
@@ -1934,15 +1936,16 @@ export class App {
   }
 
   // ---------------------------------------------------------------------------------------
-  // History (prose/history.py): checkpoints of each document, kept on this computer once it's on
-  // (Settings ▸ History; off until then, and Browse Versions keeps the versions as before). The panel
-  // and its settings are labapp's (web/history.js), shared with mosaic; prose gives its dialog and
-  // says how to put a checkpoint in the editor, keep unsaved work first and save a copy
-  historyOn() { return !!(this.prefs && this.prefs.history && this.prefs.history.enabled); }
+  // History (prose/history.py): checkpoints of each document, kept on this computer unless it's
+  // switched off (Settings ▸ History; on by default since prose 0.3.0, and it has the versions an
+  // earlier prose kept too). The panel and its settings are labapp's (web/history.js), shared with
+  // mosaic; prose gives its dialog and says how to put a checkpoint in the editor, keep unsaved work
+  // first and save a copy. (The settings come whole from prefs_get, on unless turned off)
+  historyOn() { return !(this.prefs && this.prefs.history && this.prefs.history.enabled === false); }
 
-  // History switched on or off (Settings, the panel, Save Checkpoint, the offer): the File menu
-  // follows (Name This Version and Browse Versions only while it's off), and Home ▸ File's
-  // Checkpoint button (only while it's on)
+  // History switched on or off (Settings, the panel, Save Checkpoint): the File menu follows (its
+  // "History Is Off" line, Combine with a Copy greyed), and Home ▸ File's Checkpoint button (only
+  // while it's on)
   async historyChanged() {
     let got;
     try { got = await call("prefs_get"); } catch { return; }
@@ -2078,20 +2081,47 @@ export class App {
     el.replaceChildren(row.el);
   }
 
-  // A quiet notice from History in the status bar (the size notice; a restore's Undo Restore once the
-  // panel has closed): labapp's historyNotice, its buttons doing their work here
+  // A quiet notice from History in the status bar, one at a time: a restore's or a combine's, with
+  // Undo Restore, once the panel has closed; or History's own news: History now on by default (or
+  // kept off), once; how far bringing in the earlier versions is; all history past the size set in
+  // Settings ▸ History. labapp's historyNotice, its buttons doing their work here. News waits its
+  // turn behind news showing and comes back after a restore's notice or the import's, so none is
+  // lost; the import's progress and a restore's show at once (as mosaic's status bar does)
   showHistoryNotice(notice, timeout = 0) {
-    if (!this.el.historyNotices) return;
+    const slot = this.el.historyNotices;
+    if (!slot) return;
+    const news = (n) => !!n && !["restored", "combined"].includes(n.kind);
+    const shown = this.historyShown && this.historyShown.el.isConnected ? this.historyShown.notice : null;
+    this.historyWaiting = this.historyWaiting || [];
+    if (news(notice) && notice.kind !== "import" && shown) {
+      if (shown.kind !== notice.kind && !this.historyWaiting.some((n) => n.kind === notice.kind)) this.historyWaiting.push(notice);
+      return null;
+    }
+    if (news(shown) && shown.kind !== "import" && shown.kind !== (notice && notice.kind)) this.historyWaiting.unshift(shown);
+    this.historyShown = null;
+    slot.replaceChildren();
+    if (!notice) { this.historyNext(); return null; }
     const el = historyNotice(document, notice, { timeout, call: (action, p) => call("history", action, p),
       load: (entry) => this.historyLoad(entry), beforeChange: () => this.historyBeforeChange(), message,
       openSettings: () => this.openHistorySettings() });
-    this.el.historyNotices.replaceChildren(el);
+    this.historyShown = { notice, el };
+    slot.append(el);
+    if (!this.historyWatch && typeof MutationObserver === "function") {   // (closed: the next one waiting)
+      this.historyWatch = new MutationObserver(() => { if (!slot.childElementCount) this.historyNext(); });
+      this.historyWatch.observe(slot, { childList: true });
+    }
     return el;
   }
 
-  // History's notices not shown yet (it passed the size set in Settings): asked for when prose says
-  // there's one (api.py _history_notify) and after each save
+  historyNext() {
+    const next = this.historyWaiting && this.historyWaiting.shift();
+    if (next && this.el.historyNotices && !this.el.historyNotices.childElementCount) this.showHistoryNotice(next);
+  }
+
+  // History's notices not shown yet (the one that it's on now, the import's, the size notice): asked
+  // for when prose says there's one (api.py _history_notify), at the start and after each save
   async takeHistoryNotices() {
+    if (!this.el.historyNotices) return 0;   // (no status bar yet: left for the next ask, not lost)
     let got = [];
     try { got = await call("history", "notices", {}); } catch { got = []; }
     for (const n of got || []) this.showHistoryNotice(n);
@@ -2364,7 +2394,7 @@ export class App {
   // stay until you delete them). History off: offered to be turned on first
   async saveCheckpoint() {
     if (!this.historyOn()) {
-      const on = await confirmBox("Save Checkpoint", "Checkpoints are kept by History, which is off. Turn it on? prose then keeps a checkpoint of your documents each time you save and every few minutes while you edit, on this computer (Settings ▸ History has every option), and brings in the versions it kept before.", "Turn On History");
+      const on = await confirmBox("Save Checkpoint", "Checkpoints are kept by History, which is off. Turn it on? prose then keeps a checkpoint of your documents each time you save and every few minutes while you edit, on this computer (Settings ▸ History has every option).", "Turn On History");
       if (!on || !(await this.turnOnHistory())) return null;
     }
     const note = await ask("Save Checkpoint", "A note for the document as it is now: a named checkpoint stays in File ▸ History… until you delete it (empty: no note)", "", "Sent to Sam for comments");
@@ -2394,80 +2424,6 @@ export class App {
     });
   }
 
-  // The one-time offer, for someone whose prose kept versions before History and who has never set
-  // it: turn it on (bringing them in), or not (Settings ▸ History has it)
-  async offerHistory(tries = 0) {
-    if (document.querySelector("dialog[open]") || this.offeringRecovery) {
-      if (tries < 12) setTimeout(() => this.offerHistory(tries + 1), 5000);
-      return false;
-    }
-    let got;
-    try { got = await call("history_offer"); } catch { return false; }
-    if (!got || !got.due) return false;
-    const n = (k, one, many) => `${Number(k).toLocaleString()} ${k === 1 ? one : many}`;
-    const on = await openDialog({ title: "Turn On History?",
-      body: `<p>prose has kept ${n(got.versions, "earlier version", "earlier versions")} of ${n(got.documents, "document", "documents")} on this computer. History keeps them as checkpoints, with drafts of a document, and Restore and Open as Copy for any of them (File ▸ History…).</p>
-        <p class="note">Turned on, it brings them in and keeps a checkpoint each time you save. The versions stay where they are either way. Settings ▸ History turns it on or off at any time.</p>`,
-      width: 520, buttons: [{ label: "Not Now", value: false }, { label: "Turn On History", value: true, primary: true }] });
-    if (on !== true || !(await this.turnOnHistory())) return false;
-    this.flash("History is on: your earlier versions are being brought in (File ▸ History…)", 7000);
-    return true;
-  }
-
-  // File ▸ Browse Versions: each save, kept on this computer (versions.py); named ones first in
-  // their row, kept for good; Named Only to see just those
-  async browseVersions(namedOnly = false) {
-    if (this.historyOn()) return this.openHistory();   // (History keeps them now)
-    if (!this.path || !this.settings.id) return message("No versions yet", "prose keeps a version each time you save. Save the document first.");
-    let got;
-    try { got = await call("versions_list", this.settings.id); } catch (e) { return message("Couldn't read the versions", e.message); }
-    if (!got.versions.length) return message("No versions yet", "prose keeps a version each time you save.");
-    const shown = got.versions.map((v, i) => ({ v, i })).filter(({ v }) => !namedOnly || v.label);
-    const body = document.createElement("div");
-    body.className = "versions-list";
-    let day = "", html = "";
-    for (const { v, i } of shown) {
-      const d = dayLabel(v.t);
-      if (d !== day) { day = d; html += `<div class="versions-day">${esc(d)}</div>`; }
-      html += `<div class="version-row${v.label ? " named" : ""}"><span class="version-time">${esc(clock(v.t))}</span>
-        <span class="note">${v.label ? `<b class="version-label">${esc(v.label)}</b> · ` : ""}${v.words != null ? `${Number(v.words).toLocaleString()} words` : ""}${v.name && v.name !== this.name ? ` · saved as “${esc(v.name)}”` : ""}${i === 0 ? " · the version last saved" : ""}</span>
-        <span class="version-actions"><button data-act="name" data-i="${i}" title="${v.label ? "Rename it, or take its name away" : "Name it: kept until you delete it"}">${v.label ? "Rename…" : "Name…"}</button><button data-act="copy" data-i="${i}">Save a Copy…</button><button data-act="open" data-i="${i}">Open</button>${i === 0 ? "" : `<button data-act="delete" data-i="${i}" title="Delete this version from this computer">Delete…</button>`}</span></div>`;
-    }
-    if (!shown.length) html = `<p class="note">No named versions yet: File ▸ Name This Version keeps the document as it is now under a name.</p>`;
-    const mb = got.bytes / 1048576;
-    body.innerHTML = `<label class="check versions-filter"><input type="checkbox" class="named-only" ${namedOnly ? "checked" : ""}> Named versions only</label><div class="versions-scroll">${html}</div><p class="note">${got.versions.length} version${got.versions.length > 1 ? "s" : ""}, ${mb < 0.1 ? "under 0.1" : mb.toFixed(1)} MB on this computer. `
-      + "Every save from the last hour is kept, then one an hour for a day, one a day for a month, one a week for a year, and one a month after that; named versions are kept until you delete them.</p>";
-    const unnamed = got.versions.slice(1).filter((v) => !v.label);
-    const chosen = await openDialog({
-      title: `Versions of “${this.name}”`, body, width: 700,
-      buttons: [...(unnamed.length ? [{ label: "Delete Unnamed Versions…", value: { act: "prune" } }] : []), { label: "Close", value: null, primary: true }],
-      onOpen: (dlg, finish) => {
-        for (const b of body.querySelectorAll("button[data-act]")) b.onclick = () => finish({ act: b.dataset.act, v: got.versions[Number(b.dataset.i)] });
-        body.querySelector(".named-only").onchange = (e) => finish({ act: "filter", named: e.target.checked });
-      },
-    });
-    if (!chosen) return null;
-    if (chosen.act === "filter") return this.browseVersions(chosen.named);
-    if (chosen.act === "delete" || chosen.act === "prune") {
-      // (the version last saved, which is the file as it is, always stays)
-      const gone = chosen.act === "delete" ? [chosen.v] : unnamed;
-      const what = chosen.act === "delete" ? `the version from ${when(chosen.v.t)}${chosen.v.label ? ` (“${chosen.v.label}”)` : ""}` : `${gone.length} unnamed version${gone.length > 1 ? "s" : ""}`;
-      const sure = await openDialog({ title: "Delete Versions", body: `<p>Delete ${esc(what)} from this computer? This can't be undone. The document itself, and the version last saved, stay as they are.</p>`,
-        buttons: [{ label: "Cancel", value: false }, { label: "Delete", value: true, primary: true }] });
-      if (sure) {
-        try { await call("versions_delete", this.settings.id, gone.map((v) => v.id)); } catch (e) { await message("Couldn't delete them", e.message); }
-      }
-      return this.browseVersions(namedOnly);
-    }
-    if (chosen.act === "name") {
-      const label = await ask(chosen.v.label ? "Rename the Version" : "Name the Version", `A name for the version from ${when(chosen.v.t)} (empty: no name)`, chosen.v.label || "", "Submitted to Nature");
-      if (label !== null) {
-        try { await call("name_version", this.settings.id, chosen.v.id, label.trim() || null); } catch (e) { await message("Couldn't name it", e.message); }
-      }
-      return this.browseVersions(namedOnly);
-    }
-    return chosen.act === "open" ? this.openVersion(chosen.v) : this.saveVersionCopy(chosen.v);
-  }
 
   // A code box's language (bash, R, python…): shown on it, and kept for the reader
   async codeLanguage() {
@@ -2656,36 +2612,6 @@ export class App {
     const inLetter = ok.force || take.suggested || take.excluded;
     this.flash(inLetter ? "The reviewers are in the letter" : `Kept for ${j ? j.name : "the journal"}'s submission form`, 5000);
     return true;
-  }
-
-  // File ▸ Name This Version: the document as it is now, kept for good under a name ("Submitted to
-  // Nature"), in Browse Versions with it
-  async nameThisVersion() {
-    if (this.historyOn()) return this.saveCheckpoint();   // (History keeps them now)
-    if (!this.settings.id) return message("Save it first", "prose keeps versions of saved documents: save it, then name the version.");
-    const label = await ask("Name This Version", "A name for the document as it is now: kept for good, in File ▸ Browse Versions", "", "Submitted to Nature");
-    if (!label || !label.trim()) return null;
-    let vid = null;
-    try { vid = await call("keep_version", this.docId, this.settings.id, this.payload(this.view.state.doc), label.trim(), this.path || null, this.name); } catch (e) { return message("Couldn't keep the version", e.message); }
-    this.flash(`Kept as “${label.trim()}”: File ▸ Browse Versions has it`, 5000);
-    return vid;
-  }
-
-  // A version in place of the text, as unsaved changes: save to make it the current one
-  async openVersion(v) {
-    if (!(await this.confirmDiscard())) return false;
-    let res;
-    try { res = await call("version_open", this.settings.id, v.id); } catch (e) { await message("Couldn't open the version", e.message); return false; }
-    this.loadResult({ ...res, path: this.path, name: this.name }, true);
-    this.flash(`Opened the version from ${when(v.t)}: save to make it the current one`);
-    return true;
-  }
-
-  async saveVersionCopy(v) {
-    let res;
-    try { res = await call("version_save_copy", this.settings.id, v.id, `${this.name} (${stamp(v.t)})`); } catch (e) { return message("Couldn't save the copy", e.message); }
-    if (res) this.flash(`Saved a copy: ${baseName(res.path)}`);
-    return res;
   }
 
   // Rename the document's file (File ▸ Rename…, or double-click the name in the title bar)
@@ -7753,7 +7679,9 @@ export class App {
     this.updates.wireSettings(body);
     // (Settings ▸ History: labapp's settings, web/history.js, shared with mosaic; kept as they're
     // changed, as the libraries above are)
-    const historyBox = historySettings(document, { call: (action, p) => call("history", action, p), appName: "prose", confirm: confirmBox, message });
+    const historyBox = historySettings(document, { call: (action, p) => call("history", action, p), appName: "prose", confirm: confirmBox, message,
+      // (History off: what's kept all the same, api.py keep_version and _keep_outside)
+      offKeeps: "A copy sent to Google Docs or as Word, and a document's file changed by something else before prose saves over it, are still kept." });
     body.querySelector(".history-slot").appendChild(historyBox.el);
     // (and its GitHub backup: signing in, after which History's switches for it show: backupSettings)
     this.backupSettings(body.querySelector(".backup-slot"), historyBox);
@@ -8681,8 +8609,7 @@ export class App {
         // (only once prose is signed in to GitHub for backups: Settings ▸ History)
         ...(this.backupSignedIn ? [{ title: "Restore from Backup…", action: "restoreBackup", enabled: this.historyOn() }] : []),
         ...(this.historyOn() ? [] : [{ title: "History Is Off: Settings ▸ History…", action: "historySettings" }]),
-        // (the versions kept before History: only while it's off)
-        ...(this.historyOn() ? [] : [{ title: "Name This Version…", action: "nameThisVersion" }, { title: "Browse Versions…", action: "browseVersions" }]), "-",
+        "-",
         { title: "Cover Letter…", action: "coverLetter" }, { title: "Your Details…", action: "yourDetails" },
         { title: "Copy Co-author Emails…", action: "coauthorEmails" },
         { title: "Recover Unsaved Changes…", action: "recover" }, "-",

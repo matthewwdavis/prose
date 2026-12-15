@@ -147,14 +147,17 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         self.lock = threading.Lock()
         self._prefs = None
         self.citations = Citations(self.prefs_get, self.prefs_set)
-        # History (File ▸ History…): each document's checkpoints, kept on this computer once it's switched
-        # on in Settings (prose/history.py); off, prose keeps its versions as before (versions.py)
-        # and backed up to GitHub once you sign in there and turn it on (backup.py: labapp's)
+        # History (File ▸ History…): each document's checkpoints, kept on this computer unless it's
+        # switched off in Settings (prose/history.py; on by default since 0.3.0, when prose stopped
+        # keeping its own versions, versions.py, now only read), and backed up to GitHub once you
+        # sign in there and turn it on (backup.py: labapp's)
         self.backups = doc_backup.backups(self.prefs_get, self.prefs_set, doc_name=self._history_doc_name,
                                           last_ok=self._history_backed_up)
         self.history_service = doc_history.make_service(self.prefs_get, self.prefs_set, author=self._history_author,
                                                         notify=self._history_notify, backup_target=self.backups.target,
                                                         backup_ready=self.backups.ready)
+        self._history_starting = None          # (history_start's thread: the import, then the one notice)
+        self._history_quitting = False         # (history_close: the start begins nothing more)
         self._updater = None                   # updates.Updater, made when first needed
         self.restart_asked = False             # Restart Now: closing keeps the recovery copies
         self._recovered_at: dict[str, float] = {}   # (when each document's recovery copy was last kept)
@@ -322,6 +325,12 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                 _view_moved(prefs["view"], saved_view)
             except (OSError, ValueError, AttributeError):
                 saved = {}
+            # (whether prose ran here before: History's one notice that it's on now, history_start)
+            self._prefs_existed = bool(saved)
+            # (History's settings whole, on unless the person turned it off: prose/history.py rules.
+            # historyOffered, the one-time offer to turn it on while it was off by default, is retired)
+            prefs["history"] = doc_history.rules(saved.get("history"))
+            prefs.pop("historyOffered", None)
             # (AI agents: on unless the person turned it off. prose saved "agents": false with every
             # other setting while off was the default, so that alone isn't a choice: _labapp/agentchat.py)
             agentchat.settle(prefs, saved, SETTINGS_DIR)
@@ -809,21 +818,28 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
 
     def save_document(self, doc_id: str, payload: dict, path: str | None = None, save_as: bool = False,
                       expected: str | None = None, force: bool = False, history_choice: str | None = None) -> dict | None:
-        """Save a document (asking where, for one never saved or for Save As). Each save is also kept:
-        a checkpoint in History when it's on (File ▸ History…), else a version (File ▸ Browse
-        Versions); and the recovery copy goes. {"path", "name", "id", "stamp"}. expected: the file's
-        stamp when it was opened or last saved here; when the file has changed since (synced from
-        another computer, saved from another window), nothing is written and {"conflict": True,
-        "changed"} comes back, unless force. A Finder copy's first save with History on, when
+        """Save a document (asking where, for one never saved or for Save As). Each save is also kept
+        as a checkpoint in History (File ▸ History…), unless History is off (since prose 0.3.0 nothing
+        else keeps it: before, a version for File ▸ Browse Versions); and the recovery copy goes.
+        {"path", "name", "id", "stamp"}. expected: the file's stamp when it was opened or last saved
+        here; when the file has changed since (synced from another computer, saved from another
+        window, an AI agent), nothing is written and {"conflict": True, "changed"} comes back, unless
+        force: then that version of the file is kept first, a named checkpoint in History whether
+        it's on or off (_keep_outside), so Replace It never loses it. The first save with History of
+        a file History doesn't have as it is (saved by an earlier prose, or a copy given its own id
+        now) keeps the file as it was first (HistoryService.keep_first). A Finder copy's first save with History on, when
         Settings ▸ History says to ask whose history it takes: nothing is written, {"ask":
         "duplicate", "path", "name"} comes back, and the editor saves again with history_choice
         ("own", "share" or "empty")."""
         ws = self.workspace(doc_id)
         old = os.path.abspath(path) if path else None
-        if path and not save_as and expected and not force:
+        outside = False   # (the file changed since prose read or wrote it, saved over all the same: force)
+        if path and not save_as and expected:
             now = datalinks.stamp(path)
             if now is not None and now != expected:
-                return {"conflict": True, "path": os.path.abspath(path), "changed": os.path.getmtime(path)}
+                if not force:
+                    return {"conflict": True, "path": os.path.abspath(path), "changed": os.path.getmtime(path)}
+                outside = True
         if not path or save_as:
             name = (payload.get("suggestedName") or "Untitled").strip() or "Untitled"
             # (Save As takes .pwf, an older .prose too; one typed with .prose keeps it)
@@ -838,6 +854,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         hist = self.history_service
         on = hist.enabled()
         history_error = None
+        first = False   # (the first save with History of a file it doesn't have as it is: keep_first)
         carry = None   # (Save As with History on: the new document's history starts with the original's)
         if not settings.get("id") or (save_as and path != old):
             if on and save_as and settings.get("id"):
@@ -858,17 +875,23 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                 return {"ask": "duplicate", "path": path, "name": name}
             if got:
                 settings["id"] = got["doc"]
+                first = bool(got.get("changed") or got.get("status") == "new")
             if (not got or got["status"] == "new") and self._copied_before_history(settings["id"], path):
                 settings["id"] = uuid.uuid4().hex   # (History doesn't know it yet: the versions' rule, below)
+                first = True
         elif self._copied_before_history(settings["id"], path):
             # (a copy of the file, a Finder duplicate, starts a history of its own the first time it's
             # saved: its id's last save was as another file, still there with this id)
             settings["id"] = uuid.uuid4().hex
+        # What the file holds now, kept before it's saved over (never in the way of the save)
+        if outside:
+            self._keep_outside(settings["id"], path, name)
+        elif first and on:
+            self._keep_first(settings["id"], path, name)
         markdown = pandoc_io.json_to_md(payload["pandoc"])
         docfile.save(path, markdown, payload.get("review") or {"comments": {}}, payload.get("references") or [],
                      settings, ws.assets, payload.get("assets") or [], payload["pandoc"])
         self._remember(path)
-        version_error = None
         if on:
             if carry:
                 try:
@@ -882,21 +905,46 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a checkpoint)
                 history_error = str(exc) or type(exc).__name__
                 hist.note(f"no checkpoint of a save ({type(exc).__name__})")
-        else:
-            try:
-                versions.keep(settings["id"], {**payload, "settings": settings}, path, name, ws.assets)
-            except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a version)
-                version_error = str(exc) or type(exc).__name__
-                print(f"Couldn't keep a version: {exc}", file=sys.stderr, flush=True)
         recovery.discard(doc_id)
         return {"path": path, "name": name, "id": settings["id"], "stamp": datalinks.stamp(path),
-                **({"versionError": version_error} if version_error else {}),
+                **({"outside": True} if outside else {}),
                 **({"historyError": history_error} if history_error else {})}
+
+    OUTSIDE_NOTE = "Its file as changed outside prose, before prose saved over it"
+
+    def _keep_outside(self, doc_uid: str, path: str, name: str) -> None:
+        """The file at `path` as something else left it (another computer through a sync, another
+        window, an AI agent), kept before prose saves over it (the conflict's Replace It), History on
+        or off: a named checkpoint of the document (labapp's HistoryService.keep_outside; with History
+        off it's the one thing kept, History's store made for it if need be, so the panel can look at
+        it, restore it or open it as a copy). Never in the way of the save."""
+        hist = self.history_service
+        try:
+            with tempfile.TemporaryDirectory(prefix="prose-history-") as tmp:
+                files = doc_history.file_files(path, tmp)
+                if not files:
+                    raise ValueError("not a prose document any more")
+                hist.keep_outside(doc_uid, files, self.OUTSIDE_NOTE, path=path, name=name)
+        except Exception as exc:   # noqa: BLE001 (the save goes ahead)
+            hist.note(f"a file changed outside prose not kept ({type(exc).__name__})")
+
+    def _keep_first(self, doc_uid: str, path: str, name: str) -> None:
+        """History on, the document's first save at `path` with History (an id History doesn't know
+        yet, or one given or taken up now): the file as it is kept first, at its own time, unless
+        History's newest checkpoint is the same (labapp's HistoryService.keep_first). A document an
+        earlier prose saved has its versions brought in by the import, but that may not have reached
+        it yet, and a file saved elsewhere since isn't among them. Never in the way of the save."""
+        hist = self.history_service
+        try:
+            with tempfile.TemporaryDirectory(prefix="prose-history-") as tmp:
+                hist.keep_first(doc_uid, path, lambda: doc_history.file_files(path, tmp), name=name)
+        except Exception as exc:   # noqa: BLE001 (the save goes ahead)
+            hist.note(f"the file before its first save with History not kept ({type(exc).__name__})")
 
     @staticmethod
     def _copied_before_history(doc_uid: str, path: str) -> bool:
-        """Whether a document is a Finder copy by its versions (versions.py): its id's last save was
-        as another file, still there with the same id."""
+        """Whether a document is a Finder copy by the versions an earlier prose kept (versions.py,
+        read only): its id's last save was as another file, still there with the same id."""
         try:
             last = versions.last_path(doc_uid)
         except ValueError:
@@ -1095,44 +1143,49 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         recovery.discard(session)
         return True
 
-    # Versions (versions.py): each save, kept on this Mac, while History is off. With History on,
-    # what the editor keeps by name (Sent to Google Docs, Sent as Word) is a named checkpoint there,
-    # and found again by its id either way: prose's earlier versions keep their ids in History
+    # What the editor keeps by name when it sends a document (Sent to Google Docs, Sent as Word) and
+    # finds again by its id: a named checkpoint in History, with History on or off. The versions an
+    # earlier prose kept (versions.py, read only) keep their ids in History once brought in, and are
+    # read where they are until then
     def versions_list(self, doc_uid: str) -> dict:
-        """A document's versions, newest first: {"versions": [{"id", "t", "words", "name", "path",
-        "label"}], "bytes"}. With History on and the document in it, its checkpoints (the version of
-        it open now), the named ones' names as labels."""
+        """A document's kept copies, newest first, for Review ▸ Combine's "which version was it made
+        from": {"versions": [{"id", "t", "words", "name", "path", "label"}], "bytes"}. Its checkpoints in
+        History (on or off), the named ones' names as labels, with any versions an earlier prose kept
+        that the import hasn't brought in yet."""
         hist = self.history_service
-        if hist.enabled() and doc_uid and hist.store.record(doc_uid):
-            return {"versions": [{"id": e["id"], "t": e["t"], "words": e.get("words"), "name": e.get("name"), "path": None,
-                                  "label": e["note"] if e.get("named") else None} for e in hist.store.entries(doc_uid)],
-                    "bytes": 0, "history": True}
-        return versions.listing(doc_uid)
+        out: list[dict] = []
+        if doc_uid and hist.exists() and hist.store.record(doc_uid):
+            out = [{"id": e["id"], "t": e["t"], "words": e.get("words"), "name": e.get("name"), "path": None,
+                    "label": e["note"] if e.get("named") else None} for e in hist.store.entries(doc_uid)]
+        try:
+            old = versions.listing(doc_uid)["versions"] if doc_uid else []
+        except ValueError:
+            old = []
+        have = {e["id"] for e in out}
+        out += [v for v in old if v.get("id") not in have]
+        out.sort(key=lambda e: -(e.get("t") or 0))
+        return {"versions": out, "bytes": 0, "history": True}
 
     def keep_version(self, doc_id: str, doc_uid: str, payload: dict, label: str, path: str | None = None, name: str = "") -> str | None:
-        """The document as it is now kept by name, until deleted: "Sent as Word". Its id: a named
-        checkpoint with History on, else a named version."""
+        """The document as it is now kept by name ("Sent as Word", "Sent to Google Docs"), so Review ▸
+        Combine and Bring Back from Google Docs find what was sent: a named checkpoint in History, with
+        History on or off (off, it's kept all the same, as a file changed outside prose is: labapp's
+        keep_outside). Its id."""
         if not doc_uid:
             return None
         ws = self.workspace(doc_id)
         hist = self.history_service
+        settings = {**(payload.get("settings") or {}), "id": doc_uid}
+        files = doc_history.files(payload, settings, ws.assets)
         if hist.enabled():
             # (a Finder copy not saved yet: the editor saves it first, so this is its own history)
             if self.history_copy_unsaved(doc_uid, path):
                 raise doc_history.HistoryError("This document is a copy of another, made outside prose: save it first, so it has a history of its own.")
-            settings = {**(payload.get("settings") or {}), "id": doc_uid}
-            entry = hist.checkpoint(doc_uid, doc_history.files(payload, settings, ws.assets), note=label,
-                                    words=payload.get("words"), name=name or None)
+            entry = hist.checkpoint(doc_uid, files, note=label, words=payload.get("words"), name=name or None)
             return entry["id"]
-        entry = versions.keep(doc_uid, payload, path or "", name, ws.assets, label=label)
+        entry = hist.keep_outside(doc_uid, files, label, path=path, words=payload.get("words"), name=name or None,
+                                  why=f"a copy kept when sending it ({label})")
         return entry["id"]
-
-    def name_version(self, doc_uid: str, vid: str, label: str | None) -> bool:
-        return versions.name_version(doc_uid, vid, label)
-
-    def versions_delete(self, doc_uid: str, vids: list[str]) -> int:
-        """Versions removed (Browse Versions ▸ Delete): how many went."""
-        return versions.delete(doc_uid, list(vids or []))
 
     def version_pandoc(self, doc_id: str, doc_uid: str, vid: str) -> dict:
         """A version's text (pandoc JSON) and comments, its figures copied into this document's; for
@@ -1146,12 +1199,12 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         return out
 
     def _kept(self, doc_uid: str, vid: str, assets_dir: str) -> dict:
-        """What was kept under an id, its figures put into assets_dir: a checkpoint in History or a
-        version (versions.py), whichever has it (History first while it's on)."""
+        """What was kept under an id, its figures put into assets_dir: a checkpoint in History (on or
+        off), else a version an earlier prose kept that isn't brought in yet (versions.py, read only)."""
         hist = self.history_service
         from_history = lambda: doc_history.parts(hist, doc_uid, vid, assets_dir)   # noqa: E731
         from_versions = lambda: versions.load(doc_uid, vid, assets_dir)   # noqa: E731
-        ways = [from_history, from_versions] if hist.enabled() else [from_versions] + ([from_history] if hist.exists() else [])
+        ways = ([from_history] if hist.exists() else []) + [from_versions]
         for i, way in enumerate(ways):
             try:
                 return way()
@@ -1238,29 +1291,6 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             added = set(merged["added"])
             out.update(references=[e for e in merged["entries"] if e.get("id") in added], renamed=merged["renamed"])
         return {"pandoc": pd, **out}
-
-    def version_open(self, doc_uid: str, vid: str) -> dict:
-        """A version, as a document to open (its figures in a new working copy)."""
-        ws = self._new_workspace()
-        got = versions.load(doc_uid, vid, ws.assets)
-        return {"docId": ws.id, "pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}},
-                "references": got.get("references") or [], "settings": got.get("settings") or {}}
-
-    def version_save_copy(self, doc_uid: str, vid: str, suggested: str, path: str | None = None) -> dict | None:
-        """Save a version as a file of its own (asking where): a new document, with its own history."""
-        path = path or self._dialog_save((suggested or "Version") + DOC_EXT, SAVE_TYPES)
-        if not path:
-            return None
-        path = with_doc_ext(path)
-        tmp = Workspace()
-        try:
-            got = versions.load(doc_uid, vid, tmp.assets)
-            settings = {**(got.get("settings") or {}), "id": uuid.uuid4().hex}
-            docfile.save(path, pandoc_io.json_to_md(got["pandoc"]), got.get("review") or {"comments": {}},
-                         got.get("references") or [], settings, tmp.assets, got.get("assets") or [], got["pandoc"])
-        finally:
-            tmp.close()
-        return {"path": os.path.abspath(path)}
 
     # History (prose/history.py): File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History. The
     # panel and its settings are labapp's (web/history.js), shared with mosaic; its calls come here
@@ -1568,16 +1598,43 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         self._remember(dest)
         return {**out, "path": dest, "existing": False, "reload": False}
 
-    def history_offer(self) -> dict:
-        """The one-time offer to switch History on, for someone whose prose kept versions before it
-        and who has never set it: {"due", "documents", "versions"}. Once due, it's counted as made."""
-        prefs = self.prefs_get()
-        if prefs.get("history") is not None or prefs.get("historyOffered"):
-            return {"due": False, "documents": 0, "versions": 0}
-        got = doc_history.earlier_versions()
-        if got["versions"]:
-            self.prefs_set({"historyOffered": True})
-        return {"due": bool(got["versions"]), **got}
+    def history_start(self, existing: bool | None = None) -> threading.Thread:
+        """At prose's start, in the background (never in the way of opening the app or a document:
+        counting thousands of earlier versions takes a second or so): History brings in the versions
+        an earlier prose kept (versions.py's folder), History on or off, whenever some aren't in yet
+        (never brought in, an import prose quit during, or versions an earlier prose kept since);
+        then, once, the notice for someone who used prose before History came on by default that
+        it's on now (or stays off, as they set it). A window shows it when it asks (takeHistoryNotices),
+        and is told when there is one (_history_notify). existing: whether prose was used here before
+        (None: its settings file was there when read, or it kept versions). The thread."""
+        hist = self.history_service
+
+        def start():
+            try:
+                hist.resume_import(go_on=lambda: not self._history_quitting)
+                if self._history_quitting:
+                    return
+                was = existing
+                if was is None:
+                    self.prefs_get()
+                    was = bool(getattr(self, "_prefs_existed", False)) or doc_history.earlier_versions()["versions"] > 0
+                hist.welcome(existing=was)
+            except Exception as exc:   # noqa: BLE001 (the next start tries again)
+                hist.note(f"History's start didn't finish ({type(exc).__name__})")
+                print(f"History's import didn't go on: {exc}", file=sys.stderr, flush=True)
+        self._history_starting = threading.Thread(target=start, name="history-start", daemon=True)
+        self._history_starting.start()
+        return self._history_starting
+
+    def history_close(self) -> bool:
+        """prose quitting: History's start begins nothing more (an import it began is stopped between
+        versions, and goes on at the next start), its background work stops where it safely can and
+        its store is closed (HistoryService.close, at most about 5 s). False: something still going."""
+        self._history_quitting = True
+        starting = self._history_starting
+        if starting is not None:
+            starting.join(5)
+        return self.history_service.close()
 
     # 3. The typeset pages
     def render(self, doc_id: str, pandoc: dict, blocks: list, settings: dict, references: list) -> dict:
@@ -3087,6 +3144,65 @@ docfile.save(doc, out)
         session = "selftest-" + uuid.uuid4().hex[:8]
         shutil.copytree(src, recovery.folder(session), ignore=shutil.ignore_patterns("owner.lock"))
         return session
+
+    def selftest_settings_dir(self) -> str:
+        """The self-test's settings folder (PROSE_HOME's): where prose keeps History, and where an
+        earlier prose kept its versions."""
+        return SETTINGS_DIR
+
+    def selftest_old_versions(self, doc_uid: str, path: str, check: bool = False) -> dict:
+        """Two versions of this document as prose 0.2.0 kept them (versions.py's folder, its own
+        format: <version>.json.gz and index.json; the second named "Sent to Sam"), for History to
+        bring in at its start: {"versions": [{"id", "t"}]}. check: whether they're still exactly as
+        written ({"same"}). Only inside the self-test (PROSE_SMOKE)."""
+        import datetime as _dt
+        import gzip
+        import hashlib
+        if not os.environ.get("PROSE_SMOKE"):
+            raise RuntimeError("only in the self-test")
+        d = versions.folder(doc_uid)
+
+        def fingerprint():
+            out = {}
+            for folder, _dirs, names in os.walk(d):
+                for n in names:
+                    with open(os.path.join(folder, n), "rb") as fh:
+                        out[os.path.relpath(os.path.join(folder, n), d)] = hashlib.sha256(fh.read()).hexdigest()
+            return out
+        if check:
+            return {"same": bool(getattr(self, "_selftest_old_print", None)) and fingerprint() == self._selftest_old_print}
+        os.makedirs(os.path.join(d, "assets"), exist_ok=True)
+        index, out = [], []
+        for i, (text, label) in enumerate((("An early draft, kept by an earlier prose.", None),
+                                           ("The draft sent to Sam, kept by an earlier prose.", "Sent to Sam"))):
+            t = time.time() - 5 * 86400 + i * 3600
+            vid = _dt.datetime.fromtimestamp(t).strftime("%Y%m%d-%H%M%S-") + f"{int(t * 1000) % 1000:03d}"
+            pd = {"pandoc-api-version": [1, 23, 1], "meta": {}, "blocks": [{"t": "Para", "c": [{"t": "Str", "c": text}]}]}
+            with gzip.open(os.path.join(d, vid + ".json.gz"), "wt", encoding="utf-8") as fh:
+                json.dump({"pandoc": pd, "review": {"comments": {}}, "references": [], "settings": {"journal": "nature", "id": doc_uid},
+                           "assets": []}, fh)
+            e = {"id": vid, "t": t, "words": len(text.split()), "name": os.path.splitext(os.path.basename(path))[0], "path": path,
+                 "size": os.path.getsize(os.path.join(d, vid + ".json.gz")), "assets": []}
+            if label:
+                e["label"] = label
+            index.append(e)
+            out.append({"id": vid, "t": t})
+        with open(os.path.join(d, "index.json"), "w", encoding="utf-8") as fh:
+            json.dump(index, fh, indent=1)
+        self._selftest_old_print = fingerprint()
+        return {"versions": out}
+
+    def selftest_history_start(self, existing: bool = True) -> dict:
+        """prose's start for History again (history_start), as for someone who used prose before
+        (its one notice not given yet): the import of what waits, then the notice. Waits for it."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise RuntimeError("only in the self-test")
+        hist = self.history_service
+        r = hist.rules()   # (History on as by default, never switched: the self-test's own switching forgotten)
+        hist._prefs_set(doc_history.rules({**r, "told_default": False, "chosen": r["chosen"] and not r["enabled"]}))
+        th = self.history_start(existing=existing)
+        th.join(30)
+        return {"waited": not th.is_alive()}
 
     def selftest_github(self, on: bool = True) -> dict:
         """The self-test's GitHub for History's backups: labapp's stand-in (fakegithub.py) in this
