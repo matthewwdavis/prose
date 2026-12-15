@@ -3480,8 +3480,12 @@ export async function runSelfTest(app) {
       const picker = () => q(".agentchat-picker");
       await until(() => [...picker().options].some((o) => o.value === "claude") && [...picker().options].some((o) => o.value === "gemini"));
       choose(picker(), "claude");
-      r.claudeMenus = await until(() => snap().agent === "claude" && opts(".agentchat-model") === "Default model|Fable|Opus|Sonnet|Haiku|Other…"
-        && opts(".agentchat-effort") === "Default effort|Low|Medium|High|Extra high|Max" && !q(".agentchat-effort").hidden)
+      // (Default says what it means now, read from Claude Code's own settings on this computer: "Default (Fable)"
+      // where they name a model; plain "Default model" where they don't. As mosaic's check reads it)
+      const saidDefault = (key, plain) => { const c = snap().choice; return c && c[key] ? `Default (${c[key]})` : plain; };
+      r.claudeMenus = await until(() => snap().agent === "claude"
+        && opts(".agentchat-model") === `${saidDefault("defaultModel", "Default model")}|Fable|Opus|Sonnet|Haiku|Other…`
+        && opts(".agentchat-effort") === `${saidDefault("defaultEffort", "Default effort")}|Low|Medium|High|Extra high|Max` && !q(".agentchat-effort").hidden)
         && !!q(".agents-ribbon-choice") && /next message/.test(q(".agentchat-model").dataset.tipDesc || "") && !!q(".agentchat-effort").dataset.tipDesc;
       choose(q(".agentchat-model"), "opus");
       await until(() => snap().choice?.model === "opus");
@@ -3493,7 +3497,7 @@ export async function runSelfTest(app) {
       r.kept = kept.model === "opus" && kept.effort === "high";
       // Gemini CLI: no effort menu; Other… for a name typed
       choose(picker(), "gemini");
-      r.noEffort = await until(() => snap().agent === "gemini" && /^Default model\|Auto\|Pro\|Flash\|Flash-Lite\|(.*\|)?Other…$/.test(opts(".agentchat-model"))
+      r.noEffort = await until(() => snap().agent === "gemini" && /^(Default model|Default \(.+\))\|Auto\|Pro\|Flash\|Flash-Lite\|(.*\|)?Other…$/.test(opts(".agentchat-model"))
         && q(".agentchat-effort").hidden && q(".agentchat-effort").offsetParent === null);
       choose(q(".agentchat-model"), "\u0000other");
       const box = () => q(".agentchat-model-other");
