@@ -100,7 +100,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-cite-dark.png">
-  <img src="docs/images/readme-cite-light.png" alt="prose's Insert Citation window over a manuscript: a search for seed dormancy, two papers gathered at the top to be cited together, and the papers found below, each saying which library it's from">
+  <img src="docs/images/readme-cite-light.png" alt="prose's Insert Citation window over a manuscript: a search for shade, two papers gathered at the top to be cited together, the papers found listed under In this document and Your libraries, one marked archive · My Library">
 </picture>
 
 ### Figures as they are
@@ -133,7 +133,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-history-dark.png">
-  <img src="docs/images/readme-history-light.png" alt="prose's History panel beside a manuscript: checkpoints listed by day, newest first, some with notes such as Sent to co-authors, each with its word count, and Restore, Open as Copy and Compare for the one chosen">
+  <img src="docs/images/readme-history-light.png" alt="prose's History window over a manuscript: checkpoints listed by day, newest first, each with its word count, two named (Sent to co-authors, chosen, and Sam's changes combined), with Restore, Open as Copy, Compare and New Draft">
 </picture>
 
 ### Ready to submit

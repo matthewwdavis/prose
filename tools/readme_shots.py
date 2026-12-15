@@ -288,7 +288,7 @@ def _drive(raw: str, behind: str, kind: str, doc: str | None) -> None:
             time.sleep(3)
     except Exception:   # noqa: BLE001 (said, then the app closes)
         import traceback
-        traceback.print_exc()
+        traceback.print_exc(file=sys.stdout)   # (prose may keep stderr for its log)
     finally:
         print("SHOT", "ok" if ok else "failed", flush=True)
         os._exit(0)
@@ -330,9 +330,12 @@ def main() -> int:
                     os.makedirs(d)
                 # A first start, as anyone's (the window picture: the sample document opens by
                 # itself); a name is set so it doesn't ask, and Pages Beside's first-time hint is
-                # taken as seen. The other pictures open the made-up manuscript instead.
+                # taken as seen. The other pictures open the made-up manuscript instead. (The settings
+                # file written here would make prose take it for an earlier user's and say History is
+                # on now: that notice is taken as given.)
                 with open(os.path.join(home, "prefs.json"), "w", encoding="utf-8") as fh:
                     json.dump({"user_name": "Example Author", "theme": theme, "besideHint": True,
+                               "history": {"told_default": True},
                                **({} if kind == "window" else {"sample_shown": True})}, fh)
                 env = dict(os.environ, PROSE_HOME=home, PROSE_CACHE=cache, ARCHIVE_HOME=archive,
                            PROSE_NO_UPDATES="1", PROSE_LIBRARY_OFF="1")
@@ -343,7 +346,7 @@ def main() -> int:
                 except subprocess.TimeoutExpired as exc:
                     out, err = str(exc.stdout or ""), str(exc.stderr or "")
                 if "SHOT ok" not in out:
-                    print(f"{kind} {theme}: no picture\n{out[-500:]}\n{err[-2000:]}")
+                    print(f"{kind} {theme}: no picture\n{out[-3000:]}\n{err[-2000:]}")
                     failed.append(f"{theme} {kind}")
                     continue
                 im = Image.open(raw).convert("RGB")   # (the backdrop fills it: no see-through parts)
