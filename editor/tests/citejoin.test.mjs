@@ -9,7 +9,7 @@ import { history, undo } from "prosemirror-history";
 import { schema } from "../src/schema.js";
 import { docToPandoc } from "../src/pandoc.js";
 import { computeNumbers, citeLabel } from "../src/numbering.js";
-import { joinNeighbours, joinAround, joinedAttrs, neighbourRuns } from "../src/citejoin.js";
+import { joinNeighbours, joinAround, joinedAttrs, neighbourRuns, joinNotice } from "../src/citejoin.js";
 globalThis.location ||= { pathname: "/ui/index.html", search: "" };
 const { ArchiveLink } = await import("../src/archivelink.js");
 
@@ -80,4 +80,12 @@ test("archive's Cite in prose (and a drop) right after a citation adds its paper
   link.insertAt([{ key: "riely", csl: { id: "riely" } }]);
   assert.deepEqual(cites(state.doc).map((a) => a.keys), [["stamler", "savory", "riely"]]);
   assert.equal(state.doc.textContent, "Shootsdecade more");
+});
+
+test("the notice on opening says how many were joined, in the journal's words; turned back on, the shorter notice", () => {
+  assert.equal(joinNotice(3, "open"), "Joined 3 citations that sat side by side, as the journal prints them.");
+  assert.equal(joinNotice(1, "open"), "Joined 1 citation that sat side by side, as the journal prints them.");
+  assert.equal(joinNotice(2), "Joined 2 citations that sat side by side, as the journal prints them.");
+  assert.equal(joinNotice(2, "switch"), "Joined 2 citations into the one beside them.");
+  assert.equal(joinNotice(1, "switch"), "Joined 1 citation into the one beside it.");
 });

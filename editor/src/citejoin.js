@@ -106,6 +106,15 @@ export function joinNeighbours(tr, from = 0, to = tr.doc.content.size) {
   return joined;
 }
 
+// The notice after a join (n: the count joined; why "open": on opening, else the switch turned back
+// on). Both come with Keep Separate (app.js joinNeighbourCitations)
+export function joinNotice(n, why = "open") {
+  const count = n === 1 ? "1 citation" : `${n} citations`;
+  return why === "open"
+    ? `Joined ${count} that sat side by side, as the journal prints them.`
+    : `Joined ${count} into the one beside ${n === 1 ? "it" : "them"}.`;
+}
+
 // Join the neighbours in the paragraph around pos (just after something was cited there)
 export function joinAround(tr, pos) {
   const $p = tr.doc.resolve(Math.min(Math.max(pos, 0), tr.doc.content.size));

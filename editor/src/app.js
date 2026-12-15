@@ -81,7 +81,7 @@ import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
-import { joinNeighbours, joinAround } from "./citejoin.js";
+import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
 import { combineRest, describeRest } from "./combinerest.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
@@ -6812,10 +6812,8 @@ export class App {
     this.view.dispatch(tr);
     const after = this.view.state.doc;
     this.markDirty?.();
-    const text = why === "open"
-      ? `Citations that sat side by side are now one citation each, drawn as the journal groups them (${n === 1 ? "1 citation" : `${n} citations`} joined into ${n === 1 ? "its neighbour" : "their neighbours"}).`
-      : `Joined ${n === 1 ? "1 citation" : `${n} citations`} into the one beside ${n === 1 ? "it" : "them"}.`;
-    this.archive.notice(text, [{ label: "Keep Separate", run: () => this.keepCitationsSeparate(after) }], 20000);
+    const text = joinNotice(n, why);
+    this.archive.notice(text,[{ label: "Keep Separate", run: () => this.keepCitationsSeparate(after) }], 20000);
     return n;
   }
 
