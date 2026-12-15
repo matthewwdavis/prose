@@ -173,6 +173,8 @@ def test_a_document_from_an_earlier_prose_loses_nothing(home, before):
     notices = api.history("notices")
     assert [n["kind"] for n in notices if n["kind"].startswith("history_")] == (["history_on"] if before in ("never set", "offer declined") else ["history_off"] if before == "turned off" else [])
     assert all("git" not in n["text"].lower() for n in notices)
+    told = [n["text"] for n in notices if n["kind"].startswith("history_")]   # (its versions named: there were some)
+    assert all("with the earlier versions it kept before" in t or "The ones it kept before" in t for t in told)
     # Opened as it is; nothing an earlier prose kept is changed, moved or removed
     opened = api.open_document(path)
     assert text_of(opened["pandoc"]) == "Saved by an earlier prose." and opened["settings"]["id"] == uid
@@ -190,6 +192,23 @@ def test_a_document_from_an_earlier_prose_loses_nothing(home, before):
     wait_import(api2)
     assert len(api2.history("list", {"doc": uid})["entries"]) == len(kept) + (1 if on else 0)
     assert not [n for n in api2.history("notices") if n["kind"].startswith("history_")]
+
+
+@pytest.mark.parametrize("before", ["never set", "turned off"])
+def test_the_notice_names_no_earlier_versions_when_prose_kept_none(home, before):
+    """Someone who used prose before (a settings file) but whose prose kept no versions: the one
+    notice says History is on (or stays off) without claiming earlier versions were brought in."""
+    from prose import constants
+    write_prefs({"never set": {"recent": []}, "turned off": {"history": {"enabled": False}}}[before])
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "versions"))
+    api = api_()
+    api.history_start().join(30)
+    wait_import(api)
+    told = [n for n in api.history("notices") if n["kind"].startswith("history_")]
+    assert [n["kind"] for n in told] == (["history_on"] if before == "never set" else ["history_off"])
+    text = told[0]["text"]
+    assert ("History is now on" in text) if before == "never set" else ("History stays off" in text)
+    assert "earlier versions" not in text and "kept before" not in text, text
 
 
 def test_the_file_as_it_is_kept_before_its_first_save_with_history(home):
