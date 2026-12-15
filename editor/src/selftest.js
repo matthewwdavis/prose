@@ -9673,7 +9673,9 @@ export async function runSelfTest(app) {
     const compact = {}, over = {};
     for (const t of tabsList) { app.ribbon.select(t); compact[t] = measure(); over[t] = body().scrollWidth - body().clientWidth; }
     app.ribbon.select("review");
-    const label = (text) => [...document.querySelectorAll(".ribbon-body .ribbon-btn")].find((b) => b.querySelector(".label")?.textContent === text);
+    // (a button by its name, shown or, where its group gave way to icons alone, in its aria-label: in a
+    // window narrower than the tab, as a 1291 px one's References and Review, 12-14)
+    const label = (text) => [...document.querySelectorAll(".ribbon-body .ribbon-btn")].find((b) => (b.querySelector(".label")?.textContent ?? b.getAttribute("aria-label")) === text);
     const r = {
       compact: body().classList.contains("compact") && Object.values(compact).every((h) => h <= 114),
       fits: over.review <= 0 && over.references <= 0 && over.insert <= 0,
@@ -9693,7 +9695,10 @@ export async function runSelfTest(app) {
     const full = {};
     for (const t of tabsList) { app.ribbon.select(t); full[t] = measure(); }
     // (a Mac's only: Windows' Segoe UI and Linux's Arial look-alike are wider than the Mac's own font, so
-    // a few of the full ribbon's labels take a third line there and Review and View come out taller)
+    // a few of the full ribbon's labels take a third line there and Review and View come out taller.
+    // The big buttons looked for on Home: View, the last measured, is wider than a 1291 px window and
+    // every one of its groups gives way there, 12-14)
+    app.ribbon.select("home");
     r.full = !body().classList.contains("compact") && !!document.querySelector(".ribbon-body .ribbon-btn.large")
       && (!IS_MAC || Object.values(full).every((h) => h <= full.home + 6));
     // (its own button while its group is drawn full size; where the tab is wider than the window and its
@@ -9708,7 +9713,7 @@ export async function runSelfTest(app) {
     app.prefs.ribbonCompact = was;
     app.ribbon.select("home");
     if (!archiveWas) { await call("selftest_archive_clear"); await app.archive.look(); }
-    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, compact, over, full, papersGaveWay: !!papers?.classList.contains("gave-way") });
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, compact, over, heights: full, papersGaveWay: !!papers?.classList.contains("gave-way") });
   });
 
   await check("Every ribbon tab fits the window, compact and full, at 1280 px, 1480 px and the window's own width, without archive and with an archive library (its buttons shown): groups from the last give way first, the full ribbon's to the compact layout, then to icons alone, their names in their callouts; a window widened again gives their names back", async () => {
@@ -9870,7 +9875,8 @@ export async function runSelfTest(app) {
     const cursor = (pos) => TextSelection.create(v.state.doc, pos);
     const tabs = () => [...document.querySelectorAll(".ribbon-tab")].map((b) => b.dataset.tab);
     const buttons = () => [...document.querySelectorAll(".ribbon-body .ribbon-btn")];
-    const button = (label) => buttons().find((b) => b.querySelector(".label")?.textContent === label);
+    // (by its name, shown or, where its group gave way to icons alone in a narrow window, its aria-label)
+    const button = (label) => buttons().find((b) => (b.querySelector(".label")?.textContent ?? b.getAttribute("aria-label")) === label);
     const press = async (label) => { button(label)?.click(); await wait(50); await settle(); };
     const insertTab = app.ribbon.tabs.find((x) => x.id === "insert").groups.flatMap((g) => g.items.map((i) => i.label));
     // (a click in plain text first: what an earlier check last clicked, a figure on the CI, is still
