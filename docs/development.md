@@ -29,7 +29,7 @@ environment.yml` makes it on macOS, Windows or Linux (the file says what Linux n
   - On Windows and Linux, GitHub Actions runs all three
     ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)): on Linux in Qt on a virtual
     screen, on Windows in WebView2.
-- **Where prose keeps things:** settings, versions and recovery copies in `~/Library/Application
+- **Where prose keeps things:** settings, History and recovery copies in `~/Library/Application
   Support/prose` (Windows: `%APPDATA%\prose`; Linux: `~/.config/prose`), its cache in
   `~/Library/Caches/prose` (Windows: `%LOCALAPPDATA%\prose\Cache`; Linux: `~/.cache/prose`).
 - **How it fits together:** [design.md](design.md). Typst was chosen as the typesetting engine

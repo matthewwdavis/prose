@@ -81,6 +81,9 @@
   one version only; the status bar's Version button (or **View ▸ Version**) shows one version, the
   rest of the text greyed and the pages beside in that version's journal, without changing a word.
   Exports and the Submission Package ask which version to make. Text in no version is left out.
+- **History.** A checkpoint of your document each time you save, kept on this computer and not in
+  the file you send: go back to any of them, name the ones that matter, keep drafts side by side,
+  and compare two with what changed marked. It's on unless you turn it off in Settings.
 - **Your co-authors one step away.** **File ▸ Copy Co-author Emails** lists every author in
   Document Info with their email: copy the addresses into your mail app, or start a new email to
   them there with the manuscript's title as the subject.
