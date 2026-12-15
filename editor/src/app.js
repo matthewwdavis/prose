@@ -4488,12 +4488,14 @@ export class App {
     const report = [];
     for (const path of paths) {
       let got;
+      // (the file's name: this loop's own baseName, below, is the version's)
+      const fileName = String(path).split(/[\\/]/).pop();
       try {
-        const r = await slowWork(this, { label: "Combining", name: baseName(path), step: "Reading the text and pictures" }, () => call("combine_read", this.docId, path, this.references));
+        const r = await slowWork(this, { label: "Combining", name: fileName, step: "Reading the text and pictures" }, () => call("combine_read", this.docId, path, this.references));
         if (r.cancelled) continue;
         got = r.value;
         r.work.close();
-      } catch (e) { report.push({ name: baseName(path), error: e.message }); continue; }
+      } catch (e) { report.push({ name: fileName, error: e.message }); continue; }
       const theirs = pandocToDoc(got.pandoc).doc;
       // (the version they were sent: the Word file's stamp, else the one you choose)
       let base = null, baseName = "";
