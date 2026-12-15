@@ -49,74 +49,111 @@
 
 ## What it does
 
+### Write with the journal's pages beside you
+
 - **Your journal's pages as you write.** Choose a journal and its typeset pages sit beside your
   text, in its fonts, columns, headings, legends and reference style, and stay in step as you type.
 - **Change journals without reformatting.** Moving to another journal re-sets the headings, figure
   legends and figure references, reference style, statements and word limits in one go. Nothing
-  you wrote is lost, so a resubmission elsewhere isn't a rewrite.
-- **Everything a writer expects.** A ribbon that follows what you select, Track Changes and comments, Find and
-  Replace, styles, tables, equations, a thesaurus, and grammar and spelling checks. Paste from Word
-  and Google Docs, and copy back into Word.
+  you wrote is lost, so a resubmission elsewhere isn't a rewrite. Supplementary and Extended Data
+  figures and tables are named and numbered the way each journal does it, in the pages and every
+  export.
+- **Everything a writer expects.** A ribbon that follows what you select, Track Changes and
+  comments, Find and Replace, styles, tables, equations, a thesaurus, and grammar and spelling
+  checks. Paste from Word and Google Docs, and copy back into Word.
 - **Every command a few letters away.** ⇧⌘P (Ctrl+Shift+P on Windows and Linux, or Help ▸ Search
   Commands…) opens command search: type a few letters, such as "track" or just "tc" for Track
   Changes, and Return runs the command. Each one shows its keyboard shortcut and the menu it's in,
-  and the ones you used last are at the top. mosaic has the same, on the same keys.
-- **Habits from LaTeX.** Name a piece of text once, "*Prunus dulcis* UCB-1" as `\ucb`, and type
-  `\ucb` for it: change it once and every use follows, italics and all (Insert ▸ Defined Term…; keep
-  your favourites in My Terms for other documents). Type `--` for an en dash, `---` for an em dash,
-  ``` `` ``` and `''` for curly quotes, `\-` for a hyphenation point and `~` between two characters
-  for a non-breaking space ("Fig.~2"). Backspace straight after puts back what you typed.
+  and the ones you used last are at the top.
 - **LaTeX in and out.** **File ▸ Open** a .tex file or the zip Overleaf downloads (or drag the
   project's folder onto the window): it opens as a new document with its headings, citations,
   figures, tables, equations and the .bib's references, and prose lists what it couldn't take in.
-  Your LaTeX files are never changed. **Edit ▸ Copy as LaTeX** copies a selection for your .tex
-  (\citep and \citet citations, booktabs tables, \includegraphics figures), and LaTeX you paste
-  becomes prose's own text (⌘Z straight after gives it back as you pasted it).
+  Your LaTeX files are never changed. **Edit ▸ Copy as LaTeX** copies a selection for your .tex,
+  and LaTeX you paste becomes prose's own text.
+- **Habits from LaTeX.** Name a piece of text once, "*Escherichia coli* K-12" as `\ecoli`, and
+  type `\ecoli` for it: change it once and every use follows, italics and all (Insert ▸ Defined
+  Term…). Type `--` for an en dash, `---` for an em dash and `~` for a non-breaking space
+  ("Fig.~2"). Backspace straight after puts back what you typed.
 - **Leave Out without deleting.** ⌘/ (Format ▸ Leave Out) leaves out the paragraph you're in, or
   exactly what you've selected, a whole figure or table included. It stays in your document, light
-  grey with a % in the margin, but it isn't printed, exported, counted or numbered, and a reference
-  cited only there isn't in the reference list. ⌘/ again puts it back.
+  grey with a % in the margin, but it isn't printed, exported, counted or numbered. ⌘/ again puts
+  it back.
 - **One document, several versions.** Keep a Paper and a Thesis (any names) in one document, each
   with its own journal or template. **Format ▸ Version** puts a sentence, a paragraph or a figure in
-  one version only; the status bar's Version button (or **View ▸ Version**) shows one version, the
-  rest of the text greyed and the pages beside in that version's journal, without changing a word.
-  Exports and the Submission Package ask which version to make. Text in no version is left out.
-- **History.** A checkpoint of your document each time you save, kept on this computer and not in
-  the file you send: go back to any of them, name the ones that matter, keep drafts side by side,
-  and compare two with what changed marked. It's on unless you turn it off in Settings.
-- **Your co-authors one step away.** **File ▸ Copy Co-author Emails** lists every author in
-  Document Info with their email: copy the addresses into your mail app, or start a new email to
-  them there with the manuscript's title as the subject.
-- **Authors and CRediT roles from one list.** Every journal shows the author block under the title,
-  made from Document Info as that journal prints it; its **Copy** menu puts the names, the names
-  with their affiliation numbers, or the whole block on the clipboard, formatted and as plain text.
-  The Author contributions get a **CRediT block**: tick each author's roles in a grid, and the
-  statement prints in the journal's wording (by author or by role, initials or full names), follows
-  the author list as it changes, and copies like the authors.
-- **To-dos on your comments.** Tick **To-do** on a comment's card (or Review ▸ New To-do) for
-  something still to do. **Review ▸ To-do List** shows the open ones beside the page, in the order
-  they come in the document: click one to go there, tick **Done** when it's done. Check for Submission
-  lists any still open, and the Submission Package says how many are left (it can still be made).
-- **Citations from your library.** Search Zotero, Paperpile or a BibTeX file as you write; check
-  references against Crossref and PubMed, and find preprints that have since been published.
+  one version only, and **View ▸ Version** shows one version, with the pages beside in that
+  version's journal.
+
+### Cite from your library
+
+- **Your references as you type.** **References ▸ Insert Citation** searches archive, the
+  reference manager made to go with prose (first, and even with archive closed), Zotero, Paperpile
+  or a BibTeX file, by any word of the title or any author. Click papers to gather them, from as
+  many searches as you like, then Insert cites them together.
+- **Preprints that have since been published.** With archive, when a preprint you cite has come
+  out in a journal, prose says so as the document opens, and **Replace** cites the published paper
+  everywhere in one step (Undo takes it back). **Check References** also finds retracted papers,
+  missing DOIs and the same paper cited twice, from Crossref and PubMed.
 - **Citations that read the way your sentence needs.** Right-click a citation to put the author in
   the sentence ("Smith et al. (2020) showed"), keep it in brackets, or show the year or the author
   alone; Edit Citation adds words before and after it, such as "see" or "Fig. 3". Each citation
   keeps its form in every journal, on the pages and in the PDF, Word and LaTeX.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-cite-dark.png">
+  <img src="docs/images/readme-cite-light.png" alt="prose's Insert Citation window over a manuscript: a search for seed dormancy, two papers gathered at the top to be cited together, and the papers found below, each saying which library it's from">
+</picture>
+
+### Figures as they are
+
 - **Figures placed exactly as they are.** PDFs from R or [mosaic](https://github.com/matthewwdavis/mosaic)
   go in as they are, cropped to their drawing, with legends lettered the journal's way. Place a mosaic
   document (.mff) itself and its figures follow it: when mosaic saves a changed R plot, the manuscript
-  shows it too, and the journal's panel labels go on a copy beside your file. Replace Figure File puts
-  every figure onto a new PDF or mosaic document at once, and one ⌘Z puts them back.
-- **An index.** **Insert ▸ Index Entry** puts the word you're in, or the words you've selected, in
-  the index: this use or every use, under a main entry, with a sub-entry if you like. **Insert ▸
-  Index** puts the index where you want it, letter by letter with page numbers, on the pages and in
-  the PDF, the LaTeX export and the Word file. Text you've left out makes no entries.
-- **Ready to submit.** **Check for Submission** lists what the journal would send back (word
+  shows it too. A big figure, or several dropped at once, goes in while you keep typing, with its
+  progress in the status bar and a Cancel button. Replace Figure File puts every figure onto a new
+  PDF or mosaic document at once, and one ⌘Z puts them back.
+
+### Work with co-authors
+
+- **Co-authors in Word or Google Docs.** Export a Word file or send the manuscript to Google Docs,
+  with its citations kept as citations. When their copy comes back, **Review ▸ Combine** brings in
+  only what they changed, as tracked changes and comments under their names, even after you've
+  kept writing: a paragraph you've moved, joined or split since still gets their edits, and where
+  two of you changed the same words, both are kept side by side for you to choose.
+- **History.** A checkpoint of your document each time you save, kept on this computer and not in
+  the file you send. Go back to any of them, name the ones that matter, start a draft from any
+  point, and compare two side by side with what changed marked. It's on unless you turn it off in
+  Settings.
+- **Authors and CRediT roles from one list.** Every journal shows the author block under the title,
+  made from Document Info as that journal prints it, with authors who contributed equally marked
+  its way. Tick each author's roles in a **CRediT** grid, and the Author contributions print in the
+  journal's wording and follow the author list as it changes.
+- **To-dos and emails.** Tick **To-do** on a comment for something still to do; **Review ▸ To-do
+  List** shows the open ones in order. **File ▸ Copy Co-author Emails** copies every author's
+  address, or starts an email to them with the manuscript's title as the subject.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-history-dark.png">
+  <img src="docs/images/readme-history-light.png" alt="prose's History panel beside a manuscript: checkpoints listed by day, newest first, some with notes such as Sent to co-authors, each with its word count, and Restore, Open as Copy and Compare for the one chosen">
+</picture>
+
+### Ready to submit
+
+- **Check, then export.** **Check for Submission** lists what the journal would send back (word
   limits, missing statements, figures never cited); then export the journal's own LaTeX template,
   a Word file laid out like its pages, a PDF, or a whole submission package: the files the journal
-  asks for, named as it asks, or your own choices beside its rules (Customise). A UC Davis
-  dissertation template is built in too.
+  asks for, named as it asks, or your own choices beside its rules. A UC Davis dissertation
+  template is built in too, and **Insert ▸ Index** makes an index with page numbers.
+
+### Make it yours
+
+- **22 themes, and glass.** **View ▸ Theme** has prose's own Light, Dark and High contrast and
+  nineteen more, or follows your computer between a day and a night theme. Themes colour the
+  window around the page, which stays white, as it prints. With **Glass**, the ribbon and panes are
+  see-through, like frosted glass.
+- **AI agents, if you want them.** The **AI Agents** tab asks an agent program you already have
+  (Claude Code, Codex or Gemini CLI) to work in the document's folder, with a slider for what it may
+  do on its own and a Stop button. It's optional: nothing is sent until you send a message, and one
+  switch in **Settings ▸ AI agents** turns it off.
 
 ## Install
 
@@ -205,8 +242,8 @@ back).
 1. **Choose a journal.** **Layout ▸ Journal**: the pages beside your text take its style. Not
    listed? Add one from its author guidelines in a few minutes.
 2. **Write.** Styles, tables, equations, Track Changes and comments, all on the ribbon.
-3. **Cite.** **References ▸ Insert Citation** searches your Zotero or Paperpile library, or a
-   BibTeX file.
+3. **Cite.** **References ▸ Insert Citation** searches your archive, Zotero or Paperpile library,
+   or a BibTeX file.
 4. **Add figures.** Drag in the PDFs your R code or mosaic saved, or the mosaic document itself; legends follow the journal.
 5. **Check and export.** **Review ▸ Submission ▸ Check**, then **File ▸ Export** the journal's
    LaTeX template, Word or PDF. Save your work with ⌘S as a `.pwf` file.
