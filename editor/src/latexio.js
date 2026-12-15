@@ -14,6 +14,7 @@ import { Slice, Fragment } from "prosemirror-model";
 import { Transform } from "prosemirror-transform";
 import { closeHistory } from "prosemirror-history";
 import { schema } from "./schema.js";
+import { slowWork } from "./addfigs.js";
 import { call } from "./rpc.js";
 import { openDialog, message, esc } from "./dialogs.js";
 import { pandocToDoc, docToPandoc } from "./pandoc.js";
@@ -103,11 +104,18 @@ export async function openLatex(app, path) {
   if (await app.elsewhere(path, "latex")) return null;
   if (!(await app.confirmDiscard())) return null;
   app.flash(`Opening ${base(path)}…`, 30000);
-  let res;
-  try { res = await call("import_latex", path); } catch (e) { app.flash("", 1); return message("Couldn't open the LaTeX", e.message); }
-  app.flash("", 1);
-  if (!res) return null;
+  let res, work = null;
+  // (its text and figures read in with progress past a second; Cancel leaves this window as it was: addfigs.js)
+  try {
+    const got = await slowWork(app, { label: "Opening", name: base(path), step: "Reading the text and figures" }, () => call("import_latex", path),
+      (late) => { if (late && late.docId) call("close_document", late.docId).catch(() => {}); });
+    app.flash("", 1);
+    if (got.cancelled) return null;
+    ({ value: res, work } = got);
+  } catch (e) { app.flash("", 1); return message("Couldn't open the LaTeX", e.message); }
+  if (!res) { if (work) work.close(); return null; }
   app.loadResult(res, true);
+  work.finish(`Opened ${base(path)}`);
   app.lastLatex = res.latex;   // (for the self-test)
   await latexReport(app, res.latex);
   return res;

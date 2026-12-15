@@ -19,7 +19,7 @@ import { WORD_HTML, GDOCS_HTML, WORD_FIGREF_HTML } from "./selftest-paste.js";
 import { tidyPastedHTML } from "./paste.js";
 import { insertDataFile, supplementOf } from "./supplement.js";
 import { Slice, Fragment } from "prosemirror-model";
-import { undo, redo } from "prosemirror-history";
+import { undo, redo, undoDepth } from "prosemirror-history";
 import { searchKey } from "./search.js";
 import { rgba } from "./glass.js";
 import { paperChapters } from "./chapters.js";
@@ -9562,6 +9562,169 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { asked, cancelled, exported, never };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, ask: ask && ask.textContent.slice(0, 300) });
+  });
+
+  // Adding figures with progress past a second (addfigs.js, labapp workprogress.js; Matthew 9 Dec 2026:
+  // "a progress bar for adding images if it will take longer than a second"), each add slowed on purpose
+  // (selftest_slow_adds: every stage of reading a file waits that long first)
+  const workEl = () => document.querySelector("#status .labapp-work");
+  const workShown = () => { const el = workEl(); return !!el && !el.hidden && !el.classList.contains("done"); };
+  // What the status bar shows, as it changes: watched (a MutationObserver), not looked at now and then,
+  // as a window behind others has its timers slowed to once a second. seen.shown: when the progress
+  // first showed and what it said; seen.steps: each "name:stage" it showed; seen.done: its "Added …";
+  // seen.live: what the polite live region said; seen.when(): a promise for the progress showing
+  const watchWork = () => {
+    const t0 = performance.now();
+    const seen = { shown: null, done: null, live: [], steps: [], any: false };
+    let woke = null;
+    const look = () => {
+      const el = workEl();
+      if (el && !el.hidden) seen.any = true;
+      if (el && !el.hidden && !el.classList.contains("done")) {
+        const name = el.querySelector(".labapp-work-name")?.textContent, step = el.querySelector(".labapp-work-step")?.textContent;
+        if (!seen.shown) {
+          const bar = el.querySelector(".labapp-work-bar");
+          seen.shown = { at: performance.now() - t0, name, step, bar: bar?.getAttribute("role") === "progressbar" && bar.getAttribute("aria-valuenow") !== null };
+          if (woke) woke();
+        }
+        if (!seen.steps.includes(`${name}:${step}`)) seen.steps.push(`${name}:${step}`);
+      }
+      if (el && el.classList.contains("done") && !seen.done) seen.done = el.textContent;
+      const live = document.querySelector("#status .labapp-work-live");
+      if (live && live.textContent && live.getAttribute("aria-live") === "polite" && !seen.live.includes(live.textContent)) seen.live.push(live.textContent);
+    };
+    const mo = new MutationObserver(look);
+    mo.observe(document.getElementById("status"), { subtree: true, childList: true, attributes: true, characterData: true });
+    const shownYet = new Promise((resolve) => { woke = resolve; });
+    seen.when = (ms) => Promise.race([shownYet, wait(ms)]);
+    return { seen, stop: () => mo.disconnect() };
+  };
+  const figsNow = () => { const out = []; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) out.push({ ...n.attrs, pos }); return n.type !== N.figure; }); return out; };
+  const addScene = async (paras = ["Methods paragraph.", "Results paragraph."]) => {
+    app.dirty = false;
+    await app.newDocument(true);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Adding figures")), ...paras.map((t) => N.paragraph.create(null, schema.text(t)))]));
+  };
+  const endOf = (text) => { let at = null; v.state.doc.descendants((n, pos) => { if (at === null && n.type === N.paragraph && n.textContent === text) at = pos + n.nodeSize - 1; return at === null; }); return at; };
+
+  await check("Adding a figure that takes under a second shows no progress at all (nothing flashes), and the figure is placed and selected as before", async () => {
+    await addScene();
+    await call("selftest_slow_adds", 0);
+    const pdf = await call("selftest_pdf_pages", 1, "quick_one.pdf");
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
+    const w = watchWork();
+    const t0 = performance.now();
+    try { await app.insertPicture(pdf); } finally { w.stop(); }
+    const ms = performance.now() - t0;
+    const seen = w.seen.any;
+    const figs = figsNow();
+    const sel = v.state.selection;
+    const got = { fast: ms < 1000, seen: !seen, placed: figs.length === 1, selected: v.state.doc.textBetween(sel.from, sel.to) === "Figure caption.", after: !workEl() };
+    app.dirty = false;
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, ms: Math.round(ms) });
+  });
+
+  await check("Adding a figure that takes over a second: the status bar shows its name, its stage and a progress bar after a second, then “Added …”; typing elsewhere meanwhile is fine, and the figure goes where the add began", async () => {
+    await addScene();
+    const pdf = await call("selftest_pdf_pages", 1, "slow_one.pdf");
+    await call("selftest_slow_adds", 0.7);
+    const r = {};
+    const w = watchWork(), seen = w.seen;
+    try {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
+      const placing = app.insertPicture(pdf);
+      // (typing in the results paragraph while it works: not blocked, and the figure still goes after Methods)
+      await wait(300);
+      const at = endOf("Results paragraph.");
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+      v.dispatch(v.state.tr.insertText(" Typed meanwhile."));
+      r.typed = v.state.doc.textContent.includes("Results paragraph. Typed meanwhile.");
+      await placing;
+      await wait(50);
+      const top = []; v.state.doc.forEach((n) => top.push(n.type.name === "paragraph" ? n.textContent : n.type.name));
+      r.where = top.join("|") === "title|Methods paragraph.|figure|Results paragraph. Typed meanwhile.";
+      // (the cursor in the new figure's legend, as a quick add leaves it; its prompt may be filled in already)
+      r.selected = v.state.selection.$from.parent.type === N.figcaption;
+      // (its legend filled from it is a step of its own, taken back first: then the figure, the typing kept)
+      for (let i = 0; i < 100 && v.state.doc.textContent.includes("Figure caption."); i++) await wait(50);
+      for (let i = 0; i < 3 && figsNow().length; i++) undo(v.state, v.dispatch);
+      r.undo = figsNow().length === 0 && v.state.doc.textContent.includes("Typed meanwhile.");
+    } finally {
+      w.stop();
+      await call("selftest_slow_adds", 0);
+    }
+    app.dirty = false;
+    const sh = seen.shown || {};
+    r.shown = !!seen.shown && sh.at >= 950;
+    r.at = Math.round(sh.at || 0);
+    r.name = sh.name;
+    r.step = sh.step;
+    r.bar = sh.bar;
+    r.added = seen.done === "Added slow_one.pdf";
+    r.live = seen.live;
+    const ok = r.shown && r.name === "slow_one.pdf" && /^(Reading figure|Preparing preview)…$/.test(r.step || "") && r.bar && r.typed && r.where && r.selected
+      && r.added && seen.live.includes("Adding figures: slow_one.pdf") && seen.live.includes("Added slow_one.pdf") && r.undo;
+    return ok || JSON.stringify(r);
+  });
+
+  await check("Cancel while a figure is being added leaves the document exactly as it was, with nothing to undo and no copy of the file left among its figures", async () => {
+    await addScene();
+    const pdf = await call("selftest_pdf_pages", 2, "cancelled_two.pdf");
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
+    const before = v.state.doc, depth = undoDepth(v.state), assets = JSON.stringify(await call("selftest_add_assets", app.docId));
+    await call("selftest_slow_adds", 2.0);   // (long enough to be seen and cancelled with timers slowed: a window behind others)
+    const r = {};
+    try {
+      const w = watchWork();
+      const placing = app.insertPicture(pdf);
+      await w.seen.when(4000);
+      w.stop();
+      r.shown = workShown();
+      workEl()?.querySelector(".labapp-work-cancel")?.click();
+      r.result = await placing;
+      r.gone = !workEl();
+    } finally {
+      await call("selftest_slow_adds", 0);
+    }
+    // (what the add wrote taken out in the background: looked at for a moment)
+    let left = "";
+    for (let i = 0; i < 40; i++) { left = JSON.stringify(await call("selftest_add_assets", app.docId)); if (left === assets) break; await wait(50); }
+    r.same = v.state.doc.eq(before);
+    r.noUndo = undoDepth(v.state) === depth;
+    r.noAsset = left === assets;
+    r.noDialog = !dialogOpen();
+    app.dirty = false;
+    return (r.shown && r.result === null && r.gone && r.same && r.noUndo && r.noAsset && r.noDialog) || JSON.stringify({ ...r, left, assets });
+  });
+
+  await check("Several figure files dropped at once are added as one: the progress says file k of n, they go in in order where they were dropped, and one ⌘Z takes them all out", async () => {
+    await addScene();
+    const files = [];
+    for (const name of ["drop_a.pdf", "drop_b.pdf", "drop_c.pdf"]) files.push(await call("selftest_pdf_pages", 1, name));
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
+    await call("selftest_slow_adds", 0.5);   // (each file a second: its k of n seen however slowly the page asks)
+    const r = { steps: new Set() };
+    try {
+      const w = watchWork();
+      try { await app.dropFiles(files); } finally { w.stop(); }
+      for (const st of w.seen.steps) { const m = /^(.*?):.*?(\d) of 3$/.exec(st); if (m) r.steps.add(`${m[1]}:${m[2]}`); }
+    } finally {
+      await call("selftest_slow_adds", 0);
+    }
+    const figs = figsNow();
+    r.order = figs.map((f) => (f.original || "").split(/[\\/]/).pop()).join(",");
+    r.kn = r.steps.has("drop_b.pdf:2") && r.steps.has("drop_c.pdf:3");
+    const top = []; v.state.doc.forEach((n) => top.push(n.type.name === "paragraph" ? n.textContent : n.type.name));
+    r.where = top.join("|") === "title|Methods paragraph.|figure|figure|figure|Results paragraph.";
+    // (the legends filled from each figure are steps of their own, taken back first; the figures then go together)
+    for (let i = 0; i < 100 && v.state.doc.textContent.includes("Figure caption."); i++) await wait(50);
+    const counts = [];
+    for (let i = 0; i < 8 && figsNow().length; i++) { undo(v.state, v.dispatch); counts.push(figsNow().length); }
+    r.oneStep = figsNow().length === 0 && !counts.includes(1) && !counts.includes(2);
+    r.counts = counts.join(",");
+    r.steps = [...r.steps];
+    app.dirty = false;
+    return (r.order === "drop_a.pdf,drop_b.pdf,drop_c.pdf" && r.kn && r.where && r.oneStep) || JSON.stringify(r);
   });
 
   await check("Replace Figure File: three figures from pages of one PDF put onto a new four-page PDF at once, each on its own page, the page left over offered (unticked) as a new figure; one ⌘Z puts all three back", async () => {

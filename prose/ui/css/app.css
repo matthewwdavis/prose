@@ -647,6 +647,11 @@ body.layout-print .ProseMirror { background: var(--page); }
 #status button:hover { background: var(--chrome-2); }
 #status .status-track.on { background: var(--accent-soft); color: var(--accent-ink); }
 /* An update ready (or out, or failed): a note at the right, before the zoom (editor/src/updates.js) */
+/* Progress of work that takes a while (figures being added: addfigs.js, labapp's workprogress.css):
+   its pill a flex item of the status bar itself, the stage's words given room before the others */
+#status .status-work { display: contents; }
+#status .labapp-work { flex-shrink: 0; }
+#status .labapp-work .labapp-work-cancel { color: var(--accent-ink, inherit); }
 #status .update-chip { margin-left: auto; background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
 #status .update-chip.warn { background: none; color: var(--del); }
 #status .update-chip:not([hidden]) + .zoom { margin-left: 0; }

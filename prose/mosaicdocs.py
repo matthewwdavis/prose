@@ -87,11 +87,15 @@ def render(path: str, folder: str, progress=None) -> dict:
     try:
         sig = sha256_of(snap)
         base = os.path.splitext(snap)[0]
-        if progress is not None:
-            progress.begin(f"Drawing {os.path.basename(path)} with mosaic", 0.0, 0.9)
-            progress.part(0.0, drift_to=0.9)
-        rep = journalfigs._run(mosaic, [snap, "-f", "pdf", "-o", base], progress, timeout=900)
         pdf = base + ".pdf"
+        try:
+            rep = journalfigs._run(mosaic, [snap, "-f", "pdf", "-o", base], progress, timeout=900)
+        except BaseException:
+            try:
+                os.remove(pdf)   # (half written when mosaic was stopped: Cancel)
+            except OSError:
+                pass
+            raise
         if not os.path.isfile(pdf):
             raise RuntimeError(f"mosaic didn't draw {os.path.basename(path)}")
     finally:

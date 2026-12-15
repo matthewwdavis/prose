@@ -318,10 +318,44 @@ def test_placing_through_prose_drawn_in_the_background_and_pasted_from_finder(en
     if sys.platform == "darwin":
         monkeypatch.setattr(macpaste, "current", lambda: {"html": None, "files": [str(src)], "picture": None})
         got = api.paste_data("d", True)
-        assert got["mosaic"] == [str(src)] and got["pictures"] == [] and "error" not in got
+        assert got["files"] == [str(src)] and got["pictures"] == [] and "error" not in got   # (added as a drop is: addfigs.js)
     monkeypatch.setattr(journalfigs, "find_mosaic", lambda: None)
     with pytest.raises(ValueError, match="prose needs mosaic installed"):
         api.add_figure("d", str(src))
+
+
+def test_added_with_progress_and_cancelled_while_mosaic_draws(env):
+    """Adding a mosaic document as a job (add_figures_start): its stages and name as it goes, the
+    figure's pages once done; Cancel while mosaic draws stops it and leaves no asset behind."""
+    from prose.app import api as api_mod
+    ws, folder, src, make = env
+    make(THREE)
+    api = api_mod.Api()
+    api.workspaces["d"] = ws
+
+    def wait(job, until=lambda st: st["done"]):
+        steps = set()
+        for _ in range(1200):
+            st = api.add_figures_status(job)
+            steps.add(st.get("step"))
+            if until(st):
+                return st, steps
+            time.sleep(0.025)
+        raise AssertionError("the add didn't finish")
+    got = api.add_figures_start("d", [str(src)])
+    assert got["names"] == ["main_figures.mff"] and got["n"] == 1
+    st, steps = wait(got["job"])
+    fig = st["result"]["figures"][0]
+    assert fig["ok"] and fig["pageIds"] == ["pg_one", "pg_two", "pg_three"] and fig["fresh"] == [fig["asset"]]
+    assert {"Reading figure", "Drawing with mosaic"} <= steps and st["name"] == "main_figures.mff" and (st["k"], st["n"]) == (0, 1)
+    assert api.add_figures_discard("d", fig["fresh"]) == 1 and os.listdir(ws.assets) == []   # (a page picker closed: taken out)
+    make(THREE[:2])   # (saved again: drawn again)
+    got = api.add_figures_start("d", [str(src)])
+    st, _ = wait(got["job"], lambda st: st["done"] or st.get("step") == "Drawing with mosaic")
+    api.export_cancel(got["job"])
+    st, _ = wait(got["job"])
+    assert st["cancelled"] and os.listdir(ws.assets) == []
+    assert not [n for n in os.listdir(os.path.join(ws.dir, "mosaic")) if n.endswith((".pdf", ".mff"))]   # (no half-drawn PDF, no copy)
 
 
 def test_an_edited_copy_while_the_document_changed_is_said_once(env):
