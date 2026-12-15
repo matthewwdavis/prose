@@ -30,7 +30,7 @@ import { zoomToSlider } from "./zoom.js";
 import { findBlock, authorBlocks, blockMisplaced } from "./authorblock.js";
 import { withAuthorIds, rolesOf, withRoles } from "./credit.js";
 import { creditBlocks, findCredit, creditToText } from "./creditblock.js";
-import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
+import { pictureScale, columnLeft, textRoomPx, paneWidth, MIN_PANE_PX, BESIDE_DEFAULT } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
@@ -1259,7 +1259,13 @@ export async function runSelfTest(app) {
       arrow: !!arrow && arrow.textContent === "›" && arrow.title.startsWith("Hide the pages") && arrow.offsetHeight > 0,
       // (Draft nowhere: not in the View menu, the ribbon's views, nor as a command)
       noDraft: !/"(title|label)":"Draft"|viewDraft/.test(JSON.stringify(app.menuSpec()) + JSON.stringify(app.ribbonTabs())) };
-    return (got.layout === "beside" && got.cls && got.pane >= 240 && got.pane > 0.3 * got.main && got.divider === "col-resize" && got.sheet === "none"
+    // (large: their share of the window (45%), or, where the window's too narrow to give them that with
+    // the typing column (and its comments) at their least, all the room the text leaves them (beside.js
+    // paneWidth): 27% of a 1291 px window, a 14" MacBook Pro's beside Stage Manager's strip, 12-14)
+    const want = paneWidth(BESIDE_DEFAULT, got.main, app.beside.fixedWidth(), app.beside.comments());
+    got.want = want.width;
+    got.share = app.beside.fraction();
+    return (got.layout === "beside" && got.cls && got.share === BESIDE_DEFAULT && got.pane >= MIN_PANE_PX && !want.narrow && Math.abs(got.pane - want.width) <= 2 && got.divider === "col-resize" && got.sheet === "none"
       && got.mode === "draft" && got.ribbon === "Pages Beside*,Print Layout" && got.menu === "Pages Beside,Print Layout" && got.arrow && got.noDraft) || JSON.stringify(got);
   });
 
