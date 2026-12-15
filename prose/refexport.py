@@ -1,5 +1,5 @@
 """References ▸ Export References: the references a document cites, as a file anyone's reference
-manager imports (Matthew, 18 Nov 2026: reviewers should be able to see and have the references even
+manager imports (18 Nov 2026: reviewers should be able to see and have the references even
 when they're not in their own Zotero or Paperpile).
 
 The references themselves are already in the document (references.json in the .pwf: citations.py),

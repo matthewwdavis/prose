@@ -14,15 +14,15 @@ const N = schema.nodes;
 const t = (text) => schema.text(text);
 const p = (text) => N.paragraph.create(null, t(text));
 const h = (text) => N.heading.create({ level: 1 }, t(text));
-const AUTHORS = [{ given: "Matthew", family: "Davis", affiliation: "1", corresponding: true }, { given: "Dana", family: "Park", affiliation: "1" }];
+const AUTHORS = [{ given: "Malcolm", family: "Dawes", affiliation: "1", corresponding: true }, { given: "Dana", family: "Park", affiliation: "1" }];
 
-// A journal like GENETICS (a running title of 50 characters at most) and the lab's bioRxiv template
+// A journal like GENETICS (a running title of 50 characters at most) and the in-house bioRxiv template
 // (a running head at the top of each page, in its 0.75 in top margin on US Letter)
 const GENETICS = { name: "GENETICS", label: "Figure", look: {}, structure: { running_title: { chars: 50 }, body: [["introduction", "Introduction"]], back: [] } };
 const BIORXIV = { name: "bioRxiv (in house)", label: "Figure", look: { "running-head": true },
   page: { height_mm: 279.4, margin_mm: { top: 19.05, bottom: 19.05, left: 19.05, right: 19.05 } }, structure: { body: [["introduction", "Introduction"]], back: [] } };
 
-const doc = () => N.doc.create(null, [N.title.create(null, t("Recurrent shoot elongation drives leaf area disease")),
+const doc = () => N.doc.create(null, [N.title.create(null, t("Seasonal shoot elongation drives leaf curl disease")),
   N.abstract.create(null, [p("We studied a disease.")]), h("Introduction"), p("Trees die.")]);
 const check = (journal, meta) => {
   sectionUse.spec = journal.structure;
@@ -32,8 +32,8 @@ const check = (journal, meta) => {
 };
 
 test("the running title is the Short title, else an older document's whole running head", () => {
-  assert.deepEqual(runningTitle({ "short-title": " Leaf area ", "running-head": "Davis et al. Leaf" }), { text: "Leaf area", field: "short-title" });
-  assert.deepEqual(runningTitle({ "running-head": "Davis et al. Leaf" }), { text: "Davis et al. Leaf", field: "running-head" });
+  assert.deepEqual(runningTitle({ "short-title": " Leaf area ", "running-head": "Dawes et al. Leaf" }), { text: "Leaf area", field: "short-title" });
+  assert.deepEqual(runningTitle({ "running-head": "Dawes et al. Leaf" }), { text: "Dawes et al. Leaf", field: "running-head" });
   assert.deepEqual(runningTitle({}), { text: "", field: null });
 });
 
@@ -57,8 +57,8 @@ test("Check: a journal's running-title limit checks the Short title", () => {
   const long = "Shoot elongation drives leaf area disease in sunflower orchards";
   assert.ok(texts({ "short-title": long }).includes(`The short title has ${long.length} characters; GENETICS’s limit is 50.`));
   // (an older document: its whole running head, as before)
-  assert.ok(!texts({ "running-head": "Davis et al. Leaf area" }).some((x) => /short title|running head/i.test(x)));
-  assert.ok(texts({ "running-head": `Davis et al. ${long}` }).includes(`The running head has ${long.length + 13} characters; GENETICS’s limit is 50.`));
+  assert.ok(!texts({ "running-head": "Dawes et al. Leaf area" }).some((x) => /short title|running head/i.test(x)));
+  assert.ok(texts({ "running-head": `Dawes et al. ${long}` }).includes(`The running head has ${long.length + 13} characters; GENETICS’s limit is 50.`));
   // (a journal without a running head of its own gets no note about one)
   assert.ok(!texts({}).some((x) => x.includes("title’s first words")));
 });
@@ -68,7 +68,7 @@ test("Check: a template's running head made from the title's first words suggest
   const got = check(BIORXIV, {}).find((i) => i.text === note);
   assert.ok(got && got.severity === "note" && got.fix.key === "shortTitle");
   assert.ok(!check(BIORXIV, { "short-title": "Leaf area" }).some((i) => i.text === note));
-  assert.ok(!check(BIORXIV, { "running-head": "Davis et al. Leaf area" }).some((i) => i.text === note));
+  assert.ok(!check(BIORXIV, { "running-head": "Dawes et al. Leaf area" }).some((i) => i.text === note));
   assert.ok(headFromTitle(BIORXIV, {}) && !headFromTitle(GENETICS, {}));
 });
 
@@ -92,8 +92,8 @@ test("a double-click in a page's top margin is on the running head, for a templa
 
 test("the submission form's Short title, and a blinded copy keeps it (it names no one)", () => {
   const get = (meta) => formFields({ doc: doc(), meta }).find((g) => g.group === "Manuscript").fields.find((f) => f.label === "Short title")?.text;
-  assert.equal(get({ "short-title": "Leaf area", "running-head": "Davis et al. Old" }), "Leaf area");
-  assert.equal(get({ "running-head": "Davis et al. Old" }), "Davis et al. Old");
+  assert.equal(get({ "short-title": "Leaf area", "running-head": "Dawes et al. Old" }), "Leaf area");
+  assert.equal(get({ "running-head": "Dawes et al. Old" }), "Dawes et al. Old");
   assert.equal(get({}), undefined);
-  assert.deepEqual(blindedMeta({ authors: AUTHORS, "short-title": "Leaf area", "running-head": "Davis et al. Old" }), { "short-title": "Leaf area" });
+  assert.deepEqual(blindedMeta({ authors: AUTHORS, "short-title": "Leaf area", "running-head": "Dawes et al. Old" }), { "short-title": "Leaf area" });
 });

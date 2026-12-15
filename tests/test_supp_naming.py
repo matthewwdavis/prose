@@ -1,4 +1,4 @@
-"""Supplementary figures and tables placed in the document (Matthew's request, 2026-12-09): under a
+"""Supplementary figures and tables placed in the document (asked for 2026-12-09): under a
 supplementary heading ("Supplementary Figures"), or set so (Numbered As: Supplementary, Extended
 Data), each is numbered on its own from 1 and named as the journal names it (Nature's Supplementary
 Fig. 1 and Extended Data Fig. 1, Science's fig. S1, PLOS's S1 Fig…), not on from the main text's
@@ -305,7 +305,7 @@ def test_submission_package_files_each_part_s_figures_as_the_journal_names_them(
     assert [os.path.splitext(n)[0] for n in names] == ["Fig1", "Fig2", "Fig S1", "Extended Data Fig1"]
 
 
-# A draft's shape (2026-12-09, Matthew's bioRxiv manuscript: its structure, not its words): five main
+# A draft's shape (2026-12-09, a real bioRxiv manuscript: its structure, not its words): five main
 # figures, then "Supplemental materials" with a left-out methods heading, "Extended data figures"
 # with seven figures, and a left-out "Supplemental tables" with one table
 DRAFT = "\n\n".join(

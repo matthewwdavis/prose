@@ -34,7 +34,7 @@ const bare = (s) => clean(s).replace(/^mailto:/i, "").replace(/^<(.*)>$/, "$1").
 
 // Which author is the person themselves ({email, name}: File ▸ Your Details, the name on comments):
 // the author with that email, else the one author with that name (the first given name and the
-// family name are enough: "Matthew Davis" is "Matthew W. Davis"); -1 for none, or more than one
+// family name are enough: "Malcolm Dawes" is "Malcolm W. Dawes"); -1 for none, or more than one
 export function youAmong(authors, you = {}) {
   const people = list(authors);
   const mail = bare(you.email).toLowerCase();

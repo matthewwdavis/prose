@@ -130,7 +130,7 @@ async function xrefJumpDoc(app) {
   return v.dom.querySelector("span.xref");
 }
 
-// A document for following each kind of reference to the middle of the window (Matthew, 17 Nov
+// A document for following each kind of reference to the middle of the window (17 Nov
 // 2026): at its top, references to a heading, a table, an equation and a tall figure (Fig. 2d, its
 // picture taller than the window), each pages away; "As Fig. 1c shows" just before Figure 1, so the
 // figure can be on screen when its reference is clicked. {spans: the references' spans, by name;
@@ -174,7 +174,7 @@ async function xrefCentreDoc(app) {
   return { spans, at };
 }
 
-// Where a followed item sits in the text (Matthew, 17 Nov 2026: in the middle of the window): its
+// Where a followed item sits in the text (17 Nov 2026: in the middle of the window): its
 // middle's distance from the window's middle (off), its top's from the window's top (gap), its
 // height and the window's (h, view); end: the text scrolled as far as it goes; shown: all of it in
 // view; lit: the lit part of its legend wholly in view, and that part's middle's distance from the
@@ -284,7 +284,7 @@ export async function scene(app, which) {
   } else if (which === "grammar") {
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area")), N.heading.create({ level: 1 }, t("Introduction")),
-      N.paragraph.create(null, t("Etiolated trees lose apical dominance, and there shoots grows in a unusual way. In order to test this, we sampled the the leaves of each tree , and its very unique pattern was clear."))]));
+      N.paragraph.create(null, t("Irrigated trees lose apical dominance, and there shoots grows in a unusual way. In order to test this, we sampled the the leaves of each tree , and its very unique pattern was clear."))]));
     for (let i = 0; i < 200 && app.grammar.issues.length < 3; i++) await new Promise((r) => setTimeout(r, 100));
     app.grammarPane.open();
     app.ribbon.select("grammar");
@@ -369,7 +369,7 @@ export async function scene(app, which) {
     const t = (x) => schema.text(x), dir = await call("selftest_dir");
     await call("history", "set_settings", { changes: { enabled: true } });
     await app.historyChanged();
-    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area in etiolated trees")), N.paragraph.create(null, t("Etiolated trees grow tall."))]));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area in irrigated trees")), N.paragraph.create(null, t("Irrigated trees grow tall."))]));
     app.path = `${dir}/history-scene.pwf`;
     app.name = "history-scene";
     await app.save(false);
@@ -522,7 +522,7 @@ export async function scene(app, which) {
     app.setJournal("nature");
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area in sunflower")), N.heading.create({ level: 1 }, t("Results")),
-      N.paragraph.create(null, t("Etiolated trees lose apical dominance in the nursery, and their shoots branch again and again.")),
+      N.paragraph.create(null, t("Irrigated trees lose apical dominance in the nursery, and their shoots branch again and again.")),
       N.paragraph.create(null, t("Affected trees grow very tall shoots in their first year, then stop.")),
       N.paragraph.create(null, t("Roots spread wide in sandy soil, as in healthy trees."))]));
     const dir = await call("selftest_dir");
@@ -565,7 +565,7 @@ export async function scene(app, which) {
     const info = await call("selftest_figure", app.docId);
     app.references = [{ id: "smith2020", type: "article-journal", title: "Light shapes the leaves of a shoot", author: [{ family: "Smith", given: "Ann" }], issued: { "date-parts": [[2020]] }, "container-title": "Plant Cell" }];
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower seedlots")),
-      N.abstract.create(null, N.paragraph.create(null, t("Etiolated trees lose apical dominance in the nursery. We grew shaded and sunlit SFL-1 seedlings and measured the shade responses of every plant."))),
+      N.abstract.create(null, N.paragraph.create(null, t("Irrigated trees lose apical dominance in the nursery. We grew shaded and sunlit SFL-1 seedlings and measured the shade responses of every plant."))),
       N.heading.create({ level: 1 }, t("Results")),
       N.paragraph.create(null, [t("Affected trees share the same shade responses "), N.citation.create({ keys: ["smith2020"] }), t(" ("), N.xref.create({ target: "fig-shotch" }), t(").")]),
       N.figure.create({ id: "fig-shotch", asset: info.asset, width: info.width, height: info.height, cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true }, N.figcaption.create(null, t("Variant allele frequencies in each tree."))),
@@ -581,7 +581,7 @@ export async function scene(app, which) {
     v.state.doc.forEach((n, pos) => { if (at === null && n.type === N.heading && n.textContent === "Introduction") at = pos; });
     v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at + 1))));
     await app.insertPaperChapter(paperPath, { parts: { note: true, abstract: true, appendix: true, statements: true },
-      note: "This chapter was published as: Lee A, Ortiz B. Shade responses mark leaf area in sunflower seedlots. Plant Cell (2026). It is reproduced here with the permission of its co-authors." });
+      note: "This chapter was published as: Lee A, Orton B. Shade responses mark leaf area in sunflower seedlots. Plant Cell (2026). It is reproduced here with the permission of its co-authors." });
     await new Promise((r) => setTimeout(r, 400));
     const ch = v.dom.querySelector(".paper-chapter");
     if (ch) app.scroller.scrollTop = Math.max(0, ch.getBoundingClientRect().top + app.scroller.scrollTop - app.scroller.getBoundingClientRect().top - 40);
@@ -589,7 +589,7 @@ export async function scene(app, which) {
     // A table linked to the file R writes, a number from its values file, a note on one cell; R
     // wrote both again with Track Changes on: its changes tracked as R's; the Table tab showing
     const t = (x) => schema.text(x);
-    const rows = (h) => [["Tree", "Height (m)", "Shoots"], ["SFL-1", h, "31"], ["SFL2", "3.8", "12"], ["Zelora", "3.1", "9"]];
+    const rows = (h) => [["Tree", "Height (m)", "Shoots"], ["SFL-1", h, "31"], ["SFL2", "3.8", "12"], ["Ostara", "3.1", "9"]];
     const files = await call("selftest_linked_files", rows("4.2"), { n_trees: "48" });
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area in sunflower")), N.heading.create({ level: 1 }, t("Results")),
       N.paragraph.create(null, t("We measured  trees in three orchards (Table 1).")), N.paragraph.create()]));
@@ -615,7 +615,7 @@ export async function scene(app, which) {
     await call("selftest_linked_files", rows("4.4"), { n_trees: "52" });
     await app.checkLinkedData(true);
     cell = null;
-    v.state.doc.descendants((n, pos) => { if (cell === null && n.isText && n.text === "Zelora") cell = pos; return cell === null; });
+    v.state.doc.descendants((n, pos) => { if (cell === null && n.isText && n.text === "Ostara") cell = pos; return cell === null; });
     app.inputAt = { kind: "click", t: performance.now() };
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, cell + 2)).setMeta("pointer", true).scrollIntoView());
   } else if (which === "refs" || which === "preview" || which === "authoryear") {
@@ -625,7 +625,7 @@ export async function scene(app, which) {
       { id: "jones2019", type: "book", title: "Sunflower orchards of California", author: [{ family: "Jones", given: "Cy" }], issued: { "date-parts": [[2019]] }, publisher: "UC Press" }];
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area")), N.heading.create({ level: 1 }, t("Introduction")),
-      N.paragraph.create(null, [t("Etiolated trees lose apical dominance "), N.citation.create({ keys: ["smith2020"] }), t(", first seen in California orchards "), N.citation.create({ keys: ["jones2019"] }), t(".")]),
+      N.paragraph.create(null, [t("Irrigated trees lose apical dominance "), N.citation.create({ keys: ["smith2020"] }), t(", first seen in California orchards "), N.citation.create({ keys: ["jones2019"] }), t(".")]),
       N.heading.create({ level: 1 }, t("References"))]));
     await app.refreshBibliography(true);
     if (which === "refs") app.run("refsPane");
@@ -659,7 +659,7 @@ export async function scene(app, which) {
     await app.setView({ layout: "beside", pagesFraction: 0.45, pagesHidden: which.endsWith("-hidden"), navigation: false });
     await new Promise((r) => setTimeout(r, 400));
   } else if (which.startsWith("xref-jump")) {
-    // A figure reference clicked (Matthew, 17 Nov 2026: it should go to the panel in the text and
+    // A figure reference clicked (17 Nov 2026: it should go to the panel in the text and
     // in the typeset pages, its part of the legend lit up): xref-jump (Pages Beside, the default
     // view, at 119% with comments shown, as he has it), xref-jump-print (Print Layout with Typeset
     // Pages shown), xref-jump-dark. The marks kept for the picture
@@ -682,7 +682,7 @@ export async function scene(app, which) {
     await app.followedOnPages;
     await wait(900);
   } else if (which.startsWith("comment-zoom")) {
-    // Comments at the page's zoom, just right of the page (Matthew, 17 Nov 2026: zoomed out they
+    // Comments at the page's zoom, just right of the page (17 Nov 2026: zoomed out they
     // stayed large, over the text): comment-zoom-50, comment-zoom-200, light or dark (…-dark-…),
     // Print Layout or Pages Beside with the pages hidden (…-beside-…); the cursor in one comment's words
     const dark = which.includes("-dark"), beside = which.includes("-beside"), pct = Number(/(\d+)$/.exec(which)[1]);
@@ -692,12 +692,12 @@ export async function scene(app, which) {
     still.textContent = ".comment-card { transition: none !important; }";
     document.head.append(still);
     const t = (x) => schema.text(x);
-    const para = "Etiolated trees lose apical dominance early in the season, and their shoots branch at almost every node of the older wood. ";
+    const para = "Irrigated trees lose apical dominance early in the season, and their shoots branch at almost every node of the older wood. ";
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower")),
       N.heading.create({ level: 1 }, t("Introduction")),
       ...["Leaves", "Roots", "Shoots", "Flowers", "Seeds", "Seedlings", "Clones", "Fields", "Samples", "Variants"].map((w) => N.paragraph.create(null, t(`${w} were followed in each tree. ${para}${para}`)))]));
     const at = (w) => { let p = null; v.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(w)) p = pos + n.text.indexOf(w); return p === null; }); return p; };
-    const notes = [["Leaves", "Which leaves: the first flush or all of them?", "Both flushes, I think."], ["Shoots", "Etiolated trees branch more.", null], ["Seeds", "Is this from the 2024 harvest?", null], ["Clones", "Say which clones.", "SFL-1 and SFL2."]];
+    const notes = [["Leaves", "Which leaves: the first flush or all of them?", "Both flushes, I think."], ["Shoots", "Irrigated trees branch more.", null], ["Seeds", "Is this from the 2024 harvest?", null], ["Clones", "Say which clones.", "SFL-1 and SFL2."]];
     for (const [w, say, reply] of notes) {
       const id = `zoomshot${w}`;
       app.comments.threads[id] = { thread: [{ author: "Nora", date: new Date().toISOString(), text: say }, ...(reply ? [{ author: "Self-test", date: new Date().toISOString(), text: reply }] : [])], resolved: false };
@@ -726,12 +726,12 @@ export async function scene(app, which) {
     still.textContent = ".comment-card { transition: none !important; }";
     document.head.append(still);
     const t = (x) => schema.text(x);
-    const para = "Etiolated trees lose apical dominance early in the season, and their shoots branch at almost every node of the older wood. ";
+    const para = "Irrigated trees lose apical dominance early in the season, and their shoots branch at almost every node of the older wood. ";
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower")),
       N.heading.create({ level: 1 }, t("Introduction")),
       ...["Leaves", "Roots", "Shoots", "Flowers", "Seeds", "Seedlings"].map((w) => N.paragraph.create(null, t(`${w} were followed in each tree. ${para}${para}`)))]));
     const at = (w) => { let p = null; v.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(w)) p = pos + n.text.indexOf(w); return p === null; }); return p; };
-    for (const [w, say] of [["Leaves", "Which leaves: the first flush or all of them?"], ["Shoots", "Etiolated trees branch more."], ["Seeds", "Is this from the 2024 harvest?"]]) {
+    for (const [w, say] of [["Leaves", "Which leaves: the first flush or all of them?"], ["Shoots", "Irrigated trees branch more."], ["Seeds", "Is this from the 2024 harvest?"]]) {
       const id = `narrowshot${w}`;
       app.comments.threads[id] = { thread: [{ author: "Nora", date: new Date().toISOString(), text: say }], resolved: false };
       v.dispatch(v.state.tr.addMark(at(w), at(w) + w.length, schema.marks.comment.create({ id })));
@@ -762,7 +762,7 @@ export async function scene(app, which) {
     // File ▸ Copy Co-author Emails (coauthoremails.js): one author without an email, one address
     // twice, you unticked; -dark in the dark theme
     await app.setTheme({ theme: which.endsWith("-dark") ? "dark" : "light", pageWhite: false, accent: "blue" });
-    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Leaf area in etiolated birch trees"))]));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Leaf area in irrigated birch trees"))]));
     app.prefs.letterhead = { ...(app.prefs.letterhead || {}), name: "Matthew Davis", email: "" };
     app.meta = { authors: [{ given: "Matthew", family: "Davis", email: "mwdavis@example.edu" }, { given: "Ana", family: "López", email: "alopez@example.edu" },
       { given: "Li", family: "Wei" }, { given: "Sam", family: "Lee", email: "slee@example.org" }, { given: "Jo", family: "Kim, Jr.", email: "ALOPEZ@example.edu" },
@@ -806,7 +806,7 @@ export async function scene(app, which) {
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower")),
       N.heading.create({ level: 1 }, t("Introduction")),
       N.paragraph.create(null, [t("Long-lived trees slow their growth from shoot to shoot "), N.citation.create({ keys: ["ling2024", "darwin1859", "nowhere1999"] }),
-        t(", and etiolated trees branch at almost every node of the older wood.")])]));
+        t(", and irrigated trees branch at almost every node of the older wood.")])]));
     await app.refreshBibliography(true);
     if (which === "cite-peek-ay") await app.refreshCitationTexts(true);
     await new Promise((r) => setTimeout(r, 600));
@@ -839,7 +839,7 @@ export async function scene(app, which) {
       N.heading.create({ level: 1 }, t("Introduction")),
       N.paragraph.create(null, [N.citation.create({ keys: ["ling2024"], form: "intext" }), t(" found that long-lived trees slow their growth from shoot to shoot "),
         N.citation.create({ keys: ["darwin1859", "ross2021"], prefix: "see", suffix: "ch. 4" }), t(". "), N.citation.create({ keys: ["ross2021"], form: "author" }),
-        t(" saw the same in etiolated trees "), N.citation.create({ keys: ["ross2021"], form: "year" }), t(".")])]));
+        t(" saw the same in irrigated trees "), N.citation.create({ keys: ["ross2021"], form: "year" }), t(".")])]));
     await app.refreshBibliography(true);
     await app.refreshCitationTexts(true);
     await new Promise((r) => setTimeout(r, 600));
@@ -869,7 +869,7 @@ export async function scene(app, which) {
     const c = (id) => [schema.marks.comment.create({ id })];
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower")),
       N.heading.create({ level: 1 }, t("Results")),
-      N.paragraph.create(null, [t("Etiolated trees grow many more shoots than their neighbours. "), t("Their shoots branch at almost every node", c("hl1")),
+      N.paragraph.create(null, [t("Irrigated trees grow many more shoots than their neighbours. "), t("Their shoots branch at almost every node", c("hl1")),
         t(" of the older wood, and the shoots that grow from those branches are short. "), t("We counted the shoots on each tree", c("hl2")), t(" in spring.")])]));
     app.comments.render();
     app.openFind(false);
@@ -891,7 +891,7 @@ export async function scene(app, which) {
     const item = (x, marks) => N.list_item.create(null, N.paragraph.create(null, t(x, marks)));
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses in sunflower")),
       N.heading.create({ level: 1 }, t("Results")),
-      N.paragraph.create(null, [t("Etiolated trees grow many more shoots than their neighbours"), t(", perhaps twice as many,", LO), t(" and the shoots branch at almost every node of the older wood.")]),
+      N.paragraph.create(null, [t("Irrigated trees grow many more shoots than their neighbours"), t(", perhaps twice as many,", LO), t(" and the shoots branch at almost every node of the older wood.")]),
       N.paragraph.create(null, t("An older draft of this paragraph, kept for now: the shoots were counted twice, in spring and in autumn, and the counts agreed.", LO)),
       N.ordered_list.create(null, [item("Shoots counted in spring."), item("Shoots counted again in autumn.", LO), item("Leaves weighed fresh.")]),
       fig.mark(LO),
@@ -918,7 +918,7 @@ export async function scene(app, which) {
       N.figcaption.create(null, t("Shoots on each tree, counted in spring and in autumn.")));
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses in sunflower")),
       N.heading.create({ level: 1 }, t("Results")),
-      N.paragraph.create(null, [t("Etiolated trees grow many more shoots than their neighbours"), t(", as the first chapter showed,", only("Thesis")), t(" and the shoots branch at almost every node of the older wood.")]),
+      N.paragraph.create(null, [t("Irrigated trees grow many more shoots than their neighbours"), t(", as the first chapter showed,", only("Thesis")), t(" and the shoots branch at almost every node of the older wood.")]),
       N.paragraph.create(null, t("The longer story: the shoots were counted twice, in spring and in autumn, and the two counts agreed within a few per cent on every tree.", only("Thesis"))),
       N.paragraph.create(null, t("In short, the trees branch more in shade.", only("Paper"))),
       fig.mark(only("Thesis")),
@@ -963,7 +963,7 @@ export async function scene(app, which) {
     document.head.append(still);
     const at = (w) => { let p = null; v.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(w)) p = pos + n.text.indexOf(w); return p === null; }); return p; };
     const ids = [];
-    for (const [w, say] of [["Leaves", "Which leaves: the first flush or all of them?"], ["Roots", "Is this from the 2024 data?"], ["Shoots", "Etiolated trees branch more."]]) {
+    for (const [w, say] of [["Leaves", "Which leaves: the first flush or all of them?"], ["Roots", "Is this from the 2024 data?"], ["Shoots", "Irrigated trees branch more."]]) {
       v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(w), at(w) + w.length)));
       app.comments.add();
       ids.push(app.comments.active);
@@ -1091,7 +1091,7 @@ export async function scene(app, which) {
       N.paragraph.create(null, [sup("1"), t("Department of Plant Sciences, Sample University")]),
       N.paragraph.create(null, [sup("2"), t("Institute of Examples, Example College")]),
       N.heading.create({ level: 1 }, t("Introduction")),
-      N.paragraph.create(null, t("Etiolated trees lose apical dominance, and their shoots branch at every node."))]));
+      N.paragraph.create(null, t("Irrigated trees lose apical dominance, and their shoots branch at every node."))]));
     await app.render();
   } else if (which === "find" || which === "find-replace") {
     // The Find bar: Find & Replace ▾ (find), or the Replace fields shown with Keep capitals (find-replace)
@@ -1332,7 +1332,7 @@ export async function runSelfTest(app) {
   }, { after: [STEP.typing] });
 
   await check("a comment's reply box grows with its words at 119% and never scrolls (a box that scrolled blurred the whole comments column at any zoom but 100%); the card under it moves down; posted, the box is two rows again", async () => {
-    // (Matthew, 18 Nov 2026: "if I type 3 lines in a comment, the entire comment pane gets fuzzy":
+    // (18 Nov 2026: "if I type 3 lines in a comment, the entire comment pane gets fuzzy":
     // boxgrow.js)
     // (the comments shown as View ▸ Comments shows them, and as they were afterwards: a class put on by
     // hand would be taken off again when posting puts the saved view back)
@@ -1384,7 +1384,7 @@ export async function runSelfTest(app) {
   });
 
   await check("a comment's strong highlight shows only while it or its words are selected or clicked: one just made loses it when you click away in the text, and gets it back when you click its words", async () => {
-    // (Matthew, 22 Nov 2026: recently made comments stayed highlighted after clicking away)
+    // (22 Nov 2026: recently made comments stayed highlighted after clicking away)
     const start = v.state.doc.content.size;
     v.dispatch(v.state.tr.insert(start, N.paragraph.create(null, schema.text("Shoots grow fast after pruning in winter."))));
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, start + 1, start + 7)));
@@ -1413,7 +1413,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Typing in a new comment's box after clicking away from it: its card becomes the active one, on top of every other card, and the card under it moves down as it grows (no other card's words over or under what's typed)", async () => {
-    // (Matthew, 22 Nov 2026: "typing in a comment sometimes briefly draws other words on top of or
+    // (22 Nov 2026: "typing in a comment sometimes briefly draws other words on top of or
     // under the typed words": a card typed in without being the active one grew under its neighbour)
     const z0 = app.zoomNow(), shown = !!app.prefs.view?.comments;
     await app.setView({ comments: true });
@@ -1457,7 +1457,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Typing real keys in the active comment card's box at 119% and 80%, misspelled words and Tab completion's grey in it: after every key nothing in the comments column can scroll (WebKit would draw the whole scaled column as one stretched picture, stale words over the typed ones), the see-through copies lie exactly on the box, and nothing else is over it", async () => {
-    // (Matthew, 22 Nov 2026: "other words drawn over or under the typed words" while typing in a
+    // (22 Nov 2026: "other words drawn over or under the typed words" while typing in a
     // comment; webkit-scaled-scroll-blur: a box inside the scaled #comments that has more to show
     // than its size, even a pixel, is drawn as a layer of its own at 100% and stretched)
     const keys = async (steps) => { try { await call("selftest_keys", steps); return true; } catch { return false; } };
@@ -1523,7 +1523,7 @@ export async function runSelfTest(app) {
   });
 
   await check("A new comment on words that already have one: its own box gets the cursor and stays the active card; either card on the same words can be made the active one", async () => {
-    // (Matthew, 26 Nov 2026: "a new comment box opens but the cursor is automatically in the old
+    // (26 Nov 2026: "a new comment box opens but the cursor is automatically in the old
     // comment reply instead")
     const shown = !!app.prefs.view?.comments;
     await app.setView({ comments: true });
@@ -1873,7 +1873,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Insert Citation finds a paper by a surname typed without its accent, \"Name, year\", its journal or part of a title word; its list keeps its size as the search changes; a real double-click on a paper cites it", async () => {
-    // (Matthew, 22 Nov 2026: searches missed papers, and citing sometimes took two clicks: cite.js, citesearch.js)
+    // (22 Nov 2026: searches missed papers, and citing sometimes took two clicks: cite.js, citesearch.js)
     app.addReferences([{ key: "muller2018accent", csl: { id: "muller2018accent", type: "article-journal", title: "Branching in grafted sunflower",
       author: [{ family: "Müller", given: "Jürgen" }, { family: "Bradaï", given: "Fatiha" }], issued: { "date-parts": [[2018]] }, "container-title": "Tree Physiology" } }]);
     const start = v.state.doc.content.size;
@@ -1915,15 +1915,15 @@ export async function runSelfTest(app) {
     // list as row()'s "a preprint under its paper": the second paper on showed a "preprint" badge: cite.js)
     const csl = (id, family, title, year) => ({ key: id, csl: { id, type: "article-journal", title, author: [{ family, given: "A" }], issued: { "date-parts": [[year]] },
       "container-title": "Plant Journal" } });
-    app.addReferences([csl("rowsone2011", "Rowsone", "Rootstock vigour one", 2011), csl("rowstwo2012", "Rowstwo", "Rootstock vigour two", 2012),
-      csl("rowsthree2013", "Rowsthree", "Rootstock vigour three", 2013)]);
+    app.addReferences([csl("rowsone2011", "Rowsone", "Seedling vigour one", 2011), csl("rowstwo2012", "Rowstwo", "Seedling vigour two", 2012),
+      csl("rowsthree2013", "Rowsthree", "Seedling vigour three", 2013)]);
     const done = app.insertCitation();
     let picker = null;
     for (let i = 0; i < 80 && !(picker = document.querySelector("dialog[open] .cite-picker")); i++) await wait(25);
     const got = {};
     if (picker) {
       const input = picker.querySelector("input");
-      input.value = "Rootstock vigour";
+      input.value = "Seedling vigour";
       input.dispatchEvent(new Event("input"));
       const mine = () => {
         const out = [];
@@ -1948,7 +1948,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Insert Citation: clicks collect papers at the top and the window stays open, the search can change between picks, a click on a chip takes it out, Insert cites the chosen as one citation in the order chosen; ⌘↩ collects the marked paper; Escape cancels", async () => {
-    // (Matthew, 10 Dec 2026: "the window closes after 1 is selected": cite.js)
+    // (10 Dec 2026: "the window closes after 1 is selected": cite.js)
     const csl = (id, family, title, year) => ({ key: id, csl: { id, type: "article-journal", title, author: [{ family, given: "A" }], issued: { "date-parts": [[year]] } } });
     app.addReferences([csl("pickalpha2001", "Pickalpha", "Grafting alpha", 2001), csl("pickbeta2002", "Pickbeta", "Grafting beta", 2002),
       csl("pickgamma2003", "Pickgamma", "Grafting gamma", 2003)]);
@@ -2004,7 +2004,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Copied to Word: text with no colour chosen goes as Word's Automatic colour (WebKit's black taken out of the clipboard's HTML), a colour chosen stays, a highlight is Word's highlight, a citation its text; pasted back into prose it's as it was", async () => {
-    // (Matthew, 22 Nov 2026: pasted into Word's dark page, prose's text was black: copyword.js, maccopy.py)
+    // (22 Nov 2026: pasted into Word's dark page, prose's text was black: copyword.js, maccopy.py)
     if (!/Mac/.test(navigator.platform || "")) return true;
     await call("selftest_clipboard", "save");
     const start = v.state.doc.content.size;
@@ -2049,7 +2049,7 @@ export async function runSelfTest(app) {
   });
 
   await check("pointing at a citation shows its references in full, as the reference list has them, with the DOI and PubMed to open; a key the document has no details for says so; a key pressed puts it away", async () => {
-    // (Matthew, 18 Nov 2026: reviewers see what's cited without it being in their own library: citepeek.js)
+    // (18 Nov 2026: reviewers see what's cited without it being in their own library: citepeek.js)
     const keys = app.addReferences([{ key: "peek2022test", csl: { id: "peek2022test", type: "article-journal", title: "Shade responses in sunflower shoots",
       author: [{ family: "Peek", given: "Ann" }], issued: { "date-parts": [[2022]] }, "container-title": "Plant Cell", DOI: "10.1093/plcell/koab001", PMID: "33000001" } }]);
     const start = v.state.doc.content.size;
@@ -2219,7 +2219,7 @@ export async function runSelfTest(app) {
   }, { after: [STEP.pages] });
 
   // The cursor at the dotted page lines (breakcaret.js, pages.js lean), with real clicks and keys
-  // (api selftest_click, selftest_keys: WebKit's own handling, as in the app). Matthew, 22 Nov 2026.
+  // (api selftest_click, selftest_keys: WebKit's own handling, as in the app). 22 Nov 2026.
   const realKeys = async (steps) => { try { await call("selftest_keys", steps); return true; } catch { return false; } };
   const markIn = () => [...v.dom.querySelectorAll(".pb-draft")].find((e) => e.parentElement.tagName === "P"
     && v.posAtDOM(e, 0) > v.state.doc.resolve(v.posAtDOM(e, 0)).start() + 8);
@@ -2957,7 +2957,7 @@ export async function runSelfTest(app) {
     const row = (cells) => [["", [], []], cells.map(cell)];
     const table = { t: "Div", c: [["tbl-orchards", [], []], [{ t: "Table", c: [["", [], []], [null, [{ t: "Plain", c: s("Orchards and their chilling.") }]],
       [[{ t: "AlignDefault" }, { t: "ColWidthDefault" }], [{ t: "AlignDefault" }, { t: "ColWidthDefault" }]],
-      [["", [], []], [row(["Orchard", "Chill hours"])]], [[["", [], []], 0, [], [row(["Davis", "620"]), row(["Kern", "480"])]]], [["", [], []], []]] }]] };
+      [["", [], []], [row(["Orchard", "Chill hours"])]], [[["", [], []], 0, [], [row(["Ashby", "620"]), row(["Lyle", "480"])]]], [["", [], []], []]] }]] };
     const pd = { "pandoc-api-version": [1, 23, 1], meta: { title: { t: "MetaInlines", c: s("Seasonal growth") } },
       blocks: [{ t: "Header", c: [1, ["", [], []], s("Results")] }, { t: "Para", c: s("Trees grew.") },
         { t: "Header", c: [2, ["", [], []], s("Growth of the trees")] }, { t: "Para", c: s("The trees grew fastest in spring.") }, table] };
@@ -3092,7 +3092,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, exportMs: doneAt - at, closedIn, step: d2 && d2.querySelector(".export-step").textContent });
   });
 
-  // (Matthew, 17 Nov 2026: "the export window disappears, but prose is still working through temp files")
+  // (17 Nov 2026: "the export window disappears, but prose is still working through temp files")
   await check("The export bar stays until the file is really there: switching to Finder or the pointer passing over it while it exports doesn't close it, it never shows 100% early, and it says Exported only with the file in place and nothing temporary beside it", async () => {
     const folder = `${dir}/export-stays-${Date.now()}`;
     const path = `${folder}/stays.docx`;
@@ -4148,7 +4148,7 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, keys: keysNow(), choices: selects.map((x) => x.value) });
   });
 
-  // LaTeX in and out (Matthew, 2 Dec 2026: latexio.js, latexin.py, latexout.py)
+  // LaTeX in and out (2 Dec 2026: latexio.js, latexin.py, latexout.py)
   const latexDialog = async () => {
     let dlg = null;
     for (let i = 0; i < 300 && !(dlg = [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector("h2")?.textContent === "Opened from LaTeX")); i++) await wait(50);
@@ -4379,7 +4379,7 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, lines: [between.line, his.line, wide.line], says: wide.says.map((x) => x.text) });
   });
 
-  await check("bioRxiv (in house): a double-click on the running head opens Document Info at Short title; with one set, the page header reads “Davis et al. <Short title>”", async () => {
+  await check("bioRxiv (in house): a double-click on the running head opens Document Info at Short title; with one set, the page header reads “Dawes et al. <Short title>”", async () => {
     app.dirty = false;
     app.prefs.last_journal = "biorxiv_monroe";
     await app.newDocument(true);
@@ -4393,7 +4393,7 @@ export async function runSelfTest(app) {
     const short = dlg && dlg.querySelector(".short-title");
     const focused = !!short && document.activeElement === short;
     const given = dlg.querySelectorAll(".author .given"), family = dlg.querySelectorAll(".author .family");
-    given[0].value = "Matthew"; family[0].value = "Davis";
+    given[0].value = "Malcolm"; family[0].value = "Dawes";
     dlg.querySelector(".add-author").click();
     const rows = dlg.querySelectorAll(".author");
     rows[1].querySelector(".given").value = "Dana"; rows[1].querySelector(".family").value = "Park";
@@ -4405,7 +4405,7 @@ export async function runSelfTest(app) {
     const saved = app.meta["short-title"] === "Shoot elongation in sunflower";
     await app.render();
     const head = await call("selftest_page_head", app.docId, "biorxiv_monroe", 1);
-    const printed = head.includes("Davis et al. Shoot elongation in sunflower");
+    const printed = head.includes("Dawes et al. Shoot elongation in sunflower");
     // (a double-click lower on the page is not on the running head)
     const below = !app.pageDoubleClick(1, 0.5);
     app.prefs.last_journal = "nature";
@@ -4567,7 +4567,7 @@ export async function runSelfTest(app) {
     await app.openPath(s.doc);
     let note = null;
     for (let i = 0; i < 200 && !(note = document.querySelector(".archive-notice")); i++) await wait(25);
-    const said = !!note && /1 reference from Giulia was added to your library/.test(note.textContent);
+    const said = !!note && /1 reference from Mira was added to your library/.test(note.textContent);
     let refs = await call("selftest_archive_refs", s.library);
     const gained = refs.length === 3 && refs.some((r) => r.title.startsWith("Leaf curl"));
     const aliased = refs.some((r) => r.title.startsWith("A chromosome") && r.aliases.includes(s.genomeKey));
@@ -4734,7 +4734,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Comments are yellow and Find's matches green, each match outlined (one inside a comment still shows as one, the comment's underline under it); View ▸ Comment Colour and Search Colour change them", async () => {
-    // (Matthew, 18 Nov 2026: both were pale yellow, hard to tell apart: markcolours.js)
+    // (18 Nov 2026: both were pale yellow, hard to tell apart: markcolours.js)
     app.dirty = false;
     await app.newDocument(true);
     await app.setView({ comments: true });
@@ -5072,7 +5072,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, seen: seen.slice(0, 4) });
   });
 
-  await check("The status bar's zoom percentage (labapp's zoom box, as mosaic's; Matthew, 27 Nov 2026): a click selects it to type over; Enter, Tab or a click elsewhere sets the zoom typed, past 10%–500% the limit; Escape puts it back; words change nothing; typed codes and held keys leave it alone; ▾ lists 50%–200% (the zoom now ticked), Page Width and Whole Page, above the status bar; ↓ Enter and a click choose", async () => {
+  await check("The status bar's zoom percentage (labapp's zoom box, as mosaic's; 27 Nov 2026): a click selects it to type over; Enter, Tab or a click elsewhere sets the zoom typed, past 10%–500% the limit; Escape puts it back; words change nothing; typed codes and held keys leave it alone; ▾ lists 50%–200% (the zoom now ticked), Page Width and Whole Page, above the status bar; ↓ Enter and a click choose", async () => {
     app.dirty = false;
     await app.newDocument(true);
     await app.setView({ layout: "print" });
@@ -5174,7 +5174,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ r, seen });
   });
 
-  await check("Comments zoom with the page, as Word's do (Matthew, 17 Nov 2026: zoomed out they stayed large, over the text): at 50%, 100% and 200%, in Print Layout and Pages Beside (pages hidden and shown), the cards are at the page's zoom, beside the page and never over its text, each level with its words, the column in the window's middle with the pages hidden; the same while a pinch is under way and after; Page Width leaves room for them; Tab completion's grey still over a comment's box", async () => {
+  await check("Comments zoom with the page, as Word's do (17 Nov 2026: zoomed out they stayed large, over the text): at 50%, 100% and 200%, in Print Layout and Pages Beside (pages hidden and shown), the cards are at the page's zoom, beside the page and never over its text, each level with its words, the column in the window's middle with the pages hidden; the same while a pinch is under way and after; Page Width leaves room for them; Tab completion's grey still over a comment's box", async () => {
     app.dirty = false;
     await app.newDocument(true);
     const was = { layout: app.prefs.view.layout, comments: !!app.prefs.view.comments, pagesHidden: !!app.prefs.view.pagesHidden };
@@ -5880,7 +5880,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, dlg: dlg && dlg.textContent });
   });
 
-  await check("Help ▸ Search Commands… (⇧⌘P; labapp's command search, shared with mosaic; Matthew, 2 Dec 2026): every command in the menus, each with its shortcut and menu, in prose's colours; a few letters find one, letters starting its words or in order too (tc: Track Changes; expdf: Export as PDF…), a menu's name too; ↓ ↑ choose, Return runs it with the keys back in the page; the ones used lately on top next time; Escape closes it; not over another dialog; ⌘/ stays Leave Out", async () => {
+  await check("Help ▸ Search Commands… (⇧⌘P; labapp's command search, shared with mosaic; 2 Dec 2026): every command in the menus, each with its shortcut and menu, in prose's colours; a few letters find one, letters starting its words or in order too (tc: Track Changes; expdf: Export as PDF…), a menu's name too; ↓ ↑ choose, Return runs it with the keys back in the page; the ones used lately on top next time; Escape closes it; not over another dialog; ⌘/ stays Leave Out", async () => {
     app.dirty = false;
     await app.newDocument(true);
     const r = {};
@@ -6148,7 +6148,7 @@ export async function runSelfTest(app) {
   await equalContributionChecks({ check, app, wait });
 
   await check("File ▸ Copy Co-author Emails: each author in order, ticked, with their address (none: greyed, and Add in Document Info opens it at their email box; you: unticked; an address twice: once); Copy puts “Name <address>, …” on the clipboard; New Email asks for an email to them with the title as its subject; Document Info's Copy Emails… lists the authors as typed there; no authors: Document Info offered", async () => {
-    // (Matthew, 2 Dec 2026: coauthoremails.js; the copy and the email stay in prose while testing: api.py copied_text, mailed_url)
+    // (2 Dec 2026: coauthoremails.js; the copy and the email stay in prose while testing: api.py copied_text, mailed_url)
     const top = () => [...document.querySelectorAll("dialog[open]")].at(-1);
     const titled = (re) => () => !!top() && re.test(top().querySelector("h2").textContent);
     const until = async (cond, ms = 4000) => { for (let i = 0; i < ms / 50 && !cond(); i += 1) await wait(50); return !!cond(); };
@@ -7293,7 +7293,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Under a heading named \"Main text\" the status bar gives one main-text count, the same as Word Count's Main text row (with its characters); bioRxiv doesn't say how it counts its main text, so Methods stay out of it until Word Count's switch puts them in (kept with the document), and then the heading's own words follow", async () => {
-    // (Matthew, 22 Nov 2026: his draft's status bar read "Main text: N words · main text M", two different
+    // (22 Nov 2026: a draft's status bar read "Main text: N words · main text M", two different
     // counts; 26 Nov 2026: a real draft read 8,411 words, with Methods, for 3,363 under its heading)
     app.dirty = false;
     await app.newDocument(true);
@@ -7433,7 +7433,7 @@ export async function runSelfTest(app) {
     got.placed = !!r && r.top >= hr.bottom - 1 && Math.abs(r.right - hr.right) < 2 && r.height > 0;
     // Typing past the limit: at once, red, with how far over
     const end = v.state.doc.firstChild.nodeSize - 1;
-    v.dispatch(v.state.tr.insertText(" disease in orchards across the Central Valley", end - 1));
+    v.dispatch(v.state.tr.insertText(" disease in orchards across the northern hills", end - 1));
     app.updateStatus();
     const red = badge() && badge().querySelector(".tc-over");
     got.over = !!red && badge().textContent === "14 words · 93 of 75 characters · 18 over" && red.textContent === "93 of 75 characters · 18 over"
@@ -8196,7 +8196,7 @@ export async function runSelfTest(app) {
       const onPage = marks.length > 0 && marks.every((m) => { const b = m.getBoundingClientRect(); return b.top >= pr.top && b.bottom <= pr.bottom && b.height > 2; });
       const page = marks[0]?.closest(".preview-page");
       const current = !!page && page.classList.contains("current") && Number(page.dataset.index) > 0;
-      // (Matthew, 17 Nov 2026: the figure and its legend in the middle of the text and of the pages)
+      // (17 Nov 2026: the figure and its legend in the middle of the text and of the pages)
       let figAt = null;
       v.state.doc.descendants((n, q) => { if (figAt === null && n.type === N.figure) figAt = q; return figAt === null; });
       const inText = textPlace(app, figAt), inPages = placed ? pagePlace(app, placed) : null;
@@ -8205,7 +8205,7 @@ export async function runSelfTest(app) {
         middle, inText, inPages };
       let fade = true;
       if (timing) {
-        // (Matthew, 17 Nov 2026: about 4 s, fading only near the end: still at full strength at 3 s, gone by 5 s)
+        // (17 Nov 2026: about 4 s, fading only near the end: still at full strength at 3 s, gone by 5 s)
         await until(() => life.text.off != null && life.page.off != null, 9000);
         for (const mo of observers) mo.disconnect();
         // (shown for at least 3 s and gone within 5 s; each fade held at full strength past 3 s and
@@ -8299,7 +8299,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, seen });
   });
 
-  await check("Following a reference puts what it refers to in the middle of the view, in the text and in the typeset pages (Matthew, 17 Nov 2026), with real clicks in Pages Beside at 119%: a figure already on screen moves to the middle all the same; a figure pages away comes to the middle; a figure taller than the window has its top near the window’s top with the lit panel in view, or that panel in the middle (the pages zoomed in so it’s taller than their pane too); a table with its caption and an equation come to the middle; a heading goes near the top; the cursor’s own scrolling doesn’t undo it a second later", async () => {
+  await check("Following a reference puts what it refers to in the middle of the view, in the text and in the typeset pages (17 Nov 2026), with real clicks in Pages Beside at 119%: a figure already on screen moves to the middle all the same; a figure pages away comes to the middle; a figure taller than the window has its top near the window’s top with the lit panel in view, or that panel in the middle (the pages zoomed in so it’s taller than their pane too); a table with its caption and an equation come to the middle; a heading goes near the top; the cursor’s own scrolling doesn’t undo it a second later", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     await app.newDocument(true);
@@ -8425,7 +8425,7 @@ export async function runSelfTest(app) {
     app.dirty = false;
     await app.newDocument(true);
     app.meta.authors = [{ given: "First", family: "Author", affiliation: "1", corresponding: false }];
-    app.meta.affiliations = [{ id: "1", name: "Department of Plant Sciences, University of California Davis" }];
+    app.meta.affiliations = [{ id: "1", name: "Department of Botany, Example University" }];
     const info = await call("selftest_figure", app.docId);
     // (a reference typed as plain text, and its figure)
     let intro = null;
@@ -9494,7 +9494,7 @@ export async function runSelfTest(app) {
     if (panel) panel.querySelector(".export-ok")?.click();
     await packing;
     app.packageFolder = null;
-    // A journal mosaic doesn't know (General; the lab's bioRxiv template is mosaic's bioRxiv since 2026-11-16):
+    // A journal mosaic doesn't know (General; the in-house bioRxiv template is mosaic's bioRxiv since 2026-11-16):
     // a figure still showing Cell's copy is flagged
     app.run("redo");
     await wait(100);
@@ -9619,7 +9619,7 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, ask: ask && ask.textContent.slice(0, 300) });
   });
 
-  // Adding figures with progress past a second (addfigs.js, labapp workprogress.js; Matthew 9 Dec 2026:
+  // Adding figures with progress past a second (addfigs.js, labapp workprogress.js; 9 Dec 2026:
   // "a progress bar for adding images if it will take longer than a second"), each add slowed on purpose
   // (selftest_slow_adds: every stage of reading a file waits that long first)
   const workEl = () => document.querySelector("#status .labapp-work");
@@ -10016,7 +10016,7 @@ export async function runSelfTest(app) {
     return (r.wide && r.styles && r.file && r.fits) || JSON.stringify(r);
   });
 
-  await check("Home ▸ Styles shows each style as the journal prints it:Nature's Times New Roman headings, bold, Heading 3 italic; the lab's bioRxiv's Arial and blue Heading 1, Heading 3 upright; Numbered Headings puts 1, 1.1, 1.1.1 on them; switching back puts Nature's back", async () => {
+  await check("Home ▸ Styles shows each style as the journal prints it:Nature's Times New Roman headings, bold, Heading 3 italic; the in-house bioRxiv's Arial and blue Heading 1, Heading 3 upright; Numbered Headings puts 1, 1.1, 1.1.1 on them; switching back puts Nature's back", async () => {
     app.dirty = false;
     await app.newDocument(true);
     app.setJournal("nature");
@@ -10828,7 +10828,7 @@ export async function runSelfTest(app) {
     app.dirty = false;
     await app.newDocument(true);
     const t = (x) => schema.text(x);
-    const filler = "Etiolated trees lose apical dominance and grow many short shoots in every season of the year. ".repeat(3);
+    const filler = "Irrigated trees lose apical dominance and grow many short shoots in every season of the year. ".repeat(3);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Lines check")),
       ...[0, 1, 2, 3, 4].map((k) => N.paragraph.create(null, t(`Paragraph ${k}. ${filler}`)))]));
     const r = {};
@@ -10882,7 +10882,7 @@ export async function runSelfTest(app) {
     await app.newDocument(true);
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Combine check")),
-      N.paragraph.create(null, t("Etiolated trees grow tall.")), N.paragraph.create(null, t("Leaves are green in spring."))]));
+      N.paragraph.create(null, t("Irrigated trees grow tall.")), N.paragraph.create(null, t("Leaves are green in spring."))]));
     app.path = `${dir}/combine.prose`;
     await app.save(false);
     const r = {};
@@ -10902,7 +10902,7 @@ export async function runSelfTest(app) {
     await done;
     const texts = [];
     v.state.doc.forEach((n) => texts.push(n.textContent));
-    r.text = texts[1] === "Etiolated trees grow very tall." && texts[2] === "Leaves are bright green in spring.";
+    r.text = texts[1] === "Irrigated trees grow very tall." && texts[2] === "Leaves are bright green in spring.";
     let by = null;
     v.state.doc.descendants((n) => { for (const m of n.marks) if (m.type.name === "insertion" && n.text && n.text.includes("very")) by = m.attrs.author; return true; });
     r.theirs = by === "Nora";
@@ -10916,7 +10916,7 @@ export async function runSelfTest(app) {
     await app.newDocument(true);
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("History round trip")),
-      N.paragraph.create(null, t("Etiolated trees grow tall.")), N.paragraph.create(null, t("Leaves are green in spring."))]));
+      N.paragraph.create(null, t("Irrigated trees grow tall.")), N.paragraph.create(null, t("Leaves are green in spring."))]));
     app.path = `${dir}/history-trip.prose`;
     await app.save(false);
     const r = {};
@@ -10962,7 +10962,7 @@ export async function runSelfTest(app) {
     const t = (x, marks) => schema.text(x, marks);
     const LO = [schema.marks.leftout.create()];
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Left out and sent")),
-      N.paragraph.create(null, t("Etiolated trees grow tall.")), N.paragraph.create(null, t("A draft sentence kept for now.", LO)),
+      N.paragraph.create(null, t("Irrigated trees grow tall.")), N.paragraph.create(null, t("A draft sentence kept for now.", LO)),
       N.paragraph.create(null, t("Leaves are green in spring."))]));
     app.path = `${dir}/leftout-sent.prose`;
     await app.save(false);
@@ -10975,7 +10975,7 @@ export async function runSelfTest(app) {
       const sent = (await call("history", "list", { doc: app.settings.id })).entries.find((e) => e.named && e.note === "Sent as Word");
       const keptGot = sent ? await call("version_pandoc", app.docId, app.settings.id, sent.id) : { pandoc: {} };
       const kept = JSON.stringify(keptGot.pandoc);
-      r.whole = kept.includes("draft") && kept.includes("Etiolated");
+      r.whole = kept.includes("draft") && kept.includes("Irrigated");
       r.versionKept = "sentVersion" in keptGot && keptGot.sentVersion === null;   // (no Layout versions: all of it was sent)
       const theirs = await call("selftest_coauthor", `${dir}/leftout-sent.docx`, "grow tall", "grow very tall", "leftout-nora.docx");
       const done = app.combineFiles([theirs], { author: "Nora" });
@@ -10985,7 +10985,7 @@ export async function runSelfTest(app) {
       await done;
       const texts = [];
       v.state.doc.forEach((n) => texts.push(n.textContent));
-      r.text = texts[1] === "Etiolated trees grow very tall." && texts[2] === "A draft sentence kept for now." && texts[3] === "Leaves are green in spring.";
+      r.text = texts[1] === "Irrigated trees grow very tall." && texts[2] === "A draft sentence kept for now." && texts[3] === "Leaves are green in spring.";
       let deleted = false;
       v.state.doc.descendants((n) => { if (n.isText && n.text.includes("draft") && n.marks.some((m) => m.type.name === "deletion")) deleted = true; return true; });
       r.notDeleted = !deleted;
@@ -10995,14 +10995,14 @@ export async function runSelfTest(app) {
   });
 
   await check("Combine with several co-authors' Word copies of one paragraph: edits to different words all come in, tracked under each one's name; the same words both tracked, with a note naming both", async () => {
-    // (26 Nov 2026: Matthew asked how two co-authors' copies merge; a paragraph both changed used to
+    // (26 Nov 2026: asked how two co-authors' copies merge; a paragraph both changed used to
     // keep the first's and put the second's in a comment)
     app.prefs.last_journal = "nature";
     app.dirty = false;
     await app.newDocument(true);
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Combine three")),
-      N.paragraph.create(null, t("Etiolated trees grow tall in the orchard.")), N.paragraph.create(null, t("Leaves are green in spring."))]));
+      N.paragraph.create(null, t("Irrigated trees grow tall in the orchard.")), N.paragraph.create(null, t("Leaves are green in spring."))]));
     app.path = `${dir}/combine3.prose`;
     await app.save(false);
     const r = {};
@@ -11010,7 +11010,7 @@ export async function runSelfTest(app) {
     for (let i = 0; i < 600; i++) { const dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) { dlg.querySelector(".export-ok")?.click(); break; } await wait(50); }
     await p;
     const ana = await call("selftest_coauthor", `${dir}/combine3-sent.docx`, "grow tall", "grow very tall", "combine3-ana.docx");
-    const ben = await call("selftest_coauthor", `${dir}/combine3-sent.docx`, "the orchard", "the Davis orchard", "combine3-ben.docx");
+    const ben = await call("selftest_coauthor", `${dir}/combine3-sent.docx`, "the orchard", "the Ashby orchard", "combine3-ben.docx");
     const cleo = await call("selftest_coauthor", `${dir}/combine3-sent.docx`, "grow tall", "grow quite tall", "combine3-cleo.docx");
     const combine = async (path, author) => {
       const done = app.combineFiles([path], { author });
@@ -11024,9 +11024,9 @@ export async function runSelfTest(app) {
     const notes = () => Object.values(app.comments.threads).filter((th) => th.thread && th.thread[0] && th.thread[0].author === "prose").map((th) => th.thread[0].text);
     await combine(ana, "Ana");
     await combine(ben, "Ben");
-    r.both = v.state.doc.child(1).textContent === "Etiolated trees grow very tall in the Davis orchard." && byOf("very") === "Ana" && byOf("Davis") === "Ben" && notes().length === 0;
+    r.both = v.state.doc.child(1).textContent === "Irrigated trees grow very tall in the Ashby orchard." && byOf("very") === "Ana" && byOf("Ashby") === "Ben" && notes().length === 0;
     const report = await combine(cleo, "Cleo");
-    r.clash = v.state.doc.child(1).textContent === "Etiolated trees grow very quite tall in the Davis orchard." && byOf("quite") === "Cleo" && byOf("very") === "Ana";
+    r.clash = v.state.doc.child(1).textContent === "Irrigated trees grow very quite tall in the Ashby orchard." && byOf("quite") === "Cleo" && byOf("very") === "Ana";
     r.note = notes().length === 1 && notes()[0] === "Ana and Cleo both changed these words: keep one. Ana: “very”. Cleo: “quite”.";
     r.report = /1 place where Cleo and someone else changed the same words/.test(report);
     // (the note's card: on those words)
@@ -11038,13 +11038,13 @@ export async function runSelfTest(app) {
   });
 
   await check("Combine after you've reorganised since sending: their change follows a paragraph you moved; their change to one you deleted is a note where it was; their new paragraph goes after the one it followed", async () => {
-    // (26 Nov 2026: Matthew asked what happens when he has changed the document to varying degrees)
+    // (26 Nov 2026: asked what happens when you have changed the document to varying degrees)
     app.prefs.last_journal = "nature";
     app.dirty = false;
     await app.newDocument(true);
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Combine moved")),
-      N.paragraph.create(null, t("Etiolated trees grow tall in the orchard.")), N.paragraph.create(null, t("Leaves are green in spring.")),
+      N.paragraph.create(null, t("Irrigated trees grow tall in the orchard.")), N.paragraph.create(null, t("Leaves are green in spring.")),
       N.paragraph.create(null, t("Roots spread wide in sandy soil."))]));
     app.path = `${dir}/combine-moved.prose`;
     await app.save(false);
@@ -11057,7 +11057,7 @@ export async function runSelfTest(app) {
     const added = await call("selftest_coauthor", `${dir}/combine-moved-sent.docx`, "Leaves are green in spring.", "Leaves are green in spring.\n\nTheir new paragraph.", "combine-moved-c.docx");
     // Yours since: the leaves paragraph moved to the top, the roots paragraph deleted
     const d = v.state.doc;
-    v.dispatch(v.state.tr.replaceWith(d.child(0).nodeSize, d.content.size, [N.paragraph.create(null, t("Leaves are green in spring.")), N.paragraph.create(null, t("Etiolated trees grow tall in the orchard."))]));
+    v.dispatch(v.state.tr.replaceWith(d.child(0).nodeSize, d.content.size, [N.paragraph.create(null, t("Leaves are green in spring.")), N.paragraph.create(null, t("Irrigated trees grow tall in the orchard."))]));
     const combine = async (path, author) => {
       const done = app.combineFiles([path], { author });
       const dlg = await settleDialog(done);
@@ -11072,7 +11072,7 @@ export async function runSelfTest(app) {
     const texts = [];
     v.state.doc.forEach((n) => texts.push(n.textContent));
     r.moved = texts[1] === "Leaves are dark green in spring.";
-    r.added = texts[2] === "Their new paragraph." && texts[3] === "Etiolated trees grow tall in the orchard.";
+    r.added = texts[2] === "Their new paragraph." && texts[3] === "Irrigated trees grow tall in the orchard.";
     const notes = Object.values(app.comments.threads).filter((th) => th.thread?.[0]?.author === "prose").map((th) => th.thread[0].text);
     r.note = notes.length === 1 && notes[0] === "Ben changed the paragraph that came after this one, which you've deleted since it was sent. Ben's: “Roots spread very wide in sandy soil.”";
     let on = "";
@@ -11084,7 +11084,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Resting the pointer on a button shows its name, its keyboard shortcut and what it does after ¾ second (Settings ▸ Buttons, on by default); the next button's at once; a click takes it away; off, the button's own tooltip", async () => {
-    // (26 Nov 2026: Matthew asked for a button's shortcut when the pointer rests on it, 0.75 s)
+    // (26 Nov 2026: asked for a button's shortcut when the pointer rests on it, 0.75 s)
     app.dirty = false;
     await app.newDocument(true);
     const r = {};
@@ -12143,7 +12143,7 @@ export async function runSelfTest(app) {
     app.dirty = false;
     await app.newDocument(true);
     const before = app.prefs.letterhead || null;
-    try { app.prefs = await call("prefs_set", { letterhead: { name: "Test Writer", position: "PhD Candidate", institution: "UC Davis", address: "One Shields Avenue\nDavis, CA 95616", email: "writer@example.edu" } }); } catch { /* in memory */ }
+    try { app.prefs = await call("prefs_set", { letterhead: { name: "Test Writer", position: "PhD Candidate", institution: "Example University", address: "1 Example Road\nAshby, CA 90000", email: "writer@example.edu" } }); } catch { /* in memory */ }
     const r = {};
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Leaf area in sunflower")), N.paragraph.create(null, schema.text("Trees lose apical dominance."))]));
     app.path = `${dir}/letter-ms.prose`;
@@ -12194,7 +12194,7 @@ export async function runSelfTest(app) {
     await app.newDocument(true);
     const t = (x) => schema.text(x);
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area")),
-      N.paragraph.create(null, t("Etiolated trees lose apical dominance in the nursery.")), N.paragraph.create(null, t("Affected trees grow very tall shoots in their first year.")),
+      N.paragraph.create(null, t("Irrigated trees lose apical dominance in the nursery.")), N.paragraph.create(null, t("Affected trees grow very tall shoots in their first year.")),
       N.paragraph.create(null, t("Roots spread wide in sandy soil, as in healthy trees."))]));
     const before = v.state.doc;
     const pdf = `${dir}/notes.pdf`;
@@ -12277,7 +12277,7 @@ export async function runSelfTest(app) {
     let at = null;
     v.state.doc.forEach((n, pos) => { if (at === null && n.type === N.heading && n.textContent === "Title of the First Study") at = pos; });
     v.dispatch(v.state.tr.setSelection(TextSelection.near(v.state.doc.resolve(at + 1))));
-    await app.insertPaperChapter(paperPath, { parts: { note: true, abstract: true, appendix: true, statements: true }, note: "Published as: Davis M. Leaf area in sunflower. Nature." });
+    await app.insertPaperChapter(paperPath, { parts: { note: true, abstract: true, appendix: true, statements: true }, note: "Published as: Dawes M. Leaf area in sunflower. Nature." });
     const r = {};
     let ch = paperChapters(v.state.doc)[0];
     const heads = [];

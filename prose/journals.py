@@ -181,7 +181,7 @@ FIGURE_REFS: dict = _T["FIGURE_REFS"]
 #           store, fonts read with pdfminer; the template audit of 2026-11-16)
 #           "newline": True starts each panel's description on a line of its own within the legend (still
 #           one caption: a line break, not a new paragraph), as Cell, Molecular Plant and The Plant
-#           Journal print them (legend-facts.md; Matthew's decision 2026-11-16)
+#           Journal print them (legend-facts.md; decided 2026-11-16)
 #   scale   the legend's size, as a fraction of the main text's (the journal's printed legend size
 #           over its printed text size, from its LaTeX class where prose has the publisher's, else
 #           its typeset articles, to the nearest 0.05): pages, PDF and Word print legends at it
@@ -189,7 +189,7 @@ FIGURE_REFS: dict = _T["FIGURE_REFS"]
 # journal's publisher-tagged full text on Europe PMC (two 2025-26 open-access articles each: the
 # letters' bold/italic and brackets as typeset, <title> for a tagged title); the title's weight and
 # line and the separator from the journals' typeset PDFs and author guidelines; sizes from the
-# publisher's class (Genome Research: 0.94, its typeset 7.5/8 pt, Matthew's decision 2026-11-16; sn-jnl 8/10 pt, oup-authoring 7.5/9.5 pt, USG 8/10 pt, pnas-new 6.5/9 pt, PLOS
+# publisher's class (Genome Research: 0.94, its typeset 7.5/8 pt, decided 2026-11-16; sn-jnl 8/10 pt, oup-authoring 7.5/9.5 pt, USG 8/10 pt, pnas-new 6.5/9 pt, PLOS
 # 10/10 pt), else typeset articles. Confidence notes kept with the 2026-11-15 legend work.
 # Measured 2026-11-16 (from each journal's typeset articles): the label, separator and
 # title weight/line of Heredity, Genome Research, PNAS, The Plant Journal and Molecular Plant, from
@@ -772,7 +772,7 @@ def _meta_text(v) -> str:
 
 
 def running_head(meta: dict) -> str:
-    """A running head ("Davis et al. Recurrent shoot elongation disease"): Document Info's whole
+    """A running head ("Dawes et al. Seasonal shoot elongation disease"): Document Info's whole
     running head (its advanced override), else the first author's family name (with "et al.") and
     Document Info's Short title, or without one the title's first six words."""
     own = _meta_text((meta or {}).get("running-head"))

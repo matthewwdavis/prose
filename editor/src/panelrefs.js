@@ -119,12 +119,12 @@ function flashDecorations(meta) {
   return out;
 }
 
-// How long the highlight stays (Matthew, 17 Nov 2026: about 4 s, fading only near the end). The
+// How long the highlight stays (17 Nov 2026: about 4 s, fading only near the end). The
 // fades in app.css (.panel-flash, .page-mark, .panel-spot) are as long: change them together
 export const FLASH_MS = 4000;
 let flashSeq = 0;
 
-// Where a followed item goes on screen (Matthew, 17 Nov 2026: "Clicking a linked figure citation should
+// Where a followed item goes on screen (17 Nov 2026: "Clicking a linked figure citation should
 // always jump the figure and caption to the middle of the view", even when it's in view already).
 // How far to scroll (dy; more than 0: down) so that
 // - an item that fits (a figure with its legend, a table with its caption, an equation) has its middle

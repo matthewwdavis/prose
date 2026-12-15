@@ -1,5 +1,5 @@
 // Command search (Help ▸ Search Commands…, ⇧⌘P; Ctrl+Shift+P off the Mac): type a few letters of
-// any command in prose's menus and Return runs it (Matthew, 2 Dec 2026: ⌘⇧P, as in mosaic). The box
+// any command in prose's menus and Return runs it (2 Dec 2026: ⌘⇧P, as in mosaic). The box
 // is labapp's (web/cmdsearch.js and cmdsearch.css, shared with mosaic): each command with its
 // shortcut, its menu and its tick, letters in order find one ("tc" Track Changes), the ones used
 // lately on top (kept in the settings as recentCommands), Escape closes it.

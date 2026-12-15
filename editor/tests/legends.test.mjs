@@ -152,8 +152,8 @@ test("the label's end follows the journal: “Fig. 1 | ”, “Figure 1. ”, �
 });
 
 test("a title typed without its full stop ends where the first bold panel letter starts", () => {
-  // (Matthew's legends: "The history and impact of … Syndrome **a**, Timeline … (LADS). **b**, …")
-  const c = cap("The history of the disease ", ["a", "strong"], ", Timeline of the disease (LADS). ", ["b", "strong"], ", In the field.");
+  // (a real legend's shape: "The history and impact of … **a**, Timeline … (BLC). **b**, …")
+  const c = cap("The history of the disease ", ["a", "strong"], ", Timeline of the disease (BLC). ", ["b", "strong"], ", In the field.");
   assert.deepEqual(tokens(c), ["a,", "b,"]);
   const p = legendParts(c);
   assert.equal(p.s.slice(0, legendTitleEnd(c)), "The history of the disease");

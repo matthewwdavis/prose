@@ -11,7 +11,7 @@ import { applyNotes, docText, normalize, locate } from "../src/pdfnotes.js";
 const N = schema.nodes, M = schema.marks;
 const t = (s, marks) => schema.text(s, marks);
 const doc = N.doc.create(null, [N.title.create(null, t("Leaf area")),
-  N.paragraph.create(null, [t("Etiolated trees lose apical dominance in the nursery "), N.citation.create({ keys: ["smith2020"] }), t(", and their shoots branch again.")]),
+  N.paragraph.create(null, [t("Irrigated trees lose apical dominance in the nursery "), N.citation.create({ keys: ["smith2020"] }), t(", and their shoots branch again.")]),
   N.paragraph.create(null, t("Affected trees grow very tall shoots in their first year.")),
   N.paragraph.create(null, t("Roots spread wide in sandy soil, as in healthy trees. Affected trees grow slowly."))]);
 
@@ -19,7 +19,7 @@ const at = (d, text) => { let p = null; d.descendants((n, pos) => { if (p === nu
 
 test("found by their words and context: a ligature, a word broken over two lines, a citation that reads [1] in the PDF", () => {
   const dt = docText(doc), norm = normalize(dt.text);
-  const hit = locate(dt, norm, { marked: "apical domi-\r\nnance", before: "Etiolated trees lose ", after: " in the nursery [1], and their sho" });
+  const hit = locate(dt, norm, { marked: "apical domi-\r\nnance", before: "Irrigated trees lose ", after: " in the nursery [1], and their sho" });
   assert.equal(doc.textBetween(hit.from, hit.to), "apical dominance");
   // ("Affected trees grow" twice: the context says which)
   const second = locate(dt, norm, { marked: "Affected trees grow", before: "healthy trees. ", after: " slowly." });
@@ -31,7 +31,7 @@ test("found by their words and context: a ligature, a word broken over two lines
 test("made as the annotator's: comments with replies and pictures, a deletion, an insertion spaced right, a replacement", () => {
   const state = EditorState.create({ schema, doc });
   const notes = [
-    { id: "a", kind: "comment", author: "Nora", date: "2026-11-15T09:30:00-08:00", text: "Say which hormone.", marked: "apical dominance", before: "Etiolated trees lose ", after: " in the nursery" },
+    { id: "a", kind: "comment", author: "Nora", date: "2026-11-15T09:30:00-08:00", text: "Say which hormone.", marked: "apical dominance", before: "Irrigated trees lose ", after: " in the nursery" },
     { id: "b", kind: "comment", author: "Ann", text: "Auxin, surely.", reply_to: "a" },
     { id: "c", kind: "delete", author: "Nora", marked: "very", before: "Affected trees grow ", after: " tall shoots" },
     { id: "d", kind: "insert", author: "Nora", text: "deeply", before: "Roots", after: " spread wide" },

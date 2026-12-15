@@ -204,7 +204,7 @@ def test_word_pages_estimate_follows_frames_and_their_gaps(tmp_path):
 @pytest.mark.parametrize("key", ["nature", "molecular_plant", "plos_genetics"])
 def test_never_anchored_to_an_equation(ws, tmp_path, key):  # noqa: F811
     """A frame anchored to a displayed equation's paragraph is shown by Word on the next page, over
-    the figure floating there (seen in Molecular Plant on his draft): no anchor is an equation."""
+    the figure floating there (seen in Molecular Plant on a real draft): no anchor is an equation."""
     from prose import exporting
     doc = TOOL.sample_manuscript()
     # (equations after every paragraph, so each figure has one near where it would go)

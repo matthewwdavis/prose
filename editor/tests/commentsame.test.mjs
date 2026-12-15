@@ -1,5 +1,5 @@
 // A new comment on words that already have one: its own box gets the cursor, not the old comment's
-// Reply box (Matthew, 26 Nov 2026: "a new comment box opens but the cursor is in the old comment
+// Reply box (26 Nov 2026: "a new comment box opens but the cursor is in the old comment
 // reply instead"). Two comments on the same words: the one whose card was clicked is the active one.
 // (A small stand-in for the page: just what the comment cards use.)
 import { test } from "node:test";
@@ -76,7 +76,7 @@ function setup(extra = []) {
     focus() { globalThis.document.activeElement = editor; },
     dispatch(tr) { this.state = this.state.apply(tr); app.comments?.render(); },
   };
-  const app = { view, docId: "x", author: () => "Matthew", markDirty() {}, scroller: null, rawDispatch: (tr) => { view.state = view.state.apply(tr); } };
+  const app = { view, docId: "x", author: () => "Malcolm", markDirty() {}, scroller: null, rawDispatch: (tr) => { view.state = view.state.apply(tr); } };
   const c = new Comments(app, new El("div"));
   app.comments = c;
   const threads = { c1: { thread: [{ author: "Ann", date: "", text: "Which leaves?" }], resolved: false } };

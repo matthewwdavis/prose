@@ -11,7 +11,7 @@ import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
 import { schema as proseSchema } from "../src/schema.js";
 const awaitSchema = { schema: proseSchema };
 
-// (PANDOC, else the prose environment's on Matthew's Mac, else the pandoc on the PATH: the CI's environment)
+// (PANDOC, else the prose environment's on the maintainer's Mac, else the pandoc on the PATH: the CI's environment)
 const PANDOC = process.env.PANDOC || (existsSync("/opt/anaconda3/envs/prose/bin/pandoc") ? "/opt/anaconda3/envs/prose/bin/pandoc" : "pandoc");
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "fixtures");

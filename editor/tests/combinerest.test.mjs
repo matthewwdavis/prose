@@ -55,7 +55,7 @@ test("another draft combined: its changes tracked under its name, yours since ke
   const base = doc(p("Shared start."), p("Leaves are green."));
   const mine = doc(p("Shared start, mine."), p("Leaves are green."));
   const theirs = doc(p("Shared start."), p("Leaves are green."), p("A paragraph of the long version."));
-  const res = combineOne(base, mine, theirs, { author: "Long version", me: "Matthew" });
+  const res = combineOne(base, mine, theirs, { author: "Long version", me: "Malcolm" });
   const texts = [];
   res.doc.forEach((n) => texts.push(n.textContent));
   assert.deepEqual(texts, ["Leaf area", "Shared start, mine.", "Leaves are green.", "A paragraph of the long version."]);

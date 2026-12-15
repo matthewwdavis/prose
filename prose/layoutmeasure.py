@@ -14,8 +14,8 @@ journal's journal.latex with Tectonic, reads the PDF and writes what it measured
 journal file, as its "word": {"layout": ...} (docs/journal-format.md):
 
     python tools/measure_journal_layout.py [key ...]        built-in journals: their files in labapp's
-                                                            source (--into FOLDER, else ~/Projects/labapp/
-                                                            labapp/builtin_journals); re-vendor afterwards
+                                                            source (--into FOLDER, else the labapp checkout
+                                                            beside prose's); re-vendor afterwards
     python tools/measure_journal_layout.py --file my.prosejournal
                                                             a journal file of your own (or one for the
                                                             library): it's set up in a scratch prose, its
@@ -87,8 +87,8 @@ PT_MM = 25.4 / 72
 # The sample's distinctive words, by which each part is found in the PDF
 TITLE = "Seasonal growth of sunflower trees measured across orchards"
 AUTHORS = [("Ana", "Lopez", "1", True, "ana.lopez@example.edu"), ("Li", "Wei", "1,2", False, None), ("Sam", "Kerr", "2", False, None)]
-AFFILIATIONS = [("1", "Department of Plant Sciences, Example University, Davis, CA, USA"),
-                ("2", "Genome Center, Example Institute, Sacramento, CA, USA")]
+AFFILIATIONS = [("1", "Department of Plant Sciences, Example University, Ashby, CA, USA"),
+                ("2", "Genome Center, Example Institute, Brookfield, CA, USA")]
 ABSTRACT = ("Orchard trees grow in seasonal flushes whose timing differs between cultivars and sites. "
             "We measured shoot length weekly in three orchards over two seasons and compared the growth "
             "curves of each cultivar, finding that flush timing depends mostly on chilling accumulated in winter.")
@@ -97,8 +97,8 @@ FIG1 = "Shoot growth over the season."
 FIG2 = "Flush timing in every orchard and season, with the chilling accumulated before each flush."
 TBL = "Orchards and their winter chilling."
 TNOTE = "Chill hours from the weather station nearest each orchard, summed over the winter."
-REF_TITLE = ("Chilling requirements of nut trees in warm winters, measured over ten seasons in orchards of the "
-             "Central Valley of California and compared with models of chill accumulation")
+REF_TITLE = ("Chilling requirements of fruit trees in warm winters, measured over ten seasons in orchards of the "
+             "valleys of the far north and compared with models of chill accumulation")
 BODY = ("The trees were measured every week from bud break to the end of shoot growth, and each shoot was "
         "tagged so that the same shoot was followed through the season. Growth was recorded as the length "
         "of the shoot from its base to the tip of the apical bud. ")
@@ -134,7 +134,7 @@ def _figure(fid: str, asset: str, width_mm: float, height_mm: float, legend: str
 def _table() -> dict:
     cell = lambda t: [["", [], []], {"t": "AlignDefault"}, 1, 1, [{"t": "Plain", "c": _inl(t)}]]   # noqa: E731
     row = lambda cells: [["", [], []], [cell(c) for c in cells]]   # noqa: E731
-    rows = [("Zelora", "Davis", "620"), ("Golden Hills", "Fresno", "540"), ("Lost Hills", "Kern", "480")]
+    rows = [("Ostara", "Ashby", "620"), ("Amber Ridges", "Oakham", "540"), ("Pale Ridge", "Lyle", "480")]
     t = {"t": "Table", "c": [["", [], []], [None, [{"t": "Plain", "c": _inl(TBL)}]],
                              [[{"t": "AlignDefault"}, {"t": "ColWidthDefault"}]] * 3,
                              [["", [], []], [row(("Cultivar", "Orchard", "Chill hours"))]],
@@ -871,7 +871,7 @@ def table_of(all_lines: list[tuple[int, list[Char]]], rules: list[list[dict]], e
             return None
         ln = hits[0]
         return [c for c in ln if not (c.ch.isdigit() and c.x1 < next((d.x0 for d in ln if d.ch.isalpha()), 0) - 3)]
-    head, body = row("Cultivar"), [row(w) for w in ("Zelora", "Golden Hills", "Lost Hills")]
+    head, body = row("Cultivar"), [row(w) for w in ("Ostara", "Amber Ridges", "Pale Ridge")]
     if head is None or None in body:
         return None
     ys = [head[0].oy] + [b[0].oy for b in body]
@@ -879,10 +879,10 @@ def table_of(all_lines: list[tuple[int, list[Char]]], rules: list[list[dict]], e
     # (a review copy's line numbers, beside the table on the same baselines: not its cells)
     head_end = max(ln[-1].x1 for ln in cells if abs(ln[0].oy - ys[0]) < 1.5 and not re.fullmatch(r"\d{1,4}", text_of(ln)))
     cells = [ln for ln in cells if not (re.fullmatch(r"\d{1,4}", text_of(ln)) and ln[0].x0 > head_end + 30)]
-    # (the space between two columns, twice LaTeX's \tabcolsep: after "Golden Hills", before "Fresno")
+    # (the space between two columns, twice LaTeX's \tabcolsep: after "Amber Ridges", before "Oakham")
     row_chars = sorted((c for ln in cells if abs(ln[0].oy - body[1][0].oy) < 1.5 for c in ln), key=lambda c: c.x0)
     joined = "".join(c.ch for c in row_chars)
-    at = joined.find("Fresno")
+    at = joined.find("Oakham")
     col_gap = round(row_chars[at].x0 - row_chars[at - 1].x1, 1) if at > 0 else None
     x0, x1 = min(ln[0].x0 for ln in cells), max(ln[-1].x1 for ln in cells)
     f = font_of(body[0])

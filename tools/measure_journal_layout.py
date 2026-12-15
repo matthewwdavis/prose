@@ -7,8 +7,8 @@ journal's journal.latex with Tectonic, reads the PDF and writes what it measured
 journal file, as its "word": {"layout": ...} (docs/journal-format.md):
 
     python tools/measure_journal_layout.py [key ...]        built-in journals: their files in labapp's
-                                                            source (--into FOLDER, else ~/Projects/labapp/
-                                                            labapp/builtin_journals); re-vendor afterwards
+                                                            source (--into FOLDER, else the labapp checkout
+                                                            beside prose's); re-vendor afterwards
     python tools/measure_journal_layout.py --file my.prosejournal
                                                             a journal file of your own (or one for the
                                                             library): it's set up in a scratch prose, its
@@ -65,7 +65,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-INTO = os.environ.get("LABAPP_BUILTIN_JOURNALS") or os.path.expanduser("~/Projects/labapp/labapp/builtin_journals")
+# (else a labapp checkout beside this one: labapp/labapp/builtin_journals)
+INTO = os.environ.get("LABAPP_BUILTIN_JOURNALS") or os.path.join(os.path.dirname(ROOT), "labapp", "labapp", "builtin_journals")
 
 from prose import layoutmeasure as _lm   # noqa: E402
 

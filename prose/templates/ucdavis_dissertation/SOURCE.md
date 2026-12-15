@@ -49,7 +49,7 @@ rules here come from the class and still need checking against the current pages
 - **Word:** the same title and copyright pages, dedication, contents and chapters, for drafts to
   share. Its page numbers run 1, 2, 3 from the title page, without the roman preliminary pages.
 
-## Choices made with Matthew (2026-11-13)
+## Choices made (2026-11-13)
 
 - One document with the chapters inside it, not one file per chapter.
 - Numbering by chapter: Figure 2.3, Table 2.1, equation (2.4).

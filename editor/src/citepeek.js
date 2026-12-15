@@ -1,4 +1,4 @@
-// A citation's references in full, on pointing at it (Matthew, 18 Nov 2026: reviewers should see what
+// A citation's references in full, on pointing at it (18 Nov 2026: reviewers should see what
 // a citation cites even when it's not in their own Zotero or Paperpile). Every reference cited is
 // already kept in the document (references.json in the .pwf, citations.py), so anyone who opens it has
 // them all; this shows them where they're cited: each as the journal's style lists it (the reference

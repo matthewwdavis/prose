@@ -1,4 +1,4 @@
-// Copying to Word (Matthew, 22 Nov 2026: text pasted from prose into Word came out black, invisible
+// Copying to Word (22 Nov 2026: text pasted from prose into Word came out black, invisible
 // on Word's dark page). prose's copy puts the selection on the clipboard as HTML; WebKit then
 // "cleans" that HTML for other apps by writing every style it computes into it, the text's colour
 // too (black: rgb(0, 0, 0)), and Word takes that as a colour chosen. So after each copy (and cut)

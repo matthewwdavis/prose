@@ -19,7 +19,7 @@ from prose import exporting, journals, pandoc_io  # noqa: E402
 
 META = {
     "authors": [
-        {"id": "a1", "given": "Matthew W.", "family": "Davis", "affiliation": "1", "corresponding": True, "email": "mwd@example.edu"},
+        {"id": "a1", "given": "Malcolm W.", "family": "Dawes", "affiliation": "1", "corresponding": True, "email": "mwd@example.edu"},
         {"id": "a2", "given": "Ann", "family": "Bee", "affiliation": "1"},
     ],
     "affiliations": [{"id": "1", "name": "Department of Plant Sciences"}],

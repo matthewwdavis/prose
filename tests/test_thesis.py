@@ -233,7 +233,7 @@ def test_chapter_from_paper(ws):
     chapter = """::: {.paper-chapter link="{}"}
 # A Paper as a Chapter {#sec-ch-k1}
 
-*This chapter was published as: Davis M. A paper. Nature.*
+*This chapter was published as: Dawes M. A paper. Nature.*
 
 ## Results
 

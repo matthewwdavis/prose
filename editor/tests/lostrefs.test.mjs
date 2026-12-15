@@ -1,5 +1,5 @@
 // Cross-references whose figure is gone: the placeholder figures of a Word file deleted and the real
-// figures put in as new ones (Matthew's draft, 15 Nov 2026). Each reference keeps the number its
+// figures put in as new ones (a real draft, 15 Nov 2026). Each reference keeps the number its
 // figure had; Check groups the lost ones and Point Them… points them again; deleting a referenced
 // figure is asked first
 import { test } from "node:test";
@@ -59,7 +59,7 @@ test("Check: each lost figure's references together, with Point Them…", () => 
   const doc = REPLACED(), nums = computeNumbers(doc);
   const JOURNAL = { name: "Nature", label: "Fig.", look: {}, figure_refs: { main: ["Fig.", "Figs."] } };
   const run = () => checkDocument({ doc, journal: JOURNAL, meta: {}, references: [], nums }).filter((i) => /cross-reference/.test(i.text));
-  // Never seen (Matthew's draft, from before prose kept the numbers): ??
+  // Never seen (a draft from before prose kept the numbers): ??
   resetXrefMemory({});
   let out = run();
   assert.deepEqual(out.map((i) => [i.severity, i.text]), [

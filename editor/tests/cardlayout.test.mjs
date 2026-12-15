@@ -1,5 +1,5 @@
 // The comment cards down the margin: none overlapping, and the comment you're in level with its
-// words, as Word has it (Matthew, 15 Nov 2026: clicking a comment's words highlighted its card
+// words, as Word has it (15 Nov 2026: clicking a comment's words highlighted its card
 // without bringing it to them)
 import { test } from "node:test";
 import assert from "node:assert/strict";

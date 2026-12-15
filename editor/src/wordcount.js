@@ -9,14 +9,14 @@
 // file, are left out too), or with (each counted as the words it shows: "(Smith et al., 2020)"
 // four, "[1–3]" one).
 //
-// Characters (22 Nov 2026: Matthew asked for both kinds, as Word's Word Count gives them): with
+// Characters (22 Nov 2026: asked for both kinds, as Word's Word Count gives them): with
 // spaces (the status bar's) and without, for every part, counted from the same text as its words:
 // what prints, spaces in a row once, a paragraph's end not a character, and a citation left out
 // takes the space before it with it ("leaves (Smith, 2020)." is "leaves."). A line break is a
 // space, an equation the characters it shows, a linked value its number: the same as a title's
 // count (countTitle), so a selection, a part and the title's badge always agree.
 //
-// 26 Nov 2026 (Matthew: the main text over-counted in a bioRxiv draft): words are
+// 26 Nov 2026 (the main text over-counted in a bioRxiv draft): words are
 // what Word counts, the runs between spaces with a letter or a number in them ("25°C", "A–Ci",
 // "m⁻²", "1b–x", "US$100" one word each, where they used to be two); a figure or table reference
 // counts as what it prints ("Fig. 1a,b": two words, where it used to be none); and Methods count in

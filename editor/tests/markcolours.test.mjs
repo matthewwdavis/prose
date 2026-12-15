@@ -1,4 +1,4 @@
-// Comments and Find's matches in different colours (Matthew, 18 Nov 2026: both were pale yellow,
+// Comments and Find's matches in different colours (18 Nov 2026: both were pale yellow,
 // "hard to determine what is highlighted as a comment and what is highlighted using the search
 // function"): comments yellow, matches green and outlined, either one changeable (View ▸ Comment
 // Colour, View ▸ Search Colour). markcolours.js; the colours in the window: selftest.js.

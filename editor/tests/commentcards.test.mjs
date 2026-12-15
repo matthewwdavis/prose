@@ -77,7 +77,7 @@ function setup() {
   const view = { state: EditorState.create({ doc }), dom: { isConnected: true }, coordsAtPos: () => ({ top: 0, bottom: 10 }), focus() {} };
   view.dispatch = (tr) => { view.state = view.state.apply(tr); };
   const boxes = [];
-  const app = { view, docId: "x", author: () => "Matthew", markDirty() {}, scroller: null, grammar: { box: (ta) => boxes.push(ta) } };
+  const app = { view, docId: "x", author: () => "Malcolm", markDirty() {}, scroller: null, grammar: { box: (ta) => boxes.push(ta) } };
   const c = new Comments(app, new El("div"));
   c.load({ comments: { c1: { thread: [{ author: "Ann", date: "", text: "Which leaves?" }], resolved: false },
     c2: { thread: [{ author: "Ann", date: "", text: "Which roots?" }], resolved: false }, c3: { thread: [], resolved: false } } });

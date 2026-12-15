@@ -188,7 +188,7 @@ process.stdout.write(JSON.stringify(blockPandoc(meta, blockStyle({ look }))));
          "affiliations": [{"id": "1", "name": "Roots"}, {"id": "2", "name": "Shoots"}, {"id": "3", "name": "Leaves"}, {"id": "4", "name": "Unused"}]},
         {"authors": [{"given": "Ana", "family": "Lopez"}, {"given": "Li", "family": "Wei", "corresponding": True}],
          "affiliations": [{"id": "1", "name": "Roots of the Earth"}]},
-        {"authors": [{"given": "", "family": ""}, {"given": "Ben K.", "family": "Ortiz", "affiliation": "1", "corresponding": True, "email": "p@b.c"}],
+        {"authors": [{"given": "", "family": ""}, {"given": "Ben K.", "family": "Orton", "affiliation": "1", "corresponding": True, "email": "p@b.c"}],
          "affiliations": [{"name": "No id"}]},
     ]
     for key in ("biorxiv_monroe", "nature"):

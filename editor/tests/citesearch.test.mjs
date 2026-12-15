@@ -1,6 +1,6 @@
 // Searching references in Insert Citation (citesearch.js; the libraries' search is citations.py's
-// match_score, with the same rules: tests/test_citations.py). The failing searches are Matthew's
-// own library's (22 Nov 2026): surnames typed without their accents, the journal, "Smith, 2020",
+// match_score, with the same rules: tests/test_citations.py). The failing searches are a real
+// library's (22 Nov 2026): surnames typed without their accents, the journal, "Smith, 2020",
 // "Smith et al. 2020", a given name, and a common surname drowned by other matches.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -74,7 +74,7 @@ test("the same paper: the same DOI, else the same title and year", () => {
   assert.ok(!samePaper({ title: "Leaf development", issued: { "date-parts": [[2021]] } }, REFS[4]));
 });
 
-// (Matthew, 10 Dec 2026: "the window closes after 1 is selected": click to collect, then Insert)
+// (10 Dec 2026: "the window closes after 1 is selected": click to collect, then Insert)
 test("a click collects (⌘ or ⇧ held or not); a double-click's second press cites straight away", () => {
   assert.equal(clickAction({ detail: 1 }), "gather");
   assert.equal(clickAction({}), "gather");

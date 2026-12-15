@@ -115,6 +115,6 @@ def test_the_record_of_disagreements_is_kept_in_step():
                 "cell", "science", "plant_journal", "mbe", "genome_biology"):
         assert data["journals"][key]["differs_from_prose"] == [], key
     # (2026-11-16 template audit: where a journal's own pages disagree with each other, the record says which
-    # value prose keeps, for Matthew to decide)
+    # value prose keeps, for the maintainer to decide)
     for key, words in (("nature", "250"), ("new_phytologist", "6,500"), ("genetics", "Figure S1"), ("g3", "required")):
         assert len(data["journals"][key]["differs_from_prose"]) == 1 and words in data["journals"][key]["differs_from_prose"][0], key

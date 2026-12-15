@@ -100,7 +100,7 @@ test("every journal's own spec (prose/journals.py): its kinds known, and bioRxiv
   const { existsSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
   const { KNOWN_KINDS } = await import("../src/structure.js");
-  // (PROSE_PYTHON, else the prose environment's on Matthew's Mac, else the python on the PATH: the CI's environment)
+  // (PROSE_PYTHON, else the prose environment's on the maintainer's Mac, else the python on the PATH: the CI's environment)
   const py = process.env.PROSE_PYTHON || (existsSync("/opt/anaconda3/envs/prose/bin/python") ? "/opt/anaconda3/envs/prose/bin/python" : "python");
   const journals = JSON.parse(execFileSync(py, ["-c", "import json, prose.journals as j; print(json.dumps({k: v['structure'] for k, v in j.public().items() if v.get('structure')}))"],
     { cwd: fileURLToPath(new URL("../..", import.meta.url)) }).toString());

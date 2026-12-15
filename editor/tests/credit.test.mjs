@@ -30,11 +30,11 @@ const p = (text) => N.paragraph.create(null, text ? schema.text(text) : null);
 let n = 0;
 const ids = () => `id${n++}`;
 const AUTHORS = withAuthorIds([
-  { given: "Matthew W.", family: "Davis", affiliation: "1,2", corresponding: true, email: "mwd@example.edu" },
+  { given: "Malcolm W.", family: "Dawes", affiliation: "1,2", corresponding: true, email: "mwd@example.edu" },
   { given: "Ana María", family: "López-Ruiz", affiliation: "2" },
   { given: "Carl", family: "Lee", affiliation: "1" },
 ], ids);
-const AFFS = [{ id: "1", name: "Department of Plant Sciences, UC Davis" }, { id: "2", name: "Genome Center, UC Davis" }];
+const AFFS = [{ id: "1", name: "Department of Botany, Example University" }, { id: "2", name: "Genome Center, Example University" }];
 const META = { authors: AUTHORS, affiliations: AFFS };
 const ticks = (meta, byId) => ({ ...meta, statements: { contributions: withRoles(meta, byId) } });
 const ROLES = { [AUTHORS[0].id]: ["conceptualization", "formal_analysis", "writing_original"], [AUTHORS[1].id]: ["supervision", "conceptualization"], [AUTHORS[2].id]: [] };
@@ -42,21 +42,21 @@ const ROLES = { [AUTHORS[0].id]: ["conceptualization", "formal_analysis", "writi
 test("Copy: the names on one line, with their numbers, and the whole block; HTML and plain text", () => {
   const style = blockStyle(null);
   const names = authorCopy(META, style, "names");
-  assert.equal(names.text, "Matthew W. Davis, Ana María López-Ruiz and Carl Lee");
-  assert.equal(names.html, "<p>Matthew W. Davis, Ana María López-Ruiz and Carl Lee</p>");
+  assert.equal(names.text, "Malcolm W. Dawes, Ana María López-Ruiz and Carl Lee");
+  assert.equal(names.html, "<p>Malcolm W. Dawes, Ana María López-Ruiz and Carl Lee</p>");
   const marked = authorCopy(META, style, "marked");
-  assert.equal(marked.text, "Matthew W. Davis¹,²*, Ana María López-Ruiz² and Carl Lee¹");
-  assert.equal(marked.html, "<p>Matthew W. Davis<sup>1,2*</sup>, Ana María López-Ruiz<sup>2</sup> and Carl Lee<sup>1</sup></p>");
+  assert.equal(marked.text, "Malcolm W. Dawes¹,²*, Ana María López-Ruiz² and Carl Lee¹");
+  assert.equal(marked.html, "<p>Malcolm W. Dawes<sup>1,2*</sup>, Ana María López-Ruiz<sup>2</sup> and Carl Lee<sup>1</sup></p>");
   const full = authorCopy(META, style, "full");
-  assert.equal(full.text, ["Matthew W. Davis¹,²*, Ana María López-Ruiz², Carl Lee¹", "¹Department of Plant Sciences, UC Davis", "²Genome Center, UC Davis",
+  assert.equal(full.text, ["Malcolm W. Dawes¹,²*, Ana María López-Ruiz², Carl Lee¹", "¹Department of Botany, Example University", "²Genome Center, Example University",
     "*Corresponding author. E-mail: mwd@example.edu"].join("\n"));
-  assert.match(full.html, /^<p>Matthew W\. Davis<sup>1,2\*<\/sup>, /);
-  assert.match(full.html, /<p><sup>2<\/sup>Genome Center, UC Davis<\/p>/);
+  assert.match(full.html, /^<p>Malcolm W\. Dawes<sup>1,2\*<\/sup>, /);
+  assert.match(full.html, /<p><sup>2<\/sup>Genome Center, Example University<\/p>/);
   assert.match(full.html, /<a href="mailto:mwd@example\.edu">mwd@example\.edu<\/a>/);
   // (bioRxiv's own punctuation before the last name, and its bold author line, kept)
   const bio = { look: { "authors-in-text": true, "author-block": { last: ", & ", bold: true } } };
-  assert.equal(authorCopy(META, blockStyle(bio), "names").text, "Matthew W. Davis, Ana María López-Ruiz, & Carl Lee");
-  assert.match(authorCopy(META, blockStyle(bio), "full").html, /^<p><b>Matthew W\. Davis<\/b><b><sup>1,2\*<\/sup><\/b>/);
+  assert.equal(authorCopy(META, blockStyle(bio), "names").text, "Malcolm W. Dawes, Ana María López-Ruiz, & Carl Lee");
+  assert.match(authorCopy(META, blockStyle(bio), "full").html, /^<p><b>Malcolm W\. Dawes<\/b><b><sup>1,2\*<\/sup><\/b>/);
   // (one author; none)
   assert.equal(authorCopy({ authors: [AUTHORS[2]], affiliations: AFFS }, style, "names").text, "Carl Lee");
   assert.deepEqual(authorCopy({}, style, "full"), { text: "", html: "" });
@@ -73,9 +73,9 @@ test("CRediT: the statement by author or by role, with initials or full names", 
   assert.equal(creditSentence(meta, { by: "role", names: "initials" }),
     "Conceptualization: M.W.D., A.M.L.-R.; Formal analysis: M.W.D.; Supervision: A.M.L.-R.; Writing – original draft: M.W.D.");
   assert.equal(creditSentence(meta, { by: "author", names: "full" }),
-    "Matthew W. Davis: Conceptualization, Formal analysis, Writing – original draft. Ana María López-Ruiz: Conceptualization, Supervision.");
+    "Malcolm W. Dawes: Conceptualization, Formal analysis, Writing – original draft. Ana María López-Ruiz: Conceptualization, Supervision.");
   assert.equal(creditSentence(meta, { by: "role", names: "full" }),
-    "Conceptualization: Matthew W. Davis, Ana María López-Ruiz; Formal analysis: Matthew W. Davis; Supervision: Ana María López-Ruiz; Writing – original draft: Matthew W. Davis.");
+    "Conceptualization: Malcolm W. Dawes, Ana María López-Ruiz; Formal analysis: Malcolm W. Dawes; Supervision: Ana María López-Ruiz; Writing – original draft: Malcolm W. Dawes.");
   // (nothing ticked: nothing printed)
   assert.equal(creditSentence(META), "");
   assert.deepEqual(creditParagraphs(META), []);
@@ -101,26 +101,26 @@ test("CRediT wording: the block's switch, else the journal's rule, else by autho
 });
 
 test("initials two authors share are told apart: more of the family name, then of the given name, then full names", () => {
-  assert.deepEqual(distinctInitials([{ given: "Matthew", family: "Davis" }, { given: "Mary", family: "Dodd" }, { given: "Li", family: "Wei" }]), ["M.Da.", "M.Do.", "L.W."]);
-  assert.deepEqual(distinctInitials([{ given: "Matthew", family: "Davis" }, { given: "Mark", family: "Davis" }]), ["Mat.D.", "Mar.D."]);
+  assert.deepEqual(distinctInitials([{ given: "Malcolm", family: "Dawes" }, { given: "Mary", family: "Dodd" }, { given: "Li", family: "Wei" }]), ["M.Da.", "M.Do.", "L.W."]);
+  assert.deepEqual(distinctInitials([{ given: "Malcolm", family: "Dawes" }, { given: "Mark", family: "Dawes" }]), ["Mal.D.", "Mar.D."]);
   assert.deepEqual(distinctInitials([{ given: "Jane", family: "Smith" }, { given: "Jane", family: "Smith" }]), ["Jane Smith (1)", "Jane Smith (2)"]);
   assert.equal(initials({ given: "Ana María", family: "López-Ruiz" }), "A.M.L.-R.");
-  const twins = withAuthorIds([{ given: "Matthew", family: "Davis" }, { given: "Mary", family: "Dodd" }], ids);
+  const twins = withAuthorIds([{ given: "Malcolm", family: "Dawes" }, { given: "Mary", family: "Dodd" }], ids);
   const meta = ticks({ authors: twins }, { [twins[0].id]: ["software"], [twins[1].id]: ["software"] });
   assert.equal(creditSentence(meta, { by: "role", names: "initials" }), "Software: M.Da., M.Do.");
 });
 
 test("the ticks follow the authors: moved, renamed, removed and put back, added", () => {
   const meta = ticks(META, ROLES);
-  // Moved: Carl first, Davis last
+  // Moved: Carl first, Dawes last
   const moved = { ...meta, authors: [AUTHORS[2], AUTHORS[1], AUTHORS[0]] };
   const m1 = { ...moved, statements: { contributions: followAuthors(moved, meta.authors) } };
   assert.deepEqual(rolesOf(m1), [[], ["conceptualization", "supervision"], ["conceptualization", "formal_analysis", "writing_original"]]);
   assert.deepEqual(m1.statements.contributions.roles, { 1: ["conceptualization", "supervision"], 2: ["conceptualization", "formal_analysis", "writing_original"] });
   // Renamed (the id kept, as Document Info keeps it)
-  const renamed = { ...meta, authors: [{ ...AUTHORS[0], given: "Matt" }, AUTHORS[1], AUTHORS[2]] };
+  const renamed = { ...meta, authors: [{ ...AUTHORS[0], given: "Mal" }, AUTHORS[1], AUTHORS[2]] };
   const m2 = { ...renamed, statements: { contributions: followAuthors(renamed, meta.authors) } };
-  assert.equal(creditSentence(m2, { by: "author", names: "full" }).split(".")[0], "Matt Davis: Conceptualization, Formal analysis, Writing – original draft");
+  assert.equal(creditSentence(m2, { by: "author", names: "full" }).split(".")[0], "Mal Dawes: Conceptualization, Formal analysis, Writing – original draft");
   // Removed, then put back (an undo): their ticks come back
   const removed = { ...meta, authors: [AUTHORS[1], AUTHORS[2]] };
   const m3 = { ...removed, statements: { contributions: followAuthors(removed, meta.authors) } };
@@ -174,7 +174,7 @@ test("the block in the pages, the exports and the saved file: the statement as t
   // (the block's own switch wins over the journal's)
   const own = { ...meta, statements: { contributions: { ...meta.statements.contributions, wording: { by: "author", names: "full" } } } };
   const pd2 = docToPandoc(doc, own, { creditForms: { credit: { by: "role" } } });
-  assert.match(JSON.stringify(pd2), /"Matthew"/);
+  assert.match(JSON.stringify(pd2), /"Malcolm"/);
   // Saved and opened again: the block, not its text
   const back = pandocToDoc(JSON.parse(JSON.stringify(pd)));
   assert.equal(findCredit(back.doc).length, 1);
@@ -265,7 +265,7 @@ test("the editor's grid: the authors across, the 14 roles down, the ticks, the s
   const html = creditHTML(info);
   assert.equal((html.match(/type="checkbox"/g) || []).length, 14 * 3);
   assert.equal((html.match(/checked/g) || []).length, 5);
-  assert.match(html, /<th class="cr-author" data-author="0" title="Matthew W\. Davis/);
+  assert.match(html, /<th class="cr-author" data-author="0" title="Malcolm W\. Dawes/);
   assert.match(html, /M\.W\.D\.: Conceptualization, Formal analysis/);
   assert.match(html, /data-tip-name="Copy"/);
   assert.match(creditHTML({ ...info, meta: {} }), /Add the authors in Document Info/);

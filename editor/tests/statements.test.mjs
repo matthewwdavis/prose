@@ -12,7 +12,7 @@ const p = (text) => N.paragraph.create(null, schema.text(text));
 const outline = (doc) => { const out = []; doc.forEach((n) => out.push(n.type === N.heading ? `#${n.textContent}` : n.type === N.credit_block ? "[CRediT block]" : n.textContent)); return out; };
 
 const META = {
-  authors: [{ given: "Ana María", family: "López-Ruiz" }, { given: "Matthew", family: "Davis" }, { given: "Li", family: "Wei" }],
+  authors: [{ given: "Ana María", family: "López-Ruiz" }, { given: "Malcolm", family: "Dawes" }, { given: "Li", family: "Wei" }],
   statements: {
     contributions: { mode: "credit", roles: { 0: ["conceptualization", "writing_original"], 1: ["conceptualization", "writing_original"], 2: ["software"] }, text: "" },
     funding: { grants: [{ funder: "the National Science Foundation", number: "IOS-1", recipient: "A.M.L.-R." },

@@ -10,7 +10,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-TEXT = ("Etiolated trees lose apical dominance in the nursery, and their shoots branch again and again.\n\n"
+TEXT = ("Irrigated trees lose apical dominance in the nursery, and their shoots branch again and again.\n\n"
         "Affected trees grow very tall shoots in their first year.\n\n"
         "Roots spread wide in sandy soil, as in healthy trees.")
 
@@ -87,7 +87,7 @@ def test_notes_read_with_their_words(notes):
     assert got["pages"] == 1 and len(got["notes"]) == 4, "(pdfium can't make an insertion mark: tested on its own below)"
     h = by["comment"] if by["comment"]["text"] == "Say which hormone." else next(n for n in got["notes"] if n["text"] == "Say which hormone.")
     assert h["marked"] == "apical dominance" and h["author"] == "Nora" and h["date"] == "2026-11-15T09:30:00-08:00"
-    assert h["before"].endswith("Etiolated trees lose ") and h["after"].startswith(" in the nursery")
+    assert h["before"].endswith("Irrigated trees lose ") and h["after"].startswith(" in the nursery")
     d = by["delete"]
     assert d["marked"] in ("very", "very ") and d["before"].endswith("Affected trees grow ") and d["after"].lstrip().startswith("tall shoots")
     sticky = next(n for n in got["notes"] if n["text"] == "Which trees? All of them?")

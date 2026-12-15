@@ -68,7 +68,7 @@
 
 ## 3. Files
 
-- **Extensions (16 Nov 2026, Matthew's choice):** documents are `.pwf` ("prose writing file");
+- **Extensions (16 Nov 2026):** documents are `.pwf` ("prose writing file");
   `.prose` ones from before open everywhere a document opens and Save keeps them under their own
   names until Save As. `constants.py` has `DOC_EXT` and `LEGACY_DOC_EXTS` (and
   mosaic's `.mff`, `.mosaic`, `.figasm` for figures from mosaic); the editor gets them through

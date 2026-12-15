@@ -31,7 +31,7 @@ def home(tmp_path, monkeypatch):
 
 REVIEW = {"comments": {
     "c1": {"thread": [
-        {"id": "m1", "author": "Matthew Davis", "authorId": "u-mine", "date": "2026-11-16T09:00:00Z",
+        {"id": "m1", "author": "Malcolm Dawes", "authorId": "u-mine", "date": "2026-11-16T09:00:00Z",
          "text": "Which leaves, exactly?", "edited": "2026-11-16T20:41:00Z", "earlier": ["1x2y3z"]},
         {"id": "m2", "author": "Nora", "date": "2026-11-16T09:30:00Z", "text": "The young ones."}],
         "resolved": False, "removed": [{"id": "m3", "h": "9a8b7c"}]},

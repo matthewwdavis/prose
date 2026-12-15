@@ -8,7 +8,7 @@
   "quote": "Conceptualization: (authors' initials, e.g. M.W.D.)",
   "url": "prose/templates/biorxiv_monroe/starter.md",
   "read": "the template's own starter, 2026-12-06",
-  "note": "The lab's bioRxiv template lists the 14 CRediT roles, each followed by initials (Matthew's decision: CRediT by default)."
+  "note": "The in-house bioRxiv template lists the 14 CRediT roles, each followed by initials (CRediT by default)."
  },
  "general": {
   "system": "none",

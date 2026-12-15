@@ -1,5 +1,5 @@
 // A comment's box grows with what's typed in it, as Word's and Google Docs' do, and never scrolls
-// (Matthew, 18 Nov 2026: "if I type 3 lines in a comment, the entire comment pane gets fuzzy. When I
+// (18 Nov 2026: "if I type 3 lines in a comment, the entire comment pane gets fuzzy. When I
 // post the comment, it goes away").
 //
 // Why it blurred: the comments' column is scaled as a picture, at the page's zoom (app.css #comments,

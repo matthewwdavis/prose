@@ -1,7 +1,7 @@
 // The citation picker: search archive's libraries (first), Zotero, Paperpile and .bib files (and the document's own reference
 // list), choose one or more entries, and insert them as a citation.
 //
-// Click to collect, then Insert (Matthew, 10 Dec 2026: "the window closes after 1 is selected"). A
+// Click to collect, then Insert (10 Dec 2026: "the window closes after 1 is selected"). A
 // click on a paper adds it to the papers chosen, shown at the top (a click again, or on its chip,
 // takes it out); the search can change between picks and the window stays open. Insert (or Return)
 // cites the chosen papers as one citation, in the order chosen; Escape cancels. A double-click on a

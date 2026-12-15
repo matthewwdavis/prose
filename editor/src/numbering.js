@@ -28,7 +28,7 @@ const startsChapter = (node) => node.type.name === "heading" && node.attrs.level
 // itself): computeNumbers' kindOf has the kind it's numbered as.
 export const idKind = (id) => String(id || "").split("-")[0];
 
-// Which part a figure or table belongs to (Matthew's decision, 2026-12-09): its own setting (a
+// Which part a figure or table belongs to (decided 2026-12-09): its own setting (a
 // figure's or table's `part`: "main", "supp" or "extended"), else the section it's under (a heading
 // naming a supplementary part: "Supplementary Information", "Supplementary Figures", "Supporting
 // Information", "SI Appendix", "Extended Data"…), else the Supplementary Information it's in, else the

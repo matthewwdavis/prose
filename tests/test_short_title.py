@@ -21,30 +21,30 @@ def person(given: str, family: str) -> dict:
     return {"t": "MetaMap", "c": {"given": text(given), "family": text(family)}}
 
 
-TWO = {"t": "MetaList", "c": [person("Matthew", "Davis"), person("Dana", "Park")]}
-TITLE = text("Recurrent shoot elongation drives leaf area disease in sunflower orchards")
+TWO = {"t": "MetaList", "c": [person("Malcolm", "Dawes"), person("Dana", "Park")]}
+TITLE = text("Seasonal shoot elongation drives leaf curl disease in sunflower orchards")
 
 
 def test_short_title_follows_the_first_author():
     meta = {"authors": TWO, "title": TITLE, "short-title": text("Shoot elongation in sunflower")}
-    assert running_head(meta) == "Davis et al. Shoot elongation in sunflower"
+    assert running_head(meta) == "Dawes et al. Shoot elongation in sunflower"
     # (one author: no "et al."; none: the short title alone)
-    assert running_head({**meta, "authors": {"t": "MetaList", "c": [person("Matthew", "Davis")]}}) == "Davis Shoot elongation in sunflower"
+    assert running_head({**meta, "authors": {"t": "MetaList", "c": [person("Malcolm", "Dawes")]}}) == "Dawes Shoot elongation in sunflower"
     assert running_head({"title": TITLE, "short-title": text("Shoot elongation in sunflower")}) == "Shoot elongation in sunflower"
     # (a MetaString, as a document's YAML can give it, and spaces tidied)
-    assert running_head({"authors": TWO, "short-title": {"t": "MetaString", "c": "  Shoot  elongation "}}) == "Davis et al. Shoot elongation"
+    assert running_head({"authors": TWO, "short-title": {"t": "MetaString", "c": "  Shoot  elongation "}}) == "Dawes et al. Shoot elongation"
 
 
 def test_without_a_short_title_the_title_s_first_six_words():
-    assert running_head({"authors": TWO, "title": TITLE}) == "Davis et al. Recurrent shoot elongation drives leaf area…"
-    assert running_head({"authors": TWO, "title": TITLE, "short-title": text("")}) == "Davis et al. Recurrent shoot elongation drives leaf area…"
+    assert running_head({"authors": TWO, "title": TITLE}) == "Dawes et al. Seasonal shoot elongation drives leaf curl…"
+    assert running_head({"authors": TWO, "title": TITLE, "short-title": text("")}) == "Dawes et al. Seasonal shoot elongation drives leaf curl…"
 
 
 def test_the_whole_running_head_still_replaces_everything():
     """Documents from before the Short title keep exactly what they printed."""
-    meta = {"authors": TWO, "title": TITLE, "running-head": text("Davis et al. Leaf area")}
-    assert running_head(meta) == "Davis et al. Leaf area"
-    assert running_head({**meta, "short-title": text("Shoot elongation in sunflower")}) == "Davis et al. Leaf area"
+    meta = {"authors": TWO, "title": TITLE, "running-head": text("Dawes et al. Leaf area")}
+    assert running_head(meta) == "Dawes et al. Leaf area"
+    assert running_head({**meta, "short-title": text("Shoot elongation in sunflower")}) == "Dawes et al. Leaf area"
 
 
 def test_short_title_text_and_journal_limits():
@@ -67,13 +67,13 @@ def test_pages(api):
     ws.renderer = Renderer(ws)
     res = ws.renderer.render(with_short_title(api), [], {"journal": KEY}, [])
     assert "error" not in res, res.get("error")
-    assert "Davis et al. Shoot elongation in sunflower" in ws.renderer.last_source
+    assert "Dawes et al. Shoot elongation in sunflower" in ws.renderer.last_source
     # (read off the first page's top margin, where the header prints)
     from prose import pdf as _pdf
     w, h = ws.renderer.sizes[0]
     top = 19.05 / 25.4 * 72
     head = _pdf.text_bounded(ws.renderer.pdf, {1: (0, h - top, w, h)})[1]
-    assert "Davis et al. Shoot elongation in sunflower" in " ".join(head.split())
+    assert "Dawes et al. Shoot elongation in sunflower" in " ".join(head.split())
 
 
 def test_latex_and_word(api, tmp_path):
@@ -84,12 +84,12 @@ def test_latex_and_word(api, tmp_path):
     result = exporting.export_latex(ws, pd, {"journal": KEY}, [], str(out))
     tex = zipfile.ZipFile(out).read("manuscript/manuscript.tex").decode()
     assert result["pdf"], result["log"][-1500:]
-    assert r"\fancyhead[L]{\small Davis et al. Shoot elongation in sunflower}" in tex
+    assert r"\fancyhead[L]{\small Dawes et al. Shoot elongation in sunflower}" in tex
     docx = tmp_path / "lab.docx"
     exporting.export_docx(ws, pd, {"journal": KEY}, [], str(docx))
     w = zipfile.ZipFile(docx)
     headers = " ".join(w.read(n).decode() for n in w.namelist() if re.match(r"word/header\d*\.xml$", n))
-    assert "Davis et al. Shoot elongation in sunflower" in headers and "Short Title" not in headers
+    assert "Dawes et al. Shoot elongation in sunflower" in headers and "Short Title" not in headers
 
 
 def test_a_short_title_with_latex_s_special_characters(api, tmp_path):
@@ -103,7 +103,7 @@ def test_a_short_title_with_latex_s_special_characters(api, tmp_path):
     result = exporting.export_latex(ws, pd, {"journal": KEY}, [], str(out))
     tex = zipfile.ZipFile(out).read("manuscript/manuscript.tex").decode()
     assert result["pdf"], result["log"][-1500:]
-    assert r"Davis et al. Mutation \& disease: 50\% of trees" in tex
+    assert r"Dawes et al. Mutation \& disease: 50\% of trees" in tex
 
 
 def test_the_starter_says_where_the_short_title_goes(api):

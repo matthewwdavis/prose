@@ -1,4 +1,4 @@
-// Citations side by side joined into one (Matthew, 10 Dec 2026). Papers cited one at a time (archive's
+// Citations side by side joined into one (10 Dec 2026). Papers cited one at a time (archive's
 // Cite in prose, a drop from archive, the picker clicked once per paper) used to land as separate
 // citations next to each other, drawn "123" or "(Smith, 2020)(Jones, 2021)". A citation put in right
 // next to another (nothing between them, or only spaces) now joins it, and so do neighbours already in

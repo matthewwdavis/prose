@@ -909,7 +909,7 @@ export class App {
   me() { return { name: this.prefs.user_name || "", id: this.prefs.user_id || "" }; }
 
   async askName() {
-    const name = await ask("Your name", "Shown on your comments and tracked changes", "", "e.g. Matthew Davis");
+    const name = await ask("Your name", "Shown on your comments and tracked changes", "", "e.g. Sam Rivera");
     if (name && name.trim()) this.prefs = await call("prefs_set", { user_name: name.trim() });
   }
 
@@ -2511,9 +2511,9 @@ export class App {
     const lh = this.prefs.letterhead || {};
     const row = (key, label, value, ph = "") => `<label class="field">${label}<input type="text" data-k="${key}" value="${esc(value || "")}" placeholder="${esc(ph)}"></label>`;
     const body = `<div class="details-ask">${first ? "<p class=\"dialog-note\">A cover letter's letterhead comes from these. They're kept for every letter, and File ▸ Your Details… changes them.</p>" : ""}
-      ${row("name", "Name", lh.name || this.prefs.user_name, "Matthew Davis")}${row("position", "Position", lh.position, "PhD Candidate")}
-      ${row("department", "Department", lh.department, "Department of Plant Biology")}${row("institution", "Institution", lh.institution, "University of California, Davis")}
-      <label class="field">Address<textarea data-k="address" rows="2" placeholder="One Shields Avenue&#10;Davis, CA 95616">${esc(lh.address || "")}</textarea></label>
+      ${row("name", "Name", lh.name || this.prefs.user_name, "Sam Rivera")}${row("position", "Position", lh.position, "PhD Candidate")}
+      ${row("department", "Department", lh.department, "Department of Plant Biology")}${row("institution", "Institution", lh.institution, "Example University")}
+      <label class="field">Address<textarea data-k="address" rows="2" placeholder="1 Example Road&#10;Ashby, CA 90000">${esc(lh.address || "")}</textarea></label>
       ${row("email", "Email", lh.email)}${row("phone", "Phone", lh.phone)}</div>`;
     const got = await openDialog({ title: "Your Details", body, width: 480, buttons: [{ label: "Cancel", value: null }, { label: "Save", primary: true,
       value: (dlg) => Object.fromEntries([...dlg.querySelectorAll("[data-k]")].map((el) => [el.dataset.k, el.value.trim()])) }] });
@@ -3018,7 +3018,7 @@ export class App {
 
   // The status bar's zoom: − slider + and the percentage, made once and kept, so a drag of the
   // slider isn't cut short as the rest of the status bar is drawn again. The percentage is labapp's
-  // zoom box (Matthew asked, 27 Nov 2026, the same in mosaic): a click selects it to type over,
+  // zoom box (27 Nov 2026, the same in mosaic): a click selects it to type over,
   // Enter, Tab or a click elsewhere sets the zoom typed (past 10%–500%: the limit), Escape puts it
   // back; its ▾ lists 50%–200%, Page Width and Whole Page. (The Zoom box itself: View ▸ Zoom… and
   // the View tab's Zoom.)
@@ -6978,7 +6978,7 @@ export class App {
   }
 
   // A click on a cross-reference (a plain one from pressOnXref; ⌘-click from ProseMirror's handleClickOn:
-  // a click, not a drag). Matthew, 17 Nov 2026: a plain click follows it, as a link does.
+  // a click, not a drag). 17 Nov 2026: a plain click follows it, as a link does.
   // - A plain click: the reference selected at once, then followed once a double-click can no longer
   //   come (the system's double-click time): a double-click still opens the cross-reference dialog
   //   (nodeviews.js RefView), and any other click or key in that moment means it isn't followed.
@@ -7077,7 +7077,7 @@ export class App {
       pages: (t) => { this.followedOnPages = this.showOnPages(t, ms); } });
   }
 
-  // A followed reference's item in the middle of the window (Matthew, 17 Nov 2026), Pages Beside
+  // A followed reference's item in the middle of the window (17 Nov 2026), Pages Beside
   // and Print Layout alike: a figure with its legend, a table with its caption and notes, an
   // equation; a heading near the top, as a jump from the pages puts it (pagejump.js nearTopDelta).
   // Taller than the window: its top near the window's top, unless that leaves the panel's lit part
@@ -7628,7 +7628,7 @@ export class App {
     body.className = "docinfo";
     const limit = ((this.journal().structure || {}).running_title || {}).chars || 0;
     body.innerHTML = `<h3>Short title</h3><input class="short-title" placeholder="A few words for the top of each page" value="${esc(m["short-title"] || "")}">
-      <p class="hint">For the running head at the top of each page, after the authors (e.g. Davis et al. Short title), and for journals that ask for a running title. <span class="short-count"></span></p>
+      <p class="hint">For the running head at the top of each page, after the authors (e.g. Dawes et al. Short title), and for journals that ask for a running title. <span class="short-count"></span></p>
       ${authorsHTML(m)}
       <h3>Keywords</h3><input class="keywords" placeholder="Separated by commas" value="${esc((Array.isArray(m.keywords) ? m.keywords : []).join(", "))}">
       <h3>Whole running head (optional)</h3><input class="running-head" placeholder="Replaces the authors and short title at the top of each page" value="${esc(m["running-head"] || "")}">

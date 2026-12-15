@@ -47,16 +47,16 @@ test("Copy's line: Name <address>, apart with commas; a name with a comma or quo
 });
 
 test("the person themselves starts unticked: by the email in Your Details, else by name (first given name and family enough); two of that name, neither", () => {
-  const authors = [{ given: "Ann", family: "Smith", email: "ann@x.edu" }, { given: "Matthew W.", family: "Davis", email: "MWDavis@UCDavis.edu" }, { given: "Bo", family: "Lee", email: "bo@y.org" }];
-  assert.equal(youAmong(authors, { email: "mwdavis@ucdavis.edu" }), 1);
-  assert.equal(youAmong(authors, { email: "other@ucdavis.edu", name: "Matthew Davis" }), 1);
-  assert.equal(youAmong(authors, { name: "Matthew W. Davis" }), 1);
-  assert.equal(youAmong(authors, { name: "matthew  davis" }), 1);
-  assert.equal(youAmong(authors, { name: "Mark Davis" }), -1);
+  const authors = [{ given: "Ann", family: "Smith", email: "ann@x.edu" }, { given: "Malcolm W.", family: "Dawes", email: "MWDawes@Example.edu" }, { given: "Bo", family: "Lee", email: "bo@y.org" }];
+  assert.equal(youAmong(authors, { email: "mwdawes@example.edu" }), 1);
+  assert.equal(youAmong(authors, { email: "other@example.edu", name: "Malcolm Dawes" }), 1);
+  assert.equal(youAmong(authors, { name: "Malcolm W. Dawes" }), 1);
+  assert.equal(youAmong(authors, { name: "malcolm  dawes" }), 1);
+  assert.equal(youAmong(authors, { name: "Mark Dawes" }), -1);
   assert.equal(youAmong(authors, {}), -1);
   assert.equal(youAmong([{ given: "Anna", family: "van der Berg" }], { name: "Anna van der Berg" }), 0);
   assert.equal(youAmong([{ given: "Jo", family: "Kim" }, { given: "Jo", family: "Kim" }], { name: "Jo Kim" }), -1);
-  const rows = emailRows(authors, { name: "Matthew Davis" });
+  const rows = emailRows(authors, { name: "Malcolm Dawes" });
   assert.deepEqual(rows.map((r) => [r.you, r.ticked]), [[false, true], [true, false], [false, true]]);
   assert.equal(addressLine(rows), "Ann Smith <ann@x.edu>, Bo Lee <bo@y.org>");
 });

@@ -220,7 +220,7 @@ def _order(text: str) -> list[str]:
 
 def _biorxiv_doc(tmp_path, abstract_in_box: bool):
     """bioRxiv's author block, with the abstract in the box (Document Info's metadata), or as an
-    "Abstract" section the block landed under (his draft on 22 Nov: the box made a section first)."""
+    "Abstract" section the block landed under (a real draft on 22 Nov: the box made a section first)."""
     block = pandoc_io.author_block({k: {"t": "MetaList", "c": [{"t": "MetaMap", "c": {f: {"t": "MetaString", "c": str(v)} for f, v in x.items()}} for x in META[k]]}
                                     for k in ("authors", "affiliations")}, pandoc_io.author_style("biorxiv_monroe"))
     marker = {"t": "RawBlock", "c": ["typst", "#context [#metadata((id: 7, page: here().page(), x: here().position().x.pt(), y: here().position().y.pt())) <blk>]"]}

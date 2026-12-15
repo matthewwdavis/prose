@@ -121,14 +121,14 @@ test("in the editor: the lines, a click target for each author and affiliation, 
   assert.match(blockHTML({ meta: {}, style: blockStyle(BIORXIV) }), /made from Document Info: click to add them/);
 });
 
-// A typed block like Matthew's draft: the author line reordered by hand (so its numbers are out of
+// A typed block like a real draft's: the author line reordered by hand (so its numbers are out of
 // first-appearance order), the ORCID list in another order, a short name in it, two blanks
 const TYPED_META = {
   authors: [
     { given: "Ana", family: "Lopez", affiliation: "1", corresponding: true, email: "ana@example.edu", orcid: "0000-0001-0000-0001" },
     { given: "Bo", family: "Chen", affiliation: "2", corresponding: false, orcid: "0000-0001-0000-0002" },
     { given: "Cy", family: "Diaz", affiliation: "3", corresponding: false, orcid: "0000-0001-0000-0003" },
-    { given: "Benjamin K.", family: "Ortiz", affiliation: "1", corresponding: true, email: "bko@example.edu", orcid: "0000-0001-0000-0004" },
+    { given: "Benjamin K.", family: "Orton", affiliation: "1", corresponding: true, email: "bko@example.edu", orcid: "0000-0001-0000-0004" },
     { given: "Dee", family: "Evans", affiliation: "1", corresponding: false },
   ],
   affiliations: [{ id: 1, name: "Department of Plant Sciences, Example University" }, { id: 2, name: "Department of Plant Biology, Example University" },
@@ -137,7 +137,7 @@ const TYPED_META = {
 };
 const typedDoc = () => N.doc.create(null, [
   N.title.create(null, t("Roots in shade")),
-  N.paragraph.create(null, [t("Ana Lopez"), sup("1*"), t(", Cy Diaz"), sup("3"), t(", Bo Chen"), sup("2"), t(", Benjamin K. Ortiz"), sup("1*"), t(", & Dee Evans"), sup("1")]),
+  N.paragraph.create(null, [t("Ana Lopez"), sup("1*"), t(", Cy Diaz"), sup("3"), t(", Bo Chen"), sup("2"), t(", Benjamin K. Orton"), sup("1*"), t(", & Dee Evans"), sup("1")]),
   N.paragraph.create(null, [sup("1"), t("Department of Plant Sciences, Example University")]),
   N.paragraph.create(null, [sup("2"), t("Department of Plant Biology, Example University")]),
   N.paragraph.create(null, [sup("3"), t("Department of Plant Pathology, Example University")]),
@@ -146,7 +146,7 @@ const typedDoc = () => N.doc.create(null, [
   N.paragraph.create(null, [t("Cy Diaz: "), t("0000-0001-0000-0003", [M.strong.create()])]),
   N.paragraph.create(null, [t("Ana Lopez: "), t("0000-0001-0000-0001", [M.strong.create()])]),
   N.paragraph.create(null, t("Dee Evans:")),
-  N.paragraph.create(null, [t("Ben K. Ortiz: "), t("0000-0001-0000-0004", [M.strong.create()])]),
+  N.paragraph.create(null, [t("Ben K. Orton: "), t("0000-0001-0000-0004", [M.strong.create()])]),
   N.heading.create({ level: 1 }, t("Abstract")), N.paragraph.create(null, t("Roots grew.")),
 ]);
 
@@ -156,9 +156,9 @@ test("typed lines read in once: the order as typed, affiliations renumbered by f
   assert.ok(typed);
   const res = mergeTyped(typed, TYPED_META);
   const meta = { ...TYPED_META, ...res.info };
-  assert.deepEqual(meta.authors.map((a) => a.family), ["Lopez", "Diaz", "Chen", "Ortiz", "Evans"], "the typed order");
+  assert.deepEqual(meta.authors.map((a) => a.family), ["Lopez", "Diaz", "Chen", "Orton", "Evans"], "the typed order");
   const lines = blockLines(meta, blockStyle(BIORXIV));
-  assert.equal(line(lines[0]), "Ana Lopez^1*^, Cy Diaz^2^, Bo Chen^3^, Benjamin K. Ortiz^1*^, & Dee Evans^1^");
+  assert.equal(line(lines[0]), "Ana Lopez^1*^, Cy Diaz^2^, Bo Chen^3^, Benjamin K. Orton^1*^, & Dee Evans^1^");
   assert.deepEqual(lines.filter((l) => l.role === "affiliation").map(line), ["^1^Department of Plant Sciences, Example University",
     "^2^Department of Plant Pathology, Example University", "^3^Department of Plant Biology, Example University"]);
   assert.equal(line(lines.at(-1)), "*Correspondence to: ana@example.edu, & bko@example.edu", "the correspondence line kept");

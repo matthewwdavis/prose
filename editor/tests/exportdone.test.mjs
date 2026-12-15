@@ -182,7 +182,7 @@ test("bound to the panel: mouseenter/mouseleave and focus on something in it", (
   assert.deepEqual(log, ["fade", "close"]);
 });
 
-// Matthew, 17 Nov 2026: "the export window disappears, but prose is still working through temp
+// 17 Nov 2026: "the export window disappears, but prose is still working through temp
 // files". Switching to Finder takes focus out of the panel (WebKit sends focusout to its Cancel
 // button), and that started the countdown while the export was still running
 test("while the export is still running, nothing starts the countdown: focus leaving (switching to Finder), the pointer passing over", () => {

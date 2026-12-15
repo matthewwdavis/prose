@@ -1,4 +1,4 @@
-// Citation forms (Matthew, 2 Dec 2026: natbib's set, for writers who know LaTeX). A citation reads as
+// Citation forms (2 Dec 2026: natbib's set, for writers who know LaTeX). A citation reads as
 //
 //   author in the sentence   Smith et al. (2020)    Smith et al. [3]   \citet          form "intext"
 //   the usual bracket       (Smith et al., 2020)   [3]                \citep          form "normal"

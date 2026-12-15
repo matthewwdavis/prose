@@ -60,7 +60,7 @@ function setup() {
   const doc = N.doc.create(null, [N.title.create(null, schema.text("Reply")),
     N.paragraph.create(null, [schema.text("Leaves ", [schema.marks.comment.create({ id: "c1" })]), schema.text("grow.")])]);
   const view = { state: EditorState.create({ doc }), dom: { isConnected: true }, coordsAtPos: () => ({ top: 0, bottom: 10 }), focus() {} };
-  const app = { view, docId: "x", author: () => "Matthew", markDirty() {}, scroller: null };
+  const app = { view, docId: "x", author: () => "Malcolm", markDirty() {}, scroller: null };
   const c = new Comments(app, new El("div"));
   c.load({ comments: { c1: { thread: [{ author: "Ann", date: "", text: "Which trees?" }], resolved: false } } });
   c.render();

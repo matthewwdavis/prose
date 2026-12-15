@@ -20,8 +20,8 @@ test("the Mac's misspelled words become spelling issues, suggestions to come", (
 test("words prose knows, acronyms, words with digits and addresses aren't flagged", () => {
   const known = knownWords({ lists: makeLists({ genes: ["FT1"] }), abbreviations: ["SNV", "DeepVariant"], words: ["seedlots"] });
   const skip = (text, word) => { const a = text.indexOf(word); return spellingSkip(text, a, a + word.length, known); };
-  const t = "Helianthus annuus seedlots, DeepVariant calls, GATK, SFL-1 and www.examplelab.org or a.lab@ucdavis.edu; teh recieve.";
-  for (const w of ["Helianthus", "annuus", "seedlots", "DeepVariant", "GATK", "SFL-1", "examplelab", "ucdavis"]) assert.equal(skip(t, w), true, w);
+  const t = "Helianthus annuus seedlots, DeepVariant calls, GATK, SFL-1 and www.examplelab.org or a.lab@fieldlab.edu; teh recieve.";
+  for (const w of ["Helianthus", "annuus", "seedlots", "DeepVariant", "GATK", "SFL-1", "examplelab", "fieldlab"]) assert.equal(skip(t, w), true, w);
   for (const w of ["teh", "recieve"]) assert.equal(skip(t, w), false, w);
   assert.equal(spellingSkip("Helianthus's bark", 0, 12, known), true, "a known word's possessive");
 });

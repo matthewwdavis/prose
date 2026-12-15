@@ -1,4 +1,4 @@
-// Supplementary figures and tables placed in the document (Matthew's request, 2026-12-09): a
+// Supplementary figures and tables placed in the document (asked for 2026-12-09): a
 // figure's or table's part is its own setting (Numbered As), else the supplementary heading it's
 // under, else the Supplementary Information it's in, else the main text; each part numbered on its
 // own and named as the journal names it (numbering.js PARTS, supplement.js partChoices / setPart /

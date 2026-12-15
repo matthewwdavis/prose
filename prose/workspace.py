@@ -69,8 +69,8 @@ def convert_figure(src: str, dst: str) -> None:
         frame.save(dst + ".tmp.png", "PNG", dpi=(float(dpi[0] or 300), float(dpi[1] or dpi[0] or 300)))
     os.replace(dst + ".tmp.png", dst)
 MM_PER_PT = 25.4 / 72
-# Room kept around a figure cropped to its drawing (0.5 pt, 0.18 mm: the margin Matthew's R figures
-# keep themselves), so a crop never shaves the drawing's edge
+# Room kept around a figure cropped to its drawing (0.5 pt, 0.18 mm: the margin R figures
+# cropped with care keep themselves), so a crop never shaves the drawing's edge
 CROP_PAD_PT = 0.5
 
 

@@ -25,7 +25,7 @@ function sample() {
       N.table.create(null, [N.table_row.create(null, [cell(N.table_header, "A"), cell(N.table_header, "B")]),
         N.table_row.create(null, [cell(N.table_cell, "1"), cell(N.table_cell, "2")])])]),
     N.paragraph.create(null, [t("Plain then "), t("noted", [M.comment.create({ id: "c1" })]), t(" and "),
-      t("theirs", [M.insertion.create({ id: 1, author: "Nora" })]), t(" and "), t("mine", [M.insertion.create({ id: 2, author: "Matthew" })]), t(" end.")]),
+      t("theirs", [M.insertion.create({ id: 1, author: "Nora" })]), t(" and "), t("mine", [M.insertion.create({ id: 2, author: "Malcolm" })]), t(" end.")]),
   ]);
   const at = {};
   doc.descendants((n, pos) => {
@@ -40,7 +40,7 @@ function sample() {
 }
 
 const withSel = (state, sel) => state.apply(state.tr.setSelection(sel));
-const ctxAt = (state, sel) => selectionContext(withSel(state, sel), "Matthew");
+const ctxAt = (state, sel) => selectionContext(withSel(state, sel), "Malcolm");
 
 test("what the selection is: each object's tab and the tab that suits it", () => {
   const { doc, at, state } = sample();

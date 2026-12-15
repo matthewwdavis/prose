@@ -194,7 +194,7 @@ export function blockLines(meta, style = STYLE) {
     const sup = marksOf(p);
     return [{ text: p.name, author: p.index }, ...(sup ? [{ text: sup, sup: true, author: p.index }] : [])];
   });
-  // (style.bold: the author line in bold, as bioRxiv's starter and his draft have it)
+  // (style.bold: the author line in bold, as bioRxiv's starter and real drafts have it)
   const lines = [{ role: "author", runs: joined(names, [{ text: ", " }], [{ text: style.last }]).flat().map((r) => (style.bold ? { ...r, bold: true } : r)) }];
   for (const f of nb.affiliations) {
     lines.push({ role: "affiliation", runs: [...(f.n !== null ? [{ text: String(f.n), sup: true, affiliation: f.index }] : []), { text: f.name, affiliation: f.index }] });
@@ -214,7 +214,7 @@ export function blockLines(meta, style = STYLE) {
 // The block's Copy menu: the authors as text to paste elsewhere (a submission system, a cover
 // letter, an email), each as HTML (superscripts kept) and as plain text. kind:
 //   "names"   the names in order on one line, as the block prints them: "Ana López, Li Wei and
-//             Matthew Davis" (a template that joins the last with its own, bioRxiv's ", &", keeps it)
+//             Malcolm Dawes" (a template that joins the last with its own, bioRxiv's ", &", keeps it)
 //   "marked"  the same with each name's affiliation numbers, * (corresponding) and equal-contribution
 //             mark, raised in the HTML, as superscript characters in the plain text ("Ana López¹,²*†")
 //   "full"    the whole block: the author line, the affiliations numbered, the correspondence line,

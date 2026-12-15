@@ -104,7 +104,8 @@ python -m labapp.journalfile validate my-journal.prosejournal
 From a copy of prose or mosaic, use the copy inside it:
 
 ```
-cd ~/Projects/prose && /opt/anaconda3/envs/prose/bin/python -m prose._labapp.journalfile validate my-journal.prosejournal
+cd prose   # (your copy of prose, with its conda environment active)
+python -m prose._labapp.journalfile validate my-journal.prosejournal
 ```
 
 It says what's wrong in plain words, naming the field, for example:
@@ -356,8 +357,8 @@ Pages' page, the journal's `page.paper` with prose's margins, so it matches what
 (prose's environment has it):
 
 ```
-cd ~/Projects/prose
-/opt/anaconda3/envs/prose/bin/python tools/measure_journal_layout.py --file my-journal.prosejournal
+cd prose   # (your copy of prose, with its conda environment active)
+python tools/measure_journal_layout.py --file my-journal.prosejournal
 ```
 
 The tool sets the journal up in a scratch copy of prose (your settings are never touched), compiles
@@ -366,8 +367,8 @@ the sample in its LaTeX, and writes `word.layout` back into the file. Re-import 
 For a journal already in your list, prose does the same in the app: **My Journals ▸ Measure Word
 Layout…** beside a journal with its publisher's class (the measuring code is `prose/layoutmeasure.py`;
 the tool is a thin wrapper around it).
-For the built-in journals, `tools/measure_journal_layout.py [key ...] --into ~/Projects/labapp/labapp/builtin_journals`
-writes into labapp's files; re-vendor labapp afterwards (`python tools/vendor.py ~/Projects/prose/prose ~/Projects/mosaic/mosaic` in labapp).
+For the built-in journals, `tools/measure_journal_layout.py [key ...] --into <labapp>/labapp/builtin_journals`
+writes into labapp's files; re-vendor labapp afterwards (`python tools/vendor.py <prose>/prose <mosaic>/mosaic` in labapp).
 
 ## Older journal files
 

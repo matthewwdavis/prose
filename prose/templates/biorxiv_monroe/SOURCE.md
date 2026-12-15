@@ -53,13 +53,13 @@ files here are made from it.
     LaTeX. In Word it ends the one-column section, as in the template. Both look the same.
   - **The end starts a new page,** as the template's page break before Figures has it.
 
-## Choices made with Matthew (2026-11-13)
+## Choices made (2026-11-13)
 
 - **Citations:** Nature's style (numbered, superscript), not the template's APA examples.
 - **Figures:** in the text and again at the end. A figure placed under Figures appears only
   there.
 
-## Choices made with Matthew (2026-11-16)
+## Choices made (2026-11-16)
 
 - **Two columns** exactly where the template has them (Introduction through Author contributions),
   on the same page as the front matter. Front matter and the end stay one column.
@@ -68,23 +68,23 @@ files here are made from it.
 - **Line numbers** in Submission Version: per column.
 - **Latin phrases** (in vitro, in vivo, in situ, de novo, in silico…) in italics: as you type, on a
   switch to this template and from Check for Submission (house.json `house_style`). The original
-  template doesn't say; this is Matthew's choice. Other house-style rules are left as typed.
+  template doesn't say; this is prose's choice. Other house-style rules are left as typed.
 
-## Choices made with Matthew (2026-11-16, figure sizes)
+## Choices made (2026-11-16, figure sizes)
 
 - **Any figure size that fits a US Letter page** ("so that there is more flexibility since it is
   bioRxiv"): any width up to the text width, 7 in (177.8 mm), and any height up to the text
   height, 9.5 in (241.3 mm), legend aside. No fixed widths: one column (3.375 in) and full width
   (7 in) are presets. The original template doesn't say; bioRxiv itself sets no figure sizes.
-- **Up to 180 mm wide**, a Nature double-column figure, which he has posted to bioRxiv before.
+- **Up to 180 mm wide**, a Nature double-column figure, as preprints are often posted.
   A figure wider than the text width, or taller than the text height, is printed scaled down to
   fit the text area in the pages, PDF, LaTeX and Word (`house.json` `"figure_fit_text": true`;
   prose.lua `FIG_FIT`). Check for Submission warns only past 180 mm or 9.5 in.
-- **Panel letters lower case**, as he has posted them: legends "(**a**)", the template's
+- **Panel letters lower case**, as preprints often have them: legends "(**a**)", the template's
   brackets and bold letter kept, as New Phytologist and The Plant Journal bracket theirs;
   references "Fig. 2b" in Nature's way (`journals.py` `FIGURE_REFS["biorxiv_monroe"]`), so
   references now read "Fig. 1" where the template's comment had "Figure 1"; mosaic's bioRxiv
-  labels bold lower-case a, b, c in 8 pt Helvetica, the look his figures already have.
+  labels bold lower-case a, b, c in 8 pt Helvetica, a common look for figures.
 
 ## Files
 
@@ -101,7 +101,7 @@ belongs to Cold Spring Harbor Laboratory, so prose doesn't carry it (taken out o
 LaTeX and `reference.docx` on 2026-11-30; `tools/make_biorxiv_reference.py` leaves pictures out of
 the running heads).
 
-## Choices made with Matthew (2026-11-22)
+## Choices made (2026-11-22)
 
 - **Paragraph indents:** under each heading the first paragraph flush, every later one with a
   first-line indent of one tab (0.5 in, `look` `"paragraph-indent-mm": 12.7`), on screen, on the

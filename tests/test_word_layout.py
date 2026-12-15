@@ -118,11 +118,11 @@ def test_typed_authors_printed_once(ws, tmp_path):
     abstract after them."""
     doc = without_figures(TOOL.sample_manuscript())
     typed = {"t": "Div", "c": [["", ["prose-authors"], []], [{"t": "Para", "c": TOOL._inl("Ana Lopez, Li Wei and Sam Kerr")},
-                                                               {"t": "Para", "c": TOOL._inl("Example University, Davis")}]]}
+                                                               {"t": "Para", "c": TOOL._inl("Example University, Ashby")}]]}
     doc["blocks"].insert(0, typed)
     text = [t for _, t in paragraphs(export(ws, tmp_path, "biorxiv_monroe", doc))]
     assert sum("Ana Lopez" in t for t in text) == 1
-    assert text.index("Example University, Davis") < next(i for i, t in enumerate(text) if "Orchard trees grow" in t)
+    assert text.index("Example University, Ashby") < next(i for i, t in enumerate(text) if "Orchard trees grow" in t)
 
 
 def test_blinded_copy_and_title_page(ws, tmp_path):

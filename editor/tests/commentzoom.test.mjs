@@ -1,4 +1,4 @@
-// Comments zoom with the page, as Word's do (Matthew, 17 Nov 2026: "There is weird behavior with the
+// Comments zoom with the page, as Word's do (17 Nov 2026: "There is weird behavior with the
 // comments when zooming out. They stay super large and overlap the manuscript"). The comments' column
 // hangs inside the zoomed page (index.html, app.css), so it's at the page's zoom, a pinch's stretch
 // included, and always just right of the page; the room kept for it zooms too; the cards' places are

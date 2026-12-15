@@ -1,6 +1,6 @@
 // Command search (commandsearch.js, on labapp's web/cmdsearch.js shared with mosaic): prose's
 // commands come from its menus themselves, each with its shortcut and menu; ⇧⌘P opens it, ⌘/ stays
-// Leave Out (Matthew, 2 Dec 2026)
+// Leave Out (2 Dec 2026)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

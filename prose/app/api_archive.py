@@ -160,9 +160,9 @@ class ArchiveApi:
         lib.checkpoint("Added two papers")
         locate.save([{"id": lib_id, "name": "Selftest library", "path": path, "remote": None, "sync": False, "kind": "personal"}])
         self.archive._index.clear()
-        refs = [{**leaves, "id": "Okafor2022-co", "_cited_by": "Giulia"}, {**genome, "id": "Kim2019-genome", "_cited_by": "Giulia"}]
+        refs = [{**leaves, "id": "Okafor2022-co", "_cited_by": "Mira"}, {**genome, "id": "Kim2019-genome", "_cited_by": "Mira"}]
         md = "Leaves [@Okafor2022-co] and the genome [@Kim2019-genome].\n"
-        doc = os.path.join(self.selftest_dir(), f"from giulia {lib_id[:6]}.pwf")
+        doc = os.path.join(self.selftest_dir(), f"from mira {lib_id[:6]}.pwf")
         pd = pandoc_io.md_to_json(md)
         docfile.save(doc, md, {"comments": {}}, refs, {"id": _uuid.uuid4().hex, "journal": "nature"}, os.path.dirname(doc), [], pd)
         return {"library": lib_id, "doc": doc, "rootsKey": r["key"], "rootsId": r["id"], "genomeKey": "Kim2019-genome"}
@@ -221,7 +221,7 @@ class ArchiveApi:
         b = lib.add(dict(pre_b), key=f"Ruiz2022-{lib_id[:4]}")
         c = lib.add(dict(paper_c))
         d = lib.add(dict(pre_d), key=f"Ito2023-{lib_id[:4]}")
-        refs = [{**documents.carried(r, lib_id), "_cited_by": "Giulia"} for r in (a, b, d)]
+        refs = [{**documents.carried(r, lib_id), "_cited_by": "Mira"} for r in (a, b, d)]
         with lib.lock():
             preprints.link(lib, a["id"], paper=p)
             preprints.fold(lib, a["id"], p["id"])

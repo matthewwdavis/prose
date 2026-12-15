@@ -1,4 +1,4 @@
-// Document Info's Short title: the words after the authors in a template's running head ("Davis et
+// Document Info's Short title: the words after the authors in a template's running head ("Dawes et
 // al. Short title", journals.py running_head), and the running title a journal asks for (Check, the
 // submission form). Documents from before it have only the whole running head (Document Info's
 // "Whole running head"), which stands in for it.

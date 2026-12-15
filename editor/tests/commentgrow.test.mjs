@@ -1,4 +1,4 @@
-// A comment's box grows with its words and never scrolls (Matthew, 18 Nov 2026: "if I type 3 lines in
+// A comment's box grows with its words and never scrolls (18 Nov 2026: "if I type 3 lines in
 // a comment, the entire comment pane gets fuzzy. When I post the comment, it goes away"). A box that
 // scrolled got a layer of its own in WebKit, which took the whole comments' column (scaled to the
 // page's zoom as a picture) onto one drawn at 100% and stretched: blurred. boxgrow.js; the in-window

@@ -22,7 +22,7 @@ const MBE = journal("Molecular Biology and Evolution", { accepts: ["pdf"] }, { f
 const PLOS = journal("PLOS Genetics", { accepts: ["pdf", "docx"] }, { figure_format: "tif", max_mb: 10 }, {},
   { title: "Supporting information", files: "each", file_names: { fig: "S{n}_Fig", tbl: "S{n}_Table", note: "S{n}_Text", data: "S{n}_Data" } });
 const HEREDITY = journal("Heredity", { formats: ["docx"], figures: "separate" }, {}, { anonymised: "required" });
-const CTX = { latex: true, supp: true, suppFigures: 3, suppTables: 2, data: 1, hasChanges: true, surname: "Davis", suppTitle: "Supplementary Information" };
+const CTX = { latex: true, supp: true, suppFigures: 3, suppTables: 2, data: 1, hasChanges: true, surname: "Dawes", suppTitle: "Supplementary Information" };
 
 test("every choice starts at the journal's rules for the stage", () => {
   const n1 = journalOptions(NATURE, "first", CTX);
@@ -117,7 +117,7 @@ test("what the journal asks for, in a few sentences", () => {
   assert.equal(m.sentences[1], "Figures as files of their own (TIFF, 600 dpi, named Fig1, Fig2…), their legends after the references; the PDF keeps them in.");
   assert.equal(m.unconfirmed, true);
   assert.ok(askSentences(PLOS, "first", CTX).sentences.includes("Each supplementary item as a file of its own (S1_Fig, S1_Table…)."));
-  assert.ok(askSentences(journal("G", { naming: "{surname}_Fig{n}", figures: "both" }), "first", CTX).sentences[1].includes("named Davis_Fig1, Davis_Fig2…"));
+  assert.ok(askSentences(journal("G", { naming: "{surname}_Fig{n}", figures: "both" }), "first", CTX).sentences[1].includes("named Dawes_Fig1, Dawes_Fig2…"));
 });
 
 test("the versions the package needs, and the inventory its list is made from", () => {
@@ -134,7 +134,7 @@ test("the plan: the journal's rules with the choices; supplementary figures as f
     tables: [{ label: "Supplementary Table 1", name: "Supplementary Table 1", rows: [["a"]] }], large: [], data: [{ asset: "x.csv", label: "Supplementary Data 1" }],
     items: { figures: [], tables: [], notes: [] } };
   const d = journalOptions(NATURE, "first", CTX);
-  const p0 = planOf(d, NATURE, "first", info, { surname: "Davis", suppTitle: "Supplementary Information" });
+  const p0 = planOf(d, NATURE, "first", info, { surname: "Dawes", suppTitle: "Supplementary Information" });
   assert.deepEqual([p0.figures, p0.supplement_figures, p0.supplement_figure_files, p0.table_files, p0.data_files.length, p0.supplement_files], ["embedded", "in", [], [], 1, "one"]);
   const p = planOf({ ...d, supp_figures: "legends", supp_naming: "Figure S{n}", supp_tables: "each", data_files: false }, NATURE, "first", info);
   assert.deepEqual(p.supplement_figure_files.map((f) => f.name), ["Figure S1", "Figure S2"]);

@@ -1,4 +1,4 @@
-// A citation's references in full on pointing at it (Matthew, 18 Nov 2026: reviewers see what a
+// A citation's references in full on pointing at it (18 Nov 2026: reviewers see what a
 // citation cites even when it isn't in their own library). citepeek.js; the card in the window is
 // checked in selftest.js ("pointing at a citation…").
 import { test } from "node:test";
