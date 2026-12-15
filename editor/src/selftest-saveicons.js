@@ -72,9 +72,25 @@ export async function saveIconsChecks({ check, app }) {
       app.prefs.buttonTips = true;
       const over = (el) => el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
       const out = (el) => el.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
-      over(btn("saveAs"));
-      await wait(900);
-      why.tip = app.tips.showing();
+      // (the Mac's own pointer resting over the window, where it opens on a laptop's screen, has WebKit
+      // send real mouseover and mouseout as the page changes under it, and the callout rightly goes
+      // with them: tried again, up to three times, while that happened meanwhile, 12-14)
+      let real = 0;
+      const seen = (e) => { if (e.isTrusted) real++; };
+      document.addEventListener("mouseover", seen, true);
+      document.addEventListener("mouseout", seen, true);
+      for (let k = 0; k < 3; k++) {
+        real = 0;
+        over(btn("saveAs"));
+        await wait(900);
+        why.tip = app.tips.showing();
+        if (why.tip || !real) break;
+        out(btn("saveAs"));
+        await wait(450);
+      }
+      document.removeEventListener("mouseover", seen, true);
+      document.removeEventListener("mouseout", seen, true);
+      why.realMouse = real;
       r.callout = why.tip.startsWith(`Save As${keyLabel("⇧⌘S")}Save a copy`);
       out(btn("saveAs"));
       // Each runs its command (the commands themselves stood in for: no dialogs, no files)
@@ -95,9 +111,16 @@ export async function saveIconsChecks({ check, app }) {
       // The full ribbon: three big buttons, the group named File under them
       await app.toggleRibbonCompact();
       await wait(80);
+      // (where Home is wider than the window, its groups give way from the last (ribbon.js fit): in a
+      // 1291 px window, a 14" MacBook Pro's beside Stage Manager's strip, Home's full ribbon with
+      // Checkpoint is about 20 px too wide and File comes to the compact layout, its names beside the
+      // icons, its name under them still, 12-14)
       const fullGroup = btn("save")?.closest(".ribbon-group");
-      r.full = ["save", "saveAs", "saveCheckpoint"].every((id) => shows(btn(id)) && btn(id).classList.contains("large"))
+      const fullSize = fullGroup?.classList.contains("gave-way") ? "medium" : "large";
+      r.full = !document.querySelector(".ribbon-body").classList.contains("compact")
+        && ["save", "saveAs", "saveCheckpoint"].every((id) => shows(btn(id)) && btn(id).classList.contains(fullSize) && !!btn(id).querySelector(".label"))
         && fullGroup?.querySelector(".ribbon-group-label")?.textContent === "File";
+      why.full = { size: fullSize, width: document.querySelector(".ribbon-body").clientWidth };
       await app.toggleRibbonCompact();
       await wait(80);
       // The icons in the button's own colour: light and dark, glass on and off

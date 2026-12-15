@@ -181,8 +181,10 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-btn.medium.bare { padding: 0 3px; gap: 0; }
 .ribbon-body:not(.compact) .ribbon-group.gave-way .ribbon-items.grid { padding-top: 3px; }
 .ribbon-body.compact .ribbon-select { height: 24px; }
-.ribbon-body.compact .style-gallery { grid-row: span 2; }
-.ribbon-body.compact .style-chip { width: 84px; height: 56px; }
+.ribbon-body.compact .style-gallery, .ribbon-group.gave-way .style-gallery { grid-row: span 2; }
+/* (the full ribbon's Styles given way: the compact ribbon's chips too, so its giving way gains room;
+   at their full size it gained none, and File, first on Home, gave way after it instead, 12-14) */
+.ribbon-body.compact .style-chip, .ribbon-group.gave-way .style-chip { width: 84px; height: 56px; }
 .ribbon-more .ribbon-split-arrow { height: 26px; }
 /* A part the app keeps current itself (the AI Agents tab's agent picker and slider: labapp's agentchat.js):
    a tall one takes both rows of the compact ribbon; in the full ribbon, as tall as the big buttons */

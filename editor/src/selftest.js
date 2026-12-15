@@ -30,7 +30,7 @@ import { zoomToSlider } from "./zoom.js";
 import { findBlock, authorBlocks, blockMisplaced } from "./authorblock.js";
 import { withAuthorIds, rolesOf, withRoles } from "./credit.js";
 import { creditBlocks, findCredit, creditToText } from "./creditblock.js";
-import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
+import { pictureScale, columnLeft, textRoomPx, paneWidth, MIN_PANE_PX, BESIDE_DEFAULT } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
@@ -1259,7 +1259,13 @@ export async function runSelfTest(app) {
       arrow: !!arrow && arrow.textContent === "›" && arrow.title.startsWith("Hide the pages") && arrow.offsetHeight > 0,
       // (Draft nowhere: not in the View menu, the ribbon's views, nor as a command)
       noDraft: !/"(title|label)":"Draft"|viewDraft/.test(JSON.stringify(app.menuSpec()) + JSON.stringify(app.ribbonTabs())) };
-    return (got.layout === "beside" && got.cls && got.pane >= 240 && got.pane > 0.3 * got.main && got.divider === "col-resize" && got.sheet === "none"
+    // (large: their share of the window (45%), or, where the window's too narrow to give them that with
+    // the typing column (and its comments) at their least, all the room the text leaves them (beside.js
+    // paneWidth): 27% of a 1291 px window, a 14" MacBook Pro's beside Stage Manager's strip, 12-14)
+    const want = paneWidth(BESIDE_DEFAULT, got.main, app.beside.fixedWidth(), app.beside.comments());
+    got.want = want.width;
+    got.share = app.beside.fraction();
+    return (got.layout === "beside" && got.cls && got.share === BESIDE_DEFAULT && got.pane >= MIN_PANE_PX && !want.narrow && Math.abs(got.pane - want.width) <= 2 && got.divider === "col-resize" && got.sheet === "none"
       && got.mode === "draft" && got.ribbon === "Pages Beside*,Print Layout" && got.menu === "Pages Beside,Print Layout" && got.arrow && got.noDraft) || JSON.stringify(got);
   });
 
@@ -5017,8 +5023,13 @@ export async function runSelfTest(app) {
     // Page Width: the page as wide as the room; Whole Page: a whole sheet in the window
     app.run("zoomPageWidth");
     // (the comments' column beside it, when shown, zoomed with it and in the room too)
-    const room = app.pageRoom();
-    r.pageWidth = Math.abs(app.el.page.getBoundingClientRect().width + room.aside * app.zoomNow() - room.w) <= 0.01 * room.w + 1;
+    // (its zoom a whole percent, rounded down: the page and comments up to 1% of their own width at
+    // 100% short of the room, never past it. 1% of the room, as this was, is less than that whenever
+    // Page Width zooms out: a 1291 px window, 12-14, was 9 px short of a 697 px room at 68%, within 1%)
+    const room = app.pageRoom(), across = app.el.page.getBoundingClientRect().width + room.aside * app.zoomNow();
+    const atFull = app.el.page.offsetWidth + room.aside;
+    r.pageWidth = across <= room.w + 1 && room.w - across <= 0.01 * atFull + 1;
+    if (!r.pageWidth) seen.push({ pageWidth: Math.round(across), room: Math.round(room.w), atFull, zoom: app.zoomNow() });
     app.run("zoomWholePage");
     const sheetH = app.journal().page.height_mm * 96 / 25.4 * app.zoomNow();
     r.wholePage = sheetH <= sc.clientHeight && sheetH > sc.clientHeight * 0.6;
@@ -9861,7 +9872,9 @@ export async function runSelfTest(app) {
     const compact = {}, over = {};
     for (const t of tabsList) { app.ribbon.select(t); compact[t] = measure(); over[t] = body().scrollWidth - body().clientWidth; }
     app.ribbon.select("review");
-    const label = (text) => [...document.querySelectorAll(".ribbon-body .ribbon-btn")].find((b) => b.querySelector(".label")?.textContent === text);
+    // (a button by its name, shown or, where its group gave way to icons alone, in its aria-label: in a
+    // window narrower than the tab, as a 1291 px one's References and Review, 12-14)
+    const label = (text) => [...document.querySelectorAll(".ribbon-body .ribbon-btn")].find((b) => (b.querySelector(".label")?.textContent ?? b.getAttribute("aria-label")) === text);
     const r = {
       compact: body().classList.contains("compact") && Object.values(compact).every((h) => h <= 114),
       fits: over.review <= 0 && over.references <= 0 && over.insert <= 0,
@@ -9881,7 +9894,10 @@ export async function runSelfTest(app) {
     const full = {};
     for (const t of tabsList) { app.ribbon.select(t); full[t] = measure(); }
     // (a Mac's only: Windows' Segoe UI and Linux's Arial look-alike are wider than the Mac's own font, so
-    // a few of the full ribbon's labels take a third line there and Review and View come out taller)
+    // a few of the full ribbon's labels take a third line there and Review and View come out taller.
+    // The big buttons looked for on Home: View, the last measured, is wider than a 1291 px window and
+    // every one of its groups gives way there, 12-14)
+    app.ribbon.select("home");
     r.full = !body().classList.contains("compact") && !!document.querySelector(".ribbon-body .ribbon-btn.large")
       && (!IS_MAC || Object.values(full).every((h) => h <= full.home + 6));
     // (its own button while its group is drawn full size; where the tab is wider than the window and its
@@ -9896,7 +9912,7 @@ export async function runSelfTest(app) {
     app.prefs.ribbonCompact = was;
     app.ribbon.select("home");
     if (!archiveWas) { await call("selftest_archive_clear"); await app.archive.look(); }
-    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, compact, over, full, papersGaveWay: !!papers?.classList.contains("gave-way") });
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, compact, over, heights: full, papersGaveWay: !!papers?.classList.contains("gave-way") });
   });
 
   await check("Every ribbon tab fits the window, compact and full, at 1280 px, 1480 px and the window's own width, without archive and with an archive library (its buttons shown): groups from the last give way first, the full ribbon's to the compact layout, then to icons alone, their names in their callouts; a window widened again gives their names back", async () => {
@@ -9933,7 +9949,7 @@ export async function runSelfTest(app) {
         }
       }
     }
-    // Narrower, the last group gives way first; widened again, every name back
+    // Narrower, the last group gives way first; widened again, the names that fit back
     if (app.prefs.ribbonCompact === false) await app.toggleRibbonCompact();
     app.ribbon.select("review", "auto");
     ribbon.style.width = "900px";
@@ -9943,11 +9959,55 @@ export async function runSelfTest(app) {
     const order = narrow.at(-1) === true && !narrow[0] && narrow.indexOf(true) > 0 && narrow.slice(narrow.indexOf(true)).every(Boolean);
     ribbon.style.width = "";
     await settle();
-    const back = !body().querySelector(".ribbon-btn.bare") && body().scrollWidth <= body().clientWidth;
+    // (back at the window's own width: the tab as fit() draws it afresh at that width, no more groups
+    // as icons alone than at 900 px. Not every name back: in a window narrower than the tab needs with
+    // all of them, as a 1291 px one (a 14" MacBook Pro beside Stage Manager's strip) is for Review's
+    // 1478 px, its last groups rightly stay icons alone, 12-14)
+    const bareGroups = () => groups().filter((g) => g.querySelector(".ribbon-btn.bare")).length;
+    const sizesBack = app.ribbon.drawn.map((d) => d.size).join(), bareBack = bareGroups();
+    app.ribbon.drawBody();
+    const sizesFresh = app.ribbon.drawn.map((d) => d.size).join();
+    const back = sizesBack === sizesFresh && bareBack <= narrow.filter(Boolean).length && body().scrollWidth <= body().clientWidth;
     if ((app.prefs.ribbonCompact !== false) !== (was !== false)) await app.toggleRibbonCompact();
     app.ribbon.select(tabWas, "auto");
     if (!archiveWas) { await call("selftest_archive_clear"); await app.archive.look(); }
-    return (!Object.keys(over).length && !Object.keys(bare).length && order && back) || JSON.stringify({ over, bare, narrow, order, back, widths });
+    return (!Object.keys(over).length && !Object.keys(bare).length && order && back) || JSON.stringify({ over, bare, narrow, order, back, sizesBack, sizesFresh, widths });
+  });
+
+  await check("The full ribbon's Home a little too wide for the window: Styles, its last group, gives way to the compact ribbon's smaller chips, which gains the room, and File, first, keeps its big buttons", async () => {
+    // (12-14: Styles' chips stayed full size when it gave way, so it gained nothing and File gave way
+    // after it: in a 1291 px window, a 14" MacBook Pro's beside Stage Manager's strip, with History on)
+    app.dirty = false;
+    await app.newDocument(true);
+    const ribbon = document.getElementById("ribbon"), body = () => ribbon.querySelector(".ribbon-body");
+    const was = app.prefs.ribbonCompact, tabWas = app.ribbon.current;
+    const settle = async () => { window.dispatchEvent(new Event("resize")); await wait(30); };
+    const r = {};
+    try {
+      if (app.prefs.ribbonCompact !== false) await app.toggleRibbonCompact();
+      app.ribbon.select("home", "auto");
+      const sizes = () => app.ribbon.drawn.map((d) => d.size[0]).join("");
+      const at = async (w) => { ribbon.style.width = `${w}px`; await settle(); return sizes(); };
+      const allBig = (s) => !/[mb]/.test(s);
+      // The narrowest ribbon with every group full size, found by halving; then a pixel narrower
+      let lo = 300, hi = 3000;
+      r.wide = allBig(await at(hi));
+      while (r.wide && hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (allBig(await at(mid))) hi = mid; else lo = mid; }
+      await at(hi);
+      const styles = () => app.ribbon.drawn.find((d) => d.g.name === "Styles");
+      const bigW = styles().el.offsetWidth;
+      const just = await at(hi - 1);
+      r.styles = styles().size === "medium" && styles().el.classList.contains("gave-way") && styles().el.offsetWidth < bigW;
+      r.file = app.ribbon.drawn[0].g.name === "File" && app.ribbon.drawn[0].size === "large";
+      r.fits = body().scrollWidth <= body().clientWidth;
+      r.why = { at: hi, just, big: bigW, gave: styles().el.offsetWidth };
+    } finally {
+      ribbon.style.width = "";
+      await settle();
+      if ((app.prefs.ribbonCompact !== false) !== (was !== false)) await app.toggleRibbonCompact();
+      app.ribbon.select(tabWas, "auto");
+    }
+    return (r.wide && r.styles && r.file && r.fits) || JSON.stringify(r);
   });
 
   await check("Home ▸ Styles shows each style as the journal prints it:Nature's Times New Roman headings, bold, Heading 3 italic; the lab's bioRxiv's Arial and blue Heading 1, Heading 3 upright; Numbered Headings puts 1, 1.1, 1.1.1 on them; switching back puts Nature's back", async () => {
@@ -10022,7 +10082,8 @@ export async function runSelfTest(app) {
     const cursor = (pos) => TextSelection.create(v.state.doc, pos);
     const tabs = () => [...document.querySelectorAll(".ribbon-tab")].map((b) => b.dataset.tab);
     const buttons = () => [...document.querySelectorAll(".ribbon-body .ribbon-btn")];
-    const button = (label) => buttons().find((b) => b.querySelector(".label")?.textContent === label);
+    // (by its name, shown or, where its group gave way to icons alone in a narrow window, its aria-label)
+    const button = (label) => buttons().find((b) => (b.querySelector(".label")?.textContent ?? b.getAttribute("aria-label")) === label);
     const press = async (label) => { button(label)?.click(); await wait(50); await settle(); };
     const insertTab = app.ribbon.tabs.find((x) => x.id === "insert").groups.flatMap((g) => g.items.map((i) => i.label));
     // (a click in plain text first: what an earlier check last clicked, a figure on the CI, is still
