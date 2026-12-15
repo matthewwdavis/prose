@@ -4987,8 +4987,13 @@ export async function runSelfTest(app) {
     // Page Width: the page as wide as the room; Whole Page: a whole sheet in the window
     app.run("zoomPageWidth");
     // (the comments' column beside it, when shown, zoomed with it and in the room too)
-    const room = app.pageRoom();
-    r.pageWidth = Math.abs(app.el.page.getBoundingClientRect().width + room.aside * app.zoomNow() - room.w) <= 0.01 * room.w + 1;
+    // (its zoom a whole percent, rounded down: the page and comments up to 1% of their own width at
+    // 100% short of the room, never past it. 1% of the room, as this was, is less than that whenever
+    // Page Width zooms out: a 1291 px window, 12-14, was 9 px short of a 697 px room at 68%, within 1%)
+    const room = app.pageRoom(), across = app.el.page.getBoundingClientRect().width + room.aside * app.zoomNow();
+    const atFull = app.el.page.offsetWidth + room.aside;
+    r.pageWidth = across <= room.w + 1 && room.w - across <= 0.01 * atFull + 1;
+    if (!r.pageWidth) seen.push({ pageWidth: Math.round(across), room: Math.round(room.w), atFull, zoom: app.zoomNow() });
     app.run("zoomWholePage");
     const sheetH = app.journal().page.height_mm * 96 / 25.4 * app.zoomNow();
     r.wholePage = sheetH <= sc.clientHeight && sheetH > sc.clientHeight * 0.6;
