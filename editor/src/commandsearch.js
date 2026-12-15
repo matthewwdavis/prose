@@ -5,8 +5,8 @@
 // lately on top (kept in the settings as recentCommands), Escape closes it.
 //
 // The commands are read from the menus themselves (app.menuSpec) each time it opens, so a command
-// added to a menu is found with no more to do, and one a menu leaves out for now (Browse Versions
-// while History is on) isn't. ⌘/ stays Leave Out (leaveout.js).
+// added to a menu is found with no more to do, and one a menu leaves out for now (Restore from
+// Backup… until prose is signed in for backups) isn't. ⌘/ stays Leave Out (leaveout.js).
 //
 // Browser-free apart from commandSearch() and installSearchKey(): the tests import it
 // (tests/commandsearch.test.mjs); the box itself is checked in selftest.js.

@@ -1843,27 +1843,23 @@ Track Changes on doesn't flip tabs.
     stopped (each copy is offered once; File ▸ Recover Unsaved Changes… lists them all). Click
     **Open** (on the left) to see the changes, then save to keep them; **Delete** (on the right)
     throws them away.
-  - **Versions** (while History, below, is off): every save is also kept as a version on this computer. File ▸ Browse Versions
-    lists them by day and time, with word counts. **Open** puts one in place of the text as unsaved
-    changes (save to make it the current one); **Save a Copy…** saves it as a file of its own;
-    **Delete…** removes one (asked first), and **Delete Unnamed Versions…** all but the named ones;
-    the version last saved always stays. Every save from the last hour is kept, then one an hour
-    for a day, one a day for a month, one a week for a year, and one a month after that. Figures
-    are stored once, so versions take little space. A renamed or moved file keeps its versions;
-    Save As starts a new history, and so does a copy of the file (a Finder duplicate) the first
-    time it's saved. If a version can't be kept (a full disk), the save still happens and prose
-    says so.
-  - **Named versions:** File ▸ Name This Version keeps the document as it is now under a name
-    ("Submitted to Nature") until you delete it; Browse Versions shows the name (and Named Versions
-    Only), and Name… or Rename… names any other version.
-  - **History:** see below; with it on, checkpoints take the place of versions.
+  - **Earlier versions:** History, below, keeps them: a checkpoint each time you save,
+    on unless you turn it off. The versions prose kept before History was on for everyone (until
+    December 2026, File ▸ Browse Versions) are brought into History, and File ▸ History… shows them.
+  - **Replace It:** if a document's file was changed since you opened it (another computer through
+    Dropbox, iCloud or Google Drive, another window, an AI agent), saving asks first; if you choose
+    **Replace It**, the file's version is kept in History before prose saves over it, with History on
+    or off, and the status bar says so.
   - Saving itself is crash-safe: prose writes the whole new file before replacing the old one.
-- **History** (off until you turn it on in Settings ▸ History; File ▸ Save Checkpoint… offers to):
-  prose keeps checkpoints of each document on this computer, outside the file, so a file you send
-  has none of them in it.
+- **History** (on unless you turn it off in Settings ▸ History): prose keeps checkpoints of each
+  document on this computer, outside the file, so a file you send has none of them in it. If you
+  used prose before History was on for everyone (December 2026), a notice in the status bar says
+  once that it's on now, with **Settings ▸ History…** to turn it off; if you had turned it off, it
+  stays off, and the notice says so.
   - **Checkpoints:** one each time you save, and one every 10 minutes while you have unsaved
     changes (every 5, 10 or 30 minutes, or never: Settings ▸ History). **File ▸ Save Checkpoint…**
-    (⌥⌘S, or Checkpoint on the Home tab, there while History is on) saves the document and keeps
+    (⌥⌘S, or Checkpoint on the Home tab, there while History is on; with History off it offers to
+    turn it on) saves the document and keeps
     it with a note ("Sent to Sam for comments"); a checkpoint with a note stays until you delete it. Older ones are thinned out: every one from the last
     hour, then one an hour for a day, one a day for a month, one a week for a year, and one a month
     after that (each step is a setting). If a checkpoint can't be kept (a full disk), the save still
@@ -1908,8 +1904,8 @@ Track Changes on doesn't flip tabs.
     Settings ▸ History…**, opens the setting.
   - **Export with History…** (File menu) saves the document, then a copy of its file with its whole
     history inside: every draft, the named checkpoints, deleted drafts still kept. It opens like any
-    document. Opened on another computer, its history comes into History there (with History off,
-    prose offers to turn it on first): a draft that went another way here comes in as a draft of its
+    document. Opened on another computer, its history comes into History there (if History is off
+    there, prose offers to turn it on first): a draft that went another way here comes in as a draft of its
     own (“… (imported)”), and opening it twice adds nothing. Saved there, it's an ordinary file again.
   - **Backing up to GitHub** (Settings ▸ History, once prose's GitHub sign-in is ready there; off,
     and nothing is sent, until you sign in and turn it on): sign in to GitHub with a code, and each document's history is kept in a private
@@ -1921,22 +1917,32 @@ Track Changes on doesn't flip tabs.
     from Backup…** (once signed in) brings a document's backup in, on a new computer, or another
     computer's checkpoints before this one backs up again, and opens it. Sign Out of GitHub stops it;
     the backups stay on GitHub.
-  - **History off:** what History kept stays, and File ▸ History… still shows it: you can look back,
-    Restore (and Undo Restore) and Open as Copy, but nothing new is kept, and naming, deleting and
-    drafts wait until it's on again.
+  - **History off:** nothing new is kept: no checkpoint when you save or edit, and no earlier
+    version of any other kind (Settings ▸ History says so beside its switch, and asks the first time
+    you turn it off). Two things are still kept, so nothing is lost: the copy sent to Google Docs or
+    as Word (so Bring Back and Combine find what was sent), and a document's file changed by
+    something else, before prose saves over it (Replace It, above). What History already has stays:
+    File ▸ History… still shows it, and you can Restore (and Undo Restore) and Open as Copy; naming,
+    deleting and drafts wait until it's on again.
   - **Renamed, moved or copied:** a renamed or moved file (File ▸ Rename… too) keeps its History. **Save As** gives the
     new document a History that starts with the original's. A copy made in the Finder, the first
     time it's saved, gets a History of its own that starts with the original's, or shares the
     original's, or starts empty, or prose asks (Settings ▸ History).
-  - **Versions from before History:** the first time History is turned on, the versions prose kept
-    (File ▸ Browse Versions) are brought in with their dates, names and word counts, and stay in
-    their own folder as well. If prose has kept versions and History has never been set, it offers
-    once to turn History on. While History is on, File ▸ Name This Version and Browse Versions give
-    way to Save Checkpoint… and History…; turned off, they're back, and what History kept stays.
+  - **Versions from before History:** the versions prose kept before History was on for everyone
+    (until December 2026: one each time you saved, with File ▸ Browse Versions and File ▸ Name This
+    Version, which are gone now) are brought into History when prose starts, History on or off, with
+    their dates, names and word counts. It happens in the background: you can open and save
+    documents meanwhile, and quitting part way is fine (it goes on at the next start). If it takes
+    more than a few seconds, the status bar shows how far it is ("Bringing earlier versions into
+    History: 40 of 250…"). The old versions stay where they were, untouched (the `versions` folder
+    in prose's settings folder); prose never changes or removes them, and keeps no more of them.
+    Named versions are named checkpoints now; Save Checkpoint… (⌥⌘S) names one. A document an
+    earlier prose saved keeps its file as it was first, the first time it's saved with History.
   - **Google Docs and Word:** the copy that a Word file or Google Doc is made from ("Sent as Word",
     "Sent to Google Docs") is a named checkpoint of the whole document (left-out text too), kept
     with the Layout version sent, and Combine finds it again by the id stamped in the file,
-    including copies sent before History was turned on. A copy made in the Finder and never saved
+    including copies sent before History was on (and copies sent with History off, kept all the
+    same). A copy made in the Finder and never saved
     is saved first, so the checkpoint is its own.
   - **Room:** the History panel and Settings ▸ History say how much space History takes. A figure
     used by many checkpoints, or by several documents, is stored once. When all of it passes 2 GB

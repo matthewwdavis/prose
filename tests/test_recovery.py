@@ -1,5 +1,6 @@
 """Crash protection: recovery copies of unsaved changes (found again only when the prose that kept
-them has stopped), versions of each save (thinned out over time), and renaming a document's file."""
+them has stopped), the versions an earlier prose kept (read only, since History keeps each save),
+document ids, and renaming a document's file."""
 import datetime as dt
 import gzip
 import json
@@ -154,49 +155,17 @@ def local(y, mo, d, h, mi):
     return dt.datetime(y, mo, d, h, mi).timestamp()
 
 
-def test_versions_thinned_out(home):
+def test_versions_an_earlier_prose_kept_are_read_where_they_are(home):
+    import old_versions
     from prose import versions
-    now = local(2026, 11, 13, 15, 50)
-    times = {
-        "10 min ago": now - 600, "50 min ago": now - 3000,               # the last hour: all
-        "13:45": local(2026, 11, 13, 13, 45), "13:20": local(2026, 11, 13, 13, 20),   # same hour: the later
-        "3 days, 16:00": local(2026, 11, 10, 16, 0), "3 days, 10:00": local(2026, 11, 10, 10, 0),   # same day
-        "40 days, 12:00": local(2026, 10, 4, 12, 0), "40 days, 9:00": local(2026, 10, 4, 9, 0),     # same week
-        "70 days": local(2026, 9, 4, 12, 0),
-    }
-    items = [{"id": k, "t": t} for k, t in times.items()]
-    kept = [e["id"] for e in versions.kept(items, now)]
-    assert kept == ["10 min ago", "50 min ago", "13:45", "3 days, 16:00", "40 days, 12:00", "70 days"]
-    # After a year, one a month (named ones still kept)
-    old = [{"id": "Jun 20", "t": local(2025, 6, 20, 12, 0)}, {"id": "Jun 2", "t": local(2025, 6, 2, 12, 0)},
-           {"id": "May 9", "t": local(2025, 5, 9, 12, 0)}, {"id": "May 1, named", "t": local(2025, 5, 1, 12, 0), "label": "Submitted"}]
-    assert [e["id"] for e in versions.kept(old, now)] == ["Jun 20", "May 9", "May 1, named"]
-
-
-def test_versions_deleted_but_never_the_last_saved(home):
-    from prose import versions
+    assert not hasattr(versions, "keep") and not hasattr(versions, "delete"), "prose keeps no versions of its own any more"
     assets = str(home / "work" / "assets")
     a, b = figure(assets, "aaa.png"), figure(assets, "bbb.png", b"\x89PNG other")
     now = time.time()
-    versions.keep("doc-del", payload("First.", [a, b]), "/x/p.prose", "p", assets, now=now - 120)
-    versions.keep("doc-del", payload("Second.", [a]), "/x/p.prose", "p", assets, now=now - 60, label="Sent")
-    versions.keep("doc-del", payload("Third.", [a]), "/x/p.prose", "p", assets, now=now)
-    ids = [v["id"] for v in versions.listing("doc-del")["versions"]]   # (newest first)
-    assert versions.delete("doc-del", [ids[0], ids[2]]) == 1, "the last saved stays"
-    assert [v["id"] for v in versions.listing("doc-del")["versions"]] == ids[:2]
-    assert os.listdir(os.path.join(versions.folder("doc-del"), "assets")) == ["aaa.png"], "a figure no version uses goes"
-    assert versions.delete("doc-del", [ids[1]]) == 1, "a named one too, when asked"
-    assert versions.last_path("doc-del") == "/x/p.prose"
-
-
-def test_versions_kept_loaded_and_figures_stored_once(home):
-    from prose import versions
-    assets = str(home / "work" / "assets")
-    a, b = figure(assets, "aaa.png"), figure(assets, "bbb.png", b"\x89PNG other")
-    now = time.time()
-    versions.keep("doc-id", payload("First draft.", [a]), "/x/paper.prose", "paper", assets, now=now - 7200)
-    versions.keep("doc-id", payload("Second draft here.", [a]), "/x/paper.prose", "paper", assets, now=now - 60)
-    versions.keep("doc-id", payload("Third draft, now with more.", [a, b]), "/x/paper2.prose", "paper2", assets, now=now)
+    old_versions.keep("doc-id", payload("First draft.", [a]), "/x/paper.prose", "paper", assets, now=now - 7200)
+    old_versions.keep("doc-id", payload("Second draft here.", [a]), "/x/paper.prose", "paper", assets, now=now - 60)
+    old_versions.keep("doc-id", payload("Third draft, now with more.", [a, b]), "/x/paper2.prose", "paper2", assets, now=now)
+    before = old_versions.fingerprint(versions.folder("doc-id"))
     got = versions.listing("doc-id")
     assert [v["words"] for v in got["versions"]] == [5, 3, 2], "newest first"
     assert got["versions"][0]["name"] == "paper2" and got["bytes"] > 0
@@ -205,14 +174,16 @@ def test_versions_kept_loaded_and_figures_stored_once(home):
     first = versions.load("doc-id", got["versions"][2]["id"], out)
     assert first["pandoc"]["blocks"][0]["c"][0]["c"] == "First draft."
     assert os.listdir(out) == ["aaa.png"]
+    assert versions.last_path("doc-id") == "/x/paper2.prose"
+    assert old_versions.fingerprint(versions.folder("doc-id")) == before, "only read"
 
 
-def test_save_keeps_versions_and_ids_and_rename(home, monkeypatch):
+def test_save_keeps_ids_and_rename(home, monkeypatch):
     import importlib
 
     import prose.app.api
     importlib.reload(prose.app.api)
-    from prose import versions
+    from prose import constants
     from prose.app.api import Api
     api = Api()
     ws_id = api.new_document()["docId"]
@@ -222,7 +193,8 @@ def test_save_keeps_versions_and_ids_and_rename(home, monkeypatch):
     assert res["path"] == p1 and doc_id
     res2 = api.save_document(ws_id, {**payload("Two words."), "settings": {"journal": "nature", "id": doc_id}}, p1)
     assert res2["id"] == doc_id, "the same file keeps its id"
-    assert [v["words"] for v in versions.listing(doc_id)["versions"]] == [2, 1]
+    assert [e["words"] for e in api.history("list", {"doc": doc_id})["entries"]] == [2, 1], "each save a checkpoint (History)"
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "versions")), "no versions of prose's own"
     # Save As somewhere else: a new file, with a history of its own
     p2 = str(home / "copy.prose")
     monkeypatch.setattr(api, "_dialog_save", lambda name, types: p2)
@@ -243,13 +215,12 @@ def test_save_keeps_versions_and_ids_and_rename(home, monkeypatch):
     assert os.path.isfile(got["path"]) and not os.path.exists(p1)
     assert api.prefs_get()["recent"][0] == got["path"] and p1 not in api.prefs_get()["recent"]
     assert api.rename_document(got["path"], "final paper")["name"] == "final paper", "a change of case"
-    # The renamed file's versions are still there: its id didn't change
-    with gzip.open(os.path.join(versions.folder(doc_id), versions.listing(doc_id)["versions"][0]["id"] + ".json.gz"), "rt") as fh:
-        assert json.load(fh)["settings"]["id"] == doc_id
+    # The renamed file's history follows it: its id didn't change
+    assert api.history_service.store.record(doc_id)["path"] == os.path.abspath(str(home / "final paper.prose"))
 
 
-def test_a_version_not_kept_is_said(home, monkeypatch):
-    """The save works; the version that couldn't be kept (a full disk, a locked folder) comes back
+def test_a_checkpoint_not_kept_is_said(home, monkeypatch):
+    """The save works; the checkpoint that couldn't be kept (a full disk, a locked folder) comes back
     with it, for the editor to say."""
     import importlib
 
@@ -261,9 +232,9 @@ def test_a_version_not_kept_is_said(home, monkeypatch):
 
     def full(*a, **k):
         raise OSError(28, "No space left on device")
-    monkeypatch.setattr(prose.app.api.versions, "keep", full)
+    monkeypatch.setattr(api.history_service, "saved", full)
     res = api.save_document(ws_id, payload("Saved anyway."), str(home / "full.prose"))
-    assert os.path.isfile(res["path"]) and "No space left" in res["versionError"]
+    assert os.path.isfile(res["path"]) and "No space left" in res["historyError"]
 
 
 def test_save_checks_the_file_hasnt_changed_since(home):

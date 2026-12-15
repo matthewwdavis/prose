@@ -1,14 +1,21 @@
-"""History in prose (prose/history.py, the API's glue to the shared service): off, saves keep versions
-as before and nothing of History is written; on, saves and unsaved editing are checkpoints, earlier
-versions are brought in with their ids, the Google Docs / Word round trips' named copies are found
-again by id either way, a Finder copy's first save follows Settings ▸ History, Save As and Open as
-Copy carry the history, and a checkpoint loads back with the document's own id. Scratch homes only."""
+"""History in prose (prose/history.py, the API's glue to the shared service): on by default (since
+prose 0.3.0), saves and unsaved editing are checkpoints; off (the person's choice), nothing new is
+kept and nothing of History is written, but for a copy sent as Word or to Google Docs and a file
+changed outside prose before prose saves over it. The versions an earlier prose kept (up to 0.2.0)
+are brought in at the start, History on or off, with their ids, and never changed; the Google Docs
+/ Word round trips' named copies are found again by id either way, a Finder copy's first save
+follows Settings ▸ History, Save As and Open as Copy carry the history, and a checkpoint loads back
+with the document's own id. Scratch homes only."""
+import hashlib
+import json
 import os
 import shutil
 import time
 import zipfile
 
 import pytest
+
+import old_versions
 
 
 @pytest.fixture()
@@ -59,50 +66,216 @@ def save(api, ws, text, path, settings=None, **kw):
     return api.save_document(ws, payload(text, settings), path, **kw)
 
 
-def test_off_saves_keep_versions_and_history_writes_nothing(home):
-    from prose import constants, versions
+def write_prefs(prefs: dict) -> None:
+    """The settings file as an earlier prose left it (before this run reads it)."""
+    from prose import constants
+    os.makedirs(constants.SETTINGS_DIR, exist_ok=True)
+    with open(os.path.join(constants.SETTINGS_DIR, "prefs.json"), "w", encoding="utf-8") as fh:
+        json.dump(prefs, fh)
+
+
+def wait_import(api):
+    for _ in range(600):
+        got = api.history("import")
+        if not got["running"]:
+            return got
+        time.sleep(0.05)
+    raise AssertionError("the import didn't finish")
+
+
+def sha(path) -> str:
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def an_earlier_prose_saved(home, text="Saved by an earlier prose.", versions=("First draft.", "Second draft."), labels=(None, "Sent to Sam")):
+    """A document an earlier prose (0.2.0, History never turned on) saved: its file, with an id, and the
+    versions it kept of each save (the newest the file as it is). (uid, path, [version entries])."""
+    from prose import docfile, pandoc_io
+    path = str(home / "paper.pwf")
+    uid = "d" * 32
+    assets = str(home / "old-assets")
+    os.makedirs(assets, exist_ok=True)
+    now = time.time() - 3 * 86400
+    kept = []
+    for i, (t, label) in enumerate(zip(versions + (text,), labels + (None,))):
+        kept.append(old_versions.keep(uid, payload(t, {"journal": "nature", "id": uid}), path, "paper", assets,
+                                      now=now + i * 600, label=label))
+    pd = doc(text)
+    docfile.save(path, pandoc_io.json_to_md(pd), {"comments": {}}, [], {"journal": "nature", "id": uid}, assets, [], pd)
+    return uid, path, kept
+
+
+def test_history_is_on_by_default_and_off_keeps_nothing_new(home):
+    from prose import constants
     api = api_()
+    rules = api.history("settings")["rules"]
+    assert rules["enabled"] is True and rules["chosen"] is False, "on for someone new, by default"
+    assert api.prefs_get()["history"]["enabled"] is True, "the editor's settings say so too (historyOn)"
+    ws = api.new_document()["docId"]
+    path = str(home / "a.pwf")
+    res = save(api, ws, "First.", path)
+    entries = api.history("list", {"doc": res["id"]})["entries"]
+    assert [e["kind"] for e in entries] == ["save"], "a save is a checkpoint"
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "versions")), "prose keeps no versions of its own any more"
+    # Turned off by the person: theirs from now on, and nothing new is kept when they save or edit
+    api.history("set_settings", {"changes": {"enabled": False}})
+    assert api.history("settings")["rules"]["chosen"] is True
+    res2 = save(api, ws, "Second.", path, {"journal": "nature", "id": res["id"]}, expected=res["stamp"])
+    assert "historyError" not in res2 and len(api.history("list", {"doc": res["id"]})["entries"]) == 1
+    assert api.recovery_save(ws, payload("Unsaved.", {"journal": "nature", "id": res["id"]}), path, "a") is True
+    assert len(api.history("list", {"doc": res["id"]})["entries"]) == 1
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "versions"))
+    # ... and it stays off at the next start
+    assert api_().history("settings")["rules"]["enabled"] is False
+
+
+def test_switched_off_before_anything_is_kept_nothing_of_history_is_written(home):
+    from prose import constants
+    write_prefs({"history": {"enabled": False}})   # (turned off in an earlier prose)
+    api = api_()
+    assert api.history("settings")["rules"]["enabled"] is False and api.history("settings")["rules"]["chosen"] is True
     ws = api.new_document()["docId"]
     res = save(api, ws, "First.", str(home / "a.pwf"))
-    assert versions.listing(res["id"])["versions"], "a version, as before"
-    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "history")), "nothing of History while it's off"
-    assert api.history("settings")["rules"]["enabled"] is False
     assert api.history("list", {"doc": res["id"]})["enabled"] is False
-    # (the recovery copy too: no checkpoint while editing)
+    api.history_start().join(10)
     assert api.recovery_save(ws, payload("Unsaved.", {"journal": "nature", "id": res["id"]}), res["path"], "a") is True
-    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "history"))
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "history")), "nothing of History: no store, no import"
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "versions"))
 
 
-def test_on_brings_in_versions_and_saves_go_to_history(home):
-    from prose import versions
+@pytest.mark.parametrize("before", ["never set", "offer declined", "turned on", "turned off"])
+def test_a_document_from_an_earlier_prose_loses_nothing(home, before):
+    """Someone who used prose 0.2.0: its versions are brought into History at the start (History on
+    or off), with their ids, times, names and words, and never changed; the document opens as it
+    is; History is on unless they had turned it off, and one notice says which."""
+    from prose import constants, docfile, versions
+    uid, path, kept = an_earlier_prose_saved(home)
+    prefs = {"never set": {"recent": [path]}, "offer declined": {"recent": [path], "historyOffered": True},
+             "turned on": {"history": {"enabled": True}}, "turned off": {"history": {"enabled": False}, "historyOffered": True}}[before]
+    write_prefs(prefs)
+    old = os.path.join(constants.SETTINGS_DIR, "versions")
+    print_before, file_before = old_versions.fingerprint(old), sha(path)
+    api = api_()
+    on = before != "turned off"
+    assert api.history("settings")["rules"]["enabled"] is on
+    assert "historyOffered" not in api.prefs_get(), "the old offer's flag is retired"
+    api.history_start().join(30)
+    got = wait_import(api)
+    assert got["error"] is None
+    entries = api.history("list", {"doc": uid})["entries"]
+    assert sorted(e["id"] for e in entries) == sorted(v["id"] for v in kept), "every version, with its id"
+    by_id = {e["id"]: e for e in entries}
+    for v in kept:
+        e = by_id[v["id"]]
+        assert abs(e["t"] - v["t"]) < 0.01 and e["words"] == v["words"]
+        assert e["named"] == bool(v.get("label")) and (e["note"] or None) == v.get("label")
+    notices = api.history("notices")
+    assert [n["kind"] for n in notices if n["kind"].startswith("history_")] == (["history_on"] if before in ("never set", "offer declined") else ["history_off"] if before == "turned off" else [])
+    assert all("git" not in n["text"].lower() for n in notices)
+    # Opened as it is; nothing an earlier prose kept is changed, moved or removed
+    opened = api.open_document(path)
+    assert text_of(opened["pandoc"]) == "Saved by an earlier prose." and opened["settings"]["id"] == uid
+    assert sha(path) == file_before
+    assert old_versions.fingerprint(old) == print_before
+    # Saved again: with History on a checkpoint, the old versions still as they were, and readable by an earlier prose
+    res = api.save_document(opened["docId"], payload("Saved by this prose.", opened["settings"]), path, expected=opened.get("stamp"))
+    assert res["id"] == uid and docfile.read_id(path) == uid
+    assert len(api.history("list", {"doc": uid})["entries"]) == len(kept) + (1 if on else 0)
+    assert old_versions.fingerprint(old) == print_before
+    assert [v["id"] for v in versions.listing(uid)["versions"]] == [v["id"] for v in reversed(kept)]
+    # A second start: nothing brought in twice, no second notice
+    api2 = api_()
+    api2.history_start().join(30)
+    wait_import(api2)
+    assert len(api2.history("list", {"doc": uid})["entries"]) == len(kept) + (1 if on else 0)
+    assert not [n for n in api2.history("notices") if n["kind"].startswith("history_")]
+
+
+def test_the_file_as_it_is_kept_before_its_first_save_with_history(home):
+    """A document whose file History doesn't have as it is (saved by an earlier prose whose versions
+    aren't brought in yet, or changed since): its first save with History keeps the file first."""
+    from prose import docfile, pandoc_io
+    path = str(home / "paper.pwf")
+    uid = "e" * 32
+    pd = doc("Written before History.")
+    docfile.save(path, pandoc_io.json_to_md(pd), {"comments": {}}, [], {"journal": "nature", "id": uid}, str(home / "none"), [], pd)
+    api = api_()
+    opened = api.open_document(path)
+    res = api.save_document(opened["docId"], payload("Saved with History.", opened["settings"]), path, expected=opened.get("stamp"))
+    assert res["id"] == uid
+    entries = api.history("list", {"doc": uid})["entries"]
+    texts = [text_of(api.version_pandoc(opened["docId"], uid, e["id"])["pandoc"]) for e in entries]
+    assert texts == ["Saved with History.", "Written before History."], "the file as it was, then the save"
+    # (only the first time)
+    save(api, opened["docId"], "Again.", path, opened["settings"], expected=res["stamp"])
+    assert len(api.history("list", {"doc": uid})["entries"]) == 3
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_file_changed_outside_prose_is_kept_before_replace_it_saves_over_it(home, on):
+    from prose import docfile, pandoc_io
     api = api_()
     ws = api.new_document()["docId"]
     path = str(home / "paper.pwf")
-    res = save(api, ws, "One.", path)
+    res = save(api, ws, "Mine.", path)
     uid = res["id"]
-    old_ids = [v["id"] for v in versions.listing(uid)["versions"]]
-    got = turn_on(api)
-    assert got["error"] is None and got["report"]["checkpoints"] == 1
-    assert [e["id"] for e in api.history("list", {"doc": uid})["entries"]] == old_ids, "brought in with their ids"
-    assert api.prefs_get()["history"]["enabled"] is True
+    if not on:
+        api.history("set_settings", {"changes": {"enabled": False}})
     time.sleep(0.01)
-    res2 = save(api, ws, "Two words.", path, {"journal": "nature", "id": uid})
-    assert res2["id"] == uid and "historyError" not in res2
-    entries = api.history("list", {"doc": uid})["entries"]
-    assert len(entries) == 2 and entries[0]["kind"] == "save" and entries[0]["words"] == 2 and entries[0]["name"] == "paper"
-    assert [v["id"] for v in versions.listing(uid)["versions"]] == old_ids, "versions.py keeps no more (its folder untouched)"
-    # Saving the same again: no second checkpoint
-    save(api, ws, "Two words.", path, {"journal": "nature", "id": uid})
-    assert len(api.history("list", {"doc": uid})["entries"]) == 2
+    pd = doc("Changed on another computer.")
+    docfile.save(path, pandoc_io.json_to_md(pd), {"comments": {}}, [], {"journal": "nature", "id": uid}, str(home / "none"), [], pd)
+    conflict = save(api, ws, "Mine, edited.", path, {"journal": "nature", "id": uid}, expected=res["stamp"])
+    assert conflict.get("conflict") is True, "asked first"
+    replaced = save(api, ws, "Mine, edited.", path, {"journal": "nature", "id": uid}, expected=res["stamp"], force=True)
+    assert replaced["outside"] is True
+    kept = [e for e in api.history("list", {"doc": uid})["entries"] if e["named"]]
+    assert len(kept) == 1 and "changed outside prose" in kept[0]["note"]
+    assert text_of(api.version_pandoc(ws, uid, kept[0]["id"])["pandoc"]) == "Changed on another computer."
+    assert (api.history("list", {"doc": uid})["entries"][0]["named"]) is (not on), "off: that's all that's kept"
+
+
+def test_no_git_on_the_computer_no_errors_and_no_nagging(home, monkeypatch):
+    """Windows (and many Macs) have no git: History keeps, packs, exports and imports with its own
+    code (dulwich), and says nothing about it."""
+    from prose._labapp import history as engine
+    monkeypatch.setattr(engine, "find_git", lambda: None)
+    monkeypatch.setitem(engine._GIT, "path", None)
+    uid, path, kept = an_earlier_prose_saved(home)
+    write_prefs({"recent": [path]})
+    api = api_()
+    lines = []
+    monkeypatch.setattr(api.history_service, "_log", lines.append)
+    api.history_start().join(30)
+    wait_import(api)
+    opened = api.open_document(path)
+    res = api.save_document(opened["docId"], payload("Saved without git.", opened["settings"]), path, expected=opened.get("stamp"))
+    assert "historyError" not in res
+    api.history_service._mark_upkeep(0)   # (the day's upkeep due: packing without git)
+    save(api, opened["docId"], "Again without git.", path, opened["settings"], expected=res["stamp"])
+    out = api.history_export(uid, path, dest=str(home / "with history.pwf"))
+    assert out and os.path.getsize(out["path"]) > 0
+    assert api.history_service.close() is True
+    assert not [x for x in lines if "failed" in x or "Error" in x], lines
+    kinds = [n["kind"] for n in api.history("notices")]
+    assert kinds == ["history_on"], kinds   # (the one notice that it's on: nothing about git)
+    again = api_()
+    assert len(again.history("list", {"doc": uid})["entries"]) == len(kept) + 2
 
 
 def test_round_trips_named_copies_found_by_id_on_and_off(home):
+    from prose import constants
+    uid, path, kept = an_earlier_prose_saved(home)
     api = api_()
-    ws = api.new_document()["docId"]
-    path = str(home / "paper.pwf")
-    uid = save(api, ws, "Before.", path)["id"]
-    sent_before = api.keep_version(ws, uid, payload("Sent before.", {"journal": "nature", "id": uid}), "Sent as Word", path, "paper")
-    turn_on(api)
+    ws = api.open_document(path)["docId"]
+    # A copy sent as Word by an earlier prose: found where it was kept, before the import brings it in
+    sent_before = old_versions.keep(uid, payload("Sent before.", {"journal": "nature", "id": uid}), path, "paper",
+                                    str(home / "old-assets"), label="Sent as Word")["id"]
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "history"))
+    assert text_of(api.version_pandoc(ws, uid, sent_before)["pandoc"]) == "Sent before."
+    assert any(v["id"] == sent_before and v["label"] == "Sent as Word" for v in api.versions_list(uid)["versions"])
+    api.history_start().join(30)
+    wait_import(api)
     # An id stamped before History (brought in) resolves with it on
     assert text_of(api.version_pandoc(ws, uid, sent_before)["pandoc"]) == "Sent before."
     vid = api.keep_version(ws, uid, payload("Sent to Google.", {"journal": "nature", "id": uid}), "Sent to Google Docs", path, "paper")
@@ -115,13 +288,17 @@ def test_round_trips_named_copies_found_by_id_on_and_off(home):
     assert text_of(api.version_pandoc(ws, uid, vid)["pandoc"]) == "Sent to Google."
     listed = api.versions_list(uid)["versions"]
     assert any(v["id"] == vid and v["label"] == "Sent to Google Docs" for v in listed), "Combine's list of sent versions"
-    # History off again: the checkpoint's id still resolves (and the old version's)
+    # History off: the checkpoint's id still resolves (and the old version's)
     api.history("set_settings", {"changes": {"enabled": False}})
     assert text_of(api.version_pandoc(ws, uid, vid)["pandoc"]) == "Sent to Google."
     assert text_of(api.version_pandoc(ws, uid, sent_before)["pandoc"]) == "Sent before."
+    # ... and a copy sent with it off is kept all the same, a named checkpoint (no version of its own)
     off = api.keep_version(ws, uid, payload("Off.", {"journal": "nature", "id": uid}), "Sent as Word", path, "paper")
-    assert off not in {e["id"] for e in api.history("list", {"doc": uid})["entries"]}, "off: a version, as before"
+    entry = next(e for e in api.history("list", {"doc": uid})["entries"] if e["id"] == off)
+    assert entry["named"] and entry["note"] == "Sent as Word"
     assert text_of(api.version_pandoc(ws, uid, off)["pandoc"]) == "Off."
+    from prose import versions
+    assert off not in {v["id"] for v in versions.listing(uid)["versions"]}
 
 
 def finder_copy(home, api, rule):
@@ -284,21 +461,6 @@ def test_open_as_copy(home):
     assert again["id"] == res["id"]
 
 
-def test_one_time_offer(home):
-    api = api_()
-    assert api.history_offer()["due"] is False, "nothing kept before"
-    ws = api.new_document()["docId"]
-    save(api, ws, "Kept.", str(home / "a.pwf"))
-    got = api.history_offer()
-    assert got == {"due": True, "documents": 1, "versions": 1}
-    assert api.history_offer()["due"] is False, "offered once"
-    # Someone who set History (on or off) isn't offered it
-    api2 = api_()
-    api2.prefs_set({"historyOffered": False})
-    api2.history("set_settings", {"changes": {"enabled": False}})
-    assert api2.history_offer()["due"] is False
-
-
 def test_author_and_problem_report(home):
     from prose import diagnostics
     api = api_()
@@ -394,6 +556,8 @@ def test_a_copy_kept_when_sending_says_which_layout_version_was_sent(home, on):
     uid = save(api, ws, "Text.", path)["id"]
     if on:
         turn_on(api)
+    else:
+        api.history("set_settings", {"changes": {"enabled": False}})
     sent = api.keep_version(ws, uid, payload("Text.", {"journal": "nature", "id": uid, "sentVersion": "Paper"}), "Sent as Word", path, "paper")
     assert api.version_pandoc(ws, uid, sent)["sentVersion"] == "Paper"
     every = api.keep_version(ws, uid, payload("Text, all.", {"journal": "nature", "id": uid, "sentVersion": None}), "Sent to Google Docs", path, "paper")

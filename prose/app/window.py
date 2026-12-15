@@ -108,11 +108,9 @@ def run_app(document: str | None = None) -> int:
     base = srv.url + "ui/index.html"
     # (working folders a prose that crashed left behind, removed in the background: workspace.sweep)
     threading.Thread(target=_sweep_work, daemon=True).start()
-    # (History: bringing in the earlier versions, if a quit stopped it part-way, goes on: prose/history.py)
-    try:
-        api.history_service.resume_import()
-    except Exception as exc:   # noqa: BLE001 (the next start tries again)
-        print(f"History's import didn't go on: {exc}", file=sys.stderr, flush=True)
+    # (History: the versions an earlier prose kept brought in, History on or off, whenever some
+    # aren't in yet, then its one notice that it's on now: in the background, api.history_start)
+    api.history_start()
     # (PROSE_SMOKE_SHOW=1: the smoke test's windows shown, as mosaic's MOSAIC_SMOKE_SHOW, for a screen
     # nobody looks at, Xvfb's: a hidden Chromium page, Qt's or WebView2's, gets its timers held back)
     api.hidden_windows = bool(smoke) and not os.environ.get("PROSE_SMOKE_SHOW")
@@ -337,12 +335,12 @@ def run_app(document: str | None = None) -> int:
         print("SNAPSHOT crop", snapshot(os.path.join(folder, "shot-crop.png")) or "ok", flush=True)
         window.evaluate_js("document.querySelector('.figure-crop-bar [data-act=\"cancel\"]').click();"
                            "document.querySelector('.ribbon-tab[data-tab=\"home\"]').click()")
-        # The Rename box, the versions, and unsaved changes offered back after a crash
+        # The Rename box, History, and unsaved changes offered back after a crash
         window.evaluate_js("(() => { const v = PR.app.view; v.dispatch(v.state.tr.insertText(' Unsaved words.', 2)); })()")
         time.sleep(0.3)
         js_wait("PR.app.writeRecovery()", "__shot5")
         api.selftest_orphan_recovery(window.evaluate_js("PR.app.docId"))
-        for name, script in (("rename", "PR.app.rename()"), ("versions", "PR.app.browseVersions()"),
+        for name, script in (("rename", "PR.app.rename()"), ("history", "PR.app.openHistory()"),
                              ("recovery", "PR.app.offerRecovery()")):
             window.evaluate_js(script)
             time.sleep(1.0)
@@ -745,7 +743,7 @@ def run_app(document: str | None = None) -> int:
     # (History's background work, a save's checkpoint upkeep or a backup, stopped where it safely can
     # and its store closed, at most about 5 s; False, something still going, ends with prose)
     try:
-        api.history_service.close()
+        api.history_close()
     except Exception:   # noqa: BLE001 (quitting goes on)
         pass
     if not api.restart_asked:

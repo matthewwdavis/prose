@@ -89,27 +89,39 @@
   folder id>/`, with figures hard-linked from the working folder. Each folder is locked with
   `flock` by the prose that has the document open. A folder whose lock is free was left by a crash,
   and prose offers it back at start-up. Saving, closing without saving, or quitting removes it.
-- **Versions** (`versions.py`): every save is also kept in `~/Library/Application
-  Support/prose/versions/<document id>/` as gzipped JSON, with each figure stored once by its
-  sha256 name. The document id is in `settings.json`, so renames and moves keep the history; Save
-  As makes a new id. The thinning keeps every save from the last hour, then the newest of each
-  hour for a day, of each day for a month, and of each week after that.
-  While History is on, saves aren't kept here (the folder is left as it is).
+- **Versions from before History** (`versions.py`, read only since 0.3.0): up to prose 0.2.0, while
+  History was off, every save was also kept in `~/Library/Application Support/prose/versions/<document
+  id>/` as gzipped JSON, with each figure stored once by its sha256 name, and listed by File ▸ Browse
+  Versions (with File ▸ Name This Version). Both are gone; prose writes nothing there any more, and
+  never changes, thins or removes what's there: History brings it in (below), and `versions.py`
+  only reads it (`listing`, `load`, `last_path`) for what isn't brought in yet: an id stamped in a
+  Word file sent before History, and a Finder copy told by the file its versions were last saved as.
+  An earlier prose opening the same settings folder finds the folder as it left it.
 - **History** (`history.py`, on the shared `_labapp/historyservice.py`, `history.py` and
-  `historyimport.py`; the panel and its settings `_labapp/web/history.js`): off until switched on
-  (prefs `history`). One git repository (dulwich) for all documents in `~/Library/Application
+  `historyimport.py`; the panel and its settings `_labapp/web/history.js`): on unless the person
+  turns it off (since 0.3.0, 9 Dec 2026; prefs `history`, read whole by `prefs_get` through
+  `history.rules`: `chosen` says the switch is theirs, `told_default` that the one notice was given,
+  `told_off` that turning it off was explained; settings an earlier prose wrote with `enabled` count
+  as chosen, none at all as not). One git repository (dulwich) for all documents in `~/Library/Application
   Support/prose/history/`, each document's record in `documents/<id>.json`. A checkpoint is the
   document unpacked: `document.json`, `review.json`, `references.json`, `settings.json` and
   `assets/<sha256 name>`, each figure stored once across checkpoints and documents. Before a save
   writes the file, `prepare_save` gives the id it carries (a Finder duplicate's first save: a new
-  one by the `duplicates` setting, or `{"ask": "duplicate"}` back to the editor); after, `saved`
-  makes the checkpoint. Save As starts the new id's history at the original's newest (`fork`). The
+  one by the `duplicates` setting, or `{"ask": "duplicate"}` back to the editor); a file History
+  doesn't have as it is (an id it doesn't know, or one given now) is kept first (`keep_first`); after,
+  `saved` makes the checkpoint. Save As starts the new id's history at the original's newest (`fork`). The
   recovery copy's call asks `editing_due` and makes an editing checkpoint when it's due (not for a
   Finder duplicate not saved yet, so nothing of it lands in the original's history). The editor's
-  named copies (`keep_version`: Sent as Word, Sent to Google Docs) are named checkpoints while it's
-  on; `version_pandoc` finds an id in History or in `versions/`, whichever has it, since the import
-  (`historyimport.import_prose`, on first switching on) keeps the versions' ids. `history_offer`
-  offers History once to someone with versions and no History setting (prefs `historyOffered`).
+  named copies (`keep_version`: Sent as Word, Sent to Google Docs) are named checkpoints, with
+  History off too (`keep_outside`), and so is a file changed outside prose before a save goes over it
+  (the conflict's Replace It, `force`); `version_pandoc` finds an id in History or in `versions/`.
+  At each start (`api.history_start`, a background thread) the import
+  (`historyimport.import_prose`, counted by `prose_waiting`) brings in whatever of `versions/` isn't
+  in yet, History on or off, keeping the versions' ids; then `welcome` gives one notice to someone
+  who used prose before (their settings file or versions were there): History is on now, or stays
+  off as they set it. With History off and nothing to bring in, nothing of History is written.
+  Without git on the computer (Windows, a Mac without the developer tools) everything works with
+  dulwich alone: git is only used, when it's there, to pack the store tighter and to send backups.
 - **Word import tidying** (`wordimport.py`): comment replies, which Word ties to their first
   comment in `commentsExtended.xml` and pandoc reads as separate comments, go back into threads.
   Each reply's own start marker would otherwise run to the end of the document. Empty headings

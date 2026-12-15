@@ -1,6 +1,7 @@
 """History phases 3-6 in prose (prose/app/api.py, prose/backup.py): Combine another draft or a copy
 into the open draft (three sides for the editor, the result kept so Undo Combine works), Export with
-History and opening one (with History on and off, again, and a file with no history), a file renamed
+History and opening one (with History on, as it is unless turned off, and off, again, and a file
+with no history), a file renamed
 by prose taking its history along, and the GitHub backup against the stand-in (labapp's
 FakeGitHubSync): signing in, a private empty backup made per document and found again when renamed
 or deleted on GitHub, nothing sent while signed out, offline and refused permissions said plainly,
@@ -13,6 +14,10 @@ import zipfile
 import pytest
 
 from test_history import api_, payload, save, text_of, turn_on
+
+
+def turn_off(api):
+    api.history("set_settings", {"changes": {"enabled": False}})
 
 
 @pytest.fixture()
@@ -137,15 +142,25 @@ def test_export_with_history_opens_elsewhere_with_its_history(home, monkeypatch)
     # (opened here again: nothing new)
     again = api.open_document(dest)
     assert again["history"]["status"] == "unchanged"
-    # (another computer: a fresh home, History off, then on)
-    monkeypatch.setenv("PROSE_HOME", str(home / "home2"))
+    # (another computer: a fresh home, History on as it is unless turned off: taken in on opening)
+    monkeypatch.setenv("PROSE_HOME", str(home / "home3"))
     import importlib
 
     import prose.app.api
     import prose.constants
     for m in (prose.constants, prose.app.api):
         importlib.reload(m)
+    fresh = api_()
+    first = fresh.open_document(dest)
+    assert first["history"]["status"] == "new" and first["history"]["doc"] == uid
+    assert any(e["note"] == "Sent to Sam" for e in fresh.history("list", {"doc": uid})["entries"])
+    fresh.history_close()
+    # (another computer with History turned off, then on)
+    monkeypatch.setenv("PROSE_HOME", str(home / "home2"))
+    for m in (prose.constants, prose.app.api):
+        importlib.reload(m)
     other = api_()
+    turn_off(other)
     opened = other.open_document(dest)
     assert opened["history"] == {"status": "off", "doc": None}
     assert not os.path.exists(os.path.join(str(home / "home2"), "history")), "History off: nothing written"
@@ -166,6 +181,7 @@ def test_export_with_history_opens_elsewhere_with_its_history(home, monkeypatch)
 def test_export_without_history_and_an_ordinary_file_opened(home):
     from prose.history import HistoryError
     api = api_()
+    turn_off(api)
     ws = api.new_document()["docId"]
     path = str(home / "plain.pwf")
     res = save(api, ws, "Plain.", path)
@@ -358,6 +374,7 @@ def test_restore_from_backup_on_another_computer(home, github, monkeypatch):
     listed = other.backup_list()
     assert [b["title"] for b in listed] == ["paper"]
     from prose.history import HistoryError
+    turn_off(other)
     with pytest.raises(HistoryError, match="History is off"):
         other.backup_restore(listed[0]["owner"], listed[0]["name"])
     turn_on(other)

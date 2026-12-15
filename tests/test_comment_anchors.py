@@ -69,13 +69,13 @@ REVIEW = {"comments": {
 
 def test_saved_beside_the_text_and_opened_again(home):
     """Saved in review.json (the note, the detached comment's words and place, a resolved thread
-    still resolved); the text (document.md) has no trace of either; a version and a recovery copy
+    still resolved); the text (document.md) has no trace of either; a checkpoint and a recovery copy
     keep them too."""
     import importlib
 
     import prose.app.api
     importlib.reload(prose.app.api)
-    from prose import docfile, versions
+    from prose import docfile
     from prose.app.api import Api
     api = Api()
     ws_id = api.new_document()["docId"]
@@ -92,9 +92,9 @@ def test_saved_beside_the_text_and_opened_again(home):
     opened = api.open_document(path)
     assert opened["review"]["comments"]["c1"]["was"] == "very tall"
     assert opened["review"]["comments"]["c2"]["detached"]["text"] == "Second"
-    kept = versions.listing(res["id"])["versions"]
-    assert kept, "the save kept a version"
-    assert versions.load(res["id"], kept[0]["id"], str(home / "v-assets"))["review"] == REVIEW
+    kept = api.history("list", {"doc": res["id"]})["entries"]
+    assert kept, "the save kept a checkpoint (History)"
+    assert api.history_load(api.new_document()["docId"], res["id"], kept[0]["id"])["review"] == REVIEW
 
 
 def test_word_export_moved_and_detached(home):
