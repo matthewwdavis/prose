@@ -56,7 +56,7 @@ def test_edited_messages_saved_and_opened_again(home):
 
     import prose.app.api
     importlib.reload(prose.app.api)
-    from prose import docfile, versions
+    from prose import docfile
     from prose.app.api import Api
     api = Api()
     ws_id = api.new_document()["docId"]
@@ -72,8 +72,9 @@ def test_edited_messages_saved_and_opened_again(home):
     opened = api.open_document(path)
     first = opened["review"]["comments"]["c1"]["thread"][0]
     assert (first["id"], first["text"], first["edited"], first["date"]) == ("m1", "Which leaves, exactly?", "2026-11-16T20:41:00Z", "2026-11-16T09:00:00Z")
-    kept = versions.listing(res["id"])["versions"]
-    assert versions.load(res["id"], kept[0]["id"], str(home / "v-assets"))["review"] == REVIEW
+    kept = api.history("list", {"doc": res["id"]})["entries"]
+    assert kept, "the save kept a checkpoint (History)"
+    assert api.history_load(api.new_document()["docId"], res["id"], kept[0]["id"])["review"] == REVIEW
 
 
 def test_word_export_has_the_edited_words_only(home):
