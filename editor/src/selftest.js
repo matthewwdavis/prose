@@ -9567,6 +9567,36 @@ export async function runSelfTest(app) {
   // (selftest_slow_adds: every stage of reading a file waits that long first)
   const workEl = () => document.querySelector("#status .labapp-work");
   const workShown = () => { const el = workEl(); return !!el && !el.hidden && !el.classList.contains("done"); };
+  // What the status bar shows, as it changes: watched (a MutationObserver), not looked at now and then,
+  // as a window behind others has its timers slowed to once a second. seen.shown: when the progress
+  // first showed and what it said; seen.steps: each "name:stage" it showed; seen.done: its "Added …";
+  // seen.live: what the polite live region said; seen.when(): a promise for the progress showing
+  const watchWork = () => {
+    const t0 = performance.now();
+    const seen = { shown: null, done: null, live: [], steps: [], any: false };
+    let woke = null;
+    const look = () => {
+      const el = workEl();
+      if (el && !el.hidden) seen.any = true;
+      if (el && !el.hidden && !el.classList.contains("done")) {
+        const name = el.querySelector(".labapp-work-name")?.textContent, step = el.querySelector(".labapp-work-step")?.textContent;
+        if (!seen.shown) {
+          const bar = el.querySelector(".labapp-work-bar");
+          seen.shown = { at: performance.now() - t0, name, step, bar: bar?.getAttribute("role") === "progressbar" && bar.getAttribute("aria-valuenow") !== null };
+          if (woke) woke();
+        }
+        if (!seen.steps.includes(`${name}:${step}`)) seen.steps.push(`${name}:${step}`);
+      }
+      if (el && el.classList.contains("done") && !seen.done) seen.done = el.textContent;
+      const live = document.querySelector("#status .labapp-work-live");
+      if (live && live.textContent && live.getAttribute("aria-live") === "polite" && !seen.live.includes(live.textContent)) seen.live.push(live.textContent);
+    };
+    const mo = new MutationObserver(look);
+    mo.observe(document.getElementById("status"), { subtree: true, childList: true, attributes: true, characterData: true });
+    const shownYet = new Promise((resolve) => { woke = resolve; });
+    seen.when = (ms) => Promise.race([shownYet, wait(ms)]);
+    return { seen, stop: () => mo.disconnect() };
+  };
   const figsNow = () => { const out = []; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) out.push({ ...n.attrs, pos }); return n.type !== N.figure; }); return out; };
   const addScene = async (paras = ["Methods paragraph.", "Results paragraph."]) => {
     app.dirty = false;
@@ -9580,13 +9610,11 @@ export async function runSelfTest(app) {
     await call("selftest_slow_adds", 0);
     const pdf = await call("selftest_pdf_pages", 1, "quick_one.pdf");
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
-    let seen = false;
+    const w = watchWork();
     const t0 = performance.now();
-    const placing = app.insertPicture(pdf);
-    let finished = false;
-    placing.finally(() => { finished = true; });
-    while (!finished) { seen ||= !!workEl() && !workEl().hidden; await wait(20); }
+    try { await app.insertPicture(pdf); } finally { w.stop(); }
     const ms = performance.now() - t0;
+    const seen = w.seen.any;
     const figs = figsNow();
     const sel = v.state.selection;
     const got = { fast: ms < 1000, seen: !seen, placed: figs.length === 1, selected: v.state.doc.textBetween(sel.from, sel.to) === "Figure caption.", after: !workEl() };
@@ -9599,22 +9627,7 @@ export async function runSelfTest(app) {
     const pdf = await call("selftest_pdf_pages", 1, "slow_one.pdf");
     await call("selftest_slow_adds", 0.7);
     const r = {};
-    // (what the status bar showed, as it changed: watched, not looked at now and then, as a window
-    // behind others has its timers slowed to once a second)
-    const seen = { shown: null, done: null, live: [] };
-    const t0 = performance.now();
-    const watch = new MutationObserver(() => {
-      const el = workEl();
-      if (el && !el.hidden && !el.classList.contains("done") && !seen.shown) {
-        const bar = el.querySelector(".labapp-work-bar");
-        seen.shown = { at: performance.now() - t0, name: el.querySelector(".labapp-work-name")?.textContent, step: el.querySelector(".labapp-work-step")?.textContent,
-          bar: bar?.getAttribute("role") === "progressbar" && bar.getAttribute("aria-valuenow") !== null };
-      }
-      if (el && el.classList.contains("done") && !seen.done) seen.done = el.textContent;
-      const live = document.querySelector("#status .labapp-work-live");
-      if (live && live.textContent && live.getAttribute("aria-live") === "polite" && !seen.live.includes(live.textContent)) seen.live.push(live.textContent);
-    });
-    watch.observe(document.getElementById("status"), { subtree: true, childList: true, attributes: true, characterData: true });
+    const w = watchWork(), seen = w.seen;
     try {
       v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, endOf("Methods paragraph."))));
       const placing = app.insertPicture(pdf);
@@ -9635,7 +9648,7 @@ export async function runSelfTest(app) {
       for (let i = 0; i < 3 && figsNow().length; i++) undo(v.state, v.dispatch);
       r.undo = figsNow().length === 0 && v.state.doc.textContent.includes("Typed meanwhile.");
     } finally {
-      watch.disconnect();
+      w.stop();
       await call("selftest_slow_adds", 0);
     }
     app.dirty = false;
@@ -9660,8 +9673,10 @@ export async function runSelfTest(app) {
     await call("selftest_slow_adds", 2.0);   // (long enough to be seen and cancelled with timers slowed: a window behind others)
     const r = {};
     try {
+      const w = watchWork();
       const placing = app.insertPicture(pdf);
-      for (let i = 0; i < 100 && !workShown(); i++) await wait(25);
+      await w.seen.when(4000);
+      w.stop();
       r.shown = workShown();
       workEl()?.querySelector(".labapp-work-cancel")?.click();
       r.result = await placing;
@@ -9688,15 +9703,9 @@ export async function runSelfTest(app) {
     await call("selftest_slow_adds", 0.5);   // (each file a second: its k of n seen however slowly the page asks)
     const r = { steps: new Set() };
     try {
-      const dropping = app.dropFiles(files);
-      let finished = false;
-      dropping.finally(() => { finished = true; });
-      while (!finished) {
-        const st = workShown() ? workEl().querySelector(".labapp-work-step")?.textContent || "" : "";
-        const m = /(\d) of 3$/.exec(st);
-        if (m) r.steps.add(`${workEl().querySelector(".labapp-work-name").textContent}:${m[1]}`);
-        await wait(20);
-      }
+      const w = watchWork();
+      try { await app.dropFiles(files); } finally { w.stop(); }
+      for (const st of w.seen.steps) { const m = /^(.*?):.*?(\d) of 3$/.exec(st); if (m) r.steps.add(`${m[1]}:${m[2]}`); }
     } finally {
       await call("selftest_slow_adds", 0);
     }
