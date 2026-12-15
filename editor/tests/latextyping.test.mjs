@@ -14,7 +14,7 @@ import { termNode, definitionMap } from "../src/terms.js";
 
 const N = schema.nodes, M = schema.marks;
 const docOf = (...blocks) => N.doc.create(null, [N.title.create(null, schema.text("T")), ...blocks]);
-const DEFS = definitionMap([{ name: "ucb", runs: [{ text: "Prunus", marks: ["em"] }, { text: " UCB-1" }] }]);
+const DEFS = definitionMap([{ name: "ecoli", runs: [{ text: "Escherichia", marks: ["em"] }, { text: " K-12" }] }]);
 
 // An editor with the typing rules in prose's order (app.js createState), typed into key by key
 function editor({ on = () => true, autocorrect = () => true, terms = () => DEFS } = {}) {
@@ -118,15 +118,15 @@ test("~ is a non-breaking space only between two characters with no space either
 
 test("\\name and a space puts in that defined term; a symbol code wins; Backspace puts back what was typed", () => {
   const e = editor();
-  e.type("Leaves of \\ucb, and \\nope here");
-  assert.equal(e.read(), "Leaves of \\ucb{Prunus UCB-1}, and \\nope here");
+  e.type("Leaves of \\ecoli, and \\nope here");
+  assert.equal(e.read(), "Leaves of \\ecoli{Escherichia K-12}, and \\nope here");
   const use = e.state.doc.lastChild.child(1);
   assert.equal(use.type, N.term);
-  assert.deepEqual(use.attrs.runs, [{ text: "Prunus", marks: ["em"] }, { text: " UCB-1", marks: [] }]);
+  assert.deepEqual(use.attrs.runs, [{ text: "Escherichia", marks: ["em"] }, { text: " K-12", marks: [] }]);
   const b = editor();
-  b.type("\\ucb ");
+  b.type("\\ecoli ");
   assert.ok(b.backspace());
-  assert.equal(b.read(), "\\ucb ");
+  assert.equal(b.read(), "\\ecoli ");
   const clash = editor({ terms: () => definitionMap([{ name: "mu", runs: [{ text: "MU" }] }]) });
   clash.type("\\mu ");
   assert.equal(clash.read(), "µ ");
@@ -134,8 +134,8 @@ test("\\name and a space puts in that defined term; a symbol code wins; Backspac
 
 test("Settings' switch off: everything as typed; in inline code and code boxes too", () => {
   const off = editor({ on: () => false });
-  off.type("``a'' Fig.~2 \\- \\ucb ");
-  assert.equal(off.read(), "``a’’ Fig.~2 \\- \\ucb ");
+  off.type("``a'' Fig.~2 \\- \\ecoli ");
+  assert.equal(off.read(), "``a’’ Fig.~2 \\- \\ecoli ");
   const code = editor();
   code.type("run `a--b` ok");
   let inCode = "";

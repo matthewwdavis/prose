@@ -1,5 +1,5 @@
-// Defined terms, as LaTeX's \newcommand: a name (\ucb) that stands for a piece of text with its
-// formatting ("Prunus dulcis UCB-1", the species in italics). Each use in the text is a `term`
+// Defined terms, as LaTeX's \newcommand: a name (\ecoli) that stands for a piece of text with its
+// formatting ("Escherichia coli K-12", the species in italics). Each use in the text is a `term`
 // object (termnode.js) showing the definition's current text; change the definition and every use
 // follows. Exports print the text.
 //
@@ -59,8 +59,8 @@ export function definitionMap(list) {
 // Why a name won't do, or null. taken(name): true where another term has it; code(name): true for a
 // typed symbol code (\mu), which typing gives its symbol
 export function nameProblem(name, { taken = () => false, code = () => false } = {}) {
-  if (!name) return "Give it a name, such as ucb: you then type \\ucb for it.";
-  if (!NAME_RE.test(name)) return "Use letters only (as LaTeX's command names): ucb, Atha.";
+  if (!name) return "Give it a name, such as ecoli: you then type \\ecoli for it.";
+  if (!NAME_RE.test(name)) return "Use letters only (as LaTeX's command names): ecoli, Atha.";
   if (code(name)) return `\\${name} is a symbol code (Settings ▸ Symbol Shortcuts…): choose another name.`;
   if (taken(name)) return `\\${name} is already a term in this document.`;
   return null;

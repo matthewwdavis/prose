@@ -344,9 +344,9 @@ def test_index_entries_copy_as_index():
     """Insert ▸ Index Entry's words copy with their \\index{term!sub} after them (index.lua)."""
     from prose import latexout
     para = [{"t": "Str", "c": "The"}, {"t": "Space"},
-            {"t": "Span", "c": [["", ["indexentry"], [["term", "almond"], ["sub", "UCB-1"]]], [{"t": "Str", "c": "almond"}]]}]
+            {"t": "Span", "c": [["", ["indexentry"], [["term", "almond"], ["sub", "K-12"]]], [{"t": "Str", "c": "almond"}]]}]
     tex = latexout.latex_of({"pandoc-api-version": [1, 23, 1], "meta": {}, "blocks": [{"t": "Para", "c": para}]})
-    assert tex.strip() == "The almond\\index{almond!UCB-1}"
+    assert tex.strip() == "The almond\\index{almond!K-12}"
 
 
 def test_pasted_citation_forms():

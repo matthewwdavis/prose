@@ -724,7 +724,7 @@ Track Changes on doesn't flip tabs.
   - **List of Abbreviations** (References ▸ List of Abbreviations): the ones used, spelled out, for a
     dissertation's front matter.
 - **Defined terms** (Insert ▸ Defined Term…), as LaTeX's `\newcommand`: a name for a piece of text,
-  formatting and all, such as `\ucb` for "*Prunus dulcis* UCB-1". Type `\ucb` then a space or
+  formatting and all, such as `\ecoli` for "*Escherichia coli* K-12". Type `\ecoli` then a space or
   punctuation and the text goes in (Settings ▸ LaTeX-style typing). Change the term once and every
   use follows, italics included; the pages, PDF, Word and LaTeX print its text.
   - **Making one:** select the text (with its italics) and choose Insert ▸ Defined Term… (or

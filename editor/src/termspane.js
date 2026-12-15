@@ -95,7 +95,7 @@ export async function termDialog(app, { def = null, runs = null, others = 0, tit
   const body = document.createElement("div");
   body.className = "term-dialog";
   body.innerHTML = `<p class="note">A name for a piece of text, as LaTeX's \\newcommand: type \\name then a space (or use Insert ▸ Defined Term…) and its text goes in. Change it here and every use follows.</p>
-    <label class="field">Name<span class="tm-name-row"><span class="tm-slash">\\</span><input class="tm-name" data-no-symbols autocomplete="off" spellcheck="false" placeholder="ucb"></span></label>
+    <label class="field">Name<span class="tm-name-row"><span class="tm-slash">\\</span><input class="tm-name" data-no-symbols autocomplete="off" spellcheck="false" placeholder="ecoli"></span></label>
     <div class="field"><span>Text</span><div class="tm-tools">${TOOLS.map(([m, , label, tip]) => `<button type="button" data-f="${m}" title="${esc(tip)}">${label}</button>`).join("")}</div>
       <div class="tm-text" contenteditable="true" role="textbox" aria-label="The term's text"></div></div>
     ${others ? `<label class="check"><input type="checkbox" class="tm-others" checked> Also the ${plural(others, "other place", "other places")} “${esc(runsText(startRuns))}” is typed</label>` : ""}
