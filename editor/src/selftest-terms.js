@@ -143,7 +143,7 @@ export async function termScene(app, which) {
     { name: "atha", runs: [{ text: "Arabidopsis thaliana", marks: ["em"] }, { text: " Col-0" }] }];
   const use = (name) => N.term.create({ name, runs: app.settings.terms.find((d) => d.name === name).runs });
   v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Root colonisation by bacteria")), N.heading.create({ level: 1 }, t("Introduction")),
-    N.paragraph.create(null, [t("Bushy top in "), use("ecoli"), t(" trees branches as "), use("atha"), t(" does without "), t("MAX2", EM), t(" (Fig. 2). In "), use("ecoli"), t(", the shoots grow 4–7 cm a week.")])]));
+    N.paragraph.create(null, [t("Colonies of "), use("ecoli"), t(" spread on "), use("atha"), t(" roots without "), t("MAX2", EM), t(" (Fig. 2). In "), use("ecoli"), t(", the colonies grow 4–7 mm a day.")])]));
   app.abbrevPane.open("terms");
   app.ribbon?.select?.("references");
   if (which === "terms-dialog") { editTermDialogSoon(app); await new Promise((r) => setTimeout(r, 400)); }

@@ -152,7 +152,7 @@ export function applyItalics(state, fixes) {
 
 // 2. Learned: binomials you've put in italics (a known genus, or one in italics twice; not a pair of
 // English words), and genera you've put in italics alone that a known binomial has; and the
-// binomials your references' titles italicize ("<i>Pistacia vera</i>")
+// binomials your references' titles italicize ("<i>Betula pendula</i>")
 const plausible = (g, e) => !NOT_GENUS.has(g) && !NOT_EPITHET.has(e) && g.length >= 3 && e.length >= 3;
 
 export function learnFrom(doc, lists, refs = []) {

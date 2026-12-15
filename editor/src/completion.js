@@ -60,7 +60,7 @@ export class Tier {
     return lo;
   }
   // The words that start with what was typed, as it was typed: a lowercase word in any case; one with
-  // capitals ("Pistacia") only when the typed letters match them. At most `cap` looked at.
+  // capitals ("Betula") only when the typed letters match them. At most `cap` looked at.
   candidates(typed, cap = 4000) {
     const key = typed.toLowerCase(), out = [];
     for (let i = this.lower(key), n = 0; i < this.keys.length && this.keys[i].startsWith(key) && n < cap; i++, n++) {

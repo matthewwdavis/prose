@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from prose import scidict  # noqa: E402
 
 SANITY = [("aneuploidy", ""), ("heterozygosity", ""), ("chromoanagenesis", ""), ("chromothripsis", ""), ("trisomy", ""),
-          ("Pistacia", ""), ("haplotype", ""), ("kinetochore", ""), ("µmol", ""), ("vera", "Pistacia"), ("vera", "P.")]
+          ("Betula", ""), ("haplotype", ""), ("kinetochore", ""), ("µmol", ""), ("pendula", "Betula"), ("pendula", "B.")]
 
 
 def sha256(path: str) -> str:

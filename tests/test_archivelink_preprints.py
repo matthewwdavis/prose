@@ -17,18 +17,18 @@ from prose._labapp.references import documents, lookup, preprints  # noqa: E402
 from test_archivelink import ROOTS, Person, make_library, scratch  # noqa: E402,F401 (the fixture)
 
 # A preprint and its paper, three times: A is folded into P, B is linked to C, D's paper (E) is a finding
-PRE_A = {"type": "article", "title": "Leaf mass and canopy shape in bushy top trees (preprint)", "author": [{"family": "Okafor", "given": "Chidi"}],
+PRE_A = {"type": "article", "title": "Leaf curl and canopy shape in alder trees (preprint)", "author": [{"family": "Okafor", "given": "Chidi"}],
          "issued": {"date-parts": [[2023]]}, "container-title": "bioRxiv", "DOI": "10.1101/2023.01.01.000001"}
-PAPER_P = {"type": "article-journal", "title": "Leaf mass and canopy shape in bushy top trees", "author": [{"family": "Okafor", "given": "Chidi"}],
+PAPER_P = {"type": "article-journal", "title": "Leaf curl and canopy shape in alder trees", "author": [{"family": "Okafor", "given": "Chidi"}],
            "issued": {"date-parts": [[2025]]}, "container-title": "Genetics", "volume": "229", "DOI": "10.1000/genetics.p"}
-PRE_B = {"type": "article", "title": "Somatic mutations in long-lived pistachio", "author": [{"family": "Ruiz", "given": "Mar"}],
+PRE_B = {"type": "article", "title": "Somatic mutations in long-lived birch", "author": [{"family": "Ruiz", "given": "Mar"}],
          "issued": {"date-parts": [[2022]]}, "container-title": "bioRxiv", "DOI": "10.1101/2022.05.05.000002"}
-PAPER_C = {"type": "article-journal", "title": "Somatic mutations in long-lived pistachio trees", "author": [{"family": "Ruiz", "given": "Mar"}],
+PAPER_C = {"type": "article-journal", "title": "Somatic mutations in long-lived birch trees", "author": [{"family": "Ruiz", "given": "Mar"}],
            "issued": {"date-parts": [[2024]]}, "container-title": "Plant Cell", "DOI": "10.1000/plantcell.c"}
 PRE_D = {"type": "article", "title": "Chromoanagenesis in a clonal orchard", "author": [{"family": "Ito", "given": "Ken"}],
          "issued": {"date-parts": [[2023]]}, "container-title": "bioRxiv", "DOI": "10.1101/2023.07.07.000003"}
 E_DOI = "10.1000/pj.e"
-E_RECORD = {"type": "journal-article", "title": ["Chromoanagenesis in a clonal pistachio orchard"], "author": [{"family": "Ito", "given": "Ken"}],
+E_RECORD = {"type": "journal-article", "title": ["Chromoanagenesis in a clonal birch orchard"], "author": [{"family": "Ito", "given": "Ken"}],
             "issued": {"date-parts": [[2025, 3]]}, "container-title": ["The Plant Journal"], "DOI": E_DOI}
 
 
@@ -94,7 +94,7 @@ def test_a_folded_preprint_keeps_its_own_details(world):
     assert got["known"]["Okafor2023-pre"]["id"] == world["paper_p"]["id"]
     assert got["differs"] == [] and got["missing"] == [] and got["added"] == []
     # (a co-author's copy with a typo in the preprint's title: it differs from the preprint, and Use Mine is the preprint)
-    theirs = [{**refs[0], "title": "Leaf mass and canopy shape in bushy-top tree (preprint)"}]
+    theirs = [{**refs[0], "title": "Leaf curl and canopy shape in alder tree (preprint)"}]
     got = p.archive.document_opened(theirs, world["settings"], "Draft")
     d = got["differs"][0]
     assert d["fields"] == ["title"] and d["preprint"] == world["a"]["id"] and d["mine"]["title"] == PRE_A["title"]
@@ -178,7 +178,7 @@ def test_citing_anew_cites_the_published_paper(world):
 
 def test_the_picker_lists_the_paper_in_the_preprints_place(world):
     p = world["p"]
-    found = p.cit.search("Ruiz somatic pistachio")
+    found = p.cit.search("Ruiz somatic birch")
     first = found[0]
     assert first["key"] == world["paper_c"]["key"] and first["inPlaceOf"] == "Ruiz2022-pre"
     assert [x["key"] for x in first["preprints"]] == ["Ruiz2022-pre"] and first["preprints"][0]["preprint"] is True
@@ -191,7 +191,7 @@ def test_the_picker_lists_the_paper_in_the_preprints_place(world):
     assert d["published"] == {"journal": "The Plant Journal", "year": "2025", "doi": E_DOI}
     # The switch off: the preprint as itself, saying it's published
     p.prefs["archive_cite_published"] = False
-    found = p.cit.search("Ruiz somatic pistachio")
+    found = p.cit.search("Ruiz somatic birch")
     b = next(f for f in found if f["key"] == "Ruiz2022-pre")
     assert b["published"]["journal"] == "Plant Cell" and b["published"]["linked"] and "inPlaceOf" not in b
 

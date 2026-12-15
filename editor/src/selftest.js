@@ -762,7 +762,7 @@ export async function scene(app, which) {
     // File ▸ Copy Co-author Emails (coauthoremails.js): one author without an email, one address
     // twice, you unticked; -dark in the dark theme
     await app.setTheme({ theme: which.endsWith("-dark") ? "dark" : "light", pageWhite: false, accent: "blue" });
-    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Leaf area in etiolated pistachio trees"))]));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Leaf area in etiolated birch trees"))]));
     app.prefs.letterhead = { ...(app.prefs.letterhead || {}), name: "Matthew Davis", email: "" };
     app.meta = { authors: [{ given: "Matthew", family: "Davis", email: "mwdavis@example.edu" }, { given: "Ana", family: "López", email: "alopez@example.edu" },
       { given: "Li", family: "Wei" }, { given: "Sam", family: "Lee", email: "slee@example.org" }, { given: "Jo", family: "Kim, Jr.", email: "ALOPEZ@example.edu" },
@@ -950,7 +950,7 @@ export async function scene(app, which) {
     await new Promise((r) => setTimeout(r, 300));
   } else if (which === "comment-cards") {
     // Comment cards as in Google Docs: the active one with its reply box and buttons (prose's spelling
-    // underlines in it: "teh", not "chromothripsis" or "Pistacia"), the others the thread alone, one
+    // underlines in it: "teh", not "chromothripsis" or "Betula"), the others the thread alone, one
     // with a reply not posted yet
     if (IS_MAC) app.grammar.sciChanged(await call("selftest_scidict"));   // (the dictionary that knows "chromothripsis")
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Comment cards")),
@@ -979,7 +979,7 @@ export async function scene(app, which) {
     await wait0(80);
     const box = document.querySelector(".comment-card.active textarea");
     box.focus();
-    for (const ch of "We saw teh chromothripsis in Pistacia.") { document.execCommand("insertText", false, ch); await wait0(5); }
+    for (const ch of "We saw teh chromothripsis in Betula.") { document.execCommand("insertText", false, ch); await wait0(5); }
     await wait0(1500);
   } else if (which === "todos" || which === "todos-package") {
     // To-dos: comments ticked as To-do on their cards, the To-do List beside the page (one done, shown);
@@ -4165,7 +4165,7 @@ export async function runSelfTest(app) {
     await p;
     const parts = latexParts();
     const got = {
-      title: v.state.doc.firstChild.type === N.title && v.state.doc.firstChild.textContent === "Leaf shape in Pistacia",
+      title: v.state.doc.firstChild.type === N.title && v.state.doc.firstChild.textContent === "Leaf shape in Betula",
       authors: (app.meta.authors || []).map((a) => a.family).join(",") === "Doe,Roe",
       heads: parts.heads.join("|") === "Introduction|Methods",
       cites: parts.cites.join("|") === "smith2020+doe2019|smith2020",
@@ -4223,7 +4223,7 @@ export async function runSelfTest(app) {
       return x;
     });
     const got = { menu, edit, said: /^Copied as LaTeX \(\d+ lines\): paste it into your \.tex$/.test(flashed[0] || ""),
-      title: tex.startsWith("\\title{Leaf shape in \\emph{Pistacia}}"),
+      title: tex.startsWith("\\title{Leaf shape in \\emph{Betula}}"),
       cites: tex.includes("\\citep{smith2020, doe2019}") && tex.includes(alone === "AuthorInText" ? "\\citet{smith2020}" : "\\citep{smith2020}"),
       refs: tex.includes("Fig.~\\ref{fig-leaf}") && tex.includes("\\label{fig-leaf}"),
       table: tex.includes("\\begin{tabular}{@{}lr@{}}\n\\toprule\nTree & Leaves \\\\\n\\midrule\nA & 12 \\\\\n\\bottomrule"),
@@ -4557,7 +4557,7 @@ export async function runSelfTest(app) {
     for (let i = 0; i < 200 && !(note = document.querySelector(".archive-notice")); i++) await wait(25);
     const said = !!note && /1 reference from Giulia was added to your library/.test(note.textContent);
     let refs = await call("selftest_archive_refs", s.library);
-    const gained = refs.length === 3 && refs.some((r) => r.title.startsWith("Leaf mass"));
+    const gained = refs.length === 3 && refs.some((r) => r.title.startsWith("Leaf curl"));
     const aliased = refs.some((r) => r.title.startsWith("A chromosome") && r.aliases.includes(s.genomeKey));
     app.refPane.open();
     for (let i = 0; i < 100 && !document.querySelector("#refpane .rp-archive button[data-arch=show]"); i++) await wait(25);
@@ -4661,7 +4661,7 @@ export async function runSelfTest(app) {
     const p = app.insertCitation();
     const dlg = await waitFor(() => document.querySelector("dialog[open] .cite-picker")?.closest("dialog"));
     const input = dlg.querySelector("input");
-    input.value = "Ruiz somatic pistachio";
+    input.value = "Ruiz somatic birch";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     const row = await waitFor(() => [...dlg.querySelectorAll(".cite-row")].find((r) => r.dataset.key === s.c));
     const under = !!row && row.nextElementSibling?.classList.contains("cite-preprint") && row.nextElementSibling.dataset.key === s.b
@@ -9111,7 +9111,7 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, underlined: underlined() });
   });
 
-  await check("The scientific dictionary: its words left alone (chromoanagenesis, Pistacia vera, µmol); a near miss offered its word on the right-click menu (chromoanagensis → chromoanagenesis); a part switched off flags its words again", async () => {
+  await check("The scientific dictionary: its words left alone (chromoanagenesis, Betula pendula, µmol); a near miss offered its word on the right-click menu (chromoanagensis → chromoanagenesis); a part switched off flags its words again", async () => {
     if (!/Mac/.test(navigator.platform)) return true;
     const g = app.grammar, before = g.prefs().sciParts;
     g.sciChanged(await call("selftest_scidict"));
@@ -9120,11 +9120,11 @@ export async function runSelfTest(app) {
     await app.newDocument(true);
     const until = async (test, n = 100) => { for (let i = 0; i < n && !test(); i++) await wait(100); return test(); };
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Dictionary")),
-      N.paragraph.create(null, schema.text("Chromoanagenesis and chromoanagensis in Pistacia vera at 5 µmol."))]));
+      N.paragraph.create(null, schema.text("Chromoanagenesis and chromoanagensis in Betula pendula at 5 µmol."))]));
     await g.run();
     const words = () => g.issues.filter((i) => i.category === "spelling").map((i) => i.problem);
     const caught = await until(() => words().includes("chromoanagensis"));
-    const spared = !words().some((w) => ["Chromoanagenesis", "Pistacia", "vera", "µmol"].includes(w));
+    const spared = !words().some((w) => ["Chromoanagenesis", "Betula", "pendula", "µmol"].includes(w));
     // Right-click the near miss: the dictionary's word first
     const issue = g.issues.find((i) => i.problem === "chromoanagensis");
     const c = issue && v.coordsAtPos(issue.from + 2);
@@ -11851,7 +11851,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
-  await check("Spelling in a comment's reply box is prose's own, as in the text: “teh” underlined, “chromothripsis” and “Pistacia” not (the web view's own checker off); typing there as fast with it on", async () => {
+  await check("Spelling in a comment's reply box is prose's own, as in the text: “teh” underlined, “chromothripsis” and “Betula” not (the web view's own checker off); typing there as fast with it on", async () => {
     // (the scientific dictionary that knows "chromothripsis", as the dictionary's own check makes it:
     // without it this check passed only when that one had run first, 27 Nov 2026)
     if (IS_MAC) app.grammar.sciChanged(await call("selftest_scidict"));
@@ -11874,7 +11874,7 @@ export async function runSelfTest(app) {
     const r = {};
     r.webkitOff = ta.spellcheck === false;
     ta.focus();
-    await typeBox("We saw teh chromothripsis in Pistacia.");
+    await typeBox("We saw teh chromothripsis in Betula.");
     await until(() => under().length > 0);
     await wait(300);
     const words = under().map((s) => s.textContent);

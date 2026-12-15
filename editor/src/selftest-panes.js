@@ -16,8 +16,8 @@ const alpha = (c) => (rgba(c) || [0, 0, 0, 1])[3];
 function sample(app) {
   const N = schema.nodes, t = (x) => schema.text(x), v = app.view;
   const p = (x) => N.paragraph.create(null, t(x)), h = (x, level = 1) => N.heading.create({ level }, t(x));
-  const words = "Shoots of the bushy-top trees branched again and again below the apex, and their leaves were smaller and paler than those of the trees beside them in the row. ";
-  v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Bushy top in pistachio")),
+  const words = "Shoots of the alder trees branched again and again below the apex, and their leaves were smaller and paler than those of the trees beside them in the row. ";
+  v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf curl in birch")),
     h("Introduction"), p(words.repeat(3)), h("Materials and Methods"), h("Trees and sites", 2), p(words.repeat(2)), h("Imaging", 2), p(words.repeat(2)),
     h("Results"), h("Branching", 2), p(words.repeat(4)), h("Leaves", 2), p(words.repeat(3)), h("Discussion"), p(words.repeat(4))]));
 }

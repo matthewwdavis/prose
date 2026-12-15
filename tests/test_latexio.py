@@ -16,7 +16,7 @@ MAIN = r"""\documentclass{article}
 \usepackage{graphicx,booktabs,natbib}
 \graphicspath{{figures/}}
 \newcommand{\sp}[1]{\textit{#1}}
-\title{Somatic mutations in \emph{Pistacia}}
+\title{Somatic mutations in \emph{Betula}}
 \author{Jane Doe \and John Roe}
 \begin{document}
 \maketitle
@@ -132,7 +132,7 @@ LIBRARY = [{"id": "inlibrary2021", "type": "article-journal", "title": "From the
 
 def test_find_main_and_what_counts_as_latex(tmp_path):
     from prose import latexin
-    folder = project(str(tmp_path / "Bushy top paper"))
+    folder = project(str(tmp_path / "Leaf curl paper"))
     assert latexin.find_main(folder).endswith("main.tex")
     assert latexin.is_source(folder) and latexin.is_source(os.path.join(folder, "main.tex"))
     assert not latexin.is_source(os.path.join(folder, "refs.bib"))
@@ -152,12 +152,12 @@ def test_find_main_and_what_counts_as_latex(tmp_path):
 
 def test_open_a_project_folder(tmp_path, ws):
     from prose import latexin
-    folder = project(str(tmp_path / "Bushy top paper"))
+    folder = project(str(tmp_path / "Leaf curl paper"))
     before = snapshot(folder)
     got = latexin.open_project(folder, ws, lambda: LIBRARY)
     pd, r = got["pandoc"], got["report"]
     assert snapshot(folder) == before   # (the LaTeX files only read: nothing written, nothing added)
-    assert got["name"] == "Bushy top paper"
+    assert got["name"] == "Leaf curl paper"
     # Title, authors and abstract (Document Info's and the title's)
     assert set(pd["meta"]) == {"title", "author", "abstract"}
     # Headings (\input's too), the referenced one with an id
@@ -218,7 +218,7 @@ def test_open_an_overleaf_zip(tmp_path, ws):
     secret.write_text("SECRET WORDS")
     with open(os.path.join(folder, "sections", "methods.tex"), "a") as fh:
         fh.write("\\input{../../secret}\n\\input{" + str(secret) + "}\n")
-    zpath = tmp_path / "Bushy Top.zip"
+    zpath = tmp_path / "Leaf Curl.zip"
     with zipfile.ZipFile(zpath, "w") as z:
         for root, _, files in os.walk(folder):
             for f in files:
@@ -230,7 +230,7 @@ def test_open_an_overleaf_zip(tmp_path, ws):
     assert latexin.is_source(str(zpath))
     got = latexin.open_project(str(zpath), ws, lambda: [])
     assert zpath.read_bytes() == zip_before
-    assert got["name"] == "Bushy Top" and got["report"]["kind"] == "zip"
+    assert got["name"] == "Leaf Curl" and got["report"]["kind"] == "zip"
     text = json.dumps(got["pandoc"])
     assert "SECRET" not in text   # (an \input outside the zip isn't read)
     assert got["report"]["outside"] == 2
