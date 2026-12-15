@@ -72,9 +72,25 @@ export async function saveIconsChecks({ check, app }) {
       app.prefs.buttonTips = true;
       const over = (el) => el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
       const out = (el) => el.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
-      over(btn("saveAs"));
-      await wait(900);
-      why.tip = app.tips.showing();
+      // (the Mac's own pointer resting over the window, where it opens on a laptop's screen, has WebKit
+      // send real mouseover and mouseout as the page changes under it, and the callout rightly goes
+      // with them: tried again, up to three times, while that happened meanwhile, 12-14)
+      let real = 0;
+      const seen = (e) => { if (e.isTrusted) real++; };
+      document.addEventListener("mouseover", seen, true);
+      document.addEventListener("mouseout", seen, true);
+      for (let k = 0; k < 3; k++) {
+        real = 0;
+        over(btn("saveAs"));
+        await wait(900);
+        why.tip = app.tips.showing();
+        if (why.tip || !real) break;
+        out(btn("saveAs"));
+        await wait(450);
+      }
+      document.removeEventListener("mouseover", seen, true);
+      document.removeEventListener("mouseout", seen, true);
+      why.realMouse = real;
       r.callout = why.tip.startsWith(`Save As${keyLabel("⇧⌘S")}Save a copy`);
       out(btn("saveAs"));
       // Each runs its command (the commands themselves stood in for: no dialogs, no files)
