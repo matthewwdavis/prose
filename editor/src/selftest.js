@@ -4567,7 +4567,7 @@ export async function runSelfTest(app) {
     await app.openPath(s.doc);
     let note = null;
     for (let i = 0; i < 200 && !(note = document.querySelector(".archive-notice")); i++) await wait(25);
-    const said = !!note && /1 reference from Mira was added to your library/.test(note.textContent);
+    const said = !!note && /1 reference from Livia was added to your library/.test(note.textContent);
     let refs = await call("selftest_archive_refs", s.library);
     const gained = refs.length === 3 && refs.some((r) => r.title.startsWith("Leaf curl"));
     const aliased = refs.some((r) => r.title.startsWith("A chromosome") && r.aliases.includes(s.genomeKey));
