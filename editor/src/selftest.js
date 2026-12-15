@@ -9750,7 +9750,7 @@ export async function runSelfTest(app) {
         }
       }
     }
-    // Narrower, the last group gives way first; widened again, every name back
+    // Narrower, the last group gives way first; widened again, the names that fit back
     if (app.prefs.ribbonCompact === false) await app.toggleRibbonCompact();
     app.ribbon.select("review", "auto");
     ribbon.style.width = "900px";
@@ -9760,11 +9760,19 @@ export async function runSelfTest(app) {
     const order = narrow.at(-1) === true && !narrow[0] && narrow.indexOf(true) > 0 && narrow.slice(narrow.indexOf(true)).every(Boolean);
     ribbon.style.width = "";
     await settle();
-    const back = !body().querySelector(".ribbon-btn.bare") && body().scrollWidth <= body().clientWidth;
+    // (back at the window's own width: the tab as fit() draws it afresh at that width, no more groups
+    // as icons alone than at 900 px. Not every name back: in a window narrower than the tab needs with
+    // all of them, as a 1291 px one (a 14" MacBook Pro beside Stage Manager's strip) is for Review's
+    // 1478 px, its last groups rightly stay icons alone, 12-14)
+    const bareGroups = () => groups().filter((g) => g.querySelector(".ribbon-btn.bare")).length;
+    const sizesBack = app.ribbon.drawn.map((d) => d.size).join(), bareBack = bareGroups();
+    app.ribbon.drawBody();
+    const sizesFresh = app.ribbon.drawn.map((d) => d.size).join();
+    const back = sizesBack === sizesFresh && bareBack <= narrow.filter(Boolean).length && body().scrollWidth <= body().clientWidth;
     if ((app.prefs.ribbonCompact !== false) !== (was !== false)) await app.toggleRibbonCompact();
     app.ribbon.select(tabWas, "auto");
     if (!archiveWas) { await call("selftest_archive_clear"); await app.archive.look(); }
-    return (!Object.keys(over).length && !Object.keys(bare).length && order && back) || JSON.stringify({ over, bare, narrow, order, back, widths });
+    return (!Object.keys(over).length && !Object.keys(bare).length && order && back) || JSON.stringify({ over, bare, narrow, order, back, sizesBack, sizesFresh, widths });
   });
 
   await check("The full ribbon's Home a little too wide for the window: Styles, its last group, gives way to the compact ribbon's smaller chips, which gains the room, and File, first, keeps its big buttons", async () => {
