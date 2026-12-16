@@ -1992,9 +1992,13 @@ export async function runSelfTest(app) {
     if (picker) {
       await ask(picker, "Pickbeta");
       const input = picker.querySelector("input");
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true }));
-      await wait(150);
-      got.cmdReturn = (!!open() && chips(picker) === "pickbeta2002") || chips(picker);
+      // (⌘↩ on a Mac, Ctrl+Enter elsewhere; the marked paper may wait for the search to finish: up
+      // to 3 s. It failed on Windows twice, with no paper chosen: what the list had is said)
+      const rowsBefore = [...picker.querySelectorAll(".cite-row")].map((r) => r.dataset.key + (r.classList.contains("marked") ? "*" : ""));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true }));
+      for (let i = 0; i < 150 && chips(picker) !== "pickbeta2002"; i++) await wait(20);
+      got.cmdReturn = (!!open() && chips(picker) === "pickbeta2002")
+        || JSON.stringify({ chips: chips(picker), open: !!open(), rows: rowsBefore, focus: document.activeElement === input });
       picker.closest("dialog").dispatchEvent(new Event("cancel"));
       got.escape = ((await Promise.race([done.then(() => "closed"), wait(1500).then(() => "still open")])) === "closed" && !open() && cited().length === 1) || JSON.stringify(cited());
     } else got.picker2 = "no picker";
