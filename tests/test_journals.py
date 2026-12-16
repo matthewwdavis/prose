@@ -202,5 +202,5 @@ def test_the_journal_menu_groups_by_the_publisher_in_the_table_mosaic_shares():
         assert journals.JOURNALS[key]["publisher"] == journals.MOSAIC[name]["publisher"], key
     pub = {k: j["publisher"] for k, j in journals.JOURNALS.items()}
     assert pub["nature"] == pub["heredity"] == "Springer Nature" and pub["genome_biology"] == "BMC (Springer Nature)"
-    assert pub["biorxiv_monroe"] == journals.MOSAIC["bioRxiv"]["publisher"] == "In house"
+    assert pub["biorxiv_house"] == journals.MOSAIC["bioRxiv"]["publisher"] == "In house"
     assert pub["ucdavis_dissertation"] == "Theses" and pub["cover_letter"] == "Letters" and pub["general"] == ""

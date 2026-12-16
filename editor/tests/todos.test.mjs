@@ -78,7 +78,7 @@ function setup() {
   const view = { state: EditorState.create({ doc }), dom: { isConnected: true }, coordsAtPos: () => ({ top: 0, bottom: 10 }), focus() {} };
   view.dispatch = (tr) => { view.state = view.state.apply(tr); };
   let soon = 0, flashed = "";
-  const app = { view, docId: "x", author: () => "Matthew", markDirty() {}, scroller: null, rawDispatch: (tr) => view.dispatch(tr),
+  const app = { view, docId: "x", author: () => "Malcolm", markDirty() {}, scroller: null, rawDispatch: (tr) => view.dispatch(tr),
     flash: (t) => { flashed = t; }, todoPane: { soon: () => { soon++; } } };
   const c = new Comments(app, new El("div"));
   c.load({ comments: { c1: { thread: [{ author: "Ann", date: "", text: "Check this number" }], resolved: false, todo: true },

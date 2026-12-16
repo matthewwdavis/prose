@@ -55,10 +55,10 @@ def test_a_figure_under_the_text_that_starts_its_page_down_to_its_foot_is_at_its
     assert f2["where"] == "top" and f2["under"] == {"id": 10, "offset": TEXT.index("lambda")}
 
 
-@pytest.mark.parametrize("key", ["nature", "biorxiv_monroe"])
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house"])
 def test_a_figure_moved_to_the_next_page_says_where_on_it_it_printed(tmp_path, key):
     blocks = [para(1), para(2), para(3), para(4), figure(), para(5), para(6), para(7), para(8), para(9), para(10)]
-    if key == "biorxiv_monroe":
+    if key == "biorxiv_house":
         blocks = [{"t": "Header", "c": [1, ["", ["prose-kind-introduction"], []], [{"t": "Str", "c": "Introduction"}]]}] + blocks + [para(11), para(12)]
     r, res, texts = render_pages(tmp_path, blocks, key)
     fig = next(t for t, x in texts.items() if x.startswith("The legend"))
@@ -67,5 +67,5 @@ def test_a_figure_moved_to_the_next_page_says_where_on_it_it_printed(tmp_path, k
     assert moved["where"] == "top"
     assert moved["top"] < 0.2 * h_pt, moved
     assert 150 < moved["bottom"] - moved["top"] < h_pt, moved   # (the picture and its legend)
-    if key == "biorxiv_monroe":
+    if key == "biorxiv_house":
         assert moved["wide"], "150 mm is wider than a column: across both"

@@ -17,7 +17,7 @@
    "plant_cell",
    "mbe",
    "horticulture_research",
-   "biorxiv_monroe",
+   "biorxiv_house",
    "cover_letter",
    "ucdavis_dissertation",
    "general"
@@ -363,6 +363,22 @@
        ""
       ]
      },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": true,
      "refs": "continue",
      "list": null,
      "list_where": "section",
@@ -789,6 +805,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -1234,6 +1252,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "section",
@@ -1643,6 +1663,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -2062,6 +2084,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "data_availability",
@@ -2481,6 +2505,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "data_availability",
@@ -2957,6 +2983,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "documents",
      "list_where": "section",
@@ -3370,6 +3398,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -3791,6 +3821,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "main",
      "list": null,
      "list_where": "section",
@@ -4174,6 +4206,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -4593,6 +4627,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "legends",
      "list_where": "section",
@@ -5022,6 +5058,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "brief",
      "list_where": "section",
@@ -5127,8 +5165,8 @@
       "references": null,
       "keywords": 8
      },
-     "counts": "Word counts are given for the main sections (Introduction, Materials and Methods, Results, Discussion) on the first page. prose warns above 6,500 words (Matthew's decision, 2026-11-16, after the New Phytologist Foundation's '6500 words'); Full papers 'are usually in the region of 6,500–7,500 words with 6–8 display items and a 200-word bulleted summary' (author guidelines, read in a browser 2026-11-16).",
-     "notes": "Author guidelines (read in a browser 2026-11-16): title '~130 characters including spaces'; Summary 'must not exceed 200 words', four bullet points; 'Five to eight key words'; Full papers usually 6,500–7,500 words with 6–8 display items (display_items is the upper end); the Discussion no more than 30% of the total word count. The Foundation's call for papers (https://newphytologist.org/news/view/343, read 2026-11-13) says 'The word limit for research manuscripts is 6500 words', kept as main_text_words (Matthew's decision, 2026-11-16), with the usual 6,500–7,500 in the warning's note.",
+     "counts": "Word counts are given for the main sections (Introduction, Materials and Methods, Results, Discussion) on the first page. prose warns above 6,500 words (decided 2026-11-16, after the New Phytologist Foundation's '6500 words'); Full papers 'are usually in the region of 6,500–7,500 words with 6–8 display items and a 200-word bulleted summary' (author guidelines, read in a browser 2026-11-16).",
+     "notes": "Author guidelines (read in a browser 2026-11-16): title '~130 characters including spaces'; Summary 'must not exceed 200 words', four bullet points; 'Five to eight key words'; Full papers usually 6,500–7,500 words with 6–8 display items (display_items is the upper end); the Discussion no more than 30% of the total word count. The Foundation's call for papers (https://newphytologist.org/news/view/343, read 2026-11-13) says 'The word limit for research manuscripts is 6500 words', kept as main_text_words (decided 2026-11-16), with the usual 6,500–7,500 in the warning's note.",
      "unverified": null,
      "count": {
       "abstract": false,
@@ -5450,6 +5488,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "brief",
      "list_where": "section",
@@ -5872,6 +5912,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "titles",
      "list_where": "methods",
@@ -6270,6 +6312,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -6681,6 +6725,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -6805,9 +6851,9 @@
      "status": "print"
     }
    },
-   "biorxiv_monroe": {
-    "key": "biorxiv_monroe",
-    "name": "bioRxiv (in house)",
+   "biorxiv_house": {
+    "key": "biorxiv_house",
+    "name": "bioRxiv (house style)",
     "publisher": "In house",
     "paper": "letter",
     "page": {
@@ -7080,7 +7126,37 @@
        ""
       ]
      },
-     "extended": null,
+     "extended": {
+      "one": [
+       "Extended Data Fig. ",
+       ""
+      ],
+      "many": [
+       "Extended Data Figs. ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Fig. ",
+       ""
+      ]
+     },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -7368,6 +7444,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -7628,6 +7706,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -7836,14 +7916,14 @@
      "title": "Supplementary Information",
      "fig": {
       "one": [
-       "Supplementary Fig. ",
+       "Figure ",
        ""
       ],
       "many": [
-       "Supplementary Figs. ",
+       "Figures ",
        ""
       ],
-      "s": false,
+      "s": true,
       "legend": [
        "Supplementary Figure ",
        ""
@@ -7851,14 +7931,14 @@
      },
      "tbl": {
       "one": [
-       "Supplementary Table ",
+       "Table ",
        ""
       ],
       "many": [
-       "Supplementary Tables ",
+       "Tables ",
        ""
       ],
-      "s": false,
+      "s": true,
       "legend": [
        "Supplementary Table ",
        ""
@@ -7894,7 +7974,37 @@
        ""
       ]
      },
-     "extended": null,
+     "extended": {
+      "one": [
+       "Extended Data Figure ",
+       ""
+      ],
+      "many": [
+       "Extended Data Figures ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Figure ",
+       ""
+      ]
+     },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -8319,6 +8429,22 @@
        ""
       ]
      },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": true,
      "refs": "continue",
      "list": null,
      "list_where": "section",
@@ -8691,6 +8817,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -9084,6 +9212,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "section",
@@ -9445,6 +9575,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -9823,6 +9955,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "data_availability",
@@ -10194,6 +10328,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "data_availability",
@@ -10620,6 +10756,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "documents",
      "list_where": "section",
@@ -10990,6 +11128,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -11366,6 +11506,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "main",
      "list": null,
      "list_where": "section",
@@ -11701,6 +11843,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -12073,6 +12217,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "legends",
      "list_where": "section",
@@ -12452,6 +12598,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "brief",
      "list_where": "section",
@@ -12827,6 +12975,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "brief",
      "list_where": "section",
@@ -13207,6 +13357,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "titles",
      "list_where": "methods",
@@ -13551,6 +13703,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -13906,6 +14060,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -13973,11 +14129,11 @@
     "typst": null,
     "thesis": false
    },
-   "biorxiv_monroe": {
+   "biorxiv_house": {
     "user": false,
     "user_id": null,
-    "key": "biorxiv_monroe",
-    "name": "bioRxiv (in house)",
+    "key": "biorxiv_house",
+    "name": "bioRxiv (house style)",
     "publisher": "In house",
     "paper": "letter",
     "page": {
@@ -14254,7 +14410,37 @@
        ""
       ]
      },
-     "extended": null,
+     "extended": {
+      "one": [
+       "Extended Data Fig. ",
+       ""
+      ],
+      "many": [
+       "Extended Data Figs. ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Fig. ",
+       ""
+      ]
+     },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -14290,7 +14476,7 @@
      "points": []
     },
     "csl": "<ROOT>/prose/templates/csl/nature.csl",
-    "latex": "<ROOT>/prose/templates/biorxiv_monroe",
+    "latex": "<ROOT>/prose/templates/biorxiv_house",
     "house": true,
     "look": {
      "h1-color": "#1c4587",
@@ -14321,8 +14507,8 @@
      }
     },
     "numbered_headings": false,
-    "starter": "<ROOT>/prose/templates/biorxiv_monroe/starter.md",
-    "word": "<ROOT>/prose/templates/biorxiv_monroe/reference.docx",
+    "starter": "<ROOT>/prose/templates/biorxiv_house/starter.md",
+    "word": "<ROOT>/prose/templates/biorxiv_house/reference.docx",
     "word_header_placeholder": "Author et al. Short Title"
    },
    "cover_letter": {
@@ -14523,6 +14709,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -14771,6 +14959,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -14952,14 +15142,14 @@
      "title": "Supplementary Information",
      "fig": {
       "one": [
-       "Supplementary Fig. ",
+       "Figure ",
        ""
       ],
       "many": [
-       "Supplementary Figs. ",
+       "Figures ",
        ""
       ],
-      "s": false,
+      "s": true,
       "legend": [
        "Supplementary Figure ",
        ""
@@ -14967,14 +15157,14 @@
      },
      "tbl": {
       "one": [
-       "Supplementary Table ",
+       "Table ",
        ""
       ],
       "many": [
-       "Supplementary Tables ",
+       "Tables ",
        ""
       ],
-      "s": false,
+      "s": true,
       "legend": [
        "Supplementary Table ",
        ""
@@ -15010,7 +15200,37 @@
        ""
       ]
      },
-     "extended": null,
+     "extended": {
+      "one": [
+       "Extended Data Figure ",
+       ""
+      ],
+      "many": [
+       "Extended Data Figures ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Figure ",
+       ""
+      ]
+     },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -15054,8 +15274,8 @@
    }
   },
   "house": {
-   "biorxiv_monroe": {
-    "name": "bioRxiv (in house)",
+   "biorxiv_house": {
+    "name": "bioRxiv (house style)",
     "publisher": "In house",
     "paper": "letter",
     "margin_mm": 19.05,
@@ -15331,7 +15551,7 @@
    "The people and institutions to thank. Funding and the authors' contributions go at its end.",
    "The people and institutions to thank. Funding goes here too.",
    "The people and institutions to thank. The funding goes here: each agency's official name and the full grant numbers.",
-   "This work was supported by grant #### (Source, eg. NSF, USDA) to X.X.. Research was conducted at the University of California Davis, which is located on land that was the home of the Patwin people for thousands of years.",
+   "This work was supported by grant #### (Source, eg. NSF, USDA) to X.X.. Thank the people, facilities and institutions that helped with the research here.",
    "Three subsections: Lead contact, Materials availability, and Data and code availability.",
    "To …",
    "Two or three sentences for a general reader.",
@@ -22253,7 +22473,7 @@
      "s": true
     }
    },
-   "biorxiv_monroe": {
+   "biorxiv_house": {
     "main": [
      "Fig.",
      "Figs."
@@ -22560,7 +22780,7 @@
      }
     }
    },
-   "biorxiv_monroe": {
+   "biorxiv_house": {
     "sep": ".",
     "title": {
      "bold": true,
@@ -22679,7 +22899,23 @@
       "Extended Data Fig. ",
       ""
      ]
-    }
+    },
+    "extended_tbl": {
+     "one": [
+      "Extended Data Table ",
+      ""
+     ],
+     "many": [
+      "Extended Data Tables ",
+      ""
+     ],
+     "s": false,
+     "legend": [
+      "Extended Data Table ",
+      ""
+     ]
+    },
+    "si_extended": true
    },
    "heredity": {
     "title": "Supplementary Information",
@@ -23517,6 +23753,100 @@
      ]
     },
     "note": null
+   },
+   "biorxiv_house": {
+    "extended": {
+     "one": [
+      "Extended Data Fig. ",
+      ""
+     ],
+     "many": [
+      "Extended Data Figs. ",
+      ""
+     ],
+     "s": false,
+     "legend": [
+      "Extended Data Fig. ",
+      ""
+     ]
+    },
+    "extended_tbl": {
+     "one": [
+      "Extended Data Table ",
+      ""
+     ],
+     "many": [
+      "Extended Data Tables ",
+      ""
+     ],
+     "s": false,
+     "legend": [
+      "Extended Data Table ",
+      ""
+     ]
+    }
+   },
+   "general": {
+    "fig": {
+     "one": [
+      "Figure ",
+      ""
+     ],
+     "many": [
+      "Figures ",
+      ""
+     ],
+     "s": true,
+     "legend": [
+      "Supplementary Figure ",
+      ""
+     ]
+    },
+    "tbl": {
+     "one": [
+      "Table ",
+      ""
+     ],
+     "many": [
+      "Tables ",
+      ""
+     ],
+     "s": true,
+     "legend": [
+      "Supplementary Table ",
+      ""
+     ]
+    },
+    "extended": {
+     "one": [
+      "Extended Data Figure ",
+      ""
+     ],
+     "many": [
+      "Extended Data Figures ",
+      ""
+     ],
+     "s": false,
+     "legend": [
+      "Extended Data Figure ",
+      ""
+     ]
+    },
+    "extended_tbl": {
+     "one": [
+      "Extended Data Table ",
+      ""
+     ],
+     "many": [
+      "Extended Data Tables ",
+      ""
+     ],
+     "s": false,
+     "legend": [
+      "Extended Data Table ",
+      ""
+     ]
+    }
    }
   },
   "HOUSE_STYLE": {
@@ -26720,8 +27050,8 @@
      "references": null,
      "keywords": 8
     },
-    "counts": "Word counts are given for the main sections (Introduction, Materials and Methods, Results, Discussion) on the first page. prose warns above 6,500 words (Matthew's decision, 2026-11-16, after the New Phytologist Foundation's '6500 words'); Full papers 'are usually in the region of 6,500–7,500 words with 6–8 display items and a 200-word bulleted summary' (author guidelines, read in a browser 2026-11-16).",
-    "notes": "Author guidelines (read in a browser 2026-11-16): title '~130 characters including spaces'; Summary 'must not exceed 200 words', four bullet points; 'Five to eight key words'; Full papers usually 6,500–7,500 words with 6–8 display items (display_items is the upper end); the Discussion no more than 30% of the total word count. The Foundation's call for papers (https://newphytologist.org/news/view/343, read 2026-11-13) says 'The word limit for research manuscripts is 6500 words', kept as main_text_words (Matthew's decision, 2026-11-16), with the usual 6,500–7,500 in the warning's note.",
+    "counts": "Word counts are given for the main sections (Introduction, Materials and Methods, Results, Discussion) on the first page. prose warns above 6,500 words (decided 2026-11-16, after the New Phytologist Foundation's '6500 words'); Full papers 'are usually in the region of 6,500–7,500 words with 6–8 display items and a 200-word bulleted summary' (author guidelines, read in a browser 2026-11-16).",
+    "notes": "Author guidelines (read in a browser 2026-11-16): title '~130 characters including spaces'; Summary 'must not exceed 200 words', four bullet points; 'Five to eight key words'; Full papers usually 6,500–7,500 words with 6–8 display items (display_items is the upper end); the Discussion no more than 30% of the total word count. The Foundation's call for papers (https://newphytologist.org/news/view/343, read 2026-11-13) says 'The word limit for research manuscripts is 6500 words', kept as main_text_words (decided 2026-11-16), with the usual 6,500–7,500 in the warning's note.",
     "unverified": null,
     "count": {
      "abstract": false,
@@ -26918,14 +27248,14 @@
     "any_width": true,
     "max_width_mm": 180.0,
     "note": "Any size on a US Letter page's text area: up to 7 in (177.8 mm) wide and 9.5 in (241.3 mm) tall, legend aside; up to 180 mm wide, printed scaled to the 7 in text width. One column (3.375 in, 85.7 mm) and full width are presets for prose's in-house bioRxiv two-column template.",
-    "source": "Matthew's choice for prose's in-house bioRxiv template (2026-11-16): a US Letter page with 0.75 in margins, as the original template has, and 180 mm figures, which he has posted there; bioRxiv itself sets no figure sizes",
+    "source": "A house choice for prose's in-house bioRxiv template (2026-11-16): a US Letter page with 0.75 in margins, as the original template has, and figures up to 180 mm wide (Nature's double column); bioRxiv itself sets no figure sizes",
     "labels": {
      "font": "Helvetica",
      "size": 8.0,
      "bold": true,
      "case": "lower",
      "form": "a",
-     "source": "Matthew's choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as his posted figures have them and prose's bioRxiv (in house) legends letter them, (a)",
+     "source": "A house choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as Nature's figures have them and prose's bioRxiv (house style) legends letter them, (a)",
      "measured": false
     },
     "text": {
@@ -26975,7 +27305,7 @@
       "bold": true,
       "case": "lower",
       "form": "a",
-      "source": "Matthew's choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as his posted figures have them and prose's bioRxiv (in house) legends letter them, (a)",
+      "source": "A house choice for bioRxiv (2026-11-16): bold lower-case a, b, c in 8 pt Helvetica, as Nature's figures have them and prose's bioRxiv (house style) legends letter them, (a)",
       "measured": false
      },
      "text": {
@@ -29019,6 +29349,22 @@
        ""
       ]
      },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": true,
      "refs": "continue",
      "list": null,
      "list_where": "section",
@@ -29732,6 +30078,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -30405,6 +30753,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "section",
@@ -31082,6 +31432,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -31767,6 +32119,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "data_availability",
@@ -32565,6 +32919,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "files",
      "list_where": "data_availability",
@@ -33363,6 +33719,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "documents",
      "list_where": "section",
@@ -34053,6 +34411,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -34710,6 +35070,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "main",
      "list": null,
      "list_where": "section",
@@ -35371,6 +35733,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -36320,6 +36684,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "legends",
      "list_where": "section",
@@ -37179,6 +37545,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "brief",
      "list_where": "section",
@@ -38150,6 +38518,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "brief",
      "list_where": "section",
@@ -39098,6 +39468,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": "titles",
      "list_where": "methods",
@@ -39899,6 +40271,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -40766,6 +41140,8 @@
      },
      "note": null,
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -41557,7 +41933,7 @@
     },
     "running_head": "A short title"
    },
-   "biorxiv_monroe": {
+   "biorxiv_house": {
     "mosaic_name": "bioRxiv",
     "has_latex": true,
     "latex_provisional": false,
@@ -41634,7 +42010,37 @@
        ""
       ]
      },
-     "extended": null,
+     "extended": {
+      "one": [
+       "Extended Data Fig. ",
+       ""
+      ],
+      "many": [
+       "Extended Data Figs. ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Fig. ",
+       ""
+      ]
+     },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -41995,6 +42401,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -42339,6 +42747,8 @@
       ]
      },
      "extended": null,
+     "extended_tbl": null,
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -42625,14 +43035,14 @@
      "title": "Supplementary Information",
      "fig": {
       "one": [
-       "Supplementary Fig. ",
+       "Figure ",
        ""
       ],
       "many": [
-       "Supplementary Figs. ",
+       "Figures ",
        ""
       ],
-      "s": false,
+      "s": true,
       "legend": [
        "Supplementary Figure ",
        ""
@@ -42640,14 +43050,14 @@
      },
      "tbl": {
       "one": [
-       "Supplementary Table ",
+       "Table ",
        ""
       ],
       "many": [
-       "Supplementary Tables ",
+       "Tables ",
        ""
       ],
-      "s": false,
+      "s": true,
       "legend": [
        "Supplementary Table ",
        ""
@@ -42683,7 +43093,37 @@
        ""
       ]
      },
-     "extended": null,
+     "extended": {
+      "one": [
+       "Extended Data Figure ",
+       ""
+      ],
+      "many": [
+       "Extended Data Figures ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Figure ",
+       ""
+      ]
+     },
+     "extended_tbl": {
+      "one": [
+       "Extended Data Table ",
+       ""
+      ],
+      "many": [
+       "Extended Data Tables ",
+       ""
+      ],
+      "s": false,
+      "legend": [
+       "Extended Data Table ",
+       ""
+      ]
+     },
+     "si_extended": false,
      "refs": "own",
      "list": null,
      "list_where": "section",
@@ -43391,7 +43831,7 @@
     "manuscript/references.bib": "5cfaca56ccaa55f00e93c4901864762dc6ef96e14475ac18f20efdb728ee8fc9"
    }
   },
-  "biorxiv_monroe": {
+  "biorxiv_house": {
    "result": {
     "pdf": false
    },
@@ -43497,7 +43937,7 @@
    "document.xml": "4729750a936f3c08f5bce69fd6aa649b94a93065c9e9b23feebc1fd67a912301",
    "styles.xml": "dd409f5bbd03aa9e08cfafab778db5231f4a27a7bc231e03258cd6ce1cbf3693"
   },
-  "biorxiv_monroe": {
+  "biorxiv_house": {
    "document.xml": "65525299e257c8460f7f80dd6296a44d73afc0aa5ec7de27c74895d178980e96",
    "styles.xml": "6461c618e713659a0356a119a6074482d04009ad582ab624608c72dd6fa84426"
   },
@@ -44067,10 +44507,10 @@
     "checkReferences"
    ]
   ],
-  "biorxiv_monroe": [
+  "biorxiv_house": [
    [
     "error",
-    "bioRxiv (in house) requires “Short summary”.",
+    "bioRxiv (house style) requires “Short summary”.",
     "addSections"
    ],
    [
@@ -44085,17 +44525,17 @@
    ],
    [
     "warning",
-    "Section names bioRxiv (in house) uses differently: Methods → Materials and Methods.",
+    "Section names bioRxiv (house style) uses differently: Methods → Materials and Methods.",
     "renameSections"
    ],
    [
     "warning",
-    "bioRxiv (in house) prints the authors under the title, made from Document Info.",
+    "bioRxiv (house style) prints the authors under the title, made from Document Info.",
     "liveAuthors"
    ],
    [
     "warning",
-    "bioRxiv (in house) has the abstract as a section.",
+    "bioRxiv (house style) has the abstract as a section.",
     "abstractIntoSection"
    ],
    [

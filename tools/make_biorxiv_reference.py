@@ -1,5 +1,5 @@
-"""Rebuild prose/templates/biorxiv_monroe/reference.docx (the Word file prose takes the bioRxiv (in
-house) template's styles, page, running heads and sections from) from the manuscript template it was
+"""Rebuild prose/templates/biorxiv_house/reference.docx (the Word file prose takes the bioRxiv (house
+style) template's styles, page, running heads and sections from) from the manuscript template it was
 made from, saved as Word ("Manuscript template.docx").
 
 Kept from it as they are: the styles, the numbering, the fonts, the theme, the settings, the running
@@ -26,7 +26,7 @@ import sys
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "prose", "templates", "biorxiv_monroe", "reference.docx")
+OUT = os.path.join(HERE, "..", "prose", "templates", "biorxiv_house", "reference.docx")
 
 # The relationships the body keeps: the parts a Word file needs, and the running heads and footer
 KEEP_TYPES = ("styles", "settings", "fontTable", "numbering", "theme", "webSettings", "header", "footer")

@@ -17,8 +17,8 @@ import { letterDoc } from "%s/editor/src/letter.js";
 import { docToPandoc } from "%s/editor/src/pandoc.js";
 const journal = { name: "Nature", cover_letter: { type: "Article", reviewers: "letter", points: ["why the work matters"] } };
 const doc = letterDoc({ title: "Leaf area", journal, reviewers: { suggested: [{ name: "Ann Smith", institution: "UC Riverside" }], excluded: [] } });
-const meta = { letterhead: { name: "Test Writer", position: "PhD Candidate", department: "Plant Biology", institution: "UC Davis",
-  address: ["One Shields Avenue", "Davis, CA 95616"], email: "writer@example.edu", phone: "" }, date: "November 14, 2026",
+const meta = { letterhead: { name: "Test Writer", position: "PhD Candidate", department: "Plant Biology", institution: "Example University",
+  address: ["1 Example Road", "Ashby, CA 90000"], email: "writer@example.edu", phone: "" }, date: "November 14, 2026",
   recipient: ["The Editors", "Nature"], closing: "Sincerely," };
 process.stdout.write(JSON.stringify(docToPandoc(doc, {}, { meta })));
 """ % (ROOT_URL, ROOT_URL)
@@ -43,7 +43,7 @@ def test_letter_on_the_pages(tmp_path):
     assert journals.journal("cover_letter")["letter"] and journals.has_latex("cover_letter")
     src = pandoc_io.json_to_typst(pd, "cover_letter", journals.typst_variables("cover_letter", False, {}, None, None), cwd=str(tmp_path))
     flat = " ".join(src.split())   # (pandoc wraps its lines: a space to Typst)
-    for words in ("smallcaps[Test Writer]", "PhD Candidate", "One Shields Avenue", "November 14, 2026", "The Editors", "Sincerely,", "Leaf area"):
+    for words in ("smallcaps[Test Writer]", "PhD Candidate", "1 Example Road", "November 14, 2026", "The Editors", "Sincerely,", "Leaf area"):
         assert words in flat, words
     path = tmp_path / "letter.typ"
     path.write_text(src, encoding="utf-8")

@@ -428,7 +428,7 @@ def run_app(document: str | None = None) -> int:
         print("SNAPSHOT thesaurus", snapshot(os.path.join(folder, "shot-thesaurus.png")) or "ok", flush=True)
         window.evaluate_js("PR.app.thesaurus.close()")
         # Switching templates: bioRxiv's starter, its authors in Document Info and some own styles, to Nature
-        js_wait("(async () => { PR.app.dirty = false; PR.app.prefs.last_journal = 'biorxiv_monroe'; await PR.app.newDocument(true);"
+        js_wait("(async () => { PR.app.dirty = false; PR.app.prefs.last_journal = 'biorxiv_house'; await PR.app.newDocument(true);"
                 " PR.app.meta.authors = [{ given: 'First', family: 'Author', affiliation: '1' }];"
                 " PR.app.settings.styles = { normal: { size: 12 } }; })()", "__shotSw")
         window.evaluate_js("PR.app.changeJournal('nature')")
@@ -437,7 +437,7 @@ def run_app(document: str | None = None) -> int:
         window.evaluate_js("document.querySelector('dialog[open] .dialog-buttons button')?.click(); PR.app.prefs.last_journal = 'nature'; PR.app.dirty = false")
         # Check for Submission, and the Submission Package's dialog, for bioRxiv's starter as Nature
         time.sleep(0.5)
-        js_wait("(async () => { PR.app.dirty = false; PR.app.prefs.last_journal = 'biorxiv_monroe'; await PR.app.newDocument(true);"
+        js_wait("(async () => { PR.app.dirty = false; PR.app.prefs.last_journal = 'biorxiv_house'; await PR.app.newDocument(true);"
                 " PR.app.setJournal('nature'); PR.app.checkPane.open(); })()", "__shotCk")
         time.sleep(0.8)
         print("SNAPSHOT check", snapshot(os.path.join(folder, "shot-check.png")) or "ok", flush=True)

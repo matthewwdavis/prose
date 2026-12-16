@@ -24,7 +24,7 @@ const SCIENCE = J(["Fig.", "Figs."], { range: " to ", panels: P({ one: "closed",
   supp: { one: ["fig. ", ""], many: ["figs. ", ""], s: true } }, { one: ["fig. ", ""], many: ["figs. ", ""], s: true });
 const PLOS = J(["Fig", "Figs"], { list: "and", panels: P({ repeat: true, list: "and", range: "–" }, "upper"), supp: { one: ["", " Fig"], many: ["", " Figs"], s: true } },
   { one: ["", " Fig"], many: ["", " Figs"], s: true });
-// (bioRxiv, in house: references in bold, lower-case letters, as Matthew's figures have them)
+// (bioRxiv, in house: references in bold, lower-case letters, as many figures have them)
 const BIORXIV = J(["Fig.", "Figs."], { panels: P(null, "lower") }, DEFAULT_SUPP.fig, { "xref-bold": true });
 
 const fig = (id, panels = "") => N.figure.create({ id, asset: "a.pdf", width: 89, height: 50, panels }, N.figcaption.create(null, schema.text("A figure.")));
@@ -113,7 +113,7 @@ test("opening an older document: its letters read into the references, nothing e
   const comment = schema.marks.comment ? [schema.marks.comment.create({ id: "c1" })] : null;
   const old = docOf(
     para("A (", xb("fig-m2"), "b,c), B (", xb("fig-m1"), "a, see), C (", xb("fig-m3"), "as shown), D (", xb("fig-m2"), "k)."),
-    // (his draft's way, bioRxiv: the letters bold, the reference not)
+    // (a real draft's way, bioRxiv: the letters bold, the reference not)
     para("E (", xb("fig-m2"), schema.text("c", B), ") and F (", xb("fig-m2"), schema.text("f–h", B), ", Extended Data Fig. 1)."),
     // (the letters in another mark than the reference: kept as text after it, as before)
     para("G (", xb("fig-m2"), ...(comment ? [schema.text("d", comment)] : [schema.text("d", [M.em.create()])]), ")."),
@@ -217,7 +217,7 @@ test("⌘-click finds the panel's part of the legend, live labels or typed, and 
   // (live labels, a citation in panel b's words)
   const live = N.figcaption.create(null, [t("Roots. "), N.panel_label.create({ letters: "a" }), t(" One tree. "), N.panel_label.create({ letters: "b" }), t(" Two "),
     N.citation.create({ keys: ["k1"] }), t(" trees.  "), N.panel_label.create({ letters: "c" }), t(" Three.")]);
-  // (typed labels, as his draft has them: (A) in bold, the letters in upper case)
+  // (typed labels, as a real draft has them: (A) in bold, the letters in upper case)
   const typed = N.figcaption.create(null, [t("Roots", bold), t(" "), t("(", bold), t("A", bold), t(")", bold), t(" One tree. "), t("(", bold), t("B", bold), t(")", bold), t(" Two trees. "),
     t("(", bold), t("C", bold), t(")", bold), t(" Three.")]);
   for (const [name, legend] of [["live", live], ["typed", typed]]) {

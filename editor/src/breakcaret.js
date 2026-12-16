@@ -1,6 +1,6 @@
 // The cursor at the marks where printed pages and columns start (pages.js): the dotted "Page 4"
 // lines, the dashed "Column 2" lines and, in Print Layout, the gap between two sheets. Each mark is
-// a line of its own inside the text, one you can't type in. Matthew, 22 Nov 2026: clicking near
+// a line of its own inside the text, one you can't type in. 22 Nov 2026: clicking near
 // one put the cursor somewhere else, and the cursor sometimes jumped about while selecting.
 //
 // - A press on a mark, on its label, or in the gap between the line of text above it and the one

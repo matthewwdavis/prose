@@ -2,7 +2,7 @@
 // shown), when its words are typed over, moved, deleted, attached elsewhere, undone or redone, and
 // after saving and opening again; Resolve acts on the card clicked, or for Review ▸ Resolve on the
 // comment the cursor is in (the innermost where comments overlap); the card of the comment you're
-// in is level with its words even when there are more cards above it than room (Matthew, 16 Nov
+// in is level with its words even when there are more cards above it than room (Malcolm, 16 Nov
 // 2026: "I typed over a commented word, but that comment was already resolved"; the card beside
 // the word was another comment's, his own 2,400 px further down). (A small stand-in for the page:
 // just what the comment cards use.)
@@ -76,10 +76,10 @@ function make({ track = false, para = null } = {}) {
   view.dispatch = dispatch;
   if (track) enableSuggestChanges(state, raw);
   const flashes = [];
-  const app = { view, docId: "x", author: () => "Matthew", markDirty() {}, scroller: null, rawDispatch: (tr) => { raw(tr); }, flash: (t) => flashes.push(t) };
+  const app = { view, docId: "x", author: () => "Malcolm", markDirty() {}, scroller: null, rawDispatch: (tr) => { raw(tr); }, flash: (t) => flashes.push(t) };
   const c = new Comments(app, new El("div"));
   c.load({ comments: {
-    c1: { thread: [{ author: "Matthew", date: "", text: "Need to pull franklins data" }], resolved: false },
+    c1: { thread: [{ author: "Malcolm", date: "", text: "Need to pull the field data" }], resolved: false },
     c2: { thread: [{ author: "Ann", date: "", text: "Which?" }], resolved: false } } });
   c.render();
   const s = {

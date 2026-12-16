@@ -1,7 +1,7 @@
 // ⌘-click (Ctrl-click off the Mac) selects the sentence, as in Word (app.js clickSentence), and
 // follows a cross-reference at once (clickXref). It counts as one only when ⌘ went down for it:
 // ⌘ still held from ⌘C or ⌘X (copy, then click where it goes, then ⌘V, all without letting go)
-// makes the click a plain click, which only places the cursor. Matthew, 22 Nov 2026: a click after
+// makes the click a plain click, which only places the cursor. 22 Nov 2026: a click after
 // a cut or copy selected the whole sentence, and the paste replaced it.
 //
 // The page's own key events say which: ⌘ pressed (keydown "Meta") makes a fresh ⌘; a shortcut

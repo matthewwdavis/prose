@@ -101,8 +101,8 @@ def test_authors_and_affiliations_before_the_abstract(ws, tmp_path, key):
     author_p = re.findall(r"<w:p\b[^>]*>.*?</w:p>", body, re.S)[authors]
     sups = re.findall(r'<w:vertAlign w:val="superscript"\s*/>\s*</w:rPr>\s*<w:t(?: [^>]*)?>([^<]*)</w:t>', author_p)
     assert sups == ["1*", "1,2", "2"], sups
-    # (bioRxiv (in house): its author block, made from Document Info, in its own punctuation, ", &")
-    names = "Ana Lopez, Li Wei, &amp; Sam Kerr" if key == "biorxiv_monroe" else "Ana Lopez, Li Wei, Sam Kerr"
+    # (bioRxiv (house style): its author block, made from Document Info, in its own punctuation, ", &")
+    names = "Ana Lopez, Li Wei, &amp; Sam Kerr" if key == "biorxiv_house" else "Ana Lopez, Li Wei, Sam Kerr"
     assert text[authors].replace("1*", "").replace("1,2", "").replace("2", "") == names
 
 
@@ -114,15 +114,15 @@ def test_the_summary_is_named_as_the_journal_names_it(ws, tmp_path):
 
 
 def test_typed_authors_printed_once(ws, tmp_path):
-    """bioRxiv (in house) prints the author lines typed under the title: those, once, and the
+    """bioRxiv (house style) prints the author lines typed under the title: those, once, and the
     abstract after them."""
     doc = without_figures(TOOL.sample_manuscript())
     typed = {"t": "Div", "c": [["", ["prose-authors"], []], [{"t": "Para", "c": TOOL._inl("Ana Lopez, Li Wei and Sam Kerr")},
-                                                               {"t": "Para", "c": TOOL._inl("Example University, Davis")}]]}
+                                                               {"t": "Para", "c": TOOL._inl("Example University, Ashby")}]]}
     doc["blocks"].insert(0, typed)
-    text = [t for _, t in paragraphs(export(ws, tmp_path, "biorxiv_monroe", doc))]
+    text = [t for _, t in paragraphs(export(ws, tmp_path, "biorxiv_house", doc))]
     assert sum("Ana Lopez" in t for t in text) == 1
-    assert text.index("Example University, Davis") < next(i for i, t in enumerate(text) if "Orchard trees grow" in t)
+    assert text.index("Example University, Ashby") < next(i for i, t in enumerate(text) if "Orchard trees grow" in t)
 
 
 def test_blinded_copy_and_title_page(ws, tmp_path):
@@ -339,7 +339,7 @@ def test_a_document_s_own_legend_style_wins(ws, tmp_path):
         assert "<w:i/>" not in block
 
 
-@pytest.mark.parametrize("key", ["biorxiv_monroe"])
+@pytest.mark.parametrize("key", ["biorxiv_house"])
 def test_house_template_legends_take_the_legend_style(ws, tmp_path, key):
     """A template without a measured layout: its legends take its Legend style, upright."""
     from prose import journals
@@ -353,9 +353,9 @@ def test_house_template_legends_take_the_legend_style(ws, tmp_path, key):
 
 
 def test_house_templates_keep_their_own_word_look(ws, tmp_path):
-    """bioRxiv (in house) and the dissertation have Word templates of their own: no layout."""
+    """bioRxiv (house style) and the dissertation have Word templates of their own: no layout."""
     from prose import exporting
-    assert exporting.layout_for("biorxiv_monroe") is None and exporting.layout_for("ucdavis_dissertation") is None
+    assert exporting.layout_for("biorxiv_house") is None and exporting.layout_for("ucdavis_dissertation") is None
 
 
 # ---------------------------------------------------------------------------------------------

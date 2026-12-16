@@ -1,4 +1,4 @@
-// Citations side by side joined into one (Matthew, 10 Dec 2026). Papers cited one at a time (archive's
+// Citations side by side joined into one (10 Dec 2026). Papers cited one at a time (archive's
 // Cite in prose, a drop from archive, the picker clicked once per paper) used to land as separate
 // citations next to each other, drawn "123" or "(Smith, 2020)(Jones, 2021)". A citation put in right
 // next to another (nothing between them, or only spaces) now joins it, and so do neighbours already in
@@ -104,6 +104,15 @@ export function joinNeighbours(tr, from = 0, to = tr.doc.content.size) {
     joined += run.nodes.length - 1;
   }
   return joined;
+}
+
+// The notice after a join (n: the count joined; why "open": on opening, else the switch turned back
+// on). Both come with Keep Separate (app.js joinNeighbourCitations)
+export function joinNotice(n, why = "open") {
+  const count = n === 1 ? "1 citation" : `${n} citations`;
+  return why === "open"
+    ? `Joined ${count} that sat side by side, as the journal prints them.`
+    : `Joined ${count} into the one beside ${n === 1 ? "it" : "them"}.`;
 }
 
 // Join the neighbours in the paragraph around pos (just after something was cited there)

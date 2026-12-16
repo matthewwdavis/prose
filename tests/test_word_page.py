@@ -116,7 +116,7 @@ def _with_widest(ws, key):  # noqa: F811
     return doc, w
 
 
-@pytest.mark.parametrize("key", laid_out() + ["biorxiv_monroe"])
+@pytest.mark.parametrize("key", laid_out() + ["biorxiv_house"])
 def test_figures_as_wide_as_printed_and_within_the_page(ws, tmp_path, key):  # noqa: F811
     """Each figure frame: as wide as the text (or its column), or, for a picture wider than the text
     (as the Typeset Pages print it too), the picture's width, centred on the text area so it reaches
@@ -172,4 +172,4 @@ def test_columns_are_the_typeset_pages():
     for key in laid_out():
         assert exporting.word_columns_for(key)["count"] == 1, key
     assert exporting.layout_for("pnas")["columns"]["count"] == 2, "the class's own two, kept for reading its pages"
-    assert exporting.word_columns_for("biorxiv_monroe")["count"] == 2 == journals.journal("biorxiv_monroe")["look"]["columns"]["count"]
+    assert exporting.word_columns_for("biorxiv_house")["count"] == 2 == journals.journal("biorxiv_house")["look"]["columns"]["count"]

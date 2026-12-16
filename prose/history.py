@@ -1,7 +1,7 @@
 """History (File ▸ History…): checkpoints of each document, kept on this computer by the shared
 History service (_labapp/historyservice.py; its store, a git repository, _labapp/history.py) in
 SETTINGS_DIR/history. On unless the person turns it off in Settings ▸ History (since prose 0.3.0,
-Matthew's decision of 9 Dec 2026: "Lets make history on by default so we can remove old code"; it
+decided 9 Dec 2026, so the old code could go; it
 was off until switched on before). With History off nothing new is kept, but for two copies kept
 all the same, so nothing is lost: a file changed outside prose, kept before prose saves over it,
 and the copy kept when a document is sent to Google Docs or as Word (Bring Back and Combine find

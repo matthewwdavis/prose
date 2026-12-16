@@ -1,7 +1,7 @@
 """Everything that carries the app's name, in one place, so renaming it is one edit
 (a rename is one pass). The bundle id is temporary until the name is final.
 
-Documents are .pwf ("prose writing file", Matthew's choice, 16 Nov 2026). Older documents' extensions
+Documents are .pwf ("prose writing file", chosen 16 Nov 2026). Older documents' extensions
 (LEGACY_DOC_EXTS) open everywhere a document opens and Save keeps them under their own names, as
 Word keeps a .doc a .doc until Save As; only new documents and Save As take DOC_EXT. Every other
 part of prose asks this module which extensions are a document's (the editor through app_info)."""

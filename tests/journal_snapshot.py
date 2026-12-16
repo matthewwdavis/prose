@@ -162,6 +162,10 @@ def snapshot() -> dict:
     os.environ["PROSE_HOME"] = os.path.join(scratch, "home")
     os.environ["PROSE_CACHE"] = os.path.join(scratch, "cache")
     os.environ["LABAPP_JOURNALS"] = os.path.join(scratch, "home", "journals.json")
+    # (taken without the publisher's files, as on a computer that hasn't fetched them: PROSE_TEMPLATES,
+    # set for the tests that use this computer's copies, would give four journals' LaTeX exports
+    # their classes and change the snapshot with where it's run)
+    os.environ.pop("PROSE_TEMPLATES", None)
     sys.path.insert(0, ROOT)
     import typst
 

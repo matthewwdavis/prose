@@ -180,7 +180,7 @@ def test_zotero_local_api(monkeypatch):
     assert zotero_csl(item) == item and zotero_csl("not json") == {} and zotero_csl([]) == {}
 
 
-# Searching (22 Nov 2026): the searches that missed in Matthew's own Paperpile library, and the
+# Searching (22 Nov 2026): the searches that missed in a real Paperpile library, and the
 # same rules as the document's own references (editor/tests/citesearch.test.mjs)
 ENTRIES = [
     {"id": "Bradai2019-yf", "title": "Somatic embryogenesis in olive", "container-title": "Sci. Hortic. (Amsterdam)",

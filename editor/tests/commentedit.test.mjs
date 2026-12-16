@@ -73,7 +73,7 @@ globalThis.document = { createElement: (t) => new El(t), head: new El("head"), a
 globalThis.CSS ??= { escape: (s) => s };
 const { Comments } = await import("../src/comments.js");
 
-const ME = { name: "Matthew Davis", id: "u-mine" };
+const ME = { name: "Malcolm Dawes", id: "u-mine" };
 
 function setup({ me = ME } = {}) {
   const N = schema.nodes;
@@ -88,9 +88,9 @@ function setup({ me = ME } = {}) {
     flash: (s) => flashes.push(s), rawDispatch: (tr) => view.dispatch(tr) };
   const c = new Comments(app, new El("div"));
   c.load({ comments: {
-    c1: { thread: [{ author: "Matthew Davis", date: "2026-11-10T09:00:00Z", text: "Which leaves?" },
+    c1: { thread: [{ author: "Malcolm Dawes", date: "2026-11-10T09:00:00Z", text: "Which leaves?" },
       { author: "Nora", date: "2026-11-11T09:00:00Z", text: "The young ones." },
-      { author: " matthew davis ", date: "2026-11-12T09:00:00Z", text: "Thanks." }], resolved: false },
+      { author: " malcolm dawes ", date: "2026-11-12T09:00:00Z", text: "Thanks." }], resolved: false },
     c2: { thread: [{ author: "Ann", date: "", text: "Which roots?" }], resolved: false } } });
   const at = (word) => { let p = null; view.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(word)) p = pos + n.text.indexOf(word); return p === null; }); return p; };
   // (a click in the text: the focus goes there from any box on a card, as in the window)
@@ -101,10 +101,10 @@ function setup({ me = ME } = {}) {
 }
 
 test("whose a message is: your name (spaces and capitals don't matter), this prose's id under an old name, imported under your name; not a co-author's, not an anonymous note", () => {
-  assert.ok(isMine({ author: "Matthew Davis" }, ME));
-  assert.ok(isMine({ author: "  matthew   DAVIS " }, ME), "trimmed, case-insensitive");
+  assert.ok(isMine({ author: "Malcolm Dawes" }, ME));
+  assert.ok(isMine({ author: "  malcolm   DAWES " }, ME), "trimmed, case-insensitive");
   assert.ok(isMine({ author: "Matt", authorId: "u-mine" }, ME), "typed here under a name since changed in Preferences");
-  assert.ok(isMine({ author: "Matthew Davis", authorId: "u-laptop" }, ME), "your name from another computer, or a Word file");
+  assert.ok(isMine({ author: "Malcolm Dawes", authorId: "u-laptop" }, ME), "your name from another computer, or a Word file");
   assert.ok(!isMine({ author: "Nora", authorId: "u-nora" }, ME));
   assert.ok(!isMine({ author: "", authorId: "u-mine" }, ME), "no author: nobody's");
   assert.ok(!isMine({ text: "A PDF note" }, ME));
@@ -254,7 +254,7 @@ test("Word export and Response to Reviewers use the edited text; Word has no edi
   assert.ok(words.includes("Which leaves, exactly?") && !words.includes("Which leaves?"), "the edited words in the Word comment");
   assert.ok(!/edited/i.test(pd));
   const cs = commentSections(c.threads, c.anchors(view.state.doc), view.state.doc, () => "page 1");
-  assert.match(cs.find((s) => /Matthew/.test(s.name)).groups[0].points[0].text, /^Which leaves, exactly\?/);
+  assert.match(cs.find((s) => /Malcolm/.test(s.name)).groups[0].points[0].text, /^Which leaves, exactly\?/);
 });
 
 test("Combine with a co-author's older copy: your edited message's old text and your deleted reply don't come back, nothing twice; their new reply joins; their own edit comes in", () => {
@@ -263,9 +263,9 @@ test("Combine with a co-author's older copy: your edited message's old text and 
   const p = (...c) => N.paragraph.create(null, c.map((x) => (typeof x === "string" ? t(x) : x)));
   const doc = (...blocks) => N.doc.create(null, [N.title.create(null, t("Leaf area")), ...blocks]);
   const sent = { c1: { thread: [
-    { id: "m1", author: "Matthew", date: "2026-11-10T10:00:00Z", text: "How tall?" },
+    { id: "m1", author: "Malcolm", date: "2026-11-10T10:00:00Z", text: "How tall?" },
     { id: "m2", author: "Nora", date: "2026-11-10T11:00:00Z", text: "About 4 m." },
-    { id: "m3", author: "Matthew", date: "2026-11-10T12:00:00Z", text: "Measured how?" }], resolved: false } };
+    { id: "m3", author: "Malcolm", date: "2026-11-10T12:00:00Z", text: "Measured how?" }], resolved: false } };
   // Yours since: the first edited, your reply deleted
   const ours = JSON.parse(JSON.stringify(sent));
   editMessage(ours.c1, "m1", "How tall, on average?", "2026-11-12T10:00:00Z");
@@ -281,14 +281,14 @@ test("Combine with a co-author's older copy: your edited message's old text and 
   assert.deepEqual(res.replies.map((r) => r.messages.map((m) => m.text)), [["With a laser."]], "only their new reply");
   assert.deepEqual(res.replies[0].edits.map((e) => [e.msgId, e.text]), [["m2", "About 4.2 m."]]);
   // Applied (Comments.mergeReplies): the edited first message stays yours
-  const app = { view: null, author: () => "Matthew", markDirty() {} };
+  const app = { view: null, author: () => "Malcolm", markDirty() {} };
   const c = new Comments(app, null);
   c.threads = JSON.parse(JSON.stringify(ours));
   for (const r of res.replies) c.mergeReplies(r);
   assert.deepEqual(c.threads.c1.thread.map((m) => m.text), ["How tall, on average?", "About 4.2 m.", "With a laser."]);
   // (a Word copy: Word's own comment numbers, no message ids: matched by the old words' fingerprint)
   const word = doc(p(t("Trees grow "), t("tall", [M.comment.create({ id: "0" })]), t(".")));
-  const threads = { 0: { thread: [{ author: "Matthew", text: "How tall?" }, { author: "Nora", text: "About 4 m." }, { author: "Matthew", text: "Measured how?" }, { author: "Nora", text: "By eye." }] } };
+  const threads = { 0: { thread: [{ author: "Malcolm", text: "How tall?" }, { author: "Nora", text: "About 4 m." }, { author: "Malcolm", text: "Measured how?" }, { author: "Nora", text: "By eye." }] } };
   const w = combineOne(base, base, word, { author: "Nora", threads, ours });
   assert.equal(w.comments.length, 0, "your edited comment isn't added again under its old words");
   assert.deepEqual(w.replies, [{ id: "c1", messages: [{ author: "Nora", text: "By eye." }] }], "your deleted reply stays deleted");

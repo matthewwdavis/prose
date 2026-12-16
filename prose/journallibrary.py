@@ -145,6 +145,7 @@ def use(source: str, ident: str, version: str | None = None) -> dict:
     after that): {"key", "name", "version", "update": a newer major version, or None}. OfflineError
     when it needs a connection the first time."""
     from . import journals
+    ident = _lib.current_id(ident)   # (an id a built-in journal had before: its id now)
     if ident in journals.FILES:
         return {"key": ident, "name": journals.FILES[ident]["name"], "version": journals.FILES[ident].get("version", "1.0.0"), "update": None}
     try:
@@ -177,6 +178,7 @@ def resolve_document(source: str, key: str, version: str | None, online: bool = 
     id@major when it keeps an older major version), "version", "update", "missing": a sentence}."""
     from . import journals
     ident, major = split_key(key)
+    ident = _lib.current_id(ident)
     got = _lib.resolve(ident, version or major, source=source, cache=cache(), online=online)
     if got["journal"] is None:
         return {"key": None, "version": None, "update": None, "missing": got["missing"]}
@@ -222,7 +224,7 @@ def fetched_house() -> dict:
     from . import journals
     out = {}
     for ident, versions in _lib.cached_versions_all(cache()).items():
-        if ident in journals.FILES:
+        if _lib.current_id(ident) in journals.FILES:   # (one cached under a built-in journal's old id too)
             continue
         newest = _lib.pick(versions)
         for major in sorted({_lib.major(v) for v in versions}):

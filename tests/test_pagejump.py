@@ -187,10 +187,10 @@ def render_pages(tmp_path, blocks, key="nature"):
     return r, res, {t["id"]: t["text"] for t in texts}
 
 
-@pytest.mark.parametrize("key", ["nature", "biorxiv_monroe"])
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house"])
 def test_a_figure_moved_to_the_next_page_is_that_page_s_top_and_its_text_is_found(tmp_path, key):
     blocks = [para(1), para(2), para(3), para(4), figure(), para(5), para(6), para(7), para(8), para(9), para(10)]
-    if key == "biorxiv_monroe":   # (two columns from the Introduction on)
+    if key == "biorxiv_house":   # (two columns from the Introduction on)
         blocks = [{"t": "Header", "c": [1, ["", ["prose-kind-introduction"], []], inl("Introduction")]}] + blocks + [para(11), para(12), para(13)]
     r, res, texts = render_pages(tmp_path, blocks, key)
     fig = next(t for t, x in texts.items() if x.startswith("The legend"))
@@ -261,7 +261,7 @@ def test_the_same_words_again_go_to_the_line_counted_down_to():
 def test_each_two_column_page_says_where_its_second_column_starts(tmp_path):
     head = lambda text, kind: {"t": "Header", "c": [1, ["", [f"prose-kind-{kind}"], []], inl(text)]}   # noqa: E731
     blocks = [head("Introduction", "introduction")] + [para(k) for k in range(1, 16)] + [head("References", "references"), para(99, 2)]
-    r, res, texts = render_pages(tmp_path, blocks, "biorxiv_monroe")
+    r, res, texts = render_pages(tmp_path, blocks, "biorxiv_house")
     pm = r.maps[res["rev"]]
     from prose import pdf as P
     cols = {c["page"]: c for c in res["columns"]}
@@ -313,10 +313,10 @@ def panel_figure():
     return {"t": "Figure", "c": [["fig-1", [], []], [None, [{"t": "Plain", "c": words}]], [{"t": "Plain", "c": [img]}]]}
 
 
-@pytest.mark.parametrize("key", ["nature", "biorxiv_monroe"])
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house"])
 def test_a_panel_s_part_of_the_legend_is_found_on_its_page(tmp_path, key):
     blocks = [para(1), para(2), panel_figure(), para(3), para(4)]
-    if key == "biorxiv_monroe":
+    if key == "biorxiv_house":
         blocks = [{"t": "Header", "c": [1, ["", ["prose-kind-introduction"], []], inl("Introduction")]}] + blocks
     r, res, texts = render_pages(tmp_path, blocks, key)
     fig = next(t for t, x in texts.items() if x.startswith("The legend"))
@@ -352,13 +352,13 @@ def test_a_range_of_panels_is_marked_from_the_first_label_to_the_last_part(tmp_p
     assert sum((x[2] - x[0]) for x in both) > sum((x[2] - x[0]) for x in one)
 
 
-@pytest.mark.parametrize("key", ["nature", "biorxiv_monroe"])
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house"])
 def test_a_table_an_equation_and_a_heading_are_found_on_their_pages(tmp_path, key):
     # (a cross-reference to each followed: the pages go to where it printed, its whole box)
     header = {"t": "Header", "c": [2, ["", [], []], inl("Measuring the alder trees")]}
     eq = {"t": "Para", "c": [{"t": "Math", "c": [{"t": "DisplayMath"}, "h = a + b t + c t^2"]}]}
     blocks = [para(1), para(2), header, para(3), eq, para(4), table(6), para(5)]
-    if key == "biorxiv_monroe":
+    if key == "biorxiv_house":
         blocks = [{"t": "Header", "c": [1, ["", ["prose-kind-introduction"], []], inl("Introduction")]}] + blocks
     r, res, texts = render_pages(tmp_path, blocks, key)
     pm = r.maps[res["rev"]]

@@ -1,4 +1,4 @@
-// LaTeX in and out (Matthew, 2 Dec 2026), for writers who come from LaTeX:
+// LaTeX in and out (2 Dec 2026), for writers who come from LaTeX:
 // 1. File ▸ Open (and a drop on the window) takes a .tex, its project folder or an Overleaf
 //    "Download Source" zip: a new document, the LaTeX files only read (prose/latexin.py), then a list
 //    of what came in and what couldn't.

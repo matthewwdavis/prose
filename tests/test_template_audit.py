@@ -97,7 +97,7 @@ def test_cell_graphical_abstract_is_required():
 
 
 # ---------------------------------------------------------------------------------------------
-# Follow-up (Matthew's decisions, 2026-11-16): each panel's description on a line of its own in
+# Follow-up (decided 2026-11-16): each panel's description on a line of its own in
 # Cell's, Molecular Plant's and The Plant Journal's legends, on the pages, in LaTeX and in Word
 
 import os  # noqa: E402

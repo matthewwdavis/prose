@@ -1,4 +1,4 @@
-"""bioRxiv (in house)'s paragraph indents (its look's "paragraph-indent-mm", one tab, 0.5 in): under
+"""bioRxiv (house style)'s paragraph indents (its look's "paragraph-indent-mm", one tab, 0.5 in): under
 each heading the first paragraph flush and every later one indented, whatever comes between, on the
 pages (Typst), in LaTeX and in Word (prose.lua paragraph_indents; exporting.word_paragraph_indent). The
 editor's side is editor/tests/parindent.test.mjs."""
@@ -11,7 +11,7 @@ import typst
 
 from prose import exporting, journals, pandoc_io
 
-KEY = "biorxiv_monroe"
+KEY = "biorxiv_house"
 INDENT_PT = 0.5 * 72
 
 

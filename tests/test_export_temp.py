@@ -1,4 +1,4 @@
-"""Exports never show their work beside the file they make (Matthew, 17 Nov 2026: "the export window
+"""Exports never show their work beside the file they make (17 Nov 2026: "the export window
 disappears, but prose is still working through temp files and removing them. one ends in .prop").
 Each export is made in a private folder and put in place in one step: the destination folder only
 ever shows the finished file, once; a file already there stays whole until the new one replaces it;

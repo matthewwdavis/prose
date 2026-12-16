@@ -472,13 +472,13 @@ export class Comments {
     // The active comment: the one the cursor is in; else the one just made or whose card you're in
     // (its Reply clicked, its box being typed in), until you click or arrow away in the text or click
     // the empty page (app.js movedByYou). Its highlight and open card go then, as in Word: before,
-    // a comment just made stayed highlighted after clicking away (Matthew, 22 Nov 2026)
+    // a comment just made stayed highlighted after clicking away (22 Nov 2026)
     const moved = this.movedByYou;
     this.movedByYou = false;
     // (a comment just made or attached: that one, even on words another comment is on too. Then the
     // card whose box is being typed in, its focus below, ahead of the comment the cursor is in: the
     // cursor stays in the text while you type in a card. Before, a new comment on words that already
-    // had one gave the old one's Reply box the focus: Matthew, 26 Nov 2026)
+    // had one gave the old one's Reply box the focus: 26 Nov 2026)
     const focused = globalThis.document?.activeElement;
     const typing = focused && this.cards?.find((c) => c.ta === focused || c.eb === focused)?.id;
     this.active = (focusNew && this.active) || (typing && anchors.has(typing) ? typing : null) || at || (!moved && this.active && anchors.has(this.active) ? this.active : null);
@@ -600,7 +600,7 @@ export class Comments {
       // (its box clicked into without its words or the card first, as a new comment's box can be
       // after clicking away: that card the active one, so it's on top of its neighbours and the cards
       // under it make room as it grows. An inactive card typed in grew under the next one, whose
-      // words then showed over and under what was being typed: Matthew, 22 Nov 2026)
+      // words then showed over and under what was being typed: 22 Nov 2026)
       ta.addEventListener("focus", () => { if (this.active !== id) { this.active = id; this.render(); } });
       const hover = card.querySelector(".comment-hover-reply");
       if (hover) hover.onclick = () => this.openReply(id);

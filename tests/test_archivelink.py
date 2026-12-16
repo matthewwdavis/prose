@@ -29,7 +29,7 @@ GENOME = {"type": "article-journal", "title": "A chromosome-level genome of birc
 def make_library(home, name, refs=(), kind="personal"):
     """A library in an archive settings folder (as archive lays it out), registered in its libraries.json."""
     os.environ["ARCHIVE_HOME"] = str(home)
-    lib_id = {"Ana's library": "aaaaaaaa-0000-4000-8000-000000000001", "Giulia's library": "bbbbbbbb-0000-4000-8000-000000000002"}.get(
+    lib_id = {"Ana's library": "aaaaaaaa-0000-4000-8000-000000000001", "Livia's library": "bbbbbbbb-0000-4000-8000-000000000002"}.get(
         name, f"cccccccc-0000-4000-8000-{abs(hash(name)) % 10**12:012d}")
     path = os.path.join(str(home), "libraries", lib_id, "repo")
     lib = Library.create(path, name, library_id=lib_id)
@@ -167,11 +167,11 @@ def test_folder_tie_files_what_is_cited(scratch, monkeypatch):
 # 2. Documents passed between people (4.7) ------------------------------------------------------------------
 
 def test_the_document_goes_to_a_coauthor_and_comes_back(scratch, monkeypatch):
-    """The build plan's example: Ana's document cites from her library; Giulia cites a paper Ana lacks
+    """The build plan's example: Ana's document cites from her library; Livia cites a paper Ana lacks
     and one Ana has under another key; the document comes back. Ana's library gains the first, the
     second resolves without a duplicate, and the reference list is right."""
     doc = scratch / "lfcs draft.pwf"
-    ana, giulia = Person(scratch, "Ana", monkeypatch), Person(scratch, "Giulia", monkeypatch)
+    ana, livia = Person(scratch, "Ana", monkeypatch), Person(scratch, "Livia", monkeypatch)
     with ana:
         lib_a = make_library(ana.home, "Ana's library", [(ROOTS, None), (GENOME, None)])
         refs = []
@@ -179,17 +179,17 @@ def test_the_document_goes_to_a_coauthor_and_comes_back(scratch, monkeypatch):
         settings = {"id": "doc-lfcs", "journal": "nature"}
         save(doc, refs, [roots["id"]], settings)
         genome_a = lib_a.by_key(ana.cit.search("chromosome genome birch")[0]["key"])
-    with giulia:
-        lib_g = make_library(giulia.home, "Giulia's library", [(LEAVES, None), (GENOME, "Kim2019-genome")])
+    with livia:
+        lib_g = make_library(livia.home, "Livia's library", [(LEAVES, None), (GENOME, "Kim2019-genome")])
         got = docfile.load(str(doc), None)
-        opened = giulia.archive.document_opened(got["references"], got["settings"], "lfcs draft")
+        opened = livia.archive.document_opened(got["references"], got["settings"], "lfcs draft")
         # (she lacks Ana's paper: it's added to her library, in "From lfcs draft", saying who cited it)
         assert [a["key"] for a in opened["added"]] == [roots["id"]] and opened["who"] == "Ana"
         assert opened["target"]["folderName"] == "From lfcs draft"
         assert lib_g.by_key(roots["id"])["origin"]["via"] == "document"
         refs = list(got["references"])
-        leaves = giulia.cite(refs, "Okafor leaf curl")
-        genome = giulia.cite(refs, "Kim chromosome genome")
+        leaves = livia.cite(refs, "Okafor leaf curl")
+        genome = livia.cite(refs, "Kim chromosome genome")
         assert genome["id"] == "Kim2019-genome" != genome_a["key"]   # (her key for it isn't Ana's)
         save(doc, refs, [roots["id"], leaves["id"], genome["id"]], got["settings"])
     with ana:
@@ -198,15 +198,15 @@ def test_the_document_goes_to_a_coauthor_and_comes_back(scratch, monkeypatch):
         keys = [r["id"] for r in got["references"]]
         assert keys == [roots["id"], leaves["id"], "Kim2019-genome"]
         opened = ana.archive.document_opened(got["references"], got["settings"], "lfcs draft")
-        # the paper she lacked: added (one checkpoint, Undo-able), said to be from Giulia
-        assert [a["key"] for a in opened["added"]] == [leaves["id"]] and opened["who"] == "Giulia"
+        # the paper she lacked: added (one checkpoint, Undo-able), said to be from Livia
+        assert [a["key"] for a in opened["added"]] == [leaves["id"]] and opened["who"] == "Livia"
         assert opened["undo"] and opened["missing"] == [] and opened["close"] == []
         assert len(lib_a.refs()) == before + 1
         new = lib_a.by_key(leaves["id"])
         assert new["csl"]["DOI"] == LEAVES["DOI"] and new["origin"]["via"] == "document"
         assert new["origin"]["from"] == {"library": lib_g.id, "id": lib_g.by_key(leaves["id"])["id"]}
         assert any(f["name"] == "From lfcs draft" and f["id"] in new["folders"] for f in lib_a.folders())
-        # the one she has under another key: matched by its DOI, no duplicate, Giulia's key now one of its keys
+        # the one she has under another key: matched by its DOI, no duplicate, Livia's key now one of its keys
         assert opened["known"]["Kim2019-genome"] == {"library": lib_a.id, "id": genome_a["id"], "how": "doi",
                                                     "libraryName": "Ana's library", "refKey": genome_a["key"]}
         assert sum(1 for r in lib_a.refs() if r["csl"].get("DOI") == GENOME["DOI"]) == 1
@@ -310,7 +310,7 @@ def test_export_references_leave_out_archive_notes(scratch, monkeypatch, tmp_pat
 
 
 def test_shared_library_is_not_there_yet():
-    got = archivelink.make_shared_library("lfcs draft", ["giulia"])
+    got = archivelink.make_shared_library("lfcs draft", ["livia"])
     assert got["available"] is False and "aren't ready" in got["message"]
 
 

@@ -44,7 +44,7 @@ def deliberate(before: dict) -> dict:
     # table, so its pages and exports don't change
     changed = {"extended_tbl", "si_extended"}
     for key in t["public"]:
-        own = changed | ({"extended", "fig", "tbl"} if key in ("general", "biorxiv_monroe") else set())
+        own = changed | ({"extended", "fig", "tbl"} if key in ("general", "biorxiv_house") else set())
         for where, now in ((t["public"][key]["supplement"], journals.public()[key]["supplement"]),
                            (t["journals"][key]["supplement"], journals.JOURNALS[key]["supplement"]),
                            (t["each"][key]["supplement"], journals.supplement_spec(key))):
@@ -53,7 +53,7 @@ def deliberate(before: dict) -> dict:
             kept.update({k: v for k, v in where.items() if k not in kept})
             where.clear()
             where.update(kept)
-    for key in ("nature", "general", "biorxiv_monroe"):
+    for key in ("nature", "general", "biorxiv_house"):
         t["SUPPLEMENT"][key] = json.loads(json.dumps(journals.SUPPLEMENT[key]))
     # Every journal's public data gains how it marks authors who contributed equally ("equal":
     # prose/data/equal_contribution.json, 2026-12-09, for Document Info's "Contributed equally");

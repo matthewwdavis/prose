@@ -54,7 +54,7 @@ test("real functions and Greek letters still turn into themselves, but not insid
     if (/^[a-zA-Z]+$/.test(k)) assert.ok(typeof v === "object" && !v.after.split("+").includes("letter"), `${k} waits for a word's start`);
 });
 
-test("the palette has Word's tabs and the operators Matthew was missing", () => {
+test("the palette has Word's tabs and the operators that were missing", () => {
   assert.deepEqual(MATH_PALETTE.map((t) => t.name), ["Operators", "Arrows", "Large Operators", "Greek", "Accents", "Structures"]);
   const all = MATH_PALETTE.flatMap((t) => t.items);
   for (const g of ["×", "÷", "·", "±", "∓", "∝", "≡", "≈", "≠", "≤", "≥", "∈", "⊂", "∪", "∩", "∇", "∂", "∞", "→", "←", "↔", "⇒", "⇔", "⇌", "∑", "∏", "∫"])

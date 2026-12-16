@@ -20,7 +20,7 @@ test("a journal's headings: its font, sizes in proportion, bold, Heading 3 itali
   assert.equal(g.h1.color, null);
 });
 
-test("the lab's bioRxiv: Arial, the blue Heading 1 (lighter on a dark ribbon), an upright Heading 3, a plain title", () => {
+test("the in-house bioRxiv: Arial, the blue Heading 1 (lighter on a dark ribbon), an upright Heading 3, a plain title", () => {
   const look = { "h1-color": "#1c4587", "h3-italic": false, "title-bold": false };
   const g = galleryLooks({ styles: BIORXIV, look, dark: () => "rgb(1, 2, 3)" });
   assert.match(g.h1.font, /^"Arial".*sans-serif$/);

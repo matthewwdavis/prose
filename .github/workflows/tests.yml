@@ -1,4 +1,4 @@
-# prose's tests on Windows and Linux (macOS is tested on Matthew's Mac; never macOS runners here,
+# prose's tests on Windows and Linux (macOS is tested on the maintainer's Mac; never macOS runners here,
 # whose minutes cost ten times as much): the Python tests, the editor's tests, and prose opened in
 # its real window for the editor's self-test (on Linux Qt, as install-linux.sh installs it, on
 # Xvfb's screen; on Windows Microsoft Edge WebView2, on the runner's own screen; nobody sees either).

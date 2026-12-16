@@ -1,7 +1,7 @@
 // Figure references link themselves (fix plan W5, item 9): on open, when figures come or go, after
 // a paste's pictures arrive, on Enter or a click away after a typed reference; references to deleted
 // Word placeholders pointed at the figure they plainly were. The fixture copies the structure of
-// Matthew's draft (Nature, 5 figures; 7 references to two deleted placeholders, no numbers
+// a real draft (Nature, 5 figures; 7 references to two deleted placeholders, no numbers
 // remembered; plain "Fig. 3/4/5d" made text at import; Extended Data mentions the document doesn't
 // hold; "Fig. c, g" written without its number), not its text.
 import { test } from "node:test";
@@ -26,25 +26,25 @@ const docOf = (...blocks) => N.doc.create(null, [N.title.create(null, t("Leaf ar
 const read = (node) => { let s = ""; node.forEach((c) => { s += c.isText ? c.text : c.type === N.xref ? `[${c.attrs.target} ${c.attrs.form}]` : "?"; }); return s; };
 const paras = (doc) => { const out = []; doc.forEach((n) => { if (n.type === N.paragraph) out.push(read(n)); }); return out; };
 
-// Matthew's draft, in small: fig-ph1 and fig-ph2 are the deleted placeholders (Fig. 1's and Fig. 2's)
+// The draft, in small: fig-ph1 and fig-ph2 are the deleted placeholders (Fig. 1's and Fig. 2's)
 const DRAFT = () => docOf(
-  p("Fields were lost (", ref("fig-one"), "a,b), trees died (", ref("fig-one"), "b)."),
-  p("Bacteria were blamed (", ref("fig-ph1"), "a), but the seed lot is cloned (", ref("fig-one"), "c,d)."),
-  fig("fig-one", "History of the disease. a, Timeline. b, Losses. c, Grafting. d, Nurseries. e, Lineages. f, Type I. g, Bark. h, Galls."),
-  p("All lineages are clones (", ref("fig-ph1"), "e). Two types (", ref("fig-ph1"), "f–h, Extended Data Fig. 1b) differ (", ref("fig-one"), "f–h)."),
-  p("Layers fix mutations (", ref("fig-two"), "a), as leaves show (", ref("fig-two"), "b–f)."),
-  p("Five plants lost a layer (", ref("fig-ph2"), "g), sharing no L1 mutations (", ref("fig-ph2"), "h, Supplementary Data 2)."),
-  p("Layers mixed (", ref("fig-two"), "i,j)."),
-  fig("fig-two", "Shoot elongation. a, Layers. b, Leaf. c, Frequencies. d, Proportions. e, Tree. f, Spectra. g, Layer loss. h, Shared. i, L2/L3. j, L1."),
-  p("Depth finds them (Fig. 3a), as copy number shows (Fig. 3c, Extended Data Fig. 3a)."),
-  fig("fig-three", "Chromosomes. a, Depth. b, Copy number. c, Genome. d, Chr 3. e, Chr 1. f, Rebuilt."),
-  p("Nuclei were typed (Fig. 4a,b). They were paired (Fig. 4c–j), then assigned (Fig. c, g), and marked (Fig. 4e,i)."),
-  fig("fig-four", "Tissues. a, Copy number. b, Markers. c, Pairs. d, L1. e, L2. f, Bulk. g, Pairs. h, L1. i, L2. j, Bulk."),
-  p("Shoots multiply in vitro (Fig. 5d, Supplementary Data 9), as another paper's Fig. 2 of Smith et al. showed."),
-  fig("fig-five", "Selection. a, PCA. b, Tree. c, Duplication. d, Shoots. e, Shape. f, Over time."),
+  p("Leaves were curled (", ref("fig-one"), "a,b), shoots died (", ref("fig-one"), "b)."),
+  p("Aphids were blamed (", ref("fig-ph1"), "a), but the seed lot is shared (", ref("fig-one"), "c,d)."),
+  fig("fig-one", "Leaf curl in birch. a, Map. b, Losses. c, Plots. d, Seedlings. e, Sites. f, Type I. g, Bark. h, Buds."),
+  p("All sites are alike (", ref("fig-ph1"), "e). Two types (", ref("fig-ph1"), "f–h, Extended Data Fig. 1b) differ (", ref("fig-one"), "f–h)."),
+  p("Leaves curl early (", ref("fig-two"), "a), as buds show (", ref("fig-two"), "b–f)."),
+  p("Five plants lost their buds (", ref("fig-ph2"), "g), sharing no symptoms (", ref("fig-ph2"), "h, Supplementary Data 2)."),
+  p("Symptoms mixed (", ref("fig-two"), "i,j)."),
+  fig("fig-two", "Leaf curl over time. a, Leaves. b, Leaf. c, Counts. d, Proportions. e, Tree. f, Colour. g, Bud loss. h, Shared. i, Early. j, Late."),
+  p("Counts find them (Fig. 3a), as leaf area shows (Fig. 3c, Extended Data Fig. 3a)."),
+  fig("fig-three", "Leaves. a, Counts. b, Leaf area. c, Size. d, Plot 3. e, Plot 1. f, Summary."),
+  p("Leaves were scored (Fig. 4a,b). They were paired (Fig. 4c–j), then assigned (Fig. c, g), and marked (Fig. 4e,i)."),
+  fig("fig-four", "Plots. a, Counts. b, Markers. c, Pairs. d, Top. e, Base. f, All. g, Pairs. h, Top. i, Base. j, All."),
+  p("Buds open early (Fig. 5d, Supplementary Data 9), as another paper's Fig. 2 of Smith et al. showed."),
+  fig("fig-five", "Season. a, PCA. b, Tree. c, Spread. d, Buds. e, Shape. f, Over time."),
 );
 
-test("his draft, no numbers remembered: the placeholders' references point at Fig. 1 and Fig. 2; plain Fig. 3/4/5 and Fig. c, g linked; nothing else touched", () => {
+test("a draft, no numbers remembered: the placeholders' references point at Fig. 1 and Fig. 2; plain Fig. 3/4/5 and Fig. c, g linked; nothing else touched", () => {
   resetXrefMemory({});
   const state = EditorState.create({ schema, doc: DRAFT() });
   const ctx = contextFor(state.doc, NATURE);
@@ -70,13 +70,13 @@ test("his draft, no numbers remembered: the placeholders' references point at Fi
   assert.equal(res.bare, 1);
   assert.equal(describeTidy(res, nums), "7 figure mentions linked to their figures; 5 references to deleted figures pointed at Fig. 1 and Fig. 2");
   const out = paras(doc);
-  assert.equal(out[1], "Bacteria were blamed ([fig-one label]a), but the seed lot is cloned ([fig-one label]c,d).");
-  assert.equal(out[2], "All lineages are clones ([fig-one label]e). Two types ([fig-one label]f–h, Extended Data Fig. 1b) differ ([fig-one label]f–h).");
-  assert.equal(out[4], "Five plants lost a layer ([fig-two label]g), sharing no L1 mutations ([fig-two label]h, Supplementary Data 2).");
-  assert.equal(out[6], "Depth finds them ([fig-three label]a), as copy number shows ([fig-three label]c, Extended Data Fig. 3a).");
-  assert.equal(out[7], "Nuclei were typed ([fig-four label]a,b). They were paired ([fig-four label]c–j), then assigned ([fig-four label]c,g), and marked ([fig-four label]e,i).");
+  assert.equal(out[1], "Aphids were blamed ([fig-one label]a), but the seed lot is shared ([fig-one label]c,d).");
+  assert.equal(out[2], "All sites are alike ([fig-one label]e). Two types ([fig-one label]f–h, Extended Data Fig. 1b) differ ([fig-one label]f–h).");
+  assert.equal(out[4], "Five plants lost their buds ([fig-two label]g), sharing no symptoms ([fig-two label]h, Supplementary Data 2).");
+  assert.equal(out[6], "Counts find them ([fig-three label]a), as leaf area shows ([fig-three label]c, Extended Data Fig. 3a).");
+  assert.equal(out[7], "Leaves were scored ([fig-four label]a,b). They were paired ([fig-four label]c–j), then assigned ([fig-four label]c,g), and marked ([fig-four label]e,i).");
   // (another paper's figure, and Supplementary Data, left as they were)
-  assert.equal(out[8], "Shoots multiply in vitro ([fig-five label]d, Supplementary Data 9), as another paper's Fig. 2 of Smith et al. showed.");
+  assert.equal(out[8], "Buds open early ([fig-five label]d, Supplementary Data 9), as another paper's Fig. 2 of Smith et al. showed.");
   // Opened again: nothing more to do
   assert.equal(tidyReferences(EditorState.create({ schema, doc }), contextFor(doc, NATURE)), null);
 });

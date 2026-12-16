@@ -1,6 +1,6 @@
 """References ▸ Export References (refexport.py): the references a document cites as BibTeX, RIS or
-CSL JSON, for reviewers and co-authors to import into their own reference managers (Matthew,
-18 Nov 2026). Each file is read back by pandoc, as a reference manager would read it, and has to
+CSL JSON, for reviewers and co-authors to import into their own reference managers (18 Nov
+2026). Each file is read back by pandoc, as a reference manager would read it, and has to
 give the same references: titles exactly as they were (no "Helianthus Annuus"), names with their
 particles, DOIs and PubMed IDs."""
 import json
@@ -101,8 +101,8 @@ def test_write_puts_the_file_where_asked_whole(tmp_path):
 
 def test_nothing_odd_breaks_it():
     odd = [{"id": "x y,{z}", "type": "unknown-type", "title": "", "author": [{}]}, "not a reference", None,
-           {"id": "", "type": "thesis", "genre": "MSc thesis", "title": "T", "publisher": "UC Davis", "issued": {"literal": "Spring 2021"}}]
+           {"id": "", "type": "thesis", "genre": "MSc thesis", "title": "T", "publisher": "Example University", "issued": {"literal": "Spring 2021"}}]
     bib = refexport.to_bibtex(odd)
-    assert "@misc{xyz," in bib and "@mastersthesis{ref2," in bib and "school = {UC Davis}" in bib and "year = {2021}" in bib
+    assert "@misc{xyz," in bib and "@mastersthesis{ref2," in bib and "school = {Example University}" in bib and "year = {2021}" in bib
     assert refexport.to_ris(odd).count("ER  - ") == 2
     assert refexport.to_bibtex([]) == "" and refexport.to_ris([]) == ""

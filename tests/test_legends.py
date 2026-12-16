@@ -44,7 +44,7 @@ CAPTION = legend("Growth of the trees.", ["Height over the season.", "Width over
 
 
 def test_every_journal_has_its_legends():
-    for key in [*journals.SETUP, "general", "biorxiv_monroe", "ucdavis_dissertation"]:
+    for key in [*journals.SETUP, "general", "biorxiv_house", "ucdavis_dissertation"]:
         lg = journals.journal(key)["legends"]
         assert lg["sep"] in (" |", ".", ""), key
         assert set(lg["title"]) == {"bold", "line"}, key
@@ -65,9 +65,9 @@ def test_every_journal_has_its_legends():
 
 
 def test_a_template_look_for_legends_wins_over_the_journal_size():
-    v = journals.typst_variables("biorxiv_monroe", False, {})
+    v = journals.typst_variables("biorxiv_house", False, {})
     assert v["caption-size"] == 10 and v["caption-font"] == "Helvetica"
-    v = journals.typst_variables("biorxiv_monroe", False, {"caption": {"size": 9}})
+    v = journals.typst_variables("biorxiv_house", False, {"caption": {"size": 9}})
     assert v["caption-size"] == 9, "the document's own Legend size wins"
     v = journals.typst_variables("nature", False, {})
     assert v["caption-size"] == 9.5 and v["caption-bar"] and not v["caption-nosep"]
@@ -99,7 +99,7 @@ def test_pages_compile_with_a_title_on_its_own_line(tmp_path):
     Image.new("RGB", (40, 20), "grey").save(tmp_path / "fig.png")
     os.makedirs(tmp_path / "assets", exist_ok=True)
     Image.new("RGB", (40, 20), "grey").save(tmp_path / "assets" / "fig.png")
-    for key in ("nature", "cell", "heredity", "biorxiv_monroe"):
+    for key in ("nature", "cell", "heredity", "biorxiv_house"):
         src = tmp_path / f"{key}.typ"
         src.write_text(typst(key), encoding="utf-8")
         pdf = typst_py.compile(str(src), format="pdf", root=str(tmp_path))
@@ -155,7 +155,7 @@ def test_measured_legend_titles(key):
                                                        ("plant_journal", "Figure 1.", False, True),
                                                        ("molecular_plant", "Figure 1.", True, True),
                                                        ("genome_research", "Figure 1.", False, False),
-                                                       ("biorxiv_monroe", "Figure 1.", True, True)])
+                                                       ("biorxiv_house", "Figure 1.", True, True)])
 def test_word_legends_in_the_journal_way(tmp_path, key, label, bold_title, line):
     from PIL import Image
     os.makedirs(tmp_path / "assets", exist_ok=True)
@@ -181,7 +181,7 @@ LATEX_LABEL = {
     "new_phytologist": r"\\def\\fnum@figure\{\\textbf\{Fig\.~\\thefigure\}\}", "plant_journal": r"\\def\\fnum@figure\{\\textbf\{Figure~\\thefigure\.\}\}",
     "science": r"\\renewcommand\{\\fnum@figure\}\{\\textbf\{Fig\. \\thefigure\}\}",
     "cell": r"labelsep=period,font=small", "molecular_plant": r"labelsep=period,font=small", "genome_research": r"labelsep=period,font=prose",
-    "general": r"labelsep=period,font=small", "biorxiv_monroe": r"labelsep=period,font=small",
+    "general": r"labelsep=period,font=small", "biorxiv_house": r"labelsep=period,font=small",
 }
 
 

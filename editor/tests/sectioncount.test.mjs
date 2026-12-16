@@ -144,7 +144,7 @@ test("the block cache: the same counts as without it, and a block unchanged isn'
   assert.equal(c2.total, countParts(d2, {}, {}).total);
 });
 
-// (22 Nov 2026: Matthew's draft has a Heading 1 "Main text" over Results and Discussion, and the
+// (22 Nov 2026: a real draft has a Heading 1 "Main text" over Results and Discussion, and the
 // status bar there read "Main text: 6,0xx words · main text 8,5xx": two different main-text counts)
 test("a heading named Main text: the main text's count, as Word Count's row has it, then that heading's own words", () => {
   const d = N.doc.create(null, [

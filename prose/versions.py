@@ -6,8 +6,8 @@ Up to 0.2.0, while History was off, every save kept a version in SETTINGS_DIR/ve
     assets/             each figure once, by content (sha256), shared by the versions using it
     index.json          each version's time, word count, and the file's name and path then
 
-Since History is on by default (prose 0.3.0, Matthew's decision of 9 Dec 2026: "Lets make history on
-by default so we can remove old code"), prose keeps none of these any more, and File ▸ Browse Versions
+Since History is on by default (prose 0.3.0, decided 9 Dec 2026, so the old
+code could go), prose keeps none of these any more, and File ▸ Browse Versions
 and File ▸ Name This Version are gone: History brings these versions in at each start, History on or
 off, with their ids, times, names and words (_labapp/historyimport.py: import_prose), and its panel
 (File ▸ History…) is where they're looked at, restored or opened as a copy.

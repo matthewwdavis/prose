@@ -150,7 +150,7 @@ def test_his_font_wins_in_word_and_the_pages(ws, doc, tmp_path):
     assert st2["Heading1"][0] == "Georgia" and st2["Normal"] == ("Arial", 11.0)
 
 
-@pytest.mark.parametrize("key", ["cell", "biorxiv_monroe", "general"])
+@pytest.mark.parametrize("key", ["cell", "biorxiv_house", "general"])
 def test_a_journal_switch_keeps_his_font(ws, doc, tmp_path, key):
     # (the font is the document's, not the journal's: another journal, the same font everywhere)
     from prose import exporting

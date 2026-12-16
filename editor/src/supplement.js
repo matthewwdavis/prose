@@ -233,7 +233,7 @@ export function moveToMain(pos) {
 }
 
 // Numbered As: a figure's or table's own part (numbering.js PARTS), over the section it's under
-// (Matthew's decision, 2026-12-09): the Picture and Table tabs and the right-click menu. The choices
+// (decided 2026-12-09): the Picture and Table tabs and the right-click menu. The choices
 // for the one at pos, each with the label it would then have: [{value, label, checked}] ("" as its
 // section or place says, "main", "supp", "extended" where the journal has Extended Data of its kind),
 // or null where there's nothing to choose (a dissertation, numbered by chapter). One in the

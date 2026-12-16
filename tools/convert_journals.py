@@ -33,7 +33,7 @@ SECTION_TABLES = [   # (journals.py table, the journal file's section)
     ("HOUSE_FROM", "house_style_from"), ("ABBREVIATIONS", "abbreviations"), ("TABLE_NOTES", "table_notes"),
     ("COVER_LETTER", "cover_letter"), ("STRUCTURE", "structure"), ("SUBMISSION", "submission"), ("STATEMENTS", "statements"),
 ]
-HOUSE_KINDS = {"biorxiv_monroe": "house", "ucdavis_dissertation": "thesis", "cover_letter": "letter"}
+HOUSE_KINDS = {"biorxiv_house": "house", "ucdavis_dissertation": "thesis", "cover_letter": "letter"}
 
 
 def load(path: str, name: str):

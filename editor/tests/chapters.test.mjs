@@ -32,15 +32,15 @@ function paper() {
     N.supplement.create(null, [h(1, "Supplementary Note"), p("More detail."), fig("sfig-bbbbbb", "Allele frequencies."),
       N.data_file.create({ id: "sdata-cccccc", asset: "d.csv", name: "variants.csv" }, N.figcaption.create(null, t("Every variant.")))]),
   ]);
-  return docToPandoc(doc, { authors: [{ given: "Matthew", family: "Davis" }] });
+  return docToPandoc(doc, { authors: [{ given: "Malcolm", family: "Dawes" }] });
 }
 
 const texts = (blocks) => blocks.map((b) => `${b.type.name}${b.type.name === "heading" ? b.attrs.level : ""}:${b.textContent}`);
 
 test("the paper as a chapter: title, note, abstract, its sections a level down, statements, and the supplement as the appendix", () => {
-  const blocks = chapterBlocks(paper(), { key: "k1", note: "Published as Davis et al. 2026." });
+  const blocks = chapterBlocks(paper(), { key: "k1", note: "Published as Dawes et al. 2026." });
   assert.deepEqual(texts(blocks), [
-    "heading1:Leaf area in sunflower", "paragraph:Published as Davis et al. 2026.", "heading2:Abstract", "paragraph:Trees lose apical dominance.",
+    "heading1:Leaf area in sunflower", "paragraph:Published as Dawes et al. 2026.", "heading2:Abstract", "paragraph:Trees lose apical dominance.",
     "heading2:Introduction", "paragraph:Shoots grow very tall (; ; Supplementary Data 1)  as noted.", "figure:Affected trees.", "heading3:A subsection",
     "heading2:Acknowledgements", "paragraph:We thank the growers.",
     "heading2:Appendix: Supplementary Information", "heading3:Supplementary Note", "paragraph:More detail.", "figure:Allele frequencies.",
@@ -68,7 +68,7 @@ test("left out as chosen: a reference to the supplement without the appendix bec
   const blocks = chapterBlocks(paper(), { key: "k2", parts: { note: false, abstract: false, statements: false, appendix: false }, note: "x" });
   assert.deepEqual(texts(blocks), ["heading1:Leaf area in sunflower", "heading2:Introduction",
     "paragraph:Shoots grow very tall (; Supplementary Fig. 1; Supplementary Data 1)  as noted.", "figure:Affected trees.", "heading3:A subsection"]);
-  assert.match(defaultNote({ title: "Leaf area", authors: [{ given: "M", family: "Davis" }] }, "Nature"), /published as: M Davis\. Leaf area\. Nature\./);
+  assert.match(defaultNote({ title: "Leaf area", authors: [{ given: "M", family: "Dawes" }] }, "Nature"), /published as: M Dawes\. Leaf area\. Nature\./);
 });
 
 test("numbered by chapter in a dissertation; read-only; kept in the .prose file; unlinked, editable", () => {

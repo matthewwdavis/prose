@@ -1,4 +1,4 @@
-// Paragraph indents as the template prints them (its look's "paragraph-indent-mm": bioRxiv (in house),
+// Paragraph indents as the template prints them (its look's "paragraph-indent-mm": bioRxiv (house style),
 // one tab, 0.5 in): under each heading the first paragraph flush and every later one with its first
 // line indented, whatever comes between (a figure, a table, a list, an equation). Paragraphs before
 // the first heading (the front matter), in lists, quotes, tables, legends and notes, empty ones, and

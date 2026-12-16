@@ -1,7 +1,7 @@
 """The authors printed once, in every journal and every output (author-dup).
 
 A document has Document Info's authors in its metadata, and, for a template with the authors in the
-text (bioRxiv (in house)), the live author block under the title too (editor/src/authorblock.js).
+text (bioRxiv (house style)), the live author block under the title too (editor/src/authorblock.js).
 Whichever way it reaches the pages, the PDF, LaTeX and Word (as the editor sends it, with the block
 left in, as a document is saved, or an older document with its authors only in Document Info), the
 author list, the affiliations and the correspondence line print exactly once: in the journal's own
@@ -146,7 +146,7 @@ def test_authors_once_in_every_output(tmp_path, key):
 
 # The LaTeX package compiled, as Export ▸ LaTeX checks it: a journal of each class family, and every
 # journal whose correspondence line gained the e-mail (latex-email)
-COMPILED = ["nature", "biorxiv_monroe", "genetics", "cell", "molecular_plant", "plos_genetics", "new_phytologist", "plant_journal",
+COMPILED = ["nature", "biorxiv_house", "genetics", "cell", "molecular_plant", "plos_genetics", "new_phytologist", "plant_journal",
             "science", "pnas", "genome_research", "general"]
 # (PLOS's line is the e-mail alone, "* zeb@roots.example", as its template gives it: no "correspond")
 NO_CORRESPONDENCE_WORD = {"plos_genetics"}
@@ -188,10 +188,10 @@ process.stdout.write(JSON.stringify(blockPandoc(meta, blockStyle({ look }))));
          "affiliations": [{"id": "1", "name": "Roots"}, {"id": "2", "name": "Shoots"}, {"id": "3", "name": "Leaves"}, {"id": "4", "name": "Unused"}]},
         {"authors": [{"given": "Ana", "family": "Lopez"}, {"given": "Li", "family": "Wei", "corresponding": True}],
          "affiliations": [{"id": "1", "name": "Roots of the Earth"}]},
-        {"authors": [{"given": "", "family": ""}, {"given": "Ben K.", "family": "Ortiz", "affiliation": "1", "corresponding": True, "email": "p@b.c"}],
+        {"authors": [{"given": "", "family": ""}, {"given": "Ben K.", "family": "Orton", "affiliation": "1", "corresponding": True, "email": "p@b.c"}],
          "affiliations": [{"name": "No id"}]},
     ]
-    for key in ("biorxiv_monroe", "nature"):
+    for key in ("biorxiv_house", "nature"):
         look = journals.journal(key).get("look") or {}
         for m in metas:
             got = subprocess.run([NODE, str(script), json.dumps([m, look])], capture_output=True, text=True, encoding="utf-8")
@@ -210,13 +210,13 @@ def test_typed_lines_kept_where_they_are_the_authors():
                                                                          "family": {"t": "MetaInlines", "c": pandoc_io._words("Lopez")}}}]}}
     bare = {"pandoc-api-version": [1, 23, 1], "meta": {}, "blocks": [typed, body]}
     assert pandoc_io.authors_once(bare, "nature")["blocks"] == [typed, body]
-    assert pandoc_io.authors_once(bare, "biorxiv_monroe")["blocks"] == [typed, body]
+    assert pandoc_io.authors_once(bare, "biorxiv_house")["blocks"] == [typed, body]
     assert pandoc_io.authors_once({**bare, "meta": authors}, "nature")["blocks"] == [body]
-    assert pandoc_io.authors_once({**bare, "meta": authors}, "biorxiv_monroe")["blocks"] == [typed, body]
+    assert pandoc_io.authors_once({**bare, "meta": authors}, "biorxiv_house")["blocks"] == [typed, body]
     # (a dissertation keeps typed lines; a supplement gets no block)
     assert pandoc_io.authors_once({**bare, "meta": authors}, "ucdavis_dissertation")["blocks"] == [typed, body]
     supp = {"pandoc-api-version": [1, 23, 1], "meta": {**authors, "prose-part": {"t": "MetaString", "c": "supplement"}}, "blocks": [body]}
-    assert pandoc_io.authors_once(supp, "biorxiv_monroe")["blocks"] == [body]
+    assert pandoc_io.authors_once(supp, "biorxiv_house")["blocks"] == [body]
 
 
 # Several corresponding authors (latex-email): every e-mail on the journal's own correspondence line,

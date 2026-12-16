@@ -2592,7 +2592,7 @@ local function set_columns(doc)
   return doc
 end
 
--- Paragraph indents (a template's look "paragraph-indent-mm": bioRxiv (in house), one tab, 0.5 in):
+-- Paragraph indents (a template's look "paragraph-indent-mm": bioRxiv (house style), one tab, 0.5 in):
 -- under each heading the first paragraph flush and every later one with its first line indented,
 -- whatever comes between (a figure, a table, a list, an equation). Paragraphs before the first
 -- heading (the front matter), in lists, quotes, tables, legends, notes and the reference list,

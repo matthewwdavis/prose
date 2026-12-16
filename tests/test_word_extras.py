@@ -255,7 +255,7 @@ def test_no_placeholders_in_any_journal_s_running_heads():
 
 @pytest.mark.parametrize("key", ["genetics", "mbe", "pnas"])
 def test_latex_prints_no_placeholders_in_its_heads(ws, tmp_path, key):
-    """The LaTeX package (what Matthew might upload) prints none either: OUP's heads and page 1,
+    """The LaTeX package (what a writer might upload) prints none either: OUP's heads and page 1,
     PNAS's footer."""
     from prose import exporting
     from prose.tools import tool
@@ -506,7 +506,7 @@ def test_heading_paragraphs_keep_their_heading_styles_for_the_navigation_pane(ws
 
 def journals_with_latex():
     from prose import journals
-    return [k for k in journals.SETUP] + ["general", "biorxiv_monroe"]
+    return [k for k in journals.SETUP] + ["general", "biorxiv_house"]
 
 
 def titled_table_doc():

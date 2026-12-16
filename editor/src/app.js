@@ -81,7 +81,7 @@ import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
-import { joinNeighbours, joinAround } from "./citejoin.js";
+import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
 import { combineRest, describeRest } from "./combinerest.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
@@ -126,6 +126,7 @@ import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPa
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf, hasLeftOut } from "./leaveout.js";
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
 import * as versions from "./versions.js";
+import { currentKey, currentSettings } from "./journalids.js";
 import { printedDoc } from "./leaveout.js";
 import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks, outOfShown } from "./versionmarks.js";
 import { installCardCopy } from "./cardcopy.js";
@@ -909,7 +910,7 @@ export class App {
   me() { return { name: this.prefs.user_name || "", id: this.prefs.user_id || "" }; }
 
   async askName() {
-    const name = await ask("Your name", "Shown on your comments and tracked changes", "", "e.g. Matthew Davis");
+    const name = await ask("Your name", "Shown on your comments and tracked changes", "", "e.g. Sam Rivera");
     if (name && name.trim()) this.prefs = await call("prefs_set", { user_name: name.trim() });
   }
 
@@ -1188,7 +1189,7 @@ export class App {
       try { const r = await call("open_window", null, "new"); if (r && r.opened) return; } catch { /* here, then */ }
     }
     if (!force && !(await this.confirmDiscard())) return;
-    let journalKey = this.prefs.last_journal || "nature";
+    let journalKey = currentKey(this.prefs.last_journal, this.info.renamedJournals) || "nature";
     if (!force) {
       journalKey = await this.chooseJournal(journalKey, "New Document", "Create");
       if (!journalKey) return;
@@ -1571,6 +1572,8 @@ export class App {
   }
 
   load({ docId, path, name, doc, meta, settings, references, review, imported }) {
+    // (a journal id it was saved with that has changed since: its new one, journalids.js)
+    settings = currentSettings(settings || {}, this.info.renamedJournals);
     this.closeSideBySide();   // (the side-by-side view of the document before this one)
     this.comparison = null;
     this.touched = false;
@@ -2511,9 +2514,9 @@ export class App {
     const lh = this.prefs.letterhead || {};
     const row = (key, label, value, ph = "") => `<label class="field">${label}<input type="text" data-k="${key}" value="${esc(value || "")}" placeholder="${esc(ph)}"></label>`;
     const body = `<div class="details-ask">${first ? "<p class=\"dialog-note\">A cover letter's letterhead comes from these. They're kept for every letter, and File ▸ Your Details… changes them.</p>" : ""}
-      ${row("name", "Name", lh.name || this.prefs.user_name, "Matthew Davis")}${row("position", "Position", lh.position, "PhD Candidate")}
-      ${row("department", "Department", lh.department, "Department of Plant Biology")}${row("institution", "Institution", lh.institution, "University of California, Davis")}
-      <label class="field">Address<textarea data-k="address" rows="2" placeholder="One Shields Avenue&#10;Davis, CA 95616">${esc(lh.address || "")}</textarea></label>
+      ${row("name", "Name", lh.name || this.prefs.user_name, "Sam Rivera")}${row("position", "Position", lh.position, "PhD Candidate")}
+      ${row("department", "Department", lh.department, "Department of Plant Biology")}${row("institution", "Institution", lh.institution, "Example University")}
+      <label class="field">Address<textarea data-k="address" rows="2" placeholder="1 Example Road&#10;Ashby, CA 90000">${esc(lh.address || "")}</textarea></label>
       ${row("email", "Email", lh.email)}${row("phone", "Phone", lh.phone)}</div>`;
     const got = await openDialog({ title: "Your Details", body, width: 480, buttons: [{ label: "Cancel", value: null }, { label: "Save", primary: true,
       value: (dlg) => Object.fromEntries([...dlg.querySelectorAll("[data-k]")].map((el) => [el.dataset.k, el.value.trim()])) }] });
@@ -3018,7 +3021,7 @@ export class App {
 
   // The status bar's zoom: − slider + and the percentage, made once and kept, so a drag of the
   // slider isn't cut short as the rest of the status bar is drawn again. The percentage is labapp's
-  // zoom box (Matthew asked, 27 Nov 2026, the same in mosaic): a click selects it to type over,
+  // zoom box (27 Nov 2026, the same in mosaic): a click selects it to type over,
   // Enter, Tab or a click elsewhere sets the zoom typed (past 10%–500%: the limit), Escape puts it
   // back; its ▾ lists 50%–200%, Page Width and Whole Page. (The Zoom box itself: View ▸ Zoom… and
   // the View tab's Zoom.)
@@ -6099,7 +6102,11 @@ export class App {
     const look = follows ? "system" : dark ? "dark" : "light";
     if (this.appearanceSent !== look) { this.appearanceSent = look; call("set_appearance", look).catch(() => {}); }
     // (the window's glass, and the title bar in the theme's colour: glass.js, once the colours are in)
-    this.glassReady = ready.then(() => (this.glass ||= new Glass(this)).apply());
+    // Over the glass the panes stand apart (and without it together), so the room in the row changes
+    // with no change to the window's size: Pages Beside's pane and the typing column are fitted again
+    // once it's painted (beside.js fixedWidth). At the start the glass comes after the first fit, which
+    // left the pages 17 px too wide for the text beside them until the window was resized
+    this.glassReady = ready.then(() => (this.glass ||= new Glass(this)).apply()).then((st) => { this.beside?.fit(); return st; });
   }
 
   async setTheme(changes) {
@@ -6812,10 +6819,8 @@ export class App {
     this.view.dispatch(tr);
     const after = this.view.state.doc;
     this.markDirty?.();
-    const text = why === "open"
-      ? `Citations that sat side by side are now one citation each, drawn as the journal groups them (${n === 1 ? "1 citation" : `${n} citations`} joined into ${n === 1 ? "its neighbour" : "their neighbours"}).`
-      : `Joined ${n === 1 ? "1 citation" : `${n} citations`} into the one beside ${n === 1 ? "it" : "them"}.`;
-    this.archive.notice(text, [{ label: "Keep Separate", run: () => this.keepCitationsSeparate(after) }], 20000);
+    const text = joinNotice(n, why);
+    this.archive.notice(text,[{ label: "Keep Separate", run: () => this.keepCitationsSeparate(after) }], 20000);
     return n;
   }
 
@@ -6980,7 +6985,7 @@ export class App {
   }
 
   // A click on a cross-reference (a plain one from pressOnXref; ⌘-click from ProseMirror's handleClickOn:
-  // a click, not a drag). Matthew, 17 Nov 2026: a plain click follows it, as a link does.
+  // a click, not a drag). 17 Nov 2026: a plain click follows it, as a link does.
   // - A plain click: the reference selected at once, then followed once a double-click can no longer
   //   come (the system's double-click time): a double-click still opens the cross-reference dialog
   //   (nodeviews.js RefView), and any other click or key in that moment means it isn't followed.
@@ -7079,7 +7084,7 @@ export class App {
       pages: (t) => { this.followedOnPages = this.showOnPages(t, ms); } });
   }
 
-  // A followed reference's item in the middle of the window (Matthew, 17 Nov 2026), Pages Beside
+  // A followed reference's item in the middle of the window (17 Nov 2026), Pages Beside
   // and Print Layout alike: a figure with its legend, a table with its caption and notes, an
   // equation; a heading near the top, as a jump from the pages puts it (pagejump.js nearTopDelta).
   // Taller than the window: its top near the window's top, unless that leaves the panel's lit part
@@ -7630,7 +7635,7 @@ export class App {
     body.className = "docinfo";
     const limit = ((this.journal().structure || {}).running_title || {}).chars || 0;
     body.innerHTML = `<h3>Short title</h3><input class="short-title" placeholder="A few words for the top of each page" value="${esc(m["short-title"] || "")}">
-      <p class="hint">For the running head at the top of each page, after the authors (e.g. Davis et al. Short title), and for journals that ask for a running title. <span class="short-count"></span></p>
+      <p class="hint">For the running head at the top of each page, after the authors (e.g. Dawes et al. Short title), and for journals that ask for a running title. <span class="short-count"></span></p>
       ${authorsHTML(m)}
       <h3>Keywords</h3><input class="keywords" placeholder="Separated by commas" value="${esc((Array.isArray(m.keywords) ? m.keywords : []).join(", "))}">
       <h3>Whole running head (optional)</h3><input class="running-head" placeholder="Replaces the authors and short title at the top of each page" value="${esc(m["running-head"] || "")}">

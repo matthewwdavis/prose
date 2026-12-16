@@ -13,7 +13,7 @@
 //     (Accept theirs, and theirs is what's left; Reject, and yours).
 // Two edits a word or more apart (a space between them unchanged) both come in tracked.
 //
-// (26 Nov 2026: Matthew asked for two co-authors' copies of a paragraph to merge as Word's Combine
+// (26 Nov 2026: asked for two co-authors' copies of a paragraph to merge as Word's Combine
 // merges them: a paragraph both changed used to keep the first's and put the second's in a comment.)
 
 import { schema } from "./schema.js";

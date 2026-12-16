@@ -22,7 +22,7 @@ import uuid
 import zipfile
 
 from . import latexlook, pandoc_io, templatefiles, xlsx
-from .journals import document_font, document_styles, heading_numbering, journal, latex_text, running_head, stated_font
+from .journals import current_key, document_font, document_styles, heading_numbering, journal, latex_text, running_head, stated_font
 from .longwords import breakable_bib
 
 
@@ -525,7 +525,7 @@ def _latex_positions(ws, doc: dict, settings: dict, references: list, progress: 
     ({paragraph index: (page, column, -y)}, {figure index: ...}), from the document's LaTeX package
     compiled once by Tectonic, or None (no Tectonic, no LaTeX template, the publisher's files not
     here, or it didn't compile)."""
-    key = settings.get("journal") or "nature"
+    key = current_key(settings.get("journal")) or "nature"
     tectonic = tool("tectonic") or os.path.join(os.path.dirname(sys.executable), "tectonic")
     if not os.path.exists(tectonic) or not os.path.exists(pandoc_io.template(key, "journal.latex")):
         return None
@@ -612,7 +612,7 @@ def _pages_positions(ws, doc: dict, settings: dict, references: list) -> tuple[d
     except Exception:   # noqa: BLE001 (the figures stay where they are in the text)
         return None
     # (two columns: the right-hand column after the left in reading order)
-    two, width_mm = _typeset_two_columns(settings.get("journal") or "nature")
+    two, width_mm = _typeset_two_columns(current_key(settings.get("journal")) or "nature")
     half = width_mm * 72 / 25.4 / 2 if two else None
     col = lambda m: 1 if half and float(m.get("x", 0)) > half else 0   # noqa: E731
     n = len(doc["blocks"])
@@ -644,11 +644,11 @@ def figure_targets(ws, doc: dict, settings: dict, references: list, progress: Pr
     paras, figs = got
     if by == "latex":
         # (LaTeX's: y up from the page's bottom, in scaled points)
-        h = _page_height(settings.get("journal") or "nature")
+        h = _page_height(current_key(settings.get("journal")) or "nature")
         top = lambda k: (k[0], k[1], h + k[2] / 65536 * 72 / 72.27)   # noqa: E731
         paras = {i: top(k) for i, k in paras.items()}
         figs = {i: top(k) for i, k in figs.items()}
-    return {"by": by, "paras": paras, "figs": figs, "height": _page_height(settings.get("journal") or "nature", by)}
+    return {"by": by, "paras": paras, "figs": figs, "height": _page_height(current_key(settings.get("journal")) or "nature", by)}
 
 
 # Word's floating figures: marks of where each top-level paragraph of the text is, put in for the
@@ -1067,7 +1067,7 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
     line numbers and spacing when it's on. Made in a private folder and put at out when finished
     (staged)."""
     progress = progress or Progress()
-    key = settings.get("journal") or "nature"
+    key = current_key(settings.get("journal")) or "nature"
     doc = copy.deepcopy(pandoc_doc)
     # (each figure floating where the journal's pages print it, at the top or bottom of a page: Layout's
     # page filling, in Word; the paragraphs marked so Word's pages can be matched to the journal's)
@@ -1694,7 +1694,7 @@ def export_latex(ws, pandoc_doc: dict, settings: dict, references: list, out_zip
     """A zip the journal can take: manuscript.tex, the journal's class and bibliography style,
     references.bib, figures/fig1.pdf... and, when Tectonic is available, manuscript.pdf as a check.
     {"pdf": bool, "log": str}."""
-    key = settings.get("journal") or "nature"
+    key = current_key(settings.get("journal")) or "nature"
     from .journals import template_spec
     spec = template_spec(key)    # the journal's LaTeX files: class, styles, bibliography style (its journal file's "latex")
     if spec is None:
@@ -2119,6 +2119,7 @@ def word_layout_of(settings: dict, key: str) -> dict | None:
 
 def layout_for(key: str) -> dict | None:
     """A journal's layout, or None (a house template or a journal of your own: its own Word look)."""
+    key = current_key(key)
     j = journal(key)
     if j.get("user") and j.get("word_layout"):   # (a journal of your own whose file has its layout)
         return j["word_layout"]
@@ -2299,7 +2300,7 @@ FRONT_STYLE_IDS = ("Title", "Subtitle", "Author", "Affiliation", "Correspondence
 
 
 def word_caption_styles(path: str) -> None:
-    """Image Caption and Table Caption made where the Word template has none (bioRxiv (in house)'s
+    """Image Caption and Table Caption made where the Word template has none (bioRxiv (house style)'s
     reference.docx), so legends take the Legend style (word_fonts), upright and kept together."""
     infos, items = _zip_items(path)
     styles = items["word/styles.xml"].decode("utf-8")
@@ -2314,7 +2315,7 @@ def word_caption_styles(path: str) -> None:
 
 def word_paragraph_indent(path: str, indent_mm: float) -> None:
     """A template that indents each section's later paragraphs (its look's "paragraph-indent-mm":
-    bioRxiv (in house), one tab): Word's Body Text style with that first-line indent and First
+    bioRxiv (house style), one tab): Word's Body Text style with that first-line indent and First
     Paragraph without one, both on Normal (prose.lua paragraph_indents puts each paragraph in one)."""
     infos, items = _zip_items(path)
     styles = items["word/styles.xml"].decode("utf-8")

@@ -240,7 +240,7 @@ test("undo after ⌘L takes the label out as one step", () => {
   setLegendStyle(null);
 });
 
-test("a bold title with no full stop running into a bold “a,” (as Matthew's draft has them): its letters read, and Put in Style makes them live in Nature's way", async () => {
+test("a bold title with no full stop running into a bold “a,” (as a real draft has them): its letters read, and Put in Style makes them live in Nature's way", async () => {
   const { styleAndLiven } = await import("../src/panels.js");
   setLegendStyle(NATURE);
   const c = cap(["Chromosomal anomalies determine disease expression a,", "strong"], " Schematic. ", ["b,", "strong"], " Simulation. ", ["c,", "strong"], " Depth.");

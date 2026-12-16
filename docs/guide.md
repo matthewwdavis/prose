@@ -536,7 +536,7 @@ Track Changes on doesn't flip tabs.
   - **The same paper twice** (the same DOI, or the same title and year): Merge, its citations all
     by the first key.
   Only DOIs, PMIDs and titles leave your computer: to doi.org, Crossref, bioRxiv and NCBI.
-- **In-house templates.** *bioRxiv (in house)* is a preprint layout of prose's own, for papers
+- **In-house templates.** *bioRxiv (house style)* is a preprint layout of prose's own, for papers
   posted to bioRxiv:
   - **Look:** US Letter, Arial 11 pt, blue Heading 1s, a running head, page numbers at the bottom
     left, bold "Figure 1." legends and bold references
@@ -670,7 +670,7 @@ Track Changes on doesn't flip tabs.
       running head they had there.
     - It's the same in Typeset Pages, the PDF, the LaTeX package and Word (the header).
   - **Adding another:** an in-house template is a folder in `prose/templates/` with a `house.json`
-    (see `prose/templates/biorxiv_monroe/SOURCE.md`).
+    (see `prose/templates/biorxiv_house/SOURCE.md`).
 - **UC Davis dissertation.** *UC Davis Dissertation (PhD)*, listed under Theses:
   - **New documents:** File ▸ New with it starts with the front matter (dedication, Contents, List
     of Figures, List of Tables, acknowledgments, and the abstract under the title) and three
@@ -2107,7 +2107,7 @@ Track Changes on doesn't flip tabs.
       PNAS, PLOS Genetics).
     - How each journal prints was measured from its LaTeX template by a tool
       (`tools/measure_journal_layout.py`) and kept in `prose/templates/word/layouts.json`. bioRxiv
-      (in house) and the UC Davis dissertation keep their own Word templates.
+      (house style) and the UC Davis dissertation keep their own Word templates.
     - **Authors and affiliations:** under the title, as the journal's PDF prints them: the authors
       (each name with its affiliation numbers raised, and an asterisk for the corresponding
       author), then the affiliations, the corresponding author's e-mail, and the abstract under

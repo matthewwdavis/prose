@@ -35,7 +35,7 @@ function namesLine(p) {
 // An ORCID iD (0000-0002-1825-0097, or its orcid.org address)
 const ORCID_ID = /(?:https?:\/\/(?:www\.)?orcid\.org\/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dX])\b/gi;
 
-// A line of an ORCID list: "Matthew W. Davis: 0009-0004-8933-349X", or a name with none yet ("Yinxin Dong:")
+// A line of an ORCID list: "Malcolm W. Dawes: 0000-0002-1825-0097", or a name with none yet ("Yuna Dorn:")
 function orcidEntry(text, inList) {
   if (text.length > 400) return false;
   if (new RegExp(ORCID_ID.source, "i").test(text)) return true;
@@ -81,7 +81,7 @@ const SUFFIXES = /^(?:Jr\.?|Sr\.?|II|III|IV)$/;
 const fold = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[.'’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 // The author a name in an ORCID list is: the same name, else the same family name with one given
-// name starting the other ("Ben K. Ortiz" for Benjamin K. Ortiz, "M. Davis" for Matthew W. Davis);
+// name starting the other ("Ben K. Orton" for Benjamin K. Orton, "M. Dawes" for Malcolm W. Dawes);
 // null when that's none or more than one
 export function matchAuthor(name, authors) {
   const want = splitName(name);
@@ -99,7 +99,7 @@ export function matchAuthor(name, authors) {
   return close.length === 1 ? close[0] : null;
 }
 
-// "Matthew W. Davis: 0009-0004-8933-349X", "ORCIDs: Ann Lee 0000-…; Bo Chen (https://orcid.org/0000-…)":
+// "Malcolm W. Dawes: 0000-0002-1825-0097", "ORCIDs: Ann Lee 0000-…; Bo Chen (https://orcid.org/0000-…)":
 // [{name, orcid}] (the name before each iD)
 function orcidPairs(text) {
   const out = [];
@@ -161,7 +161,7 @@ function readEqual(authors, marksOf, lines) {
     const said = text.replace(EQUAL_LINE, " | ").split(/\s*(?:,|;|\band\b|&|:|\||\bwith\b|\bthese authors\b|\bthis work\b|\bto\b)\s*/i)
       .map((x) => x.replace(/^[\s(]+|[\s)]+$/g, "")).filter((x) => x && /\p{Lu}/u.test(x));
     for (const piece of said) {
-      // ("A.O. (Ana Ortiz)", as PNAS's template words it: the name in brackets, and the initials)
+      // ("A.O. (Ana Orton)", as PNAS's template words it: the name in brackets, and the initials)
       for (const w of [piece, ...[...piece.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]), piece.replace(/\([^)]*\)/g, "").trim()]) {
         const byName = /\p{Ll}/u.test(w) ? matchAuthor(w.replace(/\.$/, ""), authors) : null;
         if (byName) { members.add(authors.indexOf(byName)); break; }

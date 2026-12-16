@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { schema } from "../src/schema.js";
 import { parseLetter, commentSections, buildResponse } from "../src/response.js";
 
-const NATURE = `Dear Dr Davis,
+const NATURE = `Dear Dr Dawes,
 
 Thank you for submitting your manuscript, which has now been seen by two referees.
 
@@ -43,7 +43,7 @@ test("a decision letter: its reviewers, their points (numbered, wrapped, in grou
   assert.equal(r1[1], "1. The sampling in Figure 2 is unclear: how many trees per block were sampled, and were they chosen at random?");
   assert.equal(r1[2], "2. The statistics need more detail.\nThey should report the test used for each comparison.");
   assert.deepEqual(s[1].groups.map((g) => [g.title, g.points.length]), [["Major comments", 2], ["Minor comments", 2]]);
-  assert.ok(!JSON.stringify(s).includes("Dear Dr Davis") && !JSON.stringify(s).includes("Sincerely"));
+  assert.ok(!JSON.stringify(s).includes("Dear Dr Dawes") && !JSON.stringify(s).includes("Sincerely"));
 });
 
 test("a reviewer's first comment on the heading's line; Referee and Associate Editor headings", () => {
@@ -56,12 +56,12 @@ test("a reviewer's first comment on the heading's line; Referee and Associate Ed
 test("the manuscript's comments become points, with the text they're on and where; the response document", () => {
   const N = schema.nodes;
   const doc = N.doc.create(null, [N.paragraph.create(null, schema.text("Leaf area affects many trees."))]);
-  const threads = { c1: { thread: [{ author: "Ann", text: "Which cultivar?" }, { author: "Matthew", text: "Zelora." }], resolved: false },
+  const threads = { c1: { thread: [{ author: "Ann", text: "Which cultivar?" }, { author: "Malcolm", text: "Ostara." }], resolved: false },
     c2: { thread: [{ author: "Ann", text: "Done?" }], resolved: true } };
   const anchors = new Map([["c1", { from: 1, to: 10 }], ["c2", { from: 12, to: 16 }]]);
   const cs = commentSections(threads, anchors, doc, () => "page 1, Introduction");
   assert.deepEqual(cs.map((x) => x.name), ["Comments from Ann"]);
-  assert.deepEqual(cs[0].groups[0].points, [{ text: "Which cultivar?\nMatthew: Zelora.", quote: "Leaf area", where: "page 1, Introduction" }]);
+  assert.deepEqual(cs[0].groups[0].points, [{ text: "Which cultivar?\nMalcolm: Ostara.", quote: "Leaf area", where: "page 1, Introduction" }]);
   const r = buildResponse({ manuscript: "Leaf area", sections: [...parseLetter(NATURE), ...cs], date: new Date(2026, 10, 13) });
   r.check();
   const text = [];

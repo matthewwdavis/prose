@@ -24,7 +24,7 @@ test("their changes come in where yours is as sent; a paragraph you both changed
   const base = doc(p("Trees grow tall."), p("Leaves are green."), p("Roots spread wide."));
   const mine = doc(p("Trees grow tall."), p("Leaves are dark green."), p("Roots spread wide."), p("A paragraph of mine."));
   const theirs = doc(p("Trees grow very tall."), p("Their new paragraph."), p("Leaves are bright green."));
-  const res = combineOne(base, mine, theirs, { author: "Nora", me: "Matthew" });
+  const res = combineOne(base, mine, theirs, { author: "Nora", me: "Malcolm" });
   const texts = [];
   res.doc.forEach((n) => texts.push(n.textContent));
   // (the same spot: their word tracked against yours, "dark" deleted by them and "bright" inserted)
@@ -43,14 +43,14 @@ test("their changes come in where yours is as sent; a paragraph you both changed
   assert.deepEqual(res.notes.map((n) => n.id), [res.clashes[0].id]);
 });
 
-// (26 Nov 2026: Matthew's question, two co-authors' copies of one paragraph: the second's used to go
+// (26 Nov 2026: a question, two co-authors' copies of one paragraph: the second's used to go
 // in a comment, and the note said "which you've changed" of the first co-author's change)
 test("two co-authors' copies, one after the other: edits to different words both tracked; the same words both tracked, noted with both names", () => {
   const base = doc(p("Trees grow tall. Leaves are green."), p("Roots spread wide."));
   const ana = doc(p("Trees grow very tall. Leaves are green."), p("Roots spread wide."));
   const ben = doc(p("Trees grow tall. Leaves are dark green."), p("Roots spread far."));
-  const r1 = combineOne(base, base, ana, { author: "Ana", me: "Matthew" });
-  const r2 = combineOne(base, r1.doc, ben, { author: "Ben", me: "Matthew", firstId: r1.next });
+  const r1 = combineOne(base, base, ana, { author: "Ana", me: "Malcolm" });
+  const r2 = combineOne(base, r1.doc, ben, { author: "Ben", me: "Malcolm", firstId: r1.next });
   assert.equal(r2.doc.child(1).textContent, "Trees grow very tall. Leaves are dark green.");
   const ch = changesBy(r2.doc);
   assert.ok(ch.some(([k, a, x]) => k === "insertion" && a === "Ana" && x === "very "));
@@ -60,19 +60,19 @@ test("two co-authors' copies, one after the other: edits to different words both
   // The same words: Ana's "dark" and Ben's "pale", both tracked, one note naming both
   const ana2 = doc(p("Trees grow tall. Leaves are dark green."), p("Roots spread wide."));
   const ben2 = doc(p("Trees grow tall. Leaves are pale green."), p("Roots spread wide."));
-  const s1 = combineOne(base, base, ana2, { author: "Ana", me: "Matthew" });
-  const s2 = combineOne(base, s1.doc, ben2, { author: "Ben", me: "Matthew", firstId: s1.next });
+  const s1 = combineOne(base, base, ana2, { author: "Ana", me: "Malcolm" });
+  const s2 = combineOne(base, s1.doc, ben2, { author: "Ben", me: "Malcolm", firstId: s1.next });
   assert.equal(s2.doc.child(1).textContent, "Trees grow tall. Leaves are dark pale green.");
   assert.deepEqual(s2.notes.map((n) => n.text), ["Ana and Ben both changed these words: keep one. Ana: “dark”. Ben: “pale”."]);
   assert.equal(s2.doc.textBetween(s2.clashes[0].from, s2.clashes[0].to), "dark pale ");
   // The same change from both: once, no note
-  const s3 = combineOne(base, s1.doc, ana2, { author: "Ben", me: "Matthew", firstId: s1.next });
+  const s3 = combineOne(base, s1.doc, ana2, { author: "Ben", me: "Malcolm", firstId: s1.next });
   assert.equal(s3.doc.child(1).textContent, "Trees grow tall. Leaves are dark green.");
   assert.equal(s3.notes.length, 0);
   assert.equal(s3.changes, 0);
   // A tracked change of your own: "you" in the note
-  const mine = combineOne(base, base, ana2, { author: "Matthew", me: "Matthew" }).doc;
-  const s4 = combineOne(base, mine, ben2, { author: "Ben", me: "Matthew" });
+  const mine = combineOne(base, base, ana2, { author: "Malcolm", me: "Malcolm" }).doc;
+  const s4 = combineOne(base, mine, ben2, { author: "Ben", me: "Malcolm" });
   assert.match(s4.notes[0].text, /^You and Ben both changed these words: keep one\. Yours: “dark”\./);
 });
 
@@ -93,20 +93,20 @@ test("lists, tables of the same shape and figure legends are merged inside, the 
   const table = (...cells) => N.table_figure.create({ id: "tbl-1" }, [N.table_caption.create(null, t("Heights")),
     N.table.create(null, cells.map((row) => N.table_row.create(null, row.map((c) => N.table_cell.create(null, p(c))))))]);
   const fig = (s) => N.figure.create({ id: "fig-a", asset: "a.png", width: 80, height: 40 }, N.figcaption.create(null, t(s)));
-  const base = doc(list("Tall trees", "Green leaves"), table(["SFL-1", "4.2 m"]), fig("Trees in the orchard at Davis."));
-  const ana = doc(list("Very tall trees", "Green leaves"), table(["SFL-1 clone", "4.2 m"]), fig("Old trees in the orchard at Davis."));
-  const ben = doc(list("Tall trees", "Dark green leaves"), table(["SFL-1", "4.5 m"]), fig("Trees in the orchard at Winters."));
+  const base = doc(list("Tall trees", "Green leaves"), table(["SFL-1", "4.2 m"]), fig("Trees in the orchard at Ashby."));
+  const ana = doc(list("Very tall trees", "Green leaves"), table(["SFL-1 clone", "4.2 m"]), fig("Old trees in the orchard at Ashby."));
+  const ben = doc(list("Tall trees", "Dark green leaves"), table(["SFL-1", "4.5 m"]), fig("Trees in the orchard at Elmwood."));
   const r1 = combineOne(base, base, ana, { author: "Ana" });
   const r2 = combineOne(base, r1.doc, ben, { author: "Ben", firstId: r1.next });
   assert.equal(r2.conflicts.length + r2.clashes.length, 0);
   const ch = changesBy(r2.doc);
-  for (const [a, x] of [["Ana", "Very"], ["Ben", "Dark"], ["Ana", "clone"], ["Ben", "5"], ["Ana", "Old"], ["Ben", "Winters"]]) {
+  for (const [a, x] of [["Ana", "Very"], ["Ben", "Dark"], ["Ana", "clone"], ["Ben", "5"], ["Ana", "Old"], ["Ben", "Elmwood"]]) {
     assert.ok(ch.some(([k, who, y]) => k === "insertion" && who === a && y.includes(x)), `${a}: ${x}`);
   }
   const texts = [];
   r2.doc.descendants((n) => { if (n.isTextblock) texts.push(n.textContent); return true; });
   assert.ok(texts.includes("TallVery tall trees") && texts.includes("GreenDark green leaves") && texts.includes("SFL-1 clone") && texts.includes("4.25 m")
-    && texts.includes("TreesOld trees in the orchard at DavisWinters."), texts.join(" | "));
+    && texts.includes("TreesOld trees in the orchard at AshbyElmwood."), texts.join(" | "));
 });
 
 test("what can't be merged (a table you reshaped, that they changed) keeps yours, theirs in a note naming who changed it", () => {
@@ -115,7 +115,7 @@ test("what can't be merged (a table you reshaped, that they changed) keeps yours
   const base = doc(table(["SFL-1", "4.2 m"]));
   const mine = doc(table(["SFL-1", "4.2 m"], ["SFL2", "3.8 m"]));
   const theirs = doc(table(["SFL-1", "4.5 m"]));
-  const res = combineOne(base, mine, theirs, { author: "Ben", me: "Matthew" });
+  const res = combineOne(base, mine, theirs, { author: "Ben", me: "Malcolm" });
   assert.equal(res.conflicts.length, 1);
   assert.equal(res.conflicts[0].note, "Ben also changed this table, which you changed since it was sent. Ben's: “HeightsSFL-14.5 m”");
   assert.equal(res.notes.length, 1);
@@ -168,13 +168,13 @@ test("a paragraph you deleted that they changed: not brought back, a note on the
 });
 
 test("a comment of yours that you've since moved (typed over) or detached doesn't come back twice; their replies join its thread", () => {
-  const sent = { c1: { thread: [{ author: "Matthew", date: "2026-11-10T10:00:00Z", text: "How tall?" }], resolved: false } };
+  const sent = { c1: { thread: [{ author: "Malcolm", date: "2026-11-10T10:00:00Z", text: "How tall?" }], resolved: false } };
   const base = doc(p(t("Trees grow "), t("tall", [M.comment.create({ id: "c1" })]), t(".")), p("Leaves are green."));
   // (yours since: "tall" typed over, the comment on "short" saying what it was on)
   const mine = doc(p(t("Trees grow "), t("short", [M.comment.create({ id: "c1", was: "tall" })]), t(".")), p("Leaves are green."));
   // (their Word copy: Word's own comment numbers, "(was: …)" from prose's Word file, their reply)
   const theirs = doc(p(t("Trees grow "), t("tall", [M.comment.create({ id: "0" })]), t(".")), p("Leaves are pale green."));
-  const threads = { 0: { thread: [{ author: "Matthew", date: "2026-11-10T10:00:00Z", text: "(was: tall) How tall?" }, { author: "Nora", text: "About 4 m." }] } };
+  const threads = { 0: { thread: [{ author: "Malcolm", date: "2026-11-10T10:00:00Z", text: "(was: tall) How tall?" }, { author: "Nora", text: "About 4 m." }] } };
   const res = combineOne(base, mine, theirs, { author: "Nora", threads, ours: sent });
   assert.equal(res.doc.child(2).textContent, "Leaves are pale green.", "their change came in");
   assert.equal(res.comments.length, 0, "not added a second time");
@@ -220,7 +220,7 @@ test("a paragraph you split: their changes go to the part that has those words",
 });
 
 test("a paragraph you rewrote completely: yours kept, theirs (of the old one) in a note on it", () => {
-  const res = combineOne(sent3(), doc(p(P1), p("Foliage on these trees is visibly reduced compared with healthy clones."), p(P3)), theirs3(), { author: "Nora", me: "Matthew" });
+  const res = combineOne(sent3(), doc(p(P1), p("Foliage on these trees is visibly reduced compared with healthy clones."), p(P3)), theirs3(), { author: "Nora", me: "Malcolm" });
   assert.equal(texts(res.doc)[1], "Foliage on these trees is visibly reduced compared with healthy clones.");
   assert.deepEqual(res.notes.map((n) => n.text), [`Nora changed this paragraph's earlier version, which you rewrote since it was sent. Nora's: “${P2.replace("small", "smaller")}”`]);
   assert.equal(res.doc.textBetween(res.leftOut[0].from, res.leftOut[0].to), "Foliage on these trees is visibly reduced compared with healthy clones.");

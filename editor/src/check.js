@@ -226,8 +226,8 @@ export function checkDocument(c) {
   else if (wantsSection && box && !box.empty && !section) add("warning", `${name} has the abstract as a section.`, { fix: { key: "abstractIntoSection", label: "Make It a Section" } });
 
   // 6. Figures: wider than the journal allows (re-export from mosaic), alt text where it's required.
-  // A journal that takes any size within its page's text area (figure_any_width: bioRxiv, Matthew's
-  // choice 2026-11-16) has its widths only as presets: just a figure wider than its limit (bioRxiv:
+  // A journal that takes any size within its page's text area (figure_any_width: bioRxiv, chosen
+  // 2026-11-16) has its widths only as presets: just a figure wider than its limit (bioRxiv:
   // 180 mm, printed scaled to the 177.8 mm text width) or deeper than the text is warned about, and a
   // width between the presets is fine
   const widths = Object.entries(journal.figure_widths_mm || {}).sort((a, b) => b[1] - a[1]);

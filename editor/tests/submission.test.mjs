@@ -27,7 +27,7 @@ test("the blinded manuscript and its title page: the authors, acknowledgements, 
   const sup = M.superscript.create();
   const doc = N.doc.create(null, [
     N.title.create(null, t("Leaf area")),
-    p(t("Ann Lee"), t("1", [sup])), p(t("1", [sup]), t("Department of Plant Sciences, University of California Davis")),
+    p(t("Ann Lee"), t("1", [sup])), p(t("1", [sup]), t("Department of Botany, Example University")),
     h("Introduction"), p("Trees."), h("Acknowledgements"), p("We thank the lab."), h("Funding"), p("NSF 123."),
     h("Author contributions"), p("A.L. did it."), h("Competing interests"), p("None."),
   ]);
@@ -35,8 +35,8 @@ test("the blinded manuscript and its title page: the authors, acknowledgements, 
   const heads = []; b.doc.forEach((n) => { if (n.type === N.heading) heads.push(n.textContent); });
   assert.deepEqual(heads, ["Introduction", "Competing interests"]);
   assert.ok(!b.doc.textContent.includes("Ann Lee") && !b.doc.textContent.includes("NSF"));
-  const tp = titlePage(doc, { authors: [{ given: "Ann", family: "Lee", affiliation: "1" }], affiliations: [{ id: "1", name: "UC Davis" }] }, b.removed);
+  const tp = titlePage(doc, { authors: [{ given: "Ann", family: "Lee", affiliation: "1" }], affiliations: [{ id: "1", name: "Example University" }] }, b.removed);
   const parts = []; tp.forEach((n) => parts.push(n.textContent));
-  assert.deepEqual(parts, ["Leaf area", "Ann Lee1", "1UC Davis", "Acknowledgements", "We thank the lab.", "Funding", "NSF 123.", "Author contributions", "A.L. did it."]);
+  assert.deepEqual(parts, ["Leaf area", "Ann Lee1", "1Example University", "Acknowledgements", "We thank the lab.", "Funding", "NSF 123.", "Author contributions", "A.L. did it."]);
   assert.deepEqual(Object.keys(blindedMeta({ authors: [1], affiliations: [1], "running-head": "x", keywords: ["k"] })), ["keywords"]);
 });

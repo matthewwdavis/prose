@@ -380,7 +380,7 @@ export function detachedComments(state, spans = commentSpans(state.doc)) {
 // (two as short as each other, as two comments on the same words are: prefer, the active one, if
 // it's one of them, else the first. Without it a new comment on another's words handed its focus to
 // the old one's Reply box, and the second card on the same words couldn't be made the active one:
-// Matthew, 26 Nov 2026)
+// 26 Nov 2026)
 export function commentAt(state, prefer = null) {
   const { $from } = state.selection;
   const ids = [];

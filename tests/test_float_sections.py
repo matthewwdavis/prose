@@ -91,7 +91,7 @@ def test_page_filling_never_pushes_a_figure_past_the_next_heading(tmp_path):
                 return (i, pdf[i].get_height() - tp.get_charbox(r[0])[3])
         return None
 
-    for key in ("nature", "general", "plos_genetics", "biorxiv_monroe"):
+    for key in ("nature", "general", "plos_genetics", "biorxiv_house"):
         blocks = [head("Results"), para(1), para(2), para(3), para(4), fig, para(5), head("Discussion")] + [para(k) for k in range(6, 12)]
         doc = {"pandoc-api-version": [1, 23, 1], "meta": {"title": {"t": "MetaInlines", "c": inl("Sections")}}, "blocks": blocks}
         (tmp_path / "main.typ").write_text(pandoc_io.json_to_typst(doc, key, journals.typst_variables(key, False, {})), encoding="utf-8")

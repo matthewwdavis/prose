@@ -1,5 +1,5 @@
 // The colours of comments and of Find's matches in the text (View ▸ Comment Colour, View ▸ Search
-// Colour; the View tab's Highlights). Matthew, 18 Nov 2026: "It is a bit hard to determine what is
+// Colour; the View tab's Highlights). 18 Nov 2026: "It is a bit hard to determine what is
 // highlighted as a comment and what is highlighted using the search function": both were pale
 // yellow (#fff1b8 and #fff2a8). Comments stay yellow, as in Google Docs; Find's matches are green,
 // each with a thin outline so a match inside a comment still shows as one; either can be changed.

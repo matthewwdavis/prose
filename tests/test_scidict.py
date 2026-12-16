@@ -176,19 +176,19 @@ def test_completions(sd):
 def test_your_own_words(sd):
     s, paths = sd
     s.build(paths, s.db_path(), keep_floor=1)
-    doc = "\n\n".join(["Chromoanagenesis in HaTCP lines.", "We saw chromoanagenesis and HaTCP again.", "More chromoanagenesis, HaTCP and Zelora.",
-                       "One chromoanagensis typo.", "Zelora trees.", "Zelora again.",
+    doc = "\n\n".join(["Chromoanagenesis in HaTCP lines.", "We saw chromoanagenesis and HaTCP again.", "More chromoanagenesis, HaTCP and Ostara.",
+                       "One chromoanagensis typo.", "Ostara trees.", "Ostara again.",
                        "Lorem ipsum dolor sit amet, consectetur adipiscing elit, viverra viverra.",
                        "Lorem ipsum viverra.", "Lorem ipsum viverra again."] + ["chromoanagenesis"] * 3)
     refs = s.reference_texts([{"title": "Somaclonal variation in Betula", "abstract": "Somaclonal changes", "keyword": ["rootstock"]},
                               {"title": "Somaclonal rootstock breeding"}])
     got = s.gather([doc], refs, s.english_words())
     assert got.get("somaclonal") == 2, "twice in your references"
-    assert got.get("chromoanagenesis", 0) >= 3 and got.get("HaTCP") == 3 and got.get("Zelora") == 3
+    assert got.get("chromoanagenesis", 0) >= 3 and got.get("HaTCP") == 3 and got.get("Ostara") == 3
     assert "chromoanagensis" not in got, "seen once: not recurring"
     assert "viverra" not in got and "ipsum" not in got, "placeholder text isn't yours"
     s.build_mine([doc], refs, 1)
-    assert s.known(["HaTCP", "Zelora", "zelora", "somaclonal"], [4]) == [True, True, False, True]
+    assert s.known(["HaTCP", "Ostara", "ostara", "somaclonal"], [4]) == [True, True, False, True]
     assert s.known(["HaTCP"], [1, 2, 3]) == [False], "part 4 off"
     assert s.status()["mine"]["documents"] == 1
     assert any(w == "HaTCP" for w, _ in s.completions([4])["sci"]) is False, "(five letters: too short for a Tab)"

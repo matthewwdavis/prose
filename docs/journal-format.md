@@ -104,7 +104,8 @@ python -m labapp.journalfile validate my-journal.prosejournal
 From a copy of prose or mosaic, use the copy inside it:
 
 ```
-cd ~/Projects/prose && /opt/anaconda3/envs/prose/bin/python -m prose._labapp.journalfile validate my-journal.prosejournal
+cd prose   # (your copy of prose, with its conda environment active)
+python -m prose._labapp.journalfile validate my-journal.prosejournal
 ```
 
 It says what's wrong in plain words, naming the field, for example:
@@ -133,7 +134,7 @@ or `false` (no quotes); `null` means "none" or "not said".
 | Field | What it is | Example |
 |---|---|---|
 | `format` | The format's version: always `1` for now. A newer number means the file is from a newer app. | `1` |
-| `id` | A short name: lower-case letters, digits and `_`, up to 40. It stays the same when the name changes, and names the file. | `"plant_cell"` |
+| `id` | A short name: lower-case letters, digits and `_`, up to 40. It stays the same when the name changes, and names the file. A built-in journal whose id has to change keeps its old id in labapp's `journallibrary.py` (`RENAMED_IDS`), so documents saved with it open in the same journal and are saved with the new id. | `"plant_cell"` |
 | `name` | The journal's name, as menus show it. | `"The Plant Cell"` |
 | `version` | This file's own version, `"1.0.0"`. Raise the last number for corrections, the middle for additions, the first when a change would alter documents already written for it. | `"1.2.0"` |
 | `kind` | `"journal"` (the default), `"house"` (a lab's own template), `"thesis"`, `"letter"`, `"general"`. | `"journal"` |
@@ -190,7 +191,7 @@ all … text" for one style). Optional: left out, nothing changes.
 | `styles` | Each Word style's font and size: `{"normal": {"font": "Arial", "size": 11}, "title": …, "h1", "h2", "h3", "quote", "caption"}` (`h1` is Heading 1). Default: Times New Roman 12 pt, title 17, Heading 1 14. |
 | `leading_em` | Line spacing as prose measures it (0.65 is single; 0.95 is 1.5 lines; the form's line spacing sets it). |
 | `numbered_headings` | `true` when the journal numbers its sections (1, 1.1, 1.1.1). |
-| `look` | An in-house template's own touches (heading colour, title alignment, a logo, two columns, `paragraph-indent-mm`: each section's later paragraphs indented): see `biorxiv_monroe.json`. |
+| `look` | An in-house template's own touches (heading colour, title alignment, a logo, two columns, `paragraph-indent-mm`: each section's later paragraphs indented): see `biorxiv_house.json`. |
 
 ### `structure`: the parts of a manuscript, in order
 Layout ▸ Journal puts a document's sections in this order and Check for Submission says what's missing.
@@ -356,8 +357,8 @@ Pages' page, the journal's `page.paper` with prose's margins, so it matches what
 (prose's environment has it):
 
 ```
-cd ~/Projects/prose
-/opt/anaconda3/envs/prose/bin/python tools/measure_journal_layout.py --file my-journal.prosejournal
+cd prose   # (your copy of prose, with its conda environment active)
+python tools/measure_journal_layout.py --file my-journal.prosejournal
 ```
 
 The tool sets the journal up in a scratch copy of prose (your settings are never touched), compiles
@@ -366,8 +367,8 @@ the sample in its LaTeX, and writes `word.layout` back into the file. Re-import 
 For a journal already in your list, prose does the same in the app: **My Journals ▸ Measure Word
 Layout…** beside a journal with its publisher's class (the measuring code is `prose/layoutmeasure.py`;
 the tool is a thin wrapper around it).
-For the built-in journals, `tools/measure_journal_layout.py [key ...] --into ~/Projects/labapp/labapp/builtin_journals`
-writes into labapp's files; re-vendor labapp afterwards (`python tools/vendor.py ~/Projects/prose/prose ~/Projects/mosaic/mosaic` in labapp).
+For the built-in journals, `tools/measure_journal_layout.py [key ...] --into <labapp>/labapp/builtin_journals`
+writes into labapp's files; re-vendor labapp afterwards (`python tools/vendor.py <prose>/prose <mosaic>/mosaic` in labapp).
 
 ## Older journal files
 
@@ -379,7 +380,7 @@ either app reads the list.
 
 ## A full example
 
-The built-in files are full examples; `nature.json`, `plant_cell.json` and `biorxiv_monroe.json`
+The built-in files are full examples; `nature.json`, `plant_cell.json` and `biorxiv_house.json`
 (an in-house template) show every section. A shortened one:
 
 ```json

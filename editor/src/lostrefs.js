@@ -72,7 +72,7 @@ export function lostReferences(doc, nums) {
 
 // ---------------------------------------------------------------------------------------------
 // Which item a lost group most likely was, when no number was remembered (a document from before
-// prose kept them: Matthew's draft, whose Word placeholders were deleted). Two clues, scored for each
+// prose kept them: a real draft, whose Word placeholders were deleted). Two clues, scored for each
 // item of its kind:
 // 1. Where its references sit among the references that work: figures are cited in order and in
 //    runs, so a reference between two to Fig. 1 is Fig. 1's, and one between Fig. 1's and Fig. 3's

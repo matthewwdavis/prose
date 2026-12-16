@@ -119,7 +119,7 @@ def test_marked_up_copy_and_blinded(ws, tmp_path):
     from prose import exporting
     marked = editor_json(DOC.replace("Trees die", "Trees [die]{.deletion author=\"A\" sid=\"1\"} [wither]{.insertion author=\"A\" sid=\"2\"}"))
     blinded = editor_json(DOC)
-    title = editor_json('---\ntitle: "Leaf area"\n---\n\nAnn Lee, UC Davis\n\n# Acknowledgements\n\nThe lab.\n')
+    title = editor_json('---\ntitle: "Leaf area"\n---\n\nAnn Lee, Example University\n\n# Acknowledgements\n\nThe lab.\n')
     folder = str(tmp_path / "b")
     res = exporting.submission_package(ws, {"clean": editor_json(), "marked": marked, "blinded": blinded, "title_page": title},
                                        {"journal": "heredity", "cites": True}, REFS, folder, plan(stage="revision", formats=["docx"]))

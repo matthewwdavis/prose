@@ -1,4 +1,4 @@
-"""A legend's title on a line of its own, in a justified Word file (bioRxiv (in house), 9 Dec 2026):
+"""A legend's title on a line of its own, in a justified Word file (bioRxiv (house style), 9 Dec 2026):
 Word spreads a justified line that ends in a line break across the page ("Figure 1. Growth of the
 trees." stretched from margin to margin), unless "Don't expand character spaces on a line that ends
 with SHIFT+RETURN" is on. Every Word export carries it, once, where Word's schema has it."""
@@ -38,7 +38,7 @@ def check_settings(settings):
         assert compat.group(1).index(EL) < compat.group(1).index("<w:compatSetting"), "before Word's compatibility settings"
 
 
-@pytest.mark.parametrize("key", ["biorxiv_monroe", "nature"])
+@pytest.mark.parametrize("key", ["biorxiv_house", "nature"])
 def test_word_export_keeps_a_title_line_unstretched(ws, tmp_path, key):
     from PIL import Image
 
@@ -54,7 +54,7 @@ def test_word_export_keeps_a_title_line_unstretched(ws, tmp_path, key):
     check_settings(settings)
     normal = re.search(r'<w:style\b[^>]*w:styleId="Normal"[^>]*>.*?</w:style>', styles, re.S).group(0)
     assert '<w:jc w:val="both"/>' in normal, "the body justified"
-    if key == "biorxiv_monroe":   # (its title on a line of its own: the line Word would stretch)
+    if key == "biorxiv_house":   # (its title on a line of its own: the line Word would stretch)
         cap = next(p for p in re.findall(r"<w:p\b.*?</w:p>", xml, re.S) if "Growth" in p and re.search(r'<w:pStyle w:val="ImageCaption"\s*/>', p))
         assert re.search(r"<w:br\s*/>", cap)
         assert "compatibilityMode" in settings, "the template's own compatibility setting kept"
