@@ -165,14 +165,14 @@ def write_json(path: str, obj) -> None:
         kept.replace(tmp, path)   # (on Windows, tried again while someone has the file open)
     finally:
         if os.path.exists(tmp):
-            os.remove(tmp)
+            kept.remove(tmp)
 
 
 def read_json(path: str, default=None):
-    """A library file's content; `default` when it isn't there (or isn't JSON)."""
+    """A library file's content; `default` when it isn't there (or isn't JSON). On Windows a file
+    being moved into place by another program just then is waited for (kept.read_bytes)."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
+        return json.loads(kept.read_bytes(path).decode("utf-8"))
     except (OSError, ValueError):
         return copy.deepcopy(default)
 
@@ -993,7 +993,7 @@ def names_of(csl: dict, role: str = "author") -> list[str]:
 
 
 def authors_short(csl: dict) -> str:
-    """"Stamler", "Stamler & Monroe", "Stamler et al." (editors when there are no authors)."""
+    """"Smith", "Smith & Jones", "Smith et al." (editors when there are no authors)."""
     names = names_of(csl) or names_of(csl, "editor")
     if not names:
         return ""

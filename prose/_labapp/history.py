@@ -72,7 +72,7 @@ _VERSION_RE = re.compile(r"v\d{1,6}")
 # The person's settings -------------------------------------------------------------------------
 
 # Every knob, with what it is once History is on. History itself is on unless the person turned it
-# off (since 9 Dec 2026, Matthew's decision; it was off until turned on before): "chosen" says
+# off (since 9 Dec 2026; it was off until turned on before): "chosen" says
 # whether "enabled" is theirs, so a History never switched follows this default.
 DEFAULTS: dict = {
     "enabled": True,             # keep a history of my documents
@@ -727,11 +727,13 @@ class Store:
     def _ref(self, op: str, ref: bytes, *args) -> bool:
         """A ref changed (op: dulwich's "set_if_equals", "add_if_new" or "remove_if_equals"). Only
         ever done holding the store's lock, so a ref's lock file found then was left by a change
-        stopped half way (the app killed): it's removed and the change made, never refused."""
+        stopped half way (the app killed): it's removed and the change made, never refused. Windows
+        refusing it because another thread was reading the ref just then: tried again a moment later
+        (a compare-and-set that changed nothing when refused)."""
         from dulwich.file import FileLocked
         for attempt in range(3):
             try:
-                return getattr(self.repo.refs, op)(ref, *args)
+                return _kept.again_while_held(getattr(self.repo.refs, op), ref, *args)
             except FileLocked as exc:
                 if attempt == 2 or self._depth == 0:
                     raise
