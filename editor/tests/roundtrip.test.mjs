@@ -9,6 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
 import { schema as proseSchema } from "../src/schema.js";
+import { unzipEntry } from "./unzip.mjs";
 const awaitSchema = { schema: proseSchema };
 
 // (PANDOC, else the prose environment's on the maintainer's Mac, else the pandoc on the PATH: the CI's environment)
@@ -65,8 +66,8 @@ test("comments and tracked changes survive Word -> editor -> Word", () => {
   const out = docToPandoc(doc, meta, { commentText: (id) => comments[id] });
   const dst = join(dir, "out.docx");
   execFileSync(PANDOC, ["-f", "json", "-o", dst], { input: JSON.stringify(out) });
-  const xml = execFileSync("unzip", ["-p", dst, "word/document.xml"]).toString();
-  const cxml = execFileSync("unzip", ["-p", dst, "word/comments.xml"]).toString();
+  const xml = unzipEntry(dst, "word/document.xml").toString();
+  const cxml = unzipEntry(dst, "word/comments.xml").toString();
   assert.equal((cxml.match(/<w:comment /g) || []).length, 2, "two comments in Word");
   assert.ok(cxml.includes("Ada") && cxml.includes("Cy"), "with their authors");
   assert.ok(/<w:ins /.test(xml) && /<w:del /.test(xml), "the insertion and deletion are tracked changes in Word");
@@ -171,7 +172,7 @@ test("a whole block inserted or deleted with Track Changes survives saving (and 
   const dir = mkdtempSync(join(tmpdir(), "prose-trk-"));
   const out = join(dir, "t.docx");
   execFileSync(PANDOC, ["-f", "json", "-t", "docx", `--lua-filter=${join(here, "..", "..", "prose", "filters", "prose.lua")}`, "-o", out], { input: JSON.stringify(pd) });
-  const xml = execFileSync("unzip", ["-p", out, "word/document.xml"]).toString();
+  const xml = unzipEntry(out, "word/document.xml").toString();
   assert.match(xml, /<w:del [^>]*w:author="Ann"[\s\S]*?Gone\./);
   assert.match(xml, /<w:ins [^>]*w:author="Bob"[\s\S]*?New\./);
 });

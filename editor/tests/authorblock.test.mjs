@@ -17,6 +17,7 @@ import { EditorState, AllSelection, TextSelection, Selection } from "prosemirror
 import { combineOne } from "../src/combine.js";
 import { blinded } from "../src/submission.js";
 import { formFields } from "../src/formfields.js";
+import { unzipEntry } from "./unzip.mjs";
 
 const N = schema.nodes, M = schema.marks;
 const t = (s, marks) => schema.text(s, marks);
@@ -216,7 +217,7 @@ test("a real draft's typed block, read in from a copy: the typed order, affiliat
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prose-ab-"));
   const copy = path.join(dir, "draft_copy.prose");
   fs.copyFileSync(DRAFT, copy);
-  const pd = JSON.parse(execFileSync("unzip", ["-p", copy, "document.json"], { maxBuffer: 64 << 20 }).toString("utf8"));
+  const pd = JSON.parse(unzipEntry(copy, "document.json").toString("utf8"));
   fs.rmSync(dir, { recursive: true });
   const { doc, meta } = pandocToDoc(pd);
   const typed = typedToMigrate(doc);
