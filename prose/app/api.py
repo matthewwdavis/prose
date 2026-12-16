@@ -314,36 +314,41 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                 "launch": launchclock.take() if self._caller_win() in (None, "1") else None}
 
     def prefs_get(self) -> dict:
+        # (read once, by whichever thread asks first, the others waiting: History's start asks from a
+        # thread of its own while the window's start sets the self-test's name. Two reads at once each
+        # made settings of their own, and the slower replaced the other's, losing what was set meanwhile)
         if self._prefs is None:
-            prefs = json.loads(json.dumps(DEFAULT_PREFS))
-            saved = {}
-            try:
-                with open(PREFS_FILE, encoding="utf-8") as fh:
-                    saved = json.load(fh)
-                prefs.update({k: v for k, v in saved.items() if k != "view"})
-                saved_view = saved.get("view") if isinstance(saved.get("view"), dict) else {}
-                prefs["view"].update(saved_view)
-                _view_moved(prefs["view"], saved_view)
-            except (OSError, ValueError, AttributeError):
-                saved = {}
-            # (whether prose ran here before: History's one notice that it's on now, history_start)
-            self._prefs_existed = bool(saved)
-            # (History's settings whole, on unless the person turned it off: prose/history.py rules.
-            # historyOffered, the one-time offer to turn it on while it was off by default, is retired)
-            prefs["history"] = doc_history.rules(saved.get("history"))
-            prefs.pop("historyOffered", None)
-            # (AI agents: on unless the person turned it off. prose saved "agents": false with every
-            # other setting while off was the default, so that alone isn't a choice: _labapp/agentchat.py)
-            agentchat.settle(prefs, saved, SETTINGS_DIR)
-            _theme_moved(prefs)
-            # (the journal last chosen, saved under an id it had before: its id now, journals.current_key)
-            if isinstance(prefs.get("last_journal"), str):
-                prefs["last_journal"] = journals.current_key(prefs["last_journal"])
-            self._prefs = prefs
-            if agentchat.settled(prefs, saved):
-                # (that old false read once: written back as settled, so the tab used from now on
-                # can't make it a choice at a later start)
-                self._write_prefs_file(prefs)
+            with self._prefs_lock:
+                if self._prefs is None:
+                    prefs = json.loads(json.dumps(DEFAULT_PREFS))
+                    saved = {}
+                    try:
+                        with open(PREFS_FILE, encoding="utf-8") as fh:
+                            saved = json.load(fh)
+                        prefs.update({k: v for k, v in saved.items() if k != "view"})
+                        saved_view = saved.get("view") if isinstance(saved.get("view"), dict) else {}
+                        prefs["view"].update(saved_view)
+                        _view_moved(prefs["view"], saved_view)
+                    except (OSError, ValueError, AttributeError):
+                        saved = {}
+                    # (whether prose ran here before: History's one notice that it's on now, history_start)
+                    self._prefs_existed = bool(saved)
+                    # (History's settings whole, on unless the person turned it off: prose/history.py rules.
+                    # historyOffered, the one-time offer to turn it on while it was off by default, is retired)
+                    prefs["history"] = doc_history.rules(saved.get("history"))
+                    prefs.pop("historyOffered", None)
+                    # (AI agents: on unless the person turned it off. prose saved "agents": false with every
+                    # other setting while off was the default, so that alone isn't a choice: _labapp/agentchat.py)
+                    agentchat.settle(prefs, saved, SETTINGS_DIR)
+                    _theme_moved(prefs)
+                    # (the journal last chosen, saved under an id it had before: its id now, journals.current_key)
+                    if isinstance(prefs.get("last_journal"), str):
+                        prefs["last_journal"] = journals.current_key(prefs["last_journal"])
+                    self._prefs = prefs
+                    if agentchat.settled(prefs, saved):
+                        # (that old false read once: written back as settled, so the tab used from now on
+                        # can't make it a choice at a later start)
+                        self._write_prefs_file(prefs)
         return self._prefs
 
     @staticmethod
