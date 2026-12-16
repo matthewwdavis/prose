@@ -6102,7 +6102,11 @@ export class App {
     const look = follows ? "system" : dark ? "dark" : "light";
     if (this.appearanceSent !== look) { this.appearanceSent = look; call("set_appearance", look).catch(() => {}); }
     // (the window's glass, and the title bar in the theme's colour: glass.js, once the colours are in)
-    this.glassReady = ready.then(() => (this.glass ||= new Glass(this)).apply());
+    // Over the glass the panes stand apart (and without it together), so the room in the row changes
+    // with no change to the window's size: Pages Beside's pane and the typing column are fitted again
+    // once it's painted (beside.js fixedWidth). At the start the glass comes after the first fit, which
+    // left the pages 17 px too wide for the text beside them until the window was resized
+    this.glassReady = ready.then(() => (this.glass ||= new Glass(this)).apply()).then((st) => { this.beside?.fit(); return st; });
   }
 
   async setTheme(changes) {
