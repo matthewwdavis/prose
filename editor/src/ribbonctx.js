@@ -95,6 +95,9 @@ export function nextTab(model, ctx, moved) {
   // An object's tab whose object went (clicked away from, or deleted): what suits now, or Home (the
   // switching off: yours)
   if (OBJECT_TABS.includes(current) && !shown.has(current)) {
+    // (and the kind it suited is forgotten: a figure clicked again after the selection left it some
+    // other way, by typing, Undo, Find or a new document, brings its tab back)
+    lastWant = null;
     if (model.auto && moved && usable(ctx.want)) { current = ctx.want; hand = false; }
     else if (model.auto) { current = "home"; hand = false; }
     else { current = model.own; hand = true; }

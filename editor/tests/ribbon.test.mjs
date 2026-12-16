@@ -116,6 +116,20 @@ test("switching: to what suits the selection, Home on clicking away from an obje
   assert.equal(blankTab(m).current, "insert", "off: the empty page doesn't switch either");
 });
 
+test("an object's tab comes back when the object is clicked again after the selection left it without a click (Undo, Find, a new document)", () => {
+  const ctx = (want, show = []) => ({ want, show });
+  let m = { current: "home", own: "home", hand: false, lastWant: null, auto: true };
+  m = nextTab(m, ctx("picture", ["picture"]), true);
+  assert.equal(m.current, "picture", "a figure clicked: its tab");
+  m = nextTab(m, ctx(null), false);
+  assert.equal(m.current, "home", "the selection taken away from it, not by you: Home");
+  m = nextTab(m, ctx("picture", ["picture"]), true);
+  assert.equal(m.current, "picture", "the figure clicked again: its tab again");
+  m = nextTab(m, ctx(null), false);
+  m = nextTab(m, ctx("table", ["table"]), true);
+  assert.equal(m.current, "table", "another kind of object: its own tab, as before");
+});
+
 test("every selectable thing's tab: cross-references, contents lists, line references, linked values, footnotes, page breaks, the authors' block, panel labels, table notes, code boxes", () => {
   const cell = (s) => N.table_cell.create(null, N.paragraph.create(null, s));
   const doc = N.doc.create(null, [
