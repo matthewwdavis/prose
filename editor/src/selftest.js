@@ -1209,7 +1209,7 @@ export async function runSelfTest(app) {
     // (the window without the keyboard focus, as a test machine's may be: said with a failure, as
     // focus and blur events don't come then)
     const unfocused = () => (document.hasFocus() ? "" : " (the window didn't have the keyboard focus)");
-    const nameAt = await yourName();
+    const nameAt = yourName();
     const got = await limited(fn, limit);
     const ok = got.value;
     if (got.timedOut) results.push({ name, ok: false, error: `didn't finish in ${limit / 1000} s (its dialogs cancelled, the run going on): ${stuckNote}${first}` });
@@ -1219,16 +1219,15 @@ export async function runSelfTest(app) {
     // whose modality keeps the focus from the window behind it: closed, as Cancel would)
     if (!results.at(-1).ok) closeDialogs();
     tidy();
-    // (the person's name, on their comments and changes, as it was: in the window and in the settings
-    // file. A check that leaves it changed fails, saying how, so the next check isn't the one blamed)
-    const nameNow = await yourName();
+    // (the person's name, on their comments and changes, as it was. A check that leaves it changed
+    // fails, saying how, so a later check isn't the one blamed: 16 Dec 2026, the settings read twice
+    // at once at the start lost the self-test's name, and "Response to Reviewers" failed for it)
+    const nameNow = yourName();
     if (nameNow !== nameAt && results.at(-1).ok) results[results.length - 1] = { name, ok: false, detail: `left your name changed: ${nameAt} → ${nameNow}` };
   };
-  async function yourName() {
-    let file = "?";
-    try { file = JSON.stringify((await call("prefs_get")).user_name ?? null); } catch { /* (said as "?") */ }
-    return `window ${JSON.stringify(app.prefs?.user_name ?? null)}, settings file ${file}`;
-  }
+  // (the window's copy: a settings file that lost it shows here at the next change of any setting,
+  // whose answer is the settings whole)
+  function yourName() { return JSON.stringify(app.prefs?.user_name ?? null); }
   // The opening checks write one document step by step; these are the steps later checks build on
   // (after: [STEP.typing]), run first when such a check runs alone
   const STEP = {
