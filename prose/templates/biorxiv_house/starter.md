@@ -43,7 +43,7 @@ Write the discussion here.
 
 # Acknowledgments
 
-This work was supported by grant #### (Source, eg. NSF, USDA) to X.X.. Research was conducted at the University of California Davis, which is located on land that was the home of the Patwin people for thousands of years.
+This work was supported by grant #### (Source, eg. NSF, USDA) to X.X.. Thank the people, facilities and institutions that helped with the research here.
 
 # Data availability
 

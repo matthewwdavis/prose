@@ -1,6 +1,6 @@
 """Document Info's Short title: the running head is "<first author> et al. <Short title>" (else the
 title's first six words; Document Info's whole running head, the old field, replaces both), in the
-bioRxiv (in house) template's pages, LaTeX and Word."""
+bioRxiv (house style) template's pages, LaTeX and Word."""
 import re
 import zipfile
 

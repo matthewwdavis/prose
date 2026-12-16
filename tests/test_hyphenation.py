@@ -136,7 +136,7 @@ def whole(text, words, times):
     return all(text.count(w) >= times for w in words)
 
 
-@pytest.mark.parametrize("key", ["biorxiv_monroe", "general"])
+@pytest.mark.parametrize("key", ["biorxiv_house", "general"])
 def test_pages_typed_authors_never_hyphenated(ws, key):
     """On, the body's long words break; the typed author lines' don't (the same lines outside the
     Div do: the check can tell)."""
@@ -153,7 +153,7 @@ def test_pages_typed_authors_never_hyphenated(ws, key):
 def test_latex_on_title_authors_headings_kept_whole_in_the_source():
     from prose import pandoc_io
     mark = "\\texorpdfstring{\\hyphenpenalty=10000\\relax}{}"
-    for key in ("biorxiv_monroe", "nature", "general"):
+    for key in ("biorxiv_house", "nature", "general"):
         on = pandoc_io.json_to_latex(authors_doc(), key, {"bibstem": "references", "hyphenate": True})
         off = pandoc_io.json_to_latex(authors_doc(), key, {"bibstem": "references"})
         body = on[on.index("\\begin{document}"):]
@@ -167,7 +167,7 @@ def test_latex_on_title_authors_headings_kept_whole_in_the_source():
 
 
 @pytest.mark.skipif(not __import__("prose.tools", fromlist=["tool"]).tool("tectonic"), reason="Tectonic isn't installed")
-@pytest.mark.parametrize("key", ["biorxiv_monroe", "general"])
+@pytest.mark.parametrize("key", ["biorxiv_house", "general"])
 def test_latex_on_compiles_and_keeps_them_whole(ws, tmp_path, key):
     """The LaTeX package, typeset by Tectonic with hyphenation on: the body's long words break, the
     title's, the heading's and the typed author lines' don't."""
@@ -189,7 +189,7 @@ def test_word_typed_authors(ws, tmp_path):
     from prose import exporting
     for on in (False, True):
         out = str(tmp_path / f"a{int(on)}.docx")
-        exporting.export_docx(ws, authors_doc(), {"journal": "biorxiv_monroe", **({"hyphenate": True} if on else {})}, [], out)
+        exporting.export_docx(ws, authors_doc(), {"journal": "biorxiv_house", **({"hyphenate": True} if on else {})}, [], out)
         with zipfile.ZipFile(out) as z:
             body = z.read("word/document.xml").decode("utf-8")
         assert "prosenohyph" not in body, "the bookmarks are gone"

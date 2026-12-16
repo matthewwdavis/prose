@@ -298,6 +298,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             journallibrary.refresh_in_background(self._library())
         return {"version": __version__, "app": APP_NAME, "docExt": DOC_EXT, "docExts": list(DOC_EXTS), "mosaicExts": list(MOSAIC_EXTS), "journals": journals.refresh_user(),   # (your own journals read again: one added in mosaic since)
                 "placeholders": journals.placeholders(),
+                "renamedJournals": dict(journals.RENAMED),   # (old journal ids, as they are now: editor/src/journalids.js)
                 "fonts": fonts.available(), "fontFallbacks": fonts.FALLBACKS, "sizes": fonts.SIZES, "prefs": self.prefs_get(), "platform": sys.platform,
                 "themes": themes.catalog(),   # (View ▸ Theme and Settings' gallery: themes.py)
                 # (archive's menu items, buttons and settings only when it has a library here: archivelink.py)
@@ -335,6 +336,9 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             # other setting while off was the default, so that alone isn't a choice: _labapp/agentchat.py)
             agentchat.settle(prefs, saved, SETTINGS_DIR)
             _theme_moved(prefs)
+            # (the journal last chosen, saved under an id it had before: its id now, journals.current_key)
+            if isinstance(prefs.get("last_journal"), str):
+                prefs["last_journal"] = journals.current_key(prefs["last_journal"])
             self._prefs = prefs
             if agentchat.settled(prefs, saved):
                 # (that old false read once: written back as settled, so the tab used from now on
@@ -850,7 +854,8 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         path = os.path.abspath(path)
         name = os.path.splitext(os.path.basename(path))[0]
         # The document's id, for its versions or its History: kept by renames and moves; new for a new file
-        settings = dict(payload.get("settings") or {})
+        # (a journal id that has changed since it was opened is saved as it is now: journals.current_settings)
+        settings = dict(journals.current_settings(payload.get("settings") or {}))
         hist = self.history_service
         on = hist.enabled()
         history_error = None

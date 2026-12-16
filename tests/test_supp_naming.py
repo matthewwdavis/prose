@@ -318,11 +318,11 @@ DRAFT = "\n\n".join(
 
 # Which journals take a heading naming Extended Data as Extended Data (their own kind), and which
 # number those figures with their supplementary ones (a firm rule of their own)
-HONOUR = {"nature", "biorxiv_monroe", "general"}
+HONOUR = {"nature", "biorxiv_house", "general"}
 
 
 def test_extended_data_heading_in_a_bioRxiv_draft():
-    got = editor("biorxiv_monroe", DRAFT)
+    got = editor("biorxiv_house", DRAFT)
     labels = got["labels"]
     assert [labels[f"fig-m{i}"] for i in range(1, 6)] == [f"Figure {i}" for i in range(1, 6)]
     assert [labels[f"fig-e{i}"] for i in range(1, 8)] == [f"Extended Data Fig. {i}" for i in range(1, 8)]
@@ -334,17 +334,17 @@ def test_extended_data_heading_in_a_bioRxiv_draft():
 
 def test_extended_data_heading_in_every_route(ws, tmp_path):
     from prose import exporting
-    got = editor("biorxiv_monroe", DRAFT)
-    src = typst_text(pandoc_io.json_to_typst(got["pandoc"], "biorxiv_monroe", journals.typst_variables("biorxiv_monroe", False, {}, None, None), cwd=ws.dir))
+    got = editor("biorxiv_house", DRAFT)
+    src = typst_text(pandoc_io.json_to_typst(got["pandoc"], "biorxiv_house", journals.typst_variables("biorxiv_house", False, {}, None, None), cwd=ws.dir))
     assert 'kind: "efig", supplement: [Extended Data Fig.], numbering: _ => "7"' in src and "Extended Data Fig. 7" in flat(src)
     path = str(tmp_path / "m.docx")
-    exporting.export_docx(ws, got["pandoc"], {"journal": "biorxiv_monroe"}, [], path)
+    exporting.export_docx(ws, got["pandoc"], {"journal": "biorxiv_house"}, [], path)
     with zipfile.ZipFile(path) as z:
         text = flat("".join(re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>", z.read("word/document.xml").decode("utf-8"))))
     assert "Extended Data Fig. 7" in text and "Figure 6" not in text
-    if journals.template_spec("biorxiv_monroe"):
+    if journals.template_spec("biorxiv_house"):
         path = str(tmp_path / "m.zip")
-        exporting.export_latex(ws, got["pandoc"], {"journal": "biorxiv_monroe"}, [], path, build_pdf=False)
+        exporting.export_latex(ws, got["pandoc"], {"journal": "biorxiv_house"}, [], path, build_pdf=False)
         with zipfile.ZipFile(path) as z:
             tex = z.read("manuscript/manuscript.tex").decode("utf-8").replace("\\hspace{0pt}", "")
         assert "\\def\\figurename{Extended Data Fig.}\\def\\thefigure{7}" in tex
@@ -371,7 +371,7 @@ def test_your_own_journals_take_extended_data():
     assert journals.supplement_spec("my_lab", {"extended": None}, user=True)["extended"] is None
 
 
-# 2026-12-10 (a report, a manuscript draft in bioRxiv (in house)): the seven figures under its
+# 2026-12-10 (a report, a manuscript draft in bioRxiv (house style)): the seven figures under its
 # "Extended data figures" heading read "Figure 1"… on the pages: the copies of the figures repeated
 # together at the end (the house look's "repeat-figures") were labelled with the main text's word
 # whatever part their figure is in. Each part's items are named in its own words wherever a legend
@@ -468,11 +468,11 @@ As @fig-main01 shows, and Extended Data @fig-edhis1.
 
 
 def test_his_extended_data_figures_in_biorxiv(ws, tmp_path):
-    """A manuscript draft's layout in bioRxiv (in house): figures under "Extended data figures" inside
+    """A manuscript draft's layout in bioRxiv (house style): figures under "Extended data figures" inside
     "Supplemental materials" are Extended Data Fig. 1 and 2 in the editor, under the figures on the
     pages, in the copies repeated at the end, in Word and in LaTeX; never "Figure 1"."""
     from prose import exporting
-    key = "biorxiv_monroe"
+    key = "biorxiv_house"
     got = editor(key, HIS)
     assert got["labels"]["fig-edhis1"] == "Extended Data Fig. 1" and got["labels"]["fig-edhis2"] == "Extended Data Fig. 2", got["labels"]
     src = pandoc_io.json_to_typst(got["pandoc"], key, journals.typst_variables(key, False, {}, None, None), cwd=ws.dir)

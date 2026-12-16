@@ -50,14 +50,15 @@ PERSONAL = {
     "the author's name": (re.compile(r"\bmatthew\b(?!wdavis)|mwdavis|\bDavis et al\b", re.I), {
         ".zenodo.json": 1, "CITATION.cff": 1, "prose/data/CITATION.cff": 1, "LICENSE": 1, "LICENSE-docs": 2, "README.md": 1,
         "tests/test_citation.py": 2, "tools/convert_journals.py": 1, "editor/src/selftest.js": 4,
-        "prose/samples/welcome.md": 1, "prose/samples/welcome.json": 1, "tests/test_sample.py": 1,
-        "tests/data/journal_snapshot.json": 7}),
+        "prose/samples/welcome.md": 1, "prose/samples/welcome.json": 1, "tests/test_sample.py": 1}),
     "the author's ORCID iD": (re.compile(r"0009-0004-8933-349X"), {
         ".zenodo.json": 1, "CITATION.cff": 1, "prose/data/CITATION.cff": 1, "tests/test_citation.py": 2}),
     "a real address": (re.compile(r"one shields avenue|\b95616\b", re.I), {"editor/src/selftest.js": 1}),
     "colleagues' names": (re.compile(r"\bgiulia\b|\bortiz\b|chaehee|yinxin|franklin'?s data", re.I), {}),
-    "his department and lab": (re.compile(r"department of plant sciences, (uc|university of california,?) davis|monroe lab|"
-                                          r"the lab's bioRxiv|\b(his|matthew's) (draft|figures|library|mac)\b", re.I), {}),
+    "his department and lab": (re.compile(r"department of plant sciences, (uc|university of california,?) davis|monroe|"
+                                          r"the lab's bioRxiv|\b(his|matthew's) (draft|figures|library|mac)\b", re.I),
+                               # (the in-house bioRxiv template's id before 2026-12-15: in the rename's tests only)
+                               {"tests/test_journal_rename.py": 1}),
     "places and cultivars from his research": (re.compile(r"zelora|golden hills|lost hills|fresno|orchard at davis|"
                                                           r"davis orchard|central valley", re.I), {}),
     "his manuscript's words": (re.compile(r"etiolat|\bstamler\b|\bsavory\b|\briely\b|recurrent shoot elongation|"

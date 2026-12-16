@@ -15,7 +15,7 @@ import typst
 
 from prose import journals, pandoc_io
 
-KEY = "biorxiv_monroe"
+KEY = "biorxiv_house"
 NARROW, WIDE = (200, 220, 240), (230, 215, 190)   # (the two pictures' fills, found on the pages)
 LOREM = ("The trees grew through the season and were measured each week; branches that formed on the upper canopy "
          "were counted and their length recorded, together with the number of buds. ")

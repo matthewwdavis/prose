@@ -367,7 +367,7 @@ def wrapper(name: str, m: dict) -> str:
     cut = body.index("$if(bibstem)$")   # (no BibTeX: the references are in the text, written out by pandoc)
     body = body[:cut] + "\\end{document}\n"
     # What pandoc's written-out references need (as the in-house template has them)
-    with open(os.path.join(pandoc_io.TEMPLATES, "biorxiv_monroe", "journal.latex"), encoding="utf-8") as fh:
+    with open(os.path.join(pandoc_io.TEMPLATES, "biorxiv_house", "journal.latex"), encoding="utf-8") as fh:
         house = fh.read()
     a = house.index("$if(csl-refs)$")
     refs = house[a:house.index("$endif$", house.index("\\newcommand{\\CSLIndent}")) + len("$endif$\n")]
@@ -599,7 +599,9 @@ def import_(path: str) -> dict:
         raise ValueError("That isn't a journal file from prose.") from None
     if any(x["name"].lower() == j["name"].lower() or x["id"] == j["id"] for x in entries()):
         raise ValueError(f"You already have a journal called {j['name']}. Delete or rename it first.")
-    if j["name"].lower() in {n.lower() for n in _table.BUILT_IN} or j["id"] in __import__("prose.journals", fromlist=["FILES"]).FILES:
+    # (a built-in journal's file, under its id now or one it had before: journals.current_key)
+    from .journals import FILES, current_key
+    if j["name"].lower() in {n.lower() for n in _table.BUILT_IN} or current_key(j["id"]) in FILES:
         raise ValueError(f"{j['name']} is one of the journals prose has already; give yours another name and id.")
     if not (j.get("figures") or {}).get("types"):
         raise ValueError(f"{j['name']}'s file gives no figure sizes (figures.types and figures.depth_mm), which every journal of your own needs.")

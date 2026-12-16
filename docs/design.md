@@ -42,7 +42,7 @@
   - `templates/csl/<key>.csl`, its citation style (`tools/fetch_csl.py`, from the journal file's
     `references.csl`)
   - the Word reference document for its paper size (`templates/word/`)
-- **In-house templates** (a lab's own, such as `templates/biorxiv_monroe/`) are journal files of
+- **In-house templates** (a lab's own, such as `templates/biorxiv_house/`) are journal files of
   kind `"house"` (`thesis`, `letter`), with their own files in `templates/<key>/`. Each sets:
   - page, margins and styles, and its CSL by name
   - a `look` the Typst template, the filter and the editor follow: heading colour, title

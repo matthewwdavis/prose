@@ -115,6 +115,10 @@ def load(path: str, assets_dir: str | None) -> dict:
         settings = read_json("settings.json", {})
         if settings.get("format", 1) > FORMAT_VERSION:
             raise DocumentError("This document was saved by a newer version of prose. Update prose to open it.")
+        # (a journal id the document was saved with that has changed since: its new one, so it opens
+        # in the same journal and is saved with the new id: journals.current_settings)
+        from .journals import current_settings
+        settings = current_settings(settings)
         if assets_dir:
             os.makedirs(assets_dir, exist_ok=True)
         for n in (names if assets_dir else ()):

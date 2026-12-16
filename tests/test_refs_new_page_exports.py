@@ -98,7 +98,7 @@ def test_word_nothing_cited_no_break(ws, tmp_path, key):
         assert "pageBreakBefore" not in xml and "prosepagebreak" not in xml
 
 
-@pytest.mark.parametrize("key", ["general", "nature", "biorxiv_monroe", "ucdavis_dissertation"])
+@pytest.mark.parametrize("key", ["general", "nature", "biorxiv_house", "ucdavis_dissertation"])
 def test_word_read_back_has_no_page_break(ws, tmp_path, key):
     # Open/Import, Compare and Combine read a Word file the same way (api._word_into: pandoc, then the
     # editor's document): the heading's page break isn't a page break of the text, nor a change
@@ -156,7 +156,7 @@ def test_latex_list_on_a_new_page_once(ws, tmp_path, key):
 
 
 @pytest.mark.skipif(not TECTONIC, reason="needs Tectonic")
-@pytest.mark.parametrize("key", ["general", "pnas", "science", "biorxiv_monroe"])
+@pytest.mark.parametrize("key", ["general", "pnas", "science", "biorxiv_house"])
 def test_latex_already_at_a_page_top(ws, tmp_path, key):
     # A page break typed just before References: no blank page between
     md = document("Short.").replace("Done.\n\n", "Done.\n\n::: pagebreak\n:::\n\n")

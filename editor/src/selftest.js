@@ -4296,7 +4296,7 @@ export async function runSelfTest(app) {
 
   await check("an in-house template: File ▸ New starts with its sections (editable), in its look, and typesets", async () => {
     app.dirty = false;
-    app.prefs.last_journal = "biorxiv_monroe";
+    app.prefs.last_journal = "biorxiv_house";
     await app.newDocument(true);
     const heads = [];
     v.state.doc.forEach((n) => { if (n.type === N.heading) heads.push(n.textContent); });
@@ -4307,7 +4307,7 @@ export async function runSelfTest(app) {
     v.dispatch(v.state.tr.insertText(" for the press", short + 1 + "Short summary".length));
     const editable = v.state.doc.nodeAt(short).textContent === "Short summary for the press";
     const look = app.el.page.style.getPropertyValue("--h1-color") === "#1c4587" && app.el.page.classList.contains("xref-bold")
-      && app.el.page.style.getPropertyValue("--title-align") === "left" && app.journal().name === "bioRxiv (in house)";
+      && app.el.page.style.getPropertyValue("--title-align") === "left" && app.journal().name === "bioRxiv (house style)";
     await app.render();
     // (the front matter and the two columns on page 1, the end from page 2: the template's sections)
     const rendered = !(app.statusParts.render && app.statusParts.render.error) && app.pageCount >= 2;
@@ -4316,10 +4316,30 @@ export async function runSelfTest(app) {
     const got = { sections, editable, look, rendered };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, heads, pages: app.pageCount });
   });
-
-  await check("bioRxiv (in house): Typeset Pages show the main text in two columns under the front matter, on its first page; the typing view stays one column", async () => {
+  await check("an in-house template's id from before it was renamed (the app's renamedJournals): a document saved with it opens in that template, as the template, and File ▸ New after choosing it under that id starts in it", async () => {
+    const [old, now] = Object.entries(app.info.renamedJournals || {})[0] || [];
+    if (!old) return "the app's info has no renamed journal";
     app.dirty = false;
-    app.prefs.last_journal = "biorxiv_monroe";
+    app.prefs.last_journal = old;
+    await app.newDocument(true);
+    const fresh = app.settings.journal === now && app.journal().name === "bioRxiv (house style)";
+    // (the document as a file saved before the rename comes back from open_document: its settings with the old id)
+    const pandoc = docToPandoc(v.state.doc, app.meta);
+    app.loadResult({ docId: app.docId, path: null, name: "Old id", pandoc, references: [], review: { comments: {} },
+      settings: { journal: old, submission: false, versions: { list: [{ name: "Preprint", journal: old }], shown: null, all: old } } }, false);
+    await new Promise((r) => setTimeout(r, 300));
+    const opened = app.settings.journal === now && app.journal().name === "bioRxiv (house style)"
+      && app.el.page.style.getPropertyValue("--h1-color") === "#1c4587" && app.settings.versions?.list?.[0]?.journal === now
+      && app.settings.versions?.all === now;
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    const got = { fresh, opened };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, journal: app.settings.journal, versions: app.settings.versions });
+  });
+
+  await check("bioRxiv (house style): Typeset Pages show the main text in two columns under the front matter, on its first page; the typing view stays one column", async () => {
+    app.dirty = false;
+    app.prefs.last_journal = "biorxiv_house";
     await app.newDocument(true);
     let intro = null;
     v.state.doc.forEach((n, pos) => { if (intro === null && n.type === N.heading && n.textContent === "Introduction") intro = pos + n.nodeSize; });
@@ -4355,9 +4375,9 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, ink: [left, right, gap] });
   });
 
-  await check("bioRxiv (in house): a figure of any width up to 180 mm passes Check, its size line saying when it prints scaled to the 7 in text width; a wider one is a warning", async () => {
+  await check("bioRxiv (house style): a figure of any width up to 180 mm passes Check, its size line saying when it prints scaled to the 7 in text width; a wider one is a warning", async () => {
     app.dirty = false;
-    app.prefs.last_journal = "biorxiv_monroe";
+    app.prefs.last_journal = "biorxiv_house";
     await app.newDocument(true);
     const info = await call("selftest_figure", app.docId);
     let intro = null;
@@ -4379,9 +4399,9 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, lines: [between.line, his.line, wide.line], says: wide.says.map((x) => x.text) });
   });
 
-  await check("bioRxiv (in house): a double-click on the running head opens Document Info at Short title; with one set, the page header reads “Dawes et al. <Short title>”", async () => {
+  await check("bioRxiv (house style): a double-click on the running head opens Document Info at Short title; with one set, the page header reads “Dawes et al. <Short title>”", async () => {
     app.dirty = false;
-    app.prefs.last_journal = "biorxiv_monroe";
+    app.prefs.last_journal = "biorxiv_house";
     await app.newDocument(true);
     await app.render();
     // (a real double-click on page 1's top margin when the pages are showing; else the same call)
@@ -4404,7 +4424,7 @@ export async function runSelfTest(app) {
     await wait(60);
     const saved = app.meta["short-title"] === "Shoot elongation in sunflower";
     await app.render();
-    const head = await call("selftest_page_head", app.docId, "biorxiv_monroe", 1);
+    const head = await call("selftest_page_head", app.docId, "biorxiv_house", 1);
     const printed = head.includes("Dawes et al. Shoot elongation in sunflower");
     // (a double-click lower on the page is not on the running head)
     const below = !app.pageDoubleClick(1, 0.5);
@@ -4414,9 +4434,9 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, head, count: dlg.querySelector(".short-count")?.textContent });
   });
 
-  await check("bioRxiv (in house): in Print Preview too, a double-click on a sheet's running head opens Document Info at Short title (the preview closed for it); lower on the sheet it does nothing", async () => {
+  await check("bioRxiv (house style): in Print Preview too, a double-click on a sheet's running head opens Document Info at Short title (the preview closed for it); lower on the sheet it does nothing", async () => {
     app.dirty = false;
-    app.prefs.last_journal = "biorxiv_monroe";
+    app.prefs.last_journal = "biorxiv_house";
     await app.newDocument(true);
     await app.render();
     const dbl = (fy) => {
@@ -4439,9 +4459,9 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify(got);
   });
 
-  await check("bioRxiv (in house): Print Layout has one sheet per typeset page, each starting where its page does, with a Column 2 mark where each page's second column starts; they follow an edit", async () => {
+  await check("bioRxiv (house style): Print Layout has one sheet per typeset page, each starting where its page does, with a Column 2 mark where each page's second column starts; they follow an edit", async () => {
     app.dirty = false;
-    app.prefs.last_journal = "biorxiv_monroe";
+    app.prefs.last_journal = "biorxiv_house";
     await app.newDocument(true);
     const view = { ...app.prefs.view };
     await app.setView({ layout: "print" });
@@ -5639,7 +5659,7 @@ export async function runSelfTest(app) {
       heading: !!h && h.attrs.level === 1 && h.textContent === "Results",
       text: !!para && para.textContent.includes("at 25 °C") && para.textContent.endsWith("and CO2 was kept constant.") && !para.textContent.includes("not"),
       // ("vitro" may sit in a longer italic run: a journal or template whose house style puts Latin
-      // phrases in italics, e.g. bioRxiv (in house), turns "in vitro" italic as it's pasted)
+      // phrases in italics, e.g. bioRxiv (house style), turns "in vitro" italic as it's pasted)
       marks: (exact("grown") || []).includes("strong") && (within("vitro") || []).includes("em") && (exact("2") || []).includes("subscript"),
       footnote: !!note && note.textContent.trim() === "In a growth chamber.",
       lists: !!outer && outer.child(0).textContent.startsWith("First point") && outer.child(0).lastChild.type === N.bullet_list
@@ -7297,7 +7317,7 @@ export async function runSelfTest(app) {
     // counts; 26 Nov 2026: a real draft read 8,411 words, with Methods, for 3,363 under its heading)
     app.dirty = false;
     await app.newDocument(true);
-    app.setJournal("biorxiv_monroe");
+    app.setJournal("biorxiv_house");
     const h = (level, text) => N.heading.create({ level }, schema.text(text));
     const p = (text) => N.paragraph.create(null, schema.text(text));
     const many = (n, w) => Array.from({ length: n }, () => w).join(" ");
@@ -8421,7 +8441,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Switching bioRxiv → Nature: one Apply takes out the typed author lines, puts the abstract in its box and the figure references in Nature’s form", async () => {
-    app.prefs.last_journal = "biorxiv_monroe";
+    app.prefs.last_journal = "biorxiv_house";
     app.dirty = false;
     await app.newDocument(true);
     app.meta.authors = [{ given: "First", family: "Author", affiliation: "1", corresponding: false }];
@@ -8495,7 +8515,7 @@ export async function runSelfTest(app) {
     const greyed = () => [...v.dom.querySelectorAll(".prose-unused")].filter((e) => /Wei|Department/.test(e.textContent)).length;
     const note = () => [...v.dom.querySelectorAll("[data-note]")].some((e) => e.getAttribute("data-note").startsWith("Not printed: Nature prints the authors from Document Info"));
     const shown = greyed() === 2 && note();
-    app.setJournal("biorxiv_monroe");
+    app.setJournal("biorxiv_house");
     await wait(30);
     const kept = has("Wei") && has("Department") && greyed() === 0;
     app.setJournal("nature");
@@ -8509,8 +8529,8 @@ export async function runSelfTest(app) {
     const got = { out, typedStays, noted, shown, kept, again, noInfo };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, sent: sent().slice(0, 300) });
   });
-  await check("bioRxiv (in house): the authors under the title are made from Document Info: an author moved there (↑, or dragged) moves in the block, its numbers follow, ⌘Z takes it back; a click on the block opens Document Info at that author; typing over it only offers Document Info; the ORCID list isn't on the pages; typed lines become the block, with Undo", async () => {
-    app.prefs.last_journal = "biorxiv_monroe";
+  await check("bioRxiv (house style): the authors under the title are made from Document Info: an author moved there (↑, or dragged) moves in the block, its numbers follow, ⌘Z takes it back; a click on the block opens Document Info at that author; typing over it only offers Document Info; the ORCID list isn't on the pages; typed lines become the block, with Undo", async () => {
+    app.prefs.last_journal = "biorxiv_house";
     app.dirty = false;
     await app.newDocument(true);
     const r = {};
@@ -8580,8 +8600,8 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, line: lineNow && dom() ? lineNow() : null, lines: lines.slice(0, 300) });
   });
 
-  await check("bioRxiv (in house): the authors print straight after the title, before the abstract: a block that landed under the Abstract section moves back under the title (with Undo), and the pages print title, authors, abstract", async () => {
-    app.prefs.last_journal = "biorxiv_monroe";
+  await check("bioRxiv (house style): the authors print straight after the title, before the abstract: a block that landed under the Abstract section moves back under the title (with Undo), and the pages print title, authors, abstract", async () => {
+    app.prefs.last_journal = "biorxiv_house";
     app.dirty = false;
     await app.newDocument(true);
     app.meta.authors = [{ given: "Ana", family: "Lopez", affiliation: "1" }];
@@ -8610,8 +8630,8 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, lines: lines.slice(0, 300) });
   });
 
-  await check("bioRxiv (in house): under each heading the first paragraph is flush and every later one indented by a tab (0.5 in), in the typing view and on the pages; Nature's aren't", async () => {
-    app.prefs.last_journal = "biorxiv_monroe";
+  await check("bioRxiv (house style): under each heading the first paragraph is flush and every later one indented by a tab (0.5 in), in the typing view and on the pages; Nature's aren't", async () => {
+    app.prefs.last_journal = "biorxiv_house";
     app.dirty = false;
     await app.newDocument(true);
     const para = (s) => N.paragraph.create(null, schema.text(s + " the trees grew through the season and were measured each week.".repeat(3)));
@@ -8643,7 +8663,7 @@ export async function runSelfTest(app) {
     const ID = "GCF_000001405.40_GRCh38.p14_genomic_annotation_release_110_reference_sequence";
     const URL = "https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1234567/very_long_path_component_for_testing";
     const r = {};
-    for (const key of ["nature", "biorxiv_monroe"]) {
+    for (const key of ["nature", "biorxiv_house"]) {
       app.prefs.last_journal = key;
       app.dirty = false;
       await app.newDocument(true);
@@ -10028,7 +10048,7 @@ export async function runSelfTest(app) {
     const r = {};
     const n1 = seen("h1"), n3 = seen("h3"), nn = seen("normal");
     r.nature = n1?.font === "Times New Roman" && Number(n1.weight) >= 600 && n3?.italic && n1.size > nn.size && n1.text === "Heading 1";
-    app.setJournal("biorxiv_monroe");
+    app.setJournal("biorxiv_house");
     await settled();
     const b1 = seen("h1"), b3 = seen("h3");
     // (its blue #1c4587, lightened on a dark ribbon)

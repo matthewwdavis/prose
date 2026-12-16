@@ -1,4 +1,4 @@
-"""An in-house template (templates/biorxiv_monroe, the in-house bioRxiv template): its
+"""An in-house template (templates/biorxiv_house, the in-house bioRxiv template): its
 starter document, its look in the pages (Typst), the LaTeX package and Word, and figures repeated
 under Figures at the end."""
 import io
@@ -8,7 +8,7 @@ import zipfile
 
 import pytest
 
-KEY = "biorxiv_monroe"
+KEY = "biorxiv_house"
 
 
 @pytest.fixture()
@@ -62,7 +62,7 @@ def starter_with_figure(api) -> dict:
 def test_listed_with_its_starter(api):
     from prose import journals
     j = journals.public()[KEY]
-    assert j["name"] == "bioRxiv (in house)" and j["publisher"] == "In house" and j["house"] and j["starter"]
+    assert j["name"] == "bioRxiv (house style)" and j["publisher"] == "In house" and j["house"] and j["starter"]
     assert j["styles"]["normal"] == {"font": "Arial", "size": 11.0} and j["page"]["margin_mm"]["left"] == 19.05
     pd = api.journal_starter(KEY)
     heads = [" ".join(x["c"] for x in b["c"][2] if x["t"] == "Str") for b in pd["blocks"] if b["t"] == "Header"]

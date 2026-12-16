@@ -79,7 +79,7 @@ def outside(data, key):
     return bad
 
 
-@pytest.mark.parametrize("key", ["general", "biorxiv_monroe", "nature"])
+@pytest.mark.parametrize("key", ["general", "biorxiv_house", "nature"])
 def test_the_pages_keep_every_line_inside(tmp_path, key):
     picture(str(tmp_path))
     refs = tmp_path / "refs.json"
@@ -117,7 +117,7 @@ class WS:
 
 
 @pytest.mark.skipif(not tool("tectonic"), reason="Tectonic isn't installed")
-@pytest.mark.parametrize("key", ["general", "biorxiv_monroe", "nature"])
+@pytest.mark.parametrize("key", ["general", "biorxiv_house", "nature"])
 def test_latex_has_no_overfull_lines(tmp_path, key):
     picture(str(tmp_path))
     out = tmp_path / "x.zip"

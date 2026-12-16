@@ -108,8 +108,8 @@ test("figures from mosaic: panel labels not in the journal's style, with Relabel
   assert.equal(relabel(run(doc(""), null)).length, 0, "not known yet: nothing said");
 });
 
-test("bioRxiv (in house): any figure size up to 180 mm wide and its text height passes; only a bigger one is warned about", () => {
-  const bx = { ...JOURNAL, name: "bioRxiv (in house)", label: "Figure", figure_widths_mm: { "one column": 85.7, "full width": 177.8 },
+test("bioRxiv (house style): any figure size up to 180 mm wide and its text height passes; only a bigger one is warned about", () => {
+  const bx = { ...JOURNAL, name: "bioRxiv (house style)", label: "Figure", figure_widths_mm: { "one column": 85.7, "full width": 177.8 },
     figure_any_width: true, figure_max_width_mm: 180, figure_depth_mm: 241.3, figure_fit_mm: [177.8, 241.3] };
   const sized = (id, width, height) => N.figure.create({ id, asset: "a.pdf", width, height, original: "/figs/fig1.pdf" }, N.figcaption.create(null, t("A legend.")));
   const run = (...figs) => {
@@ -123,8 +123,8 @@ test("bioRxiv (in house): any figure size up to 180 mm wide and its text height 
   assert.deepEqual(run(sized("f1", 120, 100), sized("f2", 85.7, 241), sized("f3", 177.8, 200), sized("f4", 180, 170)), []);
   const big = run(sized("f5", 185, 100), sized("f6", 150, 250));
   assert.deepEqual(big.map((i) => i.severity), ["warning", "warning"], "a warning, not an error: a preprint");
-  assert.equal(big[0].text, "Figure 1 is 185 mm wide; bioRxiv (in house) takes figures of any size up to 180 mm wide. Re-export it from mosaic.");
-  assert.equal(big[1].text, "Figure 2 is 250 mm deep; bioRxiv (in house) takes figures up to 241.3 mm deep (its page’s text height).");
+  assert.equal(big[0].text, "Figure 1 is 185 mm wide; bioRxiv (house style) takes figures of any size up to 180 mm wide. Re-export it from mosaic.");
+  assert.equal(big[1].text, "Figure 2 is 250 mm deep; bioRxiv (house style) takes figures up to 241.3 mm deep (its page’s text height).");
   // A journal of fixed widths still says so, as an error
   const pnas = issues(N.doc.create(null, [N.title.create(null, t("T")), h("Introduction"), p("Text."), fig("f", 180)]));
   assert.ok(pnas.some((i) => i.severity === "error" && i.text.startsWith("Fig. 1 is 180 mm wide; PNAS’s widest is 178 mm")));

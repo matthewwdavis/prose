@@ -43,6 +43,40 @@ MOSAIC = {j["name"]: {**j, "rules": _figure_table.RULES.get(j["name"], {})} for 
 from ._labapp import journalfile as _files   # noqa: E402
 
 FILES: dict = {j["id"]: j for j in _files.builtin()}   # the built-in journal files, by key
+
+from ._labapp import journallibrary as _library   # noqa: E402
+
+RENAMED: dict = _library.RENAMED_IDS   # {an id a built-in journal had before: its id now}
+
+
+def current_key(key):
+    """A journal key as prose lists it now: an id a built-in journal had before (the shared table,
+    _labapp/journallibrary.py RENAMED_IDS: the in-house bioRxiv template's has been "biorxiv_house"
+    since 2026-12-15) becomes its new one; any other key (None too) comes back as it is. Every key read
+    from outside (a document's settings, prefs, a call from the editor) goes through it before it's
+    looked up, so a document saved with the old id opens in the same journal."""
+    return _library.current_id(key) if isinstance(key, str) and key else key
+
+
+def current_settings(settings):
+    """A document's settings with each journal id in them as it is now (current_key): its journal,
+    the journal a cover letter is for, and its versions' journals. A new dict where one changed."""
+    if not isinstance(settings, dict):
+        return settings
+    out = dict(settings)
+    for k in ("journal", "forJournal"):
+        if isinstance(out.get(k), str):
+            out[k] = current_key(out[k])
+    vs = out.get("versions")
+    if isinstance(vs, dict):
+        vs = dict(vs)
+        if isinstance(vs.get("all"), str):
+            vs["all"] = current_key(vs["all"])
+        if isinstance(vs.get("list"), list):
+            vs["list"] = [{**v, "journal": current_key(v["journal"])} if isinstance(v, dict) and isinstance(v.get("journal"), str) else v
+                          for v in vs["list"]]
+        out["versions"] = vs
+    return out if out != settings else settings
 HOUSE_KINDS = ("house", "thesis", "letter")
 # (an in-house template's settings as its house.json had them, in that file's order)
 _HOUSE_ORDER = ("name", "publisher", "paper", "margin_mm", "label", "bar", "csl", "mosaic", "figure_fit_text", "thesis", "letter", "typst",
@@ -228,7 +262,7 @@ def _caption_style(styles: dict, legends: dict, own: dict | None = None) -> dict
 # How each journal names the items of its Supplementary Information (Insert ▸ Supplementary
 # Information; editor/src/supplement.js and the filter): for figures ("fig"), tables ("tbl"), data
 # files ("data"), notes ("note": numbered text sections; None: the journal doesn't number them) and
-# Extended Data figures ("extended") and tables ("extended_tbl"): Nature's, bioRxiv's (in house) and
+# Extended Data figures ("extended") and tables ("extended_tbl"): Nature's, bioRxiv's (house style) and
 # General's, for those under a heading naming Extended Data or set so; where a journal has none, an
 # item placed as Extended Data is one of its supplementary ones ("si_extended": the Supplementary
 # Information's figures are Extended Data figures, Nature's, whose Supplementary Information holds
@@ -304,23 +338,23 @@ COVER_LETTER: dict = _T["COVER_LETTER"]
 
 def cover_letter(key: str) -> dict:
     """A journal's cover-letter rules (COVER_LETTER), or the general ones."""
-    return {"type": "Article", "reviewers": None, "points": [], **COVER_LETTER.get(key, {})}
+    return {"type": "Article", "reviewers": None, "points": [], **COVER_LETTER.get(current_key(key), {})}
 
 
 def table_notes(key: str, own: dict | None = None) -> dict:
-    return {"marks": "letters", "italic": False, **TABLE_NOTES.get(key, {}), **(own or {})}
+    return {"marks": "letters", "italic": False, **TABLE_NOTES.get(current_key(key), {}), **(own or {})}
 
 
 def house_style(key: str, own: dict | None = None) -> dict | None:
     """A journal's house style (a house template's own wins), or None: as typed."""
-    spec = {**(HOUSE_STYLE.get(key) or {}), **(own or {})}
+    spec = {**(HOUSE_STYLE.get(current_key(key)) or {}), **(own or {})}
     return spec or None
 
 
 def supplement_spec(key: str, own: dict | None = None, user: bool = False) -> dict:
     """A journal's names for supplementary items (Nature's for what it doesn't say); a house
     template's own (house.json "supplement") win. Extended Data ("extended", "extended_tbl") only
-    where the journal names it: Nature, bioRxiv (in house) and General, and your own journals
+    where the journal names it: Nature, bioRxiv (house style) and General, and your own journals
     (user); elsewhere what's set as Extended Data is numbered with the supplementary items.
     "si_extended": the Supplementary Information's figures are Extended Data figures (Nature's)."""
     base = {k: v for k, v in SUPPLEMENT["nature"].items() if k not in ("refs", "guide", "extended", "extended_tbl", "si_extended")}
@@ -570,7 +604,7 @@ def _build_house(key: str) -> dict:
         "submission": submission_rules(key, h.get("submission")), "supplement": supplement_spec(key, h.get("supplement"), user=bool(h.get("_user"))),
         "author_url": author_page(h.get("sources")),
         "house_style": house_style(h.get("house_style_of", ""), h.get("house_style")),
-        "abbreviations": {**ABBREVIATIONS.get(h.get("house_style_of", ""), {}), **h.get("abbreviations", {})},
+        "abbreviations": {**ABBREVIATIONS.get(current_key(h.get("house_style_of", "")), {}), **h.get("abbreviations", {})},
         "table_notes": table_notes(h.get("house_style_of", ""), h.get("table_notes")),
         "letter": bool(h.get("letter")),
         "cover_letter": {**cover_letter(h.get("house_style_of", "")), **h["cover_letter"]} if h.get("cover_letter") else cover_letter(h.get("house_style_of", "")),
@@ -677,7 +711,9 @@ def refresh_user() -> dict:
 
 
 def journal(key: str | None) -> dict:
-    return JOURNALS.get(key or DEFAULT, JOURNALS[DEFAULT])
+    """A journal's settings by key (an old key too: current_key); Nature's for no key or one prose
+    doesn't have."""
+    return JOURNALS.get(current_key(key) or DEFAULT, JOURNALS[DEFAULT])
 
 
 def template_spec(key: str) -> dict | None:
@@ -863,6 +899,7 @@ def citation_format(csl: str | None) -> str:
 def mosaic_name(key: str) -> str | None:
     """The journal as mosaic names it (where mosaic draws its panel labels), or None: a house
     template (unless its house.json names one, "mosaic": bioRxiv's), a thesis, no journal."""
+    key = current_key(key)
     name = SETUP[key][0] if key in SETUP else (HOUSE.get(key) or {}).get("mosaic")
     return name if name in MOSAIC else None
 
@@ -894,7 +931,7 @@ def _contribution_policies() -> dict:
             got = json.load(fh)
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in got.items() if not k.startswith("_") and isinstance(v, dict)}
+    return {current_key(k): v for k, v in got.items() if not k.startswith("_") and isinstance(v, dict)}
 
 
 CONTRIBUTIONS: dict = _contribution_policies()
@@ -902,7 +939,7 @@ CONTRIBUTIONS: dict = _contribution_policies()
 
 def credit_policy(key: str, forms: dict | None = None) -> dict:
     """{"system", "by", "names"} for a journal's CRediT block (see CONTRIBUTIONS)."""
-    known = CONTRIBUTIONS.get(key)
+    known = CONTRIBUTIONS.get(current_key(key))
     if known:
         return {"system": known.get("system") or "none", "by": known.get("by"), "names": known.get("names")}
     credit = (forms or {}).get("contributions") == "credit_list"
@@ -930,7 +967,7 @@ def _equal_policies() -> dict:
             got = json.load(fh)
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in got.items() if not k.startswith("_") and isinstance(v, dict)}
+    return {current_key(k): v for k, v in got.items() if not k.startswith("_") and isinstance(v, dict)}
 
 
 EQUAL_CONTRIBUTION: dict = _equal_policies()
@@ -949,6 +986,7 @@ def equal_policy(key: str | None) -> dict:
 def statement_forms(key: str) -> dict:
     """How a journal takes the statements: its file's "statements" (a journal of your own's too),
     with its CRediT policy ("credit")."""
+    key = current_key(key)
     own = (HOUSE.get(key) or {}).get("statements")
     forms = dict(own if own is not None else STATEMENTS.get(key, {}))
     forms["credit"] = credit_policy(key, forms)

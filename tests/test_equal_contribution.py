@@ -34,7 +34,7 @@ PLAIN = {**META, "authors": [{k: v for k, v in a.items() if k != "equal"} for a 
 GROUPS = [["Ana Lopez", "Bo Chen"], ["Dee Eng", "Eva Fox"]]
 KEYS = [k for k, j in journals.JOURNALS.items() if not j.get("letter") and not j.get("thesis")]
 # (templates whose author lines are text, not author commands: read back as typed lines, in the editor)
-AUTHORS_AS_TEXT = {"biorxiv_monroe", "plos_genetics", "science"}
+AUTHORS_AS_TEXT = {"biorxiv_house", "plos_genetics", "science"}
 
 
 def expected(key: str) -> dict:
@@ -153,7 +153,7 @@ process.stdout.write(JSON.stringify(blockPandoc(meta, blockStyle(journal))));
                         {"given": "Bo", "family": "Chen", "equal": "7"}, {"given": "Cy", "family": "Diaz", "equal": "7"}, {"given": "Di", "family": "Ma", "equal": "3"}]}
     many = {"authors": [{"given": "A", "family": f"N{i}", "affiliation": str(i % 2 + 1), "equal": str(i // 2)} for i in range(10)],
             "affiliations": META["affiliations"]}
-    for key in ("biorxiv_monroe", "nature", "cell", "pnas", "plos_genetics", "genome_biology", "plant_cell"):
+    for key in ("biorxiv_house", "nature", "cell", "pnas", "plos_genetics", "genome_biology", "plant_cell"):
         j = journals.journal(key)
         spec = {"look": j.get("look") or {}, "equal": journals.equal_policy(key)}
         for m in (META, same, many):

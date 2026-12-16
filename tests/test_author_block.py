@@ -85,7 +85,7 @@ def word_paras(path) -> list[tuple[str, str]]:
 
 
 def test_biorxiv_block_in_the_pages_latex_and_word_without_orcids(tmp_path):
-    key = "biorxiv_monroe"
+    key = "biorxiv_house"
     pd = pandoc_of(tmp_path, key)
     src = pandoc_io.json_to_typst(pd, key, journals.typst_variables(key, False, {}, None, None), cwd=str(tmp_path))
     flat = " ".join(src.split())
@@ -155,7 +155,7 @@ def fill_in(src, dst, orcid_for: dict):
 
 
 def test_word_round_trip_fills_orcids_back_in(tmp_path):
-    for key, block in (("biorxiv_monroe", True), ("nature", False)):
+    for key, block in (("biorxiv_house", True), ("nature", False)):
         pd = pandoc_of(tmp_path, key, block=block, details=True)
         docx = tmp_path / f"{key}-sent.docx"
         exporting.export_docx(WS(tmp_path), pd, {"journal": key}, [], str(docx))
@@ -185,19 +185,19 @@ def test_word_round_trip_fills_orcids_back_in(tmp_path):
 
 
 def test_without_the_option_no_table(tmp_path):
-    pd = pandoc_of(tmp_path, "biorxiv_monroe", details=False)
+    pd = pandoc_of(tmp_path, "biorxiv_house", details=False)
     docx = tmp_path / "plain.docx"
-    exporting.export_docx(WS(tmp_path), pd, {"journal": "biorxiv_monroe"}, [], str(docx))
+    exporting.export_docx(WS(tmp_path), pd, {"journal": "biorxiv_house"}, [], str(docx))
     assert "CoauthorDetails" not in zipfile.ZipFile(docx).read("word/document.xml").decode()
     # (the table asked for: never in the pages or LaTeX)
-    pd = pandoc_of(tmp_path, "biorxiv_monroe", details=True)
-    src = pandoc_io.json_to_typst(pd, "biorxiv_monroe", journals.typst_variables("biorxiv_monroe", False, {}, None, None), cwd=str(tmp_path))
+    pd = pandoc_of(tmp_path, "biorxiv_house", details=True)
+    src = pandoc_io.json_to_typst(pd, "biorxiv_house", journals.typst_variables("biorxiv_house", False, {}, None, None), cwd=str(tmp_path))
     assert "0000-0002-1825-0097" not in src and "For co-authors" not in src
 
 
 def test_the_biorxiv_starter_has_the_block():
     from prose import journals as j
-    with open(j.journal("biorxiv_monroe")["starter"], encoding="utf-8") as fh:
+    with open(j.journal("biorxiv_house")["starter"], encoding="utf-8") as fh:
         md = fh.read()
     pd = pandoc_io.md_to_json(md)
     div = next(b for b in pd["blocks"] if b["t"] == "Div")
@@ -222,7 +222,7 @@ def _biorxiv_doc(tmp_path, abstract_in_box: bool):
     """bioRxiv's author block, with the abstract in the box (Document Info's metadata), or as an
     "Abstract" section the block landed under (a real draft on 22 Nov: the box made a section first)."""
     block = pandoc_io.author_block({k: {"t": "MetaList", "c": [{"t": "MetaMap", "c": {f: {"t": "MetaString", "c": str(v)} for f, v in x.items()}} for x in META[k]]}
-                                    for k in ("authors", "affiliations")}, pandoc_io.author_style("biorxiv_monroe"))
+                                    for k in ("authors", "affiliations")}, pandoc_io.author_style("biorxiv_house"))
     marker = {"t": "RawBlock", "c": ["typst", "#context [#metadata((id: 7, page: here().page(), x: here().position().x.pt(), y: here().position().y.pt())) <blk>]"]}
     body = [{"t": "Header", "c": [1, ["", [], []], _inl("Introduction")]}, {"t": "Para", "c": _inl("Bodyword text.")}]
     meta = {"title": {"t": "MetaInlines", "c": _inl("Roots in shade")}}
@@ -241,7 +241,7 @@ import pytest  # noqa: E402
 def test_biorxiv_authors_before_the_abstract_on_the_pages_in_latex_and_word(tmp_path, abstract_in_box):
     import pypdfium2 as pdfium
     import typst
-    key = "biorxiv_monroe"
+    key = "biorxiv_house"
     pd = _biorxiv_doc(tmp_path, abstract_in_box)
     src = pandoc_io.json_to_typst(pd, key, journals.typst_variables(key, False, {}, None, None), cwd=str(tmp_path))
     (tmp_path / "main.typ").write_text(src, encoding="utf-8")
@@ -261,4 +261,4 @@ def test_biorxiv_authors_before_the_abstract_on_the_pages_in_latex_and_word(tmp_
 
 def test_a_block_in_place_is_left_as_it_is():
     pd = {"pandoc-api-version": [1, 23, 1], "meta": {}, "blocks": [{"t": "Div", "c": [["", ["prose-authors"], [["live", "true"]]], []]}, {"t": "Para", "c": []}]}
-    assert pandoc_io.authors_once(pd, "biorxiv_monroe", title_block=True) is pd
+    assert pandoc_io.authors_once(pd, "biorxiv_house", title_block=True) is pd

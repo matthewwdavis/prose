@@ -506,7 +506,7 @@ def test_heading_paragraphs_keep_their_heading_styles_for_the_navigation_pane(ws
 
 def journals_with_latex():
     from prose import journals
-    return [k for k in journals.SETUP] + ["general", "biorxiv_monroe"]
+    return [k for k in journals.SETUP] + ["general", "biorxiv_house"]
 
 
 def titled_table_doc():

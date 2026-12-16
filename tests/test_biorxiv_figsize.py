@@ -1,4 +1,4 @@
-"""bioRxiv (in house): a figure of any size on a US Letter page's text area (7 x 9.5 in, 0.75 in
+"""bioRxiv (house style): a figure of any size on a US Letter page's text area (7 x 9.5 in, 0.75 in
 margins), up to 180 mm wide (Nature's double column, as preprints are often posted). One wider
 than the 177.8 mm text width, or deeper than the 241.3 mm text height, is printed scaled down to fit,
 in the pages, the LaTeX package and Word. Panel letters are lower case: legends (a), references
@@ -11,7 +11,7 @@ import typst
 
 from prose import journals, pandoc_io
 
-KEY = "biorxiv_monroe"
+KEY = "biorxiv_house"
 FILL = (60, 120, 200)
 
 

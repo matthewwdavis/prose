@@ -19,7 +19,7 @@ const AUTHORS = [{ given: "Malcolm", family: "Dawes", affiliation: "1", correspo
 // A journal like GENETICS (a running title of 50 characters at most) and the in-house bioRxiv template
 // (a running head at the top of each page, in its 0.75 in top margin on US Letter)
 const GENETICS = { name: "GENETICS", label: "Figure", look: {}, structure: { running_title: { chars: 50 }, body: [["introduction", "Introduction"]], back: [] } };
-const BIORXIV = { name: "bioRxiv (in house)", label: "Figure", look: { "running-head": true },
+const BIORXIV = { name: "bioRxiv (house style)", label: "Figure", look: { "running-head": true },
   page: { height_mm: 279.4, margin_mm: { top: 19.05, bottom: 19.05, left: 19.05, right: 19.05 } }, structure: { body: [["introduction", "Introduction"]], back: [] } };
 
 const doc = () => N.doc.create(null, [N.title.create(null, t("Seasonal shoot elongation drives leaf curl disease")),

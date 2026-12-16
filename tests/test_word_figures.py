@@ -50,7 +50,7 @@ def pinned(doc, fid):
     return doc
 
 
-@pytest.mark.parametrize("key", ["nature", "biorxiv_monroe", "pnas"])
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house", "pnas"])
 def test_figures_float_with_their_legend_at_the_top_or_bottom(ws, tmp_path, key):  # noqa: F811
     z = export(ws, tmp_path, key, TOOL.sample_manuscript(), place=True)
     ps, figs = figures(z)

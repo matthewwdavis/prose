@@ -61,7 +61,7 @@ def fill(pdf, index=0):
 BLOCKS = lambda pin=False: [para(1), para(2), para(3), para(4), figure(1, pin), para(5), para(6), para(7), para(8)]   # noqa: E731
 
 
-@pytest.mark.parametrize("key", ["nature", "general", "plos_genetics", "biorxiv_monroe", "ucdavis_dissertation"])
+@pytest.mark.parametrize("key", ["nature", "general", "plos_genetics", "biorxiv_house", "ucdavis_dissertation"])
 def test_a_figure_that_does_not_fit_leaves_no_empty_space(tmp_path, key):
     src, pdf = typeset(tmp_path, BLOCKS(), key)
     assert "f(auto)" in src   # (it goes to the top or bottom of a page when it does not fit)
@@ -116,7 +116,7 @@ def test_moved_figures_by_hand():
     assert moved_figures(marks, [{"id": 77, "page": 1, "y": 72}], 72) == []                                    # (no place known)
 
 
-@pytest.mark.parametrize("key", ["nature", "general", "biorxiv_monroe"])
+@pytest.mark.parametrize("key", ["nature", "general", "biorxiv_house"])
 def test_a_figure_that_fits_stays_where_it_is_placed(tmp_path, key):
     # (a float may go to the top of its own page: above the paragraph before it, its heading and even
     # the title. Only one that doesn't fit in what's left of the page moves; Fig. 1 is cited by its

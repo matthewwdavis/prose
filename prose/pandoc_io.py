@@ -624,7 +624,9 @@ def citation_texts(citations: list, references: list[dict], csl: str | None) -> 
 
 def template(journal: str, name: str) -> str:
     """A file of a journal's LaTeX template: in prose's templates, or (a journal of your own) in
-    its folder in the settings."""
+    its folder in the settings. An old key (journals.current_key) finds the folder it has now."""
+    from .journals import current_key
+    journal = current_key(journal)
     if journal.startswith("my_"):
         from .journals import JOURNALS
         if journal in JOURNALS:
@@ -757,8 +759,8 @@ def with_columns(doc: dict, journal: str) -> dict:
 
 
 # The authors, printed once. Document Info's authors and affiliations are in every document's
-# metadata; a template that prints the authors in the text (look "authors-in-text": bioRxiv (in
-# house)) has them as the author block under the title instead (a Div.prose-authors, live="true":
+# metadata; a template that prints the authors in the text (look "authors-in-text": bioRxiv (house
+# style)) has them as the author block under the title instead (a Div.prose-authors, live="true":
 # editor/src/authorblock.js), and every other template prints its own title block from the metadata.
 # The editor leaves the block out for those (pandoc.js authorBlockOut), but a document handed over
 # with its block still in (as it's saved, or with the block left in after a switch of journal)

@@ -1,12 +1,12 @@
 {
  "_about": "Each journal's author-contribution policy, for the CRediT block (editor/src/credit.js): system \"credit\" (the journal uses, requires, recommends or encourages CRediT roles), \"none\" (a statement is asked for, or allowed, with no system named; or nothing is said) or \"other\" (the journal asks for a different system of its own: the CRediT block isn't put in by default). by/names: the wording the journal states or shows (\"author\" | \"role\", \"initials\" | \"full\"), null where it gives none (then a journal file's statements.contributions \"credit_list\" means by role, else by author with initials). Read from each journal's author guidelines on the date given; \"snippet\": the page refused automated reading and the value is from a search excerpt of it, to confirm. A journal not listed here (one of your own, or from the library) is read from its file's statements.contributions: \"credit_list\" is \"credit\", else \"none\".",
- "biorxiv_monroe": {
+ "biorxiv_house": {
   "system": "credit",
   "by": "role",
   "names": "initials",
   "where": "Author contributions (before Figures)",
   "quote": "Conceptualization: (authors' initials, e.g. M.W.D.)",
-  "url": "prose/templates/biorxiv_monroe/starter.md",
+  "url": "prose/templates/biorxiv_house/starter.md",
   "read": "the template's own starter, 2026-12-06",
   "note": "The in-house bioRxiv template lists the 14 CRediT roles, each followed by initials (CRediT by default)."
  },

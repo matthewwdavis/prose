@@ -22,7 +22,7 @@ import time
 from collections import OrderedDict
 
 from . import pandoc_io
-from .journals import journal
+from .journals import current_key, journal
 from . import pdf as _pdf
 from .workspace import MM_PER_PT
 
@@ -505,7 +505,7 @@ class Renderer:
 
     def typst_source(self, pandoc_doc: dict, settings: dict, references: list) -> str:
         from .journals import document_styles, heading_numbering, running_head, typst_variables
-        key = settings.get("journal") or "nature"
+        key = current_key(settings.get("journal")) or "nature"
         j = journal(key)
         refs = self._references(references, bool(settings.get("cites")))
         look = j.get("look") or {}

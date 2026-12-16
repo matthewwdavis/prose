@@ -126,6 +126,7 @@ import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPa
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf, hasLeftOut } from "./leaveout.js";
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
 import * as versions from "./versions.js";
+import { currentKey, currentSettings } from "./journalids.js";
 import { printedDoc } from "./leaveout.js";
 import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks, outOfShown } from "./versionmarks.js";
 import { installCardCopy } from "./cardcopy.js";
@@ -1188,7 +1189,7 @@ export class App {
       try { const r = await call("open_window", null, "new"); if (r && r.opened) return; } catch { /* here, then */ }
     }
     if (!force && !(await this.confirmDiscard())) return;
-    let journalKey = this.prefs.last_journal || "nature";
+    let journalKey = currentKey(this.prefs.last_journal, this.info.renamedJournals) || "nature";
     if (!force) {
       journalKey = await this.chooseJournal(journalKey, "New Document", "Create");
       if (!journalKey) return;
@@ -1571,6 +1572,8 @@ export class App {
   }
 
   load({ docId, path, name, doc, meta, settings, references, review, imported }) {
+    // (a journal id it was saved with that has changed since: its new one, journalids.js)
+    settings = currentSettings(settings || {}, this.info.renamedJournals);
     this.closeSideBySide();   // (the side-by-side view of the document before this one)
     this.comparison = null;
     this.touched = false;

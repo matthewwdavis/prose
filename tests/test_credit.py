@@ -73,14 +73,14 @@ def test_every_journal_has_a_contribution_policy_with_its_source():
         if key != "general":
             assert entry["url"] and entry["read"] and entry["quote"] is not None or entry.get("note"), key
     assert pub["pnas"]["statements"]["credit"]["system"] == "other"
-    assert pub["biorxiv_monroe"]["statements"]["credit"]["system"] == "credit"
+    assert pub["biorxiv_house"]["statements"]["credit"]["system"] == "credit"
     assert pub["nature"]["statements"]["credit"] == {"system": "none", "by": "author", "names": "initials"}
     # (a journal not in the list: from its own file's form)
     assert journals.credit_policy("my_journal", {"contributions": "credit_list"}) == {"system": "credit", "by": "role", "names": None}
     assert journals.credit_policy("my_journal", {})["system"] == "none"
 
 
-@pytest.mark.parametrize("key,statement", [("nature", BY_AUTHOR), ("biorxiv_monroe", BY_ROLE), ("science", BY_ROLE), ("genome_research", BY_AUTHOR)])
+@pytest.mark.parametrize("key,statement", [("nature", BY_AUTHOR), ("biorxiv_house", BY_ROLE), ("science", BY_ROLE), ("genome_research", BY_AUTHOR)])
 def test_the_statement_on_the_pages_in_the_journals_wording(tmp_path, key, statement):
     pd = pandoc_of(tmp_path, key)
     src = pandoc_io.json_to_typst(pd, key, journals.typst_variables(key, False, {}, None, None), cwd=str(tmp_path))
@@ -145,7 +145,7 @@ def test_hash_matches_the_filters():
 
 
 def test_the_biorxiv_starter_has_the_credit_block():
-    pd = pandoc_io.md_to_json(open(journals.journal("biorxiv_monroe")["starter"], encoding="utf-8").read())
+    pd = pandoc_io.md_to_json(open(journals.journal("biorxiv_house")["starter"], encoding="utf-8").read())
     assert any(b["t"] == "Div" and "prose-credit" in b["c"][0][1] and ["live", "true"] in b["c"][0][2] for b in pd["blocks"])
 
 

@@ -40,7 +40,7 @@ const use = (j) => {
   numberingStyle.siExtended = !!labelStyle.supp.si_extended;
   numberingStyle.byChapter = false;
 };
-const NATURE = journal("nature"), SCIENCE = journal("science"), PLOS = journal("plos_genetics"), CELL = journal("cell"), BIORXIV = journal("biorxiv_monroe");
+const NATURE = journal("nature"), SCIENCE = journal("science"), PLOS = journal("plos_genetics"), CELL = journal("cell"), BIORXIV = journal("biorxiv_house");
 
 const fig = (id, legend = "A figure.", part = null) => N.figure.create({ id, asset: "a.pdf", width: 89, height: 50, part }, N.figcaption.create(null, t(legend)));
 const table = (id, caption = "A table.", part = null) => N.table_figure.create({ id, part }, [N.table_caption.create(null, t(caption)),

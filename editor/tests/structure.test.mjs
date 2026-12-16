@@ -12,7 +12,7 @@ const h = (text, level = 1) => N.heading.create({ level }, schema.text(text));
 const p = (text) => N.paragraph.create(null, schema.text(text));
 const heads = (doc) => { const out = []; doc.forEach((n) => { if (n.type === N.heading) out.push(`${"#".repeat(n.attrs.level)}${n.textContent}`); }); return out; };
 
-// As bioRxiv (in house)'s starter has them
+// As bioRxiv (house style)'s starter has them
 const BIORXIV = () => N.doc.create(null, [
   N.title.create(null, schema.text("T")),
   h("Abstract"), p("a"), h("Short summary"), p("s"), h("Graphical abstract (optional)"), p("g"),

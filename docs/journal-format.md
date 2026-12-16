@@ -134,7 +134,7 @@ or `false` (no quotes); `null` means "none" or "not said".
 | Field | What it is | Example |
 |---|---|---|
 | `format` | The format's version: always `1` for now. A newer number means the file is from a newer app. | `1` |
-| `id` | A short name: lower-case letters, digits and `_`, up to 40. It stays the same when the name changes, and names the file. | `"plant_cell"` |
+| `id` | A short name: lower-case letters, digits and `_`, up to 40. It stays the same when the name changes, and names the file. A built-in journal whose id has to change keeps its old id in labapp's `journallibrary.py` (`RENAMED_IDS`), so documents saved with it open in the same journal and are saved with the new id. | `"plant_cell"` |
 | `name` | The journal's name, as menus show it. | `"The Plant Cell"` |
 | `version` | This file's own version, `"1.0.0"`. Raise the last number for corrections, the middle for additions, the first when a change would alter documents already written for it. | `"1.2.0"` |
 | `kind` | `"journal"` (the default), `"house"` (a lab's own template), `"thesis"`, `"letter"`, `"general"`. | `"journal"` |
@@ -191,7 +191,7 @@ all … text" for one style). Optional: left out, nothing changes.
 | `styles` | Each Word style's font and size: `{"normal": {"font": "Arial", "size": 11}, "title": …, "h1", "h2", "h3", "quote", "caption"}` (`h1` is Heading 1). Default: Times New Roman 12 pt, title 17, Heading 1 14. |
 | `leading_em` | Line spacing as prose measures it (0.65 is single; 0.95 is 1.5 lines; the form's line spacing sets it). |
 | `numbered_headings` | `true` when the journal numbers its sections (1, 1.1, 1.1.1). |
-| `look` | An in-house template's own touches (heading colour, title alignment, a logo, two columns, `paragraph-indent-mm`: each section's later paragraphs indented): see `biorxiv_monroe.json`. |
+| `look` | An in-house template's own touches (heading colour, title alignment, a logo, two columns, `paragraph-indent-mm`: each section's later paragraphs indented): see `biorxiv_house.json`. |
 
 ### `structure`: the parts of a manuscript, in order
 Layout ▸ Journal puts a document's sections in this order and Check for Submission says what's missing.
@@ -380,7 +380,7 @@ either app reads the list.
 
 ## A full example
 
-The built-in files are full examples; `nature.json`, `plant_cell.json` and `biorxiv_monroe.json`
+The built-in files are full examples; `nature.json`, `plant_cell.json` and `biorxiv_house.json`
 (an in-house template) show every section. A shortened one:
 
 ```json

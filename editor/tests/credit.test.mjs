@@ -310,7 +310,7 @@ test("Combine, Compare and the blinded copy keep the block, and don't crash", ()
 
 test("which journals have each block: the author block in every journal but a thesis or letter; CRediT where it uses it, where it has no system, and bioRxiv", () => {
   const data = JSON.parse(fs.readFileSync(path.join(HERE, "..", "..", "prose", "data", "contributions.json"), "utf8"));
-  const expected = { credit: ["biorxiv_monroe", "cell", "molecular_plant", "plant_cell", "plos_genetics", "science"],
+  const expected = { credit: ["biorxiv_house", "cell", "molecular_plant", "plant_cell", "plos_genetics", "science"],
     none: ["general", "g3", "genetics", "genome_biology", "genome_research", "heredity", "horticulture_research", "mbe", "nature", "new_phytologist", "plant_journal"],
     other: ["pnas"] };
   for (const [sys, keys] of Object.entries(expected)) for (const k of keys) {

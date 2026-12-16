@@ -1,4 +1,4 @@
-# bioRxiv (in house): source
+# bioRxiv (house style): source
 
 An in-house template, not a publisher's: prose's own layout for preprints posted to bioRxiv (two
 columns, its own legends and figure sizes). It started from a manuscript template saved as Word
@@ -82,7 +82,7 @@ files here are made from it.
   prose.lua `FIG_FIT`). Check for Submission warns only past 180 mm or 9.5 in.
 - **Panel letters lower case**, as preprints often have them: legends "(**a**)", the template's
   brackets and bold letter kept, as New Phytologist and The Plant Journal bracket theirs;
-  references "Fig. 2b" in Nature's way (`journals.py` `FIGURE_REFS["biorxiv_monroe"]`), so
+  references "Fig. 2b" in Nature's way (`journals.py` `FIGURE_REFS["biorxiv_house"]`), so
   references now read "Fig. 1" where the template's comment had "Figure 1"; mosaic's bioRxiv
   labels bold lower-case a, b, c in 8 pt Helvetica, a common look for figures.
 
@@ -97,7 +97,7 @@ files here are made from it.
 | `starter.md` | the starter document |
 
 No logo: the original template had bioRxiv's logo in its first page's running head, but the logo
-belongs to Cold Spring Harbor Laboratory, so prose doesn't carry it (taken out of the pages, the
+is bioRxiv's own, so prose doesn't carry it (taken out of the pages, the
 LaTeX and `reference.docx` on 2026-11-30; `tools/make_biorxiv_reference.py` leaves pictures out of
 the running heads).
 

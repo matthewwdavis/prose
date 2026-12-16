@@ -12,7 +12,7 @@ const t = (text, marks = []) => schema.text(text, marks);
 const p = (...nodes) => N.paragraph.create(null, nodes);
 const h = (text, level = 1) => N.heading.create({ level }, t(text));
 
-// As bioRxiv (in house)'s starter has it
+// As bioRxiv (house style)'s starter has it
 const BIORXIV = () => N.doc.create(null, [
   N.title.create(null, t("Leaf area syndrome in sunflower")),
   p(t("Ann Lee", [b]), t("1,2", [b, sup]), t(", Bo van der Berg", [b]), t("2*", [b, sup]), t(" and Cy Diaz Jr.", [b]), t("1", [b, sup])),

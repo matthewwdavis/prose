@@ -21,7 +21,7 @@ import { formFields } from "../src/formfields.js";
 const N = schema.nodes, M = schema.marks;
 const t = (s, marks) => schema.text(s, marks);
 const sup = (s) => t(s, [M.superscript.create()]);
-const BIORXIV = { name: "bioRxiv (in house)", look: { "authors-in-text": true, "author-block": { last: ", & ", correspondence: "*Correspondence to: ", correspondenceLast: ", & " } } };
+const BIORXIV = { name: "bioRxiv (house style)", look: { "authors-in-text": true, "author-block": { last: ", & ", correspondence: "*Correspondence to: ", correspondenceLast: ", & " } } };
 const line = (l) => l.runs.map((r) => (r.sup ? `^${r.text}^` : r.text)).join("");
 const json = (x) => JSON.stringify(x);
 
