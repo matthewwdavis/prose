@@ -4395,7 +4395,7 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { between: /fits full width \(177\.8 mm\)/.test(between.line) && !between.warn && between.says.length === 0,
       his: /fits \(up to 180 mm\), printed at 98\.8% to fit the text area/.test(his.line) && !his.warn && his.says.length === 0,
-      wide: wide.warn && wide.says.length === 1 && wide.says[0].severity === "warning" && /185 mm wide; bioRxiv \(in house\) takes figures of any size up to 180 mm wide/.test(wide.says[0].text) };
+      wide: wide.warn && wide.says.length === 1 && wide.says[0].severity === "warning" && /185 mm wide; bioRxiv \(house style\) takes figures of any size up to 180 mm wide/.test(wide.says[0].text) };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, lines: [between.line, his.line, wide.line], says: wide.says.map((x) => x.text) });
   });
 
