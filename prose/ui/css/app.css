@@ -925,6 +925,11 @@ label.ce-row:hover { background: var(--hover); }
   --history-lit-ink: var(--on-accent); --history-warn: var(--del); font-size: 13px; }
 .history-dialog .labapp-history-bar button, .history-slot button { font: inherit; font-size: 12px; padding: 2px 9px; }
 .history-dialog .labapp-history-bar select { font: inherit; font-size: 12px; }
+/* (each checkpoint's first page, small: a portrait page's box, the page white on it in dark too) */
+.history-dialog { --history-thumb-w: 37px; --history-thumb-h: 48px; --history-thumb-bg: color-mix(in srgb, var(--ink) 7%, transparent); }
+.history-dialog .with-thumbs .labapp-history-row { align-items: center; }
+.history-dialog .labapp-history-thumb { border-radius: 2px; }
+.history-dialog .labapp-history-thumb img { outline: 1px solid var(--line-color); outline-offset: -1px; }
 .history-dialog .labapp-history-day { text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
 .history-slot .labapp-history-settings label { font-size: 13px; }
 .history-copy-choices { margin: 4px 0 8px; padding-left: 20px; }

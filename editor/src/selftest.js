@@ -422,12 +422,13 @@ export async function scene(app, which) {
     const t = (x) => schema.text(x), dir = await call("selftest_dir");
     await call("history", "set_settings", { changes: { enabled: true } });
     await app.historyChanged();
-    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area in irrigated trees")), N.paragraph.create(null, t("Irrigated trees grow tall."))]));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area in irrigated trees")), N.heading.create({ level: 1, id: "" }, t("Results")),
+      ...Array.from({ length: 5 }, () => N.paragraph.create(null, t("Irrigated trees grow tall, and their leaves are larger and thicker than those of dry trees in every year measured. ".repeat(4))))]));
     app.path = `${dir}/history-scene.pwf`;
     app.name = "history-scene";
     await app.save(false);
     for (const [words, note] of [["Leaves are green in spring.", "Sent to Sam for comments"], ["Shoots grow from the base.", null], ["Roots were weighed dry.", null]]) {
-      v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create(null, t(words))));
+      v.dispatch(v.state.tr.insert(v.state.doc.content.size, [N.heading.create({ level: 2, id: "" }, t(words.replace(".", ""))), N.paragraph.create(null, t(`${words} `.repeat(14)))]));
       await app.save(false);
       if (note) await call("history_checkpoint", app.docId, app.payload(v.state.doc), note, app.path, app.name);
     }
@@ -437,6 +438,8 @@ export async function scene(app, which) {
       app.openHistory();
       for (let i = 0; i < 100 && document.querySelectorAll(".labapp-history-row").length < 3; i++) await new Promise((r) => setTimeout(r, 50));
       document.querySelectorAll(".labapp-history-row")[1]?.click();
+      // (each checkpoint's picture in)
+      for (let i = 0; i < 400 && [...document.querySelectorAll(".labapp-history-row")].some((x) => !x.querySelector(".labapp-history-thumb img")); i++) await new Promise((r) => setTimeout(r, 50));
       document.querySelector(".history-dialog .dialog-buttons, dialog[open] .dialog-buttons button")?.blur?.();
     }
     if (which === "history-settings") {
@@ -3885,6 +3888,48 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, why });
   });
 
+  await check("History's pictures: each checkpoint in File ▸ History… has its first typeset page beside it, in a box of a fixed size, so the rows stay where they are as the pictures come; one that can't be drawn keeps its empty box", async () => {
+    const r = {};
+    await ensureSaved("history-pictures-alone");
+    const { uid, name, was } = { uid: app.settings.id, name: app.name, was: v.state.doc };
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      // (at the top, under the title and the author block, which come first)
+      const onTop = (text) => {
+        let at = 0;
+        v.state.doc.forEach((n, pos) => { if (pos === at && ["title", "author_block"].includes(n.type.name)) at = pos + n.nodeSize; });
+        v.dispatch(v.state.tr.insert(at, N.paragraph.create(null, schema.text(text))));
+      };
+      onTop("The first page, as it was. ".repeat(20));
+      await app.save(false);
+      onTop("The first page, as it is now. ".repeat(40));
+      await app.save(false);
+      const ids = (await call("history", "list", { doc: uid })).entries.map((e) => e.id);
+      r.saved = ids.length >= 2 || `${ids.length} checkpoints`;
+      r.drawn = /^data:image\/png;base64,/.test(await call("history_thumbnail", uid, ids[0]) || "") && (await call("history_thumbnail", uid, "20200101-000000-000")) === null;
+      const p = app.openHistory();
+      const dlg = await settleDialog();
+      const rows = () => [...dlg.querySelectorAll(".labapp-history-row")];
+      r.listed = await untilTrue(() => rows().length >= 2);
+      const box = (x) => x.querySelector(".labapp-history-thumb").getBoundingClientRect();
+      // (places in the list: the dialog itself moves when the line saying how much room History takes comes)
+      const at = () => rows().slice(0, 2).map((x) => { const b = x.getBoundingClientRect(), l = x.parentElement.getBoundingClientRect(); return `${Math.round(b.top - l.top)} ${Math.round(b.height)}`; }).join();
+      const before = at();
+      const pics = () => rows().slice(0, 2).map((x) => x.querySelector(".labapp-history-thumb img"));
+      r.shown = await untilTrue(() => pics().every((img) => img && img.complete && img.naturalHeight === 144), 60000);
+      r.differ = !!pics()[0] && !!pics()[1] && pics()[0].src !== pics()[1].src;
+      r.box = rows().every((x) => Math.round(box(x).height) === 48 && Math.round(box(x).width) === 37) || JSON.stringify(rows().slice(0, 2).map(box));
+      r.still = at() === before || `${before} | ${at()}`;
+      r.inside = pics().every((img) => img && img.getBoundingClientRect().height <= 48.5 && img.getBoundingClientRect().width <= 37.5);
+      clickIn(dlg, "Close");
+      await p;
+    } finally {
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Close") || clickIn(d, "Cancel");
+      if (app.name === name) { v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, was.content)); await app.save(false); }
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
   await check("History: after a Restore, Undo Restore stays in the status bar once the panel is closed and brings the document back; with History off the panel still looks back and restores, but drafts wait for it to be on; the size notice shows in the status bar with its Settings button", async () => {
     const r = {};
     await ensureSaved("history-undo-alone");
@@ -4075,7 +4120,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
-  await check("History's GitHub backup (a stand-in for GitHub): nothing shown while this copy isn't set up or with no account; Settings ▸ History signs in with a code, then shows the switches for backing up; the panel's foot says when it was backed up, with Back Up Now; File ▸ Restore from Backup… only while signed in; Sign Out takes it all away again", async () => {
+  await check("History's GitHub backup (a stand-in for GitHub): while this copy isn't set up, Settings ▸ History says so and what to do meanwhile, with nothing to press; Settings ▸ History signs in with a code, then shows the switches for backing up; the panel's foot says when it was backed up, with Back Up Now; File ▸ Restore from Backup… only while signed in; Sign Out takes it all away again", async () => {
     const r = {};
     await ensureSaved("history-backup-alone");
     app.selftestNoBrowser = true;
@@ -4083,13 +4128,13 @@ export async function runSelfTest(app) {
       if (!app.historyOn()) await historySwitch(true);
       await app.save(false);
       const uid = app.settings.id;
-      // Not set up (this copy has no GitHub App: githubapp.json empty): Settings ▸ History says nothing about GitHub
+      // Not set up (this copy has no GitHub App: githubapp.json empty): Settings ▸ History says so in one line
       let p = app.citationSources();
       let dlg = null;
       await untilTrue(() => (dlg = document.querySelector("dialog[open] .backup-slot")?.closest("dialog")));
-      await wait(400);
       const row = () => dlg && dlg.querySelector(".backup-slot .labapp-history-account");
-      r.notSetUp = !!row() && !row().textContent.trim() && !dlg.querySelector(".backup-slot button") && !dlg.querySelector('.history-slot [data-key="backup"]');
+      r.saysSo = await untilTrue(() => /isn't set up in this copy of prose yet/.test(row()?.textContent || "") && /Export with History…/.test(row().textContent));
+      r.notSetUp = !!row() && !dlg.querySelector(".backup-slot button") && !dlg.querySelector('.history-slot [data-key="backup"]');
       clickIn(dlg, "Cancel");
       await p;
       await call("selftest_github", true);

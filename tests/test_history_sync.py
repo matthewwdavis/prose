@@ -262,6 +262,7 @@ def test_no_account_nothing_offered_and_nothing_sent(home):
     st = api.history_backup("status")
     assert st["state"] == "not_set_up" and st["signed_in"] is False and st["login"] is None and not st["set_up"], st
     assert "isn't set up in this copy of prose" in st["text"]
+    assert "on this computer only" in st["text"] and "File ▸ Export with History…" in st["text"], "what to do meanwhile (Settings ▸ History's line)"
     assert api.history("settings")["backup_available"] is False
     ws = api.new_document()["docId"]
     uid = save(api, ws, "Text.", str(home / "a.pwf"))["id"]

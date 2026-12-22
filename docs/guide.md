@@ -1960,7 +1960,10 @@ Track Changes on doesn't flip tabs.
     after that (each step is a setting). If a checkpoint can't be kept (a full disk), the save still
     happens and prose says so.
   - **File ▸ History…** (⇧⌘H) lists the document's checkpoints by day, newest first, with their
-    notes and word counts (**While editing** and **Named only** choose which show). **Restore**
+    notes and word counts (**While editing** and **Named only** choose which show), and beside each a
+    small picture of its first page. The pictures are drawn as you look at the
+    list, not when you save, and kept, so each is drawn once; one that can't be drawn leaves its
+    space empty. **Restore**
     makes the one you choose the document as it is, and saves it: it's kept as a new checkpoint
     ("Restored from …"), so nothing after it is lost and a restore can be undone by restoring the
     one before. **Open as Copy…** saves a checkpoint as a document of its own and opens it; its
@@ -2003,7 +2006,9 @@ Track Changes on doesn't flip tabs.
     there, prose offers to turn it on first): a draft that went another way here comes in as a draft of its
     own (“… (imported)”), and opening it twice adds nothing. Saved there, it's an ordinary file again.
   - **Backing up to GitHub** (Settings ▸ History, once prose's GitHub sign-in is ready there; off,
-    and nothing is sent, until you sign in and turn it on): sign in to GitHub with a code, and each document's history is kept in a private
+    and nothing is sent, until you sign in and turn it on). While it isn't ready, Settings ▸ History
+    says that backing up isn't set up in your copy of prose yet: there's nothing for you to do, and
+    **Export with History…** (above) makes a copy to keep somewhere else. Once it's ready: sign in to GitHub with a code, and each document's history is kept in a private
     backup of its own on your GitHub account, after each named checkpoint, once a day, or only when
     you ask (**Back Up Now** in the History panel, whose foot says when it was last backed up, or
     why not). The backup is named after the document when it's first made (prose-leaf-paper-…) and
