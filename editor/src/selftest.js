@@ -341,12 +341,14 @@ export async function scene(app, which) {
     for (let i = 0; i < 200 && app.grammar.issues.length < 3; i++) await new Promise((r) => setTimeout(r, 100));
     app.grammarPane.open();
     app.ribbon.select("grammar");
-  } else if (which === "agents-model" || which === "agents-model-dark") {
-    // The ribbon's AI Agents tab with Claude Code (a stand-in) on Opus, High effort, and the pane's line saying so
-    await app.setTheme({ theme: which === "agents-model-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+  } else if (/^agents-model(-default)?(-dark)?$/.test(which)) {
+    // The ribbon's AI Agents tab with Claude Code (a stand-in) on Opus, High effort, and the pane's line saying so;
+    // agents-model-default: both menus on Default, saying what it means now ("Default (Fable)", from Claude Code's own settings)
+    await app.setTheme({ theme: which.endsWith("-dark") ? "dark" : "light", pageWhite: false, accent: "blue" });
     const claude = await call("selftest_agent", false, "claude");
     if (!app.prefs.agents) { await call("prefs_set", { agents: true }); await app.agentsChanged(); }
-    await call("agentchat", "settings", { agent: "claude", level: "ask", paths: { claude: claude.path }, choice: { agent: "claude", model: "opus", effort: "high" } });
+    const choice = which.includes("-default") ? { agent: "claude", model: "", effort: "" } : { agent: "claude", model: "opus", effort: "high" };
+    await call("agentchat", "settings", { agent: "claude", level: "ask", paths: { claude: claude.path }, choice });
     await app.agentsPane.ctl?.reload();
     app.ribbon.select("agents");
     if (!app.agentsPane.visible) app.run("agentsPane");
@@ -3606,7 +3608,7 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
-  await check("AI agents: the ribbon's Model group (the model, and the effort where the agent program has one), Default first; Opus and High kept for Claude Code and said on the pane's line; Gemini CLI has no effort menu (hidden, not greyed), Other… refuses “--yolo” and takes a typed name, listed after; each agent program keeps its own choice, read back after AI agents are switched off and on; off, no trace of the menus", async () => {
+  await check("AI agents: the ribbon's Model group (the model, and the effort where the agent program has one), Default first, saying what it means now where the agent program's own settings tell (“Default (Fable)”, with that model's description); Opus and High kept for Claude Code and said on the pane's line; Gemini CLI has no effort menu (hidden, not greyed), Other… refuses “--yolo” and takes a typed name, listed after; each agent program keeps its own choice, read back after AI agents are switched off and on; off, no trace of the menus", async () => {
     const r = {};
     const until = async (cond, ms = 10000) => { for (let i = 0; i < ms / 50; i++) { try { if (await cond()) return true; } catch { /* not yet */ } await wait(50); } return false; };
     const q = (sel) => document.querySelector(`#ribbon ${sel}`);
@@ -3632,8 +3634,13 @@ export async function runSelfTest(app) {
         && opts(".agentchat-model") === `${saidDefault("defaultModel", "Default model")}|Fable|Opus|Sonnet|Haiku|Other…`
         && opts(".agentchat-effort") === `${saidDefault("defaultEffort", "Default effort")}|Low|Medium|High|Extra high|Max` && !q(".agentchat-effort").hidden)
         && !!q(".agents-ribbon-choice") && /next message/.test(q(".agentchat-model").dataset.tipDesc || "") && !!q(".agentchat-effort").dataset.tipDesc;
+      // (Default's tooltip is that model's description; Fable's says it may use paid credits)
+      const c0 = snap().choice || {};
+      r.defaultDesc = !c0.defaultModel || (q(".agentchat-model").options[0].title === c0.defaultModelDesc && (c0.defaultModel !== "Fable" || /credits/.test(c0.defaultModelDesc)));
       choose(q(".agentchat-model"), "opus");
       await until(() => snap().choice?.model === "opus");
+      // (the effort's Default is told anew for Opus)
+      r.opusEffort = await until(() => q(".agentchat-effort").options[0]?.textContent === saidDefault("defaultEffort", "Default effort"), 3000);
       choose(q(".agentchat-effort"), "high");
       if (!app.agentsPane.visible) app.run("agentsPane");
       const words = () => document.getElementById("agents")?.querySelector(".agentchat-summary-words")?.textContent || "";
