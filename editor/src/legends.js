@@ -11,7 +11,7 @@
 // ("a The…") counts only when bold, and "A." only before a capital (not "A. thaliana").
 // (Browser-free: the tests import it.)
 
-import { Plugin, PluginKey } from "prosemirror-state";
+import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
@@ -100,6 +100,16 @@ const TOKEN = { lower: new RegExp(`(\\()?(${GROUP("[a-z]")})(${CLOSE})?(?=[\\s\\
 export const SUB = "\\((?:[ivx]{1,4}|\\d{1,2})\\)|[ivx]{1,4}|\\d{1,2}|[′″‴']";
 const SUBTOKEN = { lower: new RegExp(`(\\()?([a-z])(${SUB})(${CLOSE})?(?=[\\s\\u00A0]|$)`, "y"), upper: new RegExp(`(\\()?([A-Z])(${SUB})(${CLOSE})?(?=[\\s\\u00A0]|$)`, "y") };
 
+// One letter with what closes it, "a,", "a)" ("a," of "a, b cells")
+const SINGLE = { lower: new RegExp(`([a-z])(${CLOSE})(?=[\\s\\u00A0])`, "y"), upper: new RegExp(`([A-Z])(${CLOSE})(?=[\\s\\u00A0])`, "y") };
+function singleAt(s, bold, at, kase) {
+  const re = SINGLE[kase];
+  re.lastIndex = at;
+  const m = re.exec(s);
+  if (!m || (m[2] === "." && !/^[\s\u00A0]+[A-Z0-9(]/.test(s.slice(re.lastIndex)))) return null;
+  return { start: at, end: re.lastIndex, letters: [m[1].toLowerCase().charCodeAt(0) - 97], case: kase, bold: !!bold[at], letterAt: [at], range: false, open: "", close: m[2], group: m[1] };
+}
+
 function tokenAt(s, bold, at) {
   // (a sub-panel's label first: "a(ii)," is one label, not "a" then "(ii)")
   for (const kase of ["lower", "upper"]) {
@@ -139,6 +149,13 @@ function tokenAt(s, bold, at) {
       off += parts[i].length;
     }
     const allBold = letterAt.every((i) => bold[i]);
+    // (several letters only as a label writes them, "a, b," or "(a, b)": in "a, b cells" and "a, a new"
+    // the label is "a,", the rest its description)
+    if (!open && parts.length > 1 && ((!close && !allBold) || codes.some((c, i) => i && c <= codes[i - 1]))) {
+      const one = singleAt(s, bold, at, kase);
+      if (one) return one;
+      continue;
+    }
     // (a bare letter only when bold; "A." only before a capital or a digit)
     if (!open && !close && !allBold) continue;
     if (close === "." && !/^[\s\u00A0]+[A-Z0-9(]/.test(s.slice(at + whole.length))) continue;
@@ -435,8 +452,12 @@ export function legendsPlugin(opts) {
       // A character that ends a panel letter ("," ")" "." or a space after it): that letter in the
       // journal's way, a step of its own
       handleTextInput(view, from, to, text) {
-        if (!opts.on() || from !== to || !text || text.length > 1 || !/[\s ,).:]/.test(text)) return false;
+        if (!opts.on() || from !== to || !text || text.length > 1) return false;
         const $p = view.state.doc.resolve(from);
+        // (or a letter added inside a label, "a–c,": bold as the others, the cursor where it is)
+        const adds = /[a-zA-Z]/.test(text) && !!$p.nodeAfter && $p.nodeAfter.isText && /^[),.:]/.test($p.nodeAfter.text)
+          && /[a-zA-Z][ \u00A0]?[–,-][ \u00A0]?$/.test($p.parent.textBetween(0, $p.parentOffset, null, OBJ));
+        if (!adds && !/[\s ,).:]/.test(text)) return false;
         if ($p.parent.type !== N.figcaption || $p.node($p.depth - 1).type !== N.figure) return false;
         queueMicrotask(() => {
           const st = view.state;
@@ -446,9 +467,13 @@ export function legendsPlugin(opts) {
           const figPos = $a.before($a.depth - 1);
           // (the whole legend, once a letter just typed is one: "b," makes the "a," before it one too)
           const fixes = planLegends(st.doc, spec(), { from: figPos, to: figPos + $a.node($a.depth - 1).nodeSize });
-          if (!fixes.some((f) => f.to >= at - 2 && f.to <= at)) return;
+          if (!fixes.some((f) => (adds ? f.from < at && f.to >= at : f.to >= at - 2 && f.to <= at))) return;
           const tr = applyLegends(st, fixes);
           if (!tr) return;
+          const inside = adds && fixes.find((f) => f.from < at && f.to >= at);
+          if (inside && inside.pieces.map((x) => x.text).join("") === st.doc.textBetween(inside.from, inside.to)) {
+            tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(inside.from, -1) + at - inside.from));
+          }
           // (what's typed next isn't bold or italic because a letter just made so is: Cell's "(A)|")
           if (tr.selection.empty && fixes.some((f) => tr.mapping.map(f.to) === tr.selection.from)) {
             tr.setStoredMarks(M.strong.removeFromSet(M.em.removeFromSet(tr.doc.resolve(tr.selection.from).marks())));

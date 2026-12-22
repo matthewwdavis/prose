@@ -193,6 +193,7 @@ export function followRef(view, pos, { reveal = null, spot = null, pages = null,
 // ---------------------------------------------------------------------------------------------
 // 3. Backspace straight after a reference with letters: its last letter (or join) taken off, as if
 // they were text ("Fig. 2b,c" → "Fig. 2b,"; the comma then is text after "Fig. 2b")
+export const WRITTEN_META = "refWritten";   // ({at, size}: refedit.js keeps the cursor after it)
 export function peelPanels(state, dispatch) {
   const sel = state.selection;
   if (!sel.empty) return false;
@@ -201,10 +202,16 @@ export function peelPanels(state, dispatch) {
   if (dispatch) {
     const at = sel.from - 1;
     const parts = writtenOut(before);
+    const last = parts.pop();
+    // (a join left at the end, "Fig. 2b,", isn't the reference's any more, nor in the bold it gave)
+    const text = last.isText ? last.text.slice(0, -1) : "";
+    const join = /[\s,–—&-]*(?:\band\s*|\bto\s*)?$/.exec(text)[0];
+    if (text.length > join.length) parts.push(last.cut(0, text.length - join.length));
+    if (join) parts.push(schema.text(join, before.marks));
     const tr = state.tr.replaceWith(at, sel.from, parts);
-    const end = at + parts.reduce((n, p) => n + p.nodeSize, 0);
-    tr.delete(end - 1, end);
-    tr.setSelection(TextSelection.create(tr.doc, end - 1));
+    tr.setSelection(TextSelection.create(tr.doc, at + parts.reduce((n, p) => n + p.nodeSize, 0)));
+    tr.setStoredMarks(before.marks);
+    tr.setMeta(WRITTEN_META, { at, size: tr.selection.from - at });
     dispatch(tr.scrollIntoView());
   }
   return true;

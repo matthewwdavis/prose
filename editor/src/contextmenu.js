@@ -26,6 +26,7 @@ import { termMenuItems } from "./termspane.js";
 import { contextItem as versionItem } from "./versions.js";
 import { entriesAt } from "./indexentries.js";
 import { labelMenuItems } from "./legendlabels.js";
+import { refMenuItems, plainRefMenuItems } from "./refedit.js";
 
 export { wordAt };
 
@@ -119,7 +120,14 @@ export class ContextMenu {
     // A figure: select it (its picture or its size note, not its caption)
     const figEl = e.target.closest && e.target.closest(".prose-figure");
     let figPos = null;
-    if (figEl && !e.target.closest(".figure-caption")) {
+    // (a cross-reference: selected, so what the menu acts on shows)
+    const refEl = e.target.closest && e.target.closest("span.xref");
+    let refPos = null;
+    if (refEl && view.dom.contains(refEl)) {
+      for (const p of [at ? at.inside : -1, view.posAtDOM(refEl, 0), view.posAtDOM(refEl, 0) - 1]) if (refPos === null && p >= 0 && view.state.doc.nodeAt(p)?.type === N.xref) refPos = p;
+    }
+    if (refPos !== null) view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, refPos)));
+    else if (figEl && !e.target.closest(".figure-caption")) {
       figPos = figurePos(view, figEl);
       if (figPos !== null) view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, figPos)));
     } else if (at) {
@@ -135,7 +143,7 @@ export class ContextMenu {
     view.focus();
     const state = view.state;
     const sel = state.selection;
-    const word = figPos === null && at ? wordAt(state, at.pos) : null;
+    const word = figPos === null && refPos === null && at ? wordAt(state, at.pos) : null;
     const link = figPos === null && at ? linkRange(state, at.pos) : null;
     const node = at && at.inside >= 0 ? state.doc.nodeAt(at.inside) : null;
     const citation = node && node.type === N.citation ? at.inside : null;
@@ -170,6 +178,9 @@ export class ContextMenu {
       const words = state.doc.textBetween(sel.from, sel.to, " ", " ").trim();
       if (words && !/\n/.test(words)) items.push({ label: "Add Spelling Exchange…", run: () => app.grammar.exchangesDialog(words) });
     }
+    // A cross-reference: Change Figure…, Change Panels…, Remove Link; one whose link was removed: linked again (refedit.js)
+    const refItems = refPos !== null ? refMenuItems(app, refPos) : figPos === null && at ? plainRefMenuItems(app, at.pos) : [];
+    if (refItems.length) { sep(); items.push(...refItems); sep(); }
     // House style changed (or would change) here: Keep as Typed (housekeep.js)
     const keep = figPos === null && at && app.keepTypedAt ? app.keepTypedAt(at.pos) : null;
     if (keep) { items.push({ label: keep.label, run: keep.run }); sep(); }
@@ -308,7 +319,7 @@ export class ContextMenu {
       items.push({ label: "Open Link", run: () => call("open_url", link.href) });
       items.push({ label: "Edit Link…", keys: "⌘K", run: () => app.insertLink(link) });
       items.push({ label: "Remove Link", run: () => view.dispatch(view.state.tr.removeMark(link.from, link.to, schema.marks.link)) });
-    } else if (figPos === null) {
+    } else if (figPos === null && refPos === null) {
       items.push({ label: "Link…", keys: "⌘K", run: () => app.run("insertLink") });
     }
     // Leave Out / Put Back In (leaveout.js): the selection, the figure clicked, else the paragraph

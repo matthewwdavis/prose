@@ -432,6 +432,13 @@ const baseMarks = {
     parseDOM: [{ tag: "span.lineref", getAttrs: (dom) => ({ id: dom.dataset.lineref }) }],
     toDOM: (mark) => ["span", { class: "lineref", "data-lineref": mark.attrs.id }, 0],
   },
+  // A figure reference whose link was removed (right-click ▸ Remove Link: refedit.js): ordinary text,
+  // which typing, opening and switching journals never link again (figrefs.js blockText)
+  plainref: {
+    inclusive: false,
+    parseDOM: [{ tag: "span.plain-ref" }],
+    toDOM: () => ["span", { class: "plain-ref" }, 0],
+  },
   // An index entry (Insert ▸ Index Entry: indexentries.js): the words it's for, listed in the index
   // under term (and sub, a sub-entry under it, or ""); several can be on the same words
   indexentry: {

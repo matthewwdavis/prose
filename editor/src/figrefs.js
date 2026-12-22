@@ -15,6 +15,7 @@ import { ReplaceStep, Transform } from "prosemirror-transform";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
 import { computeNumbers, pluralLabel, textPlace, placedLabel, abbreviation, idKind } from "./numbering.js";
+import { figurePanels, legendKeys, splitKey } from "./panels.js";
 
 const N = schema.nodes, M = schema.marks;
 
@@ -113,7 +114,29 @@ export function contextFor(doc, journal, extra = {}) {
     },
     // (the kind each figure is numbered as: a figure under a supplementary heading is a supplementary one)
     get kindOf() { return kindsOf(doc); },
+    // (the panel letters of the figure an item of a reference names, where they're known)
+    letters(what) {
+      if (what.node) return lettersOfFigure(doc, what.node.attrs.target);
+      const id = what.supp ? this.suppMap(!!what.ed).get(what.num) : this.byNumber.get(what.num);
+      return id ? lettersOfFigure(doc, id) : null;
+    },
   };
+}
+
+// The panel letters a figure has (lower case): those its file prints and those its legend describes,
+// or null where neither says (each document's worked out once, and only when a reference asks)
+const LETTERS = new WeakMap();
+export function lettersOfFigure(doc, id) {
+  let map = LETTERS.get(doc);
+  if (!map) LETTERS.set(doc, map = new Map());
+  if (!map.has(id)) {
+    let fig = null;
+    doc.descendants((n) => { if (!fig && n.type === N.figure && n.attrs.id === id) fig = n; return !fig && !n.isTextblock; });
+    const cap = fig && fig.firstChild && fig.firstChild.type === N.figcaption ? fig.firstChild : null;
+    const set = new Set([...((fig && figurePanels(fig)) || []), ...(cap ? legendKeys(cap) : [])].map((k) => splitKey(k).panel));
+    map.set(id, set.size >= 2 ? set : null);
+  }
+  return map.get(id);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -127,8 +150,8 @@ export function blockText(block) {
   if (block.type.spec.code) return OTHER.repeat(block.content.size);   // (a code box isn't read)
   block.forEach((child) => {
     if (child.isText) {
-      // (text a tracked change took out, or code, isn't read)
-      const skip = child.marks.some((m) => m.type.name === "deletion" || m.type === M.code);
+      // (text a tracked change took out, code, or a reference whose link was removed, isn't read)
+      const skip = child.marks.some((m) => m.type.name === "deletion" || m.type === M.code || m.type === M.plainref);
       s += skip ? OTHER.repeat(child.text.length) : child.text;
     } else if (child.type === N.xref) s += XREF;
     else if (child.type === N.citation) s += CITE;
@@ -175,30 +198,93 @@ function termsOf(text, base) {
   return out;
 }
 
-export function panelGroup(s, at) {
+// Which of the letters after a number are panels. A letter closed up to the number, or to the letter
+// before it ("2a", "2a,b", "2a–c"), always is. One after a space ("2a, b", "2a and b", "2, B and C") may be
+// a word, or the start of one, so it's a panel only when (the letters from the first that isn't on are
+// ordinary text)
+// - it's in the case of the letters before it: "2a, B cells" names one panel;
+// - it isn't "a" before a word ("2b, a new"), a cell type ("2A, B cells") or a statistic ("2a, n = 5");
+// - the figure has that panel, where its panels are known, and it isn't named already; where they
+//   aren't known, it comes after the one before, and isn't a variable's usual name far on from it
+//   ("2a, n", "2a, x").
+// opts: letters() the figure's panel letters or null (asked only when needed); own: the letters the
+// reference has already (still its own, whatever its figure's file says now); next: what's being typed
+// after s; caret: where the cursor is: a letter just typed after a space waits for what follows it
+// ("2a, s" may be "2a, see"), and letters after the cursor aren't joined to the reference over it;
+// settled: text being opened, not typed (a letter its figure lacks still read, for Check to name);
+// loose: any letters (typed as panels in a dialog, or a reference's own)
+const VARIABLE = /^[nprtxyz]$/i;
+function isPanel(s, letter, at, spaced, before, opts) {
+  const end = at + letter.length;
+  const own = !!opts.own && opts.own.has(letter.toLowerCase());
+  if (opts.caret != null && opts.caret >= opts.from && (opts.caret < end || (spaced && opts.caret === end && !own))) return false;
+  if (!spaced || opts.loose) return true;
+  const c = letter.charAt(0), low = c.toLowerCase();
+  if (before.length && (before[0] === before[0].toLowerCase()) !== (c === low)) return false;
+  const rest = s.slice(end, end + 24) || opts.next || "";
+  if (/^[ \u00A0]?[=<>≤≥≈~×]/.test(rest)) return false;
+  if (low === "a" && letter.length === 1 && /^[ \u00A0](?!(?:and|or|to)[ \u00A0]|&)/.test(rest)) return false;
+  if (/^[BTK]$/.test(letter) && /^[ \u00A0-]?(?:cells?|lymphocytes?)(?!\p{L})/u.test(rest)) return false;
+  if (before.includes(letter)) return false;
+  if (own) return true;
+  const known = opts.letters ? opts.letters() : null;
+  if (known && known.has(low)) return true;
+  if (known && !opts.settled) return false;
+  if (!before.length) return true;
+  const gap = low.charCodeAt(0) - before[before.length - 1].toLowerCase().charCodeAt(0);
+  return letter.length > 1 ? gap >= 0 : gap === 1 || (gap > 1 && !VARIABLE.test(c));
+}
+
+export function panelGroup(s, at, opts = {}) {
   for (const [style, re, least, skip] of GROUPS) {
     re.lastIndex = at;
     const m = re.exec(s);
     if (!m || !m[1]) continue;
     const base = skip >= 0 ? at + skip : re.lastIndex - m[1].length;   // (where the letters begin)
-    const terms = termsOf(m[1], base);
-    if (terms.reduce((n, t) => n + (t.b ? 2 : 1), 0) < least) continue;
+    const all = termsOf(m[1], base);
+    // (the letters that are panels, up to the first that isn't)
+    const terms = [], before = [];
+    let to = base, whole = true;
+    for (const t of all) {
+      const spaced = terms.length ? /[ \u00A0]/.test(s.slice(to, t.at)) : style === "space" || (style === "comma" && /[ \u00A0]/.test(s.charAt(base - 1)));
+      if (!isPanel(s, t.a, t.at, spaced, before, { ...opts, from: at })) { whole = false; break; }
+      const aEnd = t.at + t.a.length;
+      before.push(t.a);
+      to = aEnd;
+      let b = t.b;
+      if (b) {
+        const join = /^(?:[–—-]|[ \u00A0]to[ \u00A0])/.exec(s.slice(aEnd))[0];
+        if (isPanel(s, b, aEnd + join.length, join.length > 1, before, { ...opts, from: at })) { before.push(b); to = aEnd + join.length + b.length; } else { b = null; whole = false; }
+      }
+      terms.push({ a: t.a, b, at: t.at });
+      if (!whole) break;
+    }
+    if (terms.reduce((n, t) => n + (t.b ? 2 : 1), 0) < least || (!whole && style === "paren")) continue;
     // (how it was joined, to write it the same way where the journal has no way of its own)
-    const joins = m[1].match(new RegExp(LIST_JOIN, "gu")) || [];
-    const list = joins.some((j) => /,[  ]?and/.test(j)) ? "serial" : joins.some((j) => /and|&/.test(j)) ? "and" : ",";
-    const range = /to/.test(m[1].replace(/[a-zA-Z](?!\p{L})/gu, "")) ? " to " : "–";
-    return { style, terms, start: at, end: re.lastIndex, list, range };
+    const text = s.slice(base, to);
+    const joins = text.match(new RegExp(LIST_JOIN, "gu")) || [];
+    const list = joins.some((j) => /,[  ]?and/.test(j)) ? "serial" : joins.some((j) => /and|&/.test(j)) ? "and" : ",";
+    const range = /to/.test(text.replace(/[a-zA-Z](?!\p{L})/gu, "")) ? " to " : "–";
+    return { style, terms, start: at, end: whole ? re.lastIndex : to, list, range };
   }
   return null;
 }
 
+// The letters a cross-reference had before it was written out (section 6), still its own
+const HAD = new WeakMap();
+const ownLetters = (node) => HAD.get(node) || null;
+// What panelGroup needs to know for a live reference (node), or a typed number (what)
+const lettersFor = (opts, node, what = null) => ({ caret: opts.caret, settled: opts.settled, next: opts.next, own: node ? ownLetters(node) : null,
+  letters: opts.letters ? () => opts.letters(node ? { node } : what) : null });
+
 // One item of a chain: a number (S3 for a supplementary figure) with its panels, or a live
 // reference already in the chain (the number alone, as in "Figs. 2 and 3")
-function itemAt(s, at, { sNumbers = "no", dotted = false, live = null, kindOf = null }) {
+function itemAt(s, at, opts) {
+  const { sNumbers = "no", dotted = false, live = null, kindOf = null } = opts;
   if (s[at] === XREF) {
     const node = live && live(at);
     if (!node || node.type !== N.xref || !mainFig(node.attrs.target, kindOf) || node.attrs.form !== "number") return null;
-    const panels = panelGroup(s, at + 1);
+    const panels = panelGroup(s, at + 1, lettersFor(opts, node));
     return { start: at, numStart: at, numEnd: at + 1, live: node, s: false, num: null, panels, end: panels ? panels.end : at + 1 };
   }
   const ITEM = new RegExp(`(S?)(${dotted ? "\\d+(?:\\.\\d+)*" : "\\d+"})`, "uy");
@@ -206,15 +292,15 @@ function itemAt(s, at, { sNumbers = "no", dotted = false, live = null, kindOf = 
   const m = ITEM.exec(s);
   if (!m || (sNumbers === "no" && m[1]) || (sNumbers === "yes" && !m[1])) return null;
   const numStart = at + m[1].length, numEnd = numStart + m[2].length;
-  const panels = panelGroup(s, numEnd);
+  const panels = panelGroup(s, numEnd, lettersFor(opts, null, { num: m[2], supp: !!m[1] || !!opts.supp, ed: !!opts.ed }));
   return { start: at, numStart, numEnd, s: !!m[1], num: m[2], panels, end: panels ? panels.end : numEnd };
 }
 
 // The items after a label: 2, 2a, 2.3 (a dissertation's), joined by commas, "and", "to" or dashes
 // ("Figs. 2 and 3", "Figures 2–4"). After a label in the singular only a range joins them, or the
 // same figure again (Cell's "Figure 1B–1D"), so "Fig. 2 and 30 trees" stays one reference.
-function chain(s, at, { s: sNumbers = "no", dotted = false, joins = "any", live = null, first = null, mixed = false, kindOf = null } = {}) {
-  const opts = { sNumbers, dotted, live, kindOf };
+function chain(s, at, { s: sNumbers = "no", dotted = false, joins = "any", live = null, first = null, mixed = false, kindOf = null, placed = null, ...reading } = {}) {
+  const opts = { ...reading, sNumbers, dotted, live, kindOf };
   let it = first || itemAt(s, at, opts);
   if (!it) return null;
   const nextAt = (from) => itemAt(s, from, opts) || (mixed ? itemAt(s, from, { ...opts, sNumbers: "yes" }) : null);
@@ -227,6 +313,8 @@ function chain(s, at, { s: sNumbers = "no", dotted = false, joins = "any", live 
     if (!j) break;
     const next = nextAt(SEP.lastIndex);
     if (!next) break;
+    // (typed after a reference: a figure's number only when that figure is there: "Fig. 2a, 10 trees")
+    if (placed && next.num !== null && !next.s && !placed(next.num)) break;
     const same = next.num !== null && next.num === items[items.length - 1].num && next.panels;
     if (joins === "dash" && !/[–—-]/.test(j[0]) && !same) break;
     seps.push({ start: j.index, end: SEP.lastIndex });
@@ -241,14 +329,17 @@ function chain(s, at, { s: sNumbers = "no", dotted = false, joins = "any", live 
 // to supplementary figures with their panel letters and a journal's words after them: linkedSupp)
 // and "keep" (BMC's
 // "Additional file 1: Fig. S3": left as typed, its file numbers can't be made up)
-export function findRefs(s, { dotted = false, live = null, kindOf = null } = {}) {
+// (letters, caret, next, settled: how the letters after a number are read, panelGroup; placed(num): while
+// typing, whether a figure has the number)
+export function findRefs(s, { dotted = false, live = null, kindOf = null, letters = null, caret = null, next = "", settled = false, placed = null } = {}) {
+  const reading = { letters, caret, next, settled };
   const refs = [], taken = [];
   const free = (a, b) => !taken.some(([x, y]) => a < y && b > x);
   const claim = (r) => { taken.push([r.start, r.end]); refs.push(r); };
   let m;
   const KEEP = new RegExp(`${START}Additional${SP}file${SP}\\d+:${SP}?${LABEL}${SP}?(?=S?\\d)`, "gu");
   while ((m = KEEP.exec(s))) {
-    const c = chain(s, KEEP.lastIndex, { s: "any" });
+    const c = chain(s, KEEP.lastIndex, { ...reading, s: "any", supp: true });
     if (c) claim({ kind: "keep", start: m.index, end: c.end });
   }
   // MBE writes supplementary figures "supplementary fig. S3, Supplementary Material online"
@@ -261,7 +352,7 @@ export function findRefs(s, { dotted = false, live = null, kindOf = null } = {})
   const supp = (re, opts, extra = {}) => {
     while ((m = re.exec(s))) {
       if (!free(m.index, re.lastIndex)) continue;
-      const c = chain(s, re.lastIndex, { ...opts, joins: isPlural(m[1]) ? "any" : "dash" });
+      const c = chain(s, re.lastIndex, { ...reading, ...opts, supp: true, ed: !!extra.ed, joins: isPlural(m[1]) ? "any" : "dash" });
       if (c) claim(tail({ kind: "supp", start: m.index, ...c, tailStart: c.end, ...extra }));
     }
   };
@@ -275,7 +366,7 @@ export function findRefs(s, { dotted = false, live = null, kindOf = null } = {})
   const PLOS = new RegExp(`${START}S(?=\\d)`, "gu");
   while ((m = PLOS.exec(s))) {
     if (!free(m.index, m.index + 1)) continue;
-    const c = chain(s, m.index, { s: "yes" });
+    const c = chain(s, m.index, { ...reading, s: "yes" });
     if (!c) continue;
     const F = new RegExp(`${SP}Figs?(?!\\p{L})`, "uy");
     F.lastIndex = c.end;
@@ -286,7 +377,7 @@ export function findRefs(s, { dotted = false, live = null, kindOf = null } = {})
   while ((m = MAIN.exec(s))) {
     const plural = isPlural(m[1]);
     // (a supplementary figure among them stays as typed: Cell's "Figures 7 and S12")
-    const c = chain(s, MAIN.lastIndex, { s: "no", dotted, joins: plural ? "any" : "dash", live, mixed: true, kindOf });
+    const c = chain(s, MAIN.lastIndex, { ...reading, s: "no", dotted, joins: plural ? "any" : "dash", live, mixed: true, kindOf });
     if (!c || !free(m.index, c.end)) continue;
     claim({ kind: "main", start: m.index, label: m[1], sep: m[2], labelEnd: m.index + m[1].length, plural, ...c });
   }
@@ -297,14 +388,14 @@ export function findRefs(s, { dotted = false, live = null, kindOf = null } = {})
       if (!node || node.type !== N.xref || !free(i, i + 1)) continue;
       // (a supplementary figure's: "slive", linkedSupp)
       if (suppFig(node.attrs.target, kindOf)) {
-        const r = linkedSupp(s, i, live, kindOf);
+        const r = linkedSupp(s, i, live, kindOf, reading);
         if (r && free(r.start, r.end)) claim(r);
         continue;
       }
       if (!mainFig(node.attrs.target, kindOf) || node.attrs.form === "number") continue;
-      const panels = panelGroup(s, i + 1);
+      const panels = panelGroup(s, i + 1, lettersFor(reading, node));
       const anchor = { start: i, numStart: i, numEnd: i + 1, live: node, s: false, num: null, panels, end: panels ? panels.end : i + 1 };
-      const c = chain(s, i, { s: "no", dotted, live, first: anchor, kindOf });
+      const c = chain(s, i, { ...reading, s: "no", dotted, live, first: anchor, kindOf, placed });
       claim({ kind: "live", start: i, end: c.end, node, ...c });
     }
   }
@@ -318,7 +409,7 @@ export function findRefs(s, { dotted = false, live = null, kindOf = null } = {})
 // figures ("Supplementary Fig. 3b and 4" keeps 4 as text). null for one bare reference in the label
 // form: it relabels by itself
 const SUPP_TAIL = new RegExp(`${SP}Figs?(?![\\p{L}\\p{N}]|\\.?${SP}?\\d)`, "uy");
-function linkedSupp(s, i, live, kindOf = null) {
+function linkedSupp(s, i, live, kindOf = null, reading = {}) {
   const suppAt = (at) => {
     const n = s[at] === XREF ? live(at) : null;
     return n && n.type === N.xref && suppFig(n.attrs.target, kindOf) ? n : null;
@@ -327,7 +418,7 @@ function linkedSupp(s, i, live, kindOf = null) {
   if (!first) return null;
   const items = [], seps = [];
   for (let at = i, node = first; ;) {
-    const panels = panelGroup(s, at + 1);
+    const panels = panelGroup(s, at + 1, lettersFor(reading, node));
     items.push({ start: at, node, panels, end: panels ? panels.end : at + 1 });
     const SEP = new RegExp(JOIN, "uy");
     SEP.lastIndex = items[items.length - 1].end;
@@ -734,7 +825,7 @@ function sameMarks(doc, from, nodes) {
 // only the references that link to a placed figure (the link pass: nothing else rewritten)
 function planBlock(doc, block, pos, ctx, only = null) {
   const s = blockText(block);
-  const refs = findRefs(s, { dotted: ctx.dotted, live: (i) => block.nodeAt(i), kindOf: ctx.kindOf || kindsOf(doc) });
+  const refs = findRefs(s, { dotted: ctx.dotted, live: (i) => block.nodeAt(i), kindOf: ctx.kindOf || kindsOf(doc), letters: ctx.letters ? (what) => ctx.letters(what) : null });
   const out = { ops: [], linked: 0, rewritten: 0 };
   for (const r of refs) {
     if (only && !only(r)) continue;
@@ -891,8 +982,11 @@ export function planTyping(state, pos, text, ctx) {
   const block = $pos.parent;
   const offset = $pos.parentOffset;
   const s = blockText(block).slice(0, offset);
+  // (a letter after a letter is a word going on, "Fig. 2as", "S3 Figs": nothing finished)
+  if (/^\p{L}/u.test(text) && /\p{L}$/u.test(s)) return null;
   if (!/[\d.a-zA-Z)]$/.test(s)) return null;   // (a reference ends in a number, a panel letter, Fig or a bracket)
-  const refs = findRefs(s, { dotted: ctx.dotted, live: (i) => block.nodeAt(i), kindOf: ctx.kindOf || kindsOf(out.doc) });
+  const refs = findRefs(s, { dotted: ctx.dotted, live: (i) => block.nodeAt(i), kindOf: ctx.kindOf || kindsOf(out.doc), next: text,
+    letters: ctx.letters ? (what) => ctx.letters(what) : null, placed: (num) => ctx.byNumber.has(num) });
   const r = refs.reverse().find((x) => x.end === offset || (ctx.dotted && x.end === offset - 1 && s[offset - 1] === "."));
   if (!r || r.kind === "keep") return null;
   const typing = Object.create(ctx);   // (ctx's figures, counted only if needed)
@@ -924,8 +1018,10 @@ export function writtenOut(node) {
   if (node.type !== N.xref || !node.attrs.panels) return [node];
   const marks = node.marks, letters = node.attrs.panelBold ? M.strong.create().addToSet(marks) : marks;
   const out = [node.type.create({ ...node.attrs, panels: "", panelBold: false }, null, marks)];
+  const had = new Set(node.attrs.panels.toLowerCase().match(new RegExp(LETTER, "gu")) || []);
+  HAD.set(out[0], had);
   node.attrs.panels.split(AGAIN).forEach((t, k) => {
-    if (k) out.push(node.type.create({ target: node.attrs.target, form: "number" }, null, marks));
+    if (k) { const again = node.type.create({ target: node.attrs.target, form: "number" }, null, marks); HAD.set(again, had); out.push(again); }
     if (t) out.push(schema.text(t, letters));
   });
   return out;
@@ -939,7 +1035,7 @@ export const panelsText = (node, number = "") => String(node.attrs.panels || "")
 export function panelTerms(text) {
   const t = String(text || "").split(AGAIN).join("");
   if (!t) return [];
-  const g = panelGroup(XREF + t, 1);
+  const g = panelGroup(XREF + t, 1, { loose: true });
   return g && g.end === t.length + 1 ? g.terms : [];
 }
 
@@ -960,31 +1056,52 @@ export function writeOut(doc, from = 0, to = doc.content.size) {
   return { doc: tr.doc, tr, map: (pos, assoc = 1) => tr.mapping.map(pos, assoc) };
 }
 
-// A block's content with each cross-reference's letters taken into it, or null when it has them already
-export function absorbed(block, kindOf = null) {
-  let wrote = false;
-  const parts = [];
-  block.forEach((c) => { if (c.type === N.xref && c.attrs.panels) { wrote = true; parts.push(...writtenOut(c)); } else parts.push(c); });
-  const flat = wrote ? Fragment.fromArray(parts) : block.content;
-  const fb = wrote ? block.copy(flat) : block;
+// A block with each cross-reference's letters taken into it, as the places that change:
+// {edits: [{from, to, content}] (positions in the block, in order, apart), held}; held: whether letters by
+// the cursor were left as text for now (panelGroup). opts: {kindOf, letters(node), caret (the cursor's
+// place in the block, or null), settled}
+// (each place on its own: one replacement from the first to the last would carry the cursor between
+// them to the end of the last, "hopping" to the paragraph's last figure reference)
+function absorbedEdits(block, { kindOf = null, letters = null, caret = null, settled = false } = {}) {
+  const parts = [], was = [];   // (was: each reference written out: its place in the block, and written out)
+  let flatAt = 0, at0 = null;
+  block.forEach((c, off) => {
+    if (caret === off) at0 = flatAt;
+    else if (caret != null && caret > off && caret < off + c.nodeSize) at0 = flatAt + (caret - off);
+    // (one put in or struck out by a tracked change stays as it is)
+    const w = c.type === N.xref && c.attrs.panels && !tracked(c.marks) ? writtenOut(c) : [c];
+    const size = w.reduce((n, x) => n + x.nodeSize, 0);
+    if (w.length > 1) was.push({ from: off, to: off + 1, at: flatAt, end: flatAt + size, node: c });
+    parts.push(...w);
+    flatAt += size;
+  });
+  if (caret === block.content.size) at0 = flatAt;
+  const flat = was.length ? Fragment.fromArray(parts) : block.content;
+  const fb = was.length ? block.copy(flat) : block;
   const s = blockText(fb);
-  const runs = [];
-  if (s.includes(XREF)) {
-    for (const r of findRefs(s, { live: (i) => fb.nodeAt(i), kindOf })) {
+  if (!s.includes(XREF)) return { edits: [], held: false };
+  const read = (c) => {
+    const runs = [];
+    for (const r of findRefs(s, { live: (i) => fb.nodeAt(i), kindOf, letters: letters ? (what) => (what.node ? letters(what.node) : null) : null, caret: c, settled })) {
       if (!r.items) continue;
       let run = null;
       for (const it of r.items) {
         const node = it.live || it.node || null;
         if (!node || node.type !== N.xref) { run = null; continue; }
-        // (the same figure's number written again, with its letters: Cell's "2B–2D", one reference)
-        if (run && it.panels && run.lettered && node.attrs.target === run.head.attrs.target && node.attrs.form === "number") { run.end = it.end; continue; }
+        // (the same figure's number written again, with its letters: Cell's "2B–2D", one reference; not
+        // over the cursor)
+        if (run && it.panels && run.lettered && node.attrs.target === run.head.attrs.target && node.attrs.form === "number"
+          && !(c != null && c > run.at && c < it.end)) { run.end = it.end; continue; }
         run = { at: it.start, end: it.panels ? it.panels.end : it.start + 1, head: node, lettered: !!it.panels };
         if (run.lettered) runs.push(run);
       }
     }
-  }
+    return runs.sort((x, y) => x.at - y.at);
+  };
+  const runs = read(at0);
+  const held = at0 != null && runs.map((r) => `${r.at}-${r.end}`).join() !== read(null).map((r) => `${r.at}-${r.end}`).join();
   const take = [];
-  for (const run of runs.sort((x, y) => x.at - y.at)) {
+  for (const run of runs) {
     const head = run.head;
     if (tracked(head.marks) || run.end <= run.at + 1) continue;
     const bolder = M.strong.isInSet(head.marks) ? null : M.strong.create().addToSet(head.marks);
@@ -1001,17 +1118,41 @@ export function absorbed(block, kindOf = null) {
       } else ok = false;
     });
     if (!ok || !text || text.startsWith(AGAIN) || text.endsWith(AGAIN)) continue;
-    take.push({ ...run, node: head.type.create({ ...head.attrs, panels: text, panelBold: !!bold }, null, head.marks) });
+    take.push({ at: run.at, end: run.end, node: head.type.create({ ...head.attrs, panels: text, panelBold: !!bold }, null, head.marks) });
   }
-  let out = Fragment.empty, at = 0;
-  for (const t of take) { out = out.append(flat.cut(at, t.at)).addToEnd(t.node); at = t.end; }
-  out = out.append(flat.cut(at));
-  return out.eq(block.content) ? null : out;
+  // The places: each reference taken in or written out, those that touch the same letters as one
+  const places = [];
+  for (const p of [...take, ...was].map(({ at, end }) => ({ at, end })).sort((x, y) => x.at - y.at || x.end - y.end)) {
+    const last = places[places.length - 1];
+    if (last && p.at < last.end) last.end = Math.max(last.end, p.end); else places.push({ ...p });
+  }
+  // (a place in the text written out, as one in the block: never inside a reference written out)
+  const back = (p) => { let d = 0; for (const w of was) { if (w.end <= p) d += w.end - w.at - 1; else break; } return p - d; };
+  // (letters no longer the reference's, a word now, lose the bold it gave them)
+  const plain = (from, to) => {
+    let out = Fragment.empty, p = from;
+    flat.cut(from, to).forEach((c) => {
+      const w = c.isText && M.strong.isInSet(c.marks) && was.find((x) => x.node.attrs.panelBold && x.at < p + c.nodeSize && p < x.end);
+      out = out.addToEnd(w ? c.mark(M.strong.removeFromSet(c.marks)) : c);
+      p += c.nodeSize;
+    });
+    return out;
+  };
+  const edits = [];
+  for (const p of places) {
+    let content = Fragment.empty, x = p.at;
+    for (const t of take) if (t.at >= p.at && t.end <= p.end) { content = content.append(plain(x, t.at)).append(Fragment.from(t.node)); x = t.end; }
+    content = content.append(plain(x, p.end));
+    const from = back(p.at), to = back(p.end);
+    if (!block.content.cut(from, to).eq(content)) edits.push({ from, to, content });
+  }
+  return { edits, held };
 }
 
 // The cross-references in [from, to] (or in `ranges`, [[from, to]…]) with their letters taken in,
-// in tr: only the part of each block that changes is replaced
-export function absorbRange(tr, from = 0, to = tr.doc.content.size, ranges = null) {
+// in tr: only the parts of each block that change are replaced, each on its own (the cursor stays
+// where it is). settled: a document being opened. Letters by tr's cursor left for now: HELD_META
+export function absorbRange(tr, from = 0, to = tr.doc.content.size, ranges = null, { settled = false } = {}) {
   const blocks = [];
   const visit = (n, pos) => {
     if (n.type === N.title) return false;
@@ -1029,25 +1170,27 @@ export function absorbRange(tr, from = 0, to = tr.doc.content.size, ranges = nul
     if (y > x) tr.doc.nodesBetween(x, y, visit);
   }
   const base = tr.steps.length;
-  // (the kind each figure is numbered as, as the document stood: a supplementary one's letters as its own)
-  const kindOf = kindsOf(tr.doc);
+  // (the kind each figure is numbered as, and its panels, as the document stood: a supplementary one's
+  // letters as its own)
+  const doc0 = tr.doc, kindOf = kindsOf(doc0);
+  const letters = (node) => lettersOfFigure(doc0, node.attrs.target);
+  const sel = tr.selection && tr.selection.empty ? tr.selection.from : null;
+  let held = false;
   // (from the end back; each block read as it is then, so a footnote's change is in its paragraph's)
   for (const pos0 of [...new Set(blocks)].sort((a, b) => b - a)) {
     const pos = tr.mapping.slice(base).map(pos0, 1);
     const n = tr.doc.nodeAt(pos);
     if (!n || !n.inlineContent || n.type === N.title) continue;
-    const want = absorbed(n, kindOf);
-    if (!want) continue;
-    const cur = n.content, start = pos + 1;
-    const a = cur.findDiffStart(want);
-    if (a == null) continue;
-    let { a: endA, b: endB } = cur.findDiffEnd(want);
-    const over = a - Math.min(endA, endB);
-    if (over > 0) { endA += over; endB += over; }
-    tr.replace(start + a, start + endA, new Slice(want.cut(a, endB), 0, 0));
+    const start = pos + 1;
+    const cur = sel === null ? null : tr.selection.from;
+    const res = absorbedEdits(n, { kindOf, letters, settled, caret: cur !== null && cur >= start && cur <= start + n.content.size ? cur - start : null });
+    if (res.held) held = true;
+    for (const e of res.edits.reverse()) tr.replace(start + e.from, start + e.to, new Slice(e.content, 0, 0));
   }
+  if (held && tr.setMeta) tr.setMeta(HELD_META, true);
   return tr;
 }
+export const HELD_META = "panelsHeld";
 
 // After any change (app.js, before it's applied): the blocks it touched, their letters taken in. The
 // transaction says so (PANELS_META: the number of steps before), for what reads its steps
@@ -1068,7 +1211,7 @@ export function absorbChanged(tr) {
 
 // A whole document's letters taken in (opening it): the document, or the same one if nothing changed
 export function absorbDoc(doc) {
-  const tr = absorbRange(new Transform(doc));
+  const tr = absorbRange(new Transform(doc), 0, doc.content.size, null, { settled: true });
   return tr.docChanged ? tr.doc : doc;
 }
 
@@ -1089,7 +1232,7 @@ function typedEnd(tr, state) {
 
 // The reference typed text finished (planTyping), put in once its block is as planned: a step of
 // its own. undoable: Backspace straight after puts the typing back (not after Enter or a click away)
-function finishTyped(view, p, undoable) {
+export function finishTyped(view, p, undoable) {
   const st = view.state;
   const $r = st.doc.resolve(Math.min(p.start, st.doc.content.size));
   if ($r.start() !== p.start || !$r.parent.inlineContent) return;
@@ -1103,6 +1246,17 @@ function finishTyped(view, p, undoable) {
   closeHistory(tr);
   tr.setMeta(suggestChangesKey, { skip: true });
   tr.setMeta(figrefsKey, { undoable: undoable ? { at: tr.selection.from } : null, typed: null });
+  view.dispatch(tr);
+}
+
+// The letters held back by the cursor (panelGroup) taken in, now that it's elsewhere: nothing reads
+// differently, so not an undo step
+function settleHeld(view, at) {
+  const st = view.state;
+  if ((figrefsKey.getState(st) || {}).held !== at || at > st.doc.content.size) return;
+  const tr = absorbRange(st.tr, at, at);
+  const again = tr.getMeta(HELD_META) && tr.selection.empty ? tr.selection.from : null;
+  tr.setMeta(figrefsKey, { held: again }).setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true });
   view.dispatch(tr);
 }
 
@@ -1123,18 +1277,20 @@ export function figrefsPlugin(opts) {
   return new Plugin({
     key: figrefsKey,
     state: {
-      init: () => ({ undoable: null, pasted: null, typed: null }),
+      init: () => ({ undoable: null, pasted: null, typed: null, held: null }),
       apply(tr, prev, oldState, newState) {
-        let { undoable, pasted, typed } = prev;
+        let { undoable, pasted, typed, held } = prev;
+        // (a letter just typed after a reference, not taken into it till the cursor leaves it: panelGroup)
+        if (tr.docChanged) held = tr.getMeta(HELD_META) && newState.selection.empty ? newState.selection.from : null;
         if (pasted && tr.docChanged) pasted = { from: tr.mapping.map(pasted.from, -1), to: tr.mapping.map(pasted.to, 1) };
         if (tr.docChanged) typed = typedEnd(tr, newState);
         const meta = tr.getMeta(figrefsKey);
-        if (meta) return { undoable, pasted, typed, ...meta };
+        if (meta) return { undoable, pasted, typed, held, ...meta };
         if (tr.docChanged || tr.selectionSet) undoable = null;   // (Backspace straight after only)
         if ((tr.getMeta("paste") || tr.getMeta("uiEvent") === "drop") && tr.docChanged) {
           pasted = { from: tr.mapping.map(oldState.selection.from, -1), to: newState.selection.to };
         }
-        return { undoable, pasted, typed };
+        return { undoable, pasted, typed, held };
       },
     },
     props: {
@@ -1172,6 +1328,10 @@ export function figrefsPlugin(opts) {
             && prevState.selection.empty && prevState.selection.from === was.typed && !view.composing) {
             const at = was.typed;
             queueMicrotask(() => { if (view.state.doc === prevState.doc) leave(view, at); });
+          }
+          // (and from a letter held back: "(Fig. 2a, b" left there is panel b, taken into the reference)
+          if (was && was.held != null && prevState.doc === view.state.doc && view.state.selection.from !== was.held && !view.composing) {
+            queueMicrotask(() => settleHeld(view, was.held));
           }
           const st = figrefsKey.getState(view.state);
           if (!st.pasted || st.pasted === seen) return;

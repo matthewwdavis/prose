@@ -8159,6 +8159,98 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, spans: spans(), text: para().toString() });
   });
 
+  await check("Working in a linked reference’s parentheses: the cursor stays where the typing is, words stay words; Backspace edits “Extended Data Fig. 4” in place and 5 typed links it again; right-click changes its figure and panels or removes its link; words added after a legend’s bold panel letter aren’t bold", async () => {
+    app.prefs.last_journal = "biorxiv_house";
+    app.dirty = false;
+    await app.newDocument(true);
+    const r = {}, seen = {};
+    const until = async (ok, ms = 4000) => { const end = Date.now() + ms; while (!ok() && Date.now() < end) await wait(50); return ok(); };
+    const info = await call("selftest_figure", app.docId);
+    const t = (x, bold) => schema.text(x, bold ? [schema.marks.strong.create()] : []);
+    const fig = (id, part) => N.figure.create({ id, asset: info.asset, page: 1, width: info.width, height: info.height, panels: "a,b,c", ...(part ? { part } : {}) },
+      N.figcaption.create(null, [t("Trees. "), t("(a)", true), t(" ", true), t("Height. "), t("(b)", true), t(" ", true), t("Width.")]));
+    const x = (target, panels) => N.xref.create({ target, form: "label", panels });
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Parentheses")),
+      N.paragraph.create(null, [t("One ("), x("fig-pe1", "a"), t(") two ("), x("fig-pe2", "b"), t(") three ("), x("fig-pe4", "c"), t(").")]),
+      fig("fig-pe1"), fig("fig-pe2"), ...[3, 4, 5].map((n) => fig(`fig-pe${n}`, "extended"))]));
+    const para = () => v.state.doc.child(1), start = () => v.state.doc.child(0).nodeSize + 1;
+    const spans = () => [...v.dom.querySelectorAll("span.xref")].map((e) => e.textContent).join("|");
+    const read = () => { let s = ""; para().forEach((c) => { s += c.isText ? c.text : "[]"; }); return s; };
+    const near = () => { const $f = v.state.selection.$from; return $f.parent.textBetween($f.parentOffset, Math.min($f.parent.content.size, $f.parentOffset + 7), "", "~"); };
+    // (the cursor after the nth reference; typing and Backspace as ProseMirror gives them to the plugins)
+    const refAt = (n) => { let at = null, k = 0; para().forEach((c, off) => { if (c.type === N.xref && ++k === n) at = start() + off; }); return at; };
+    const go = async (at) => { v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at))); await wait(10); };
+    const type = async (text) => {
+      for (const ch of text) {
+        const { from, to } = v.state.selection;
+        if (!v.someProp("handleTextInput", (f) => f(v, from, to, ch))) v.dispatch(v.state.tr.insertText(ch, from, to));
+        await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+      }
+    };
+    const back = () => v.someProp("handleKeyDown", (f) => f(v, new KeyboardEvent("keydown", { key: "Backspace", keyCode: 8 })));
+    r.shown = await until(() => spans() === "Fig. 1a|Fig. 2b|Extended Data Fig. 2c");
+    // 1. Typing after the second of three references
+    await go(refAt(2) + 1);
+    await type(", see also Fig. 1b, c and text");
+    r.typed = read() === "One ([]) two ([], see also [] and text) three ([]).";
+    r.cursor = near() === ") three";
+    seen.typed = [read(), near()];
+    // 2. Backspace: the letter, then the number; another number typed, and the cursor taken away
+    await go(refAt(4) + 1);
+    r.peeled = back() && await until(() => /Extended Data Fig\. 2$/.test(spans()));
+    r.back = back() && read().endsWith("(Extended Data Fig. ).") && await until(() => !!v.dom.querySelector(".xref-editing"));
+    await type("3");
+    await go(start());
+    r.relinked = await until(() => /Extended Data Fig\. 3$/.test(spans())) && v.state.doc.nodeAt(refAt(4)).attrs.target === "fig-pe5";
+    // (a number with no figure: marked, not linked)
+    await go(refAt(4) + 1);
+    back();
+    await type("9");
+    await go(start());
+    r.none = await until(() => /^There’s no Extended Data Fig\. 9/.test(v.dom.querySelector(".xref-none")?.title || "")) && refAt(4) === null;
+    await go(start() + para().content.size - 2);
+    v.dispatch(v.state.tr.delete(v.state.selection.from - 1, v.state.selection.from));
+    await type("1");
+    await go(start());
+    r.corrected = await until(() => /Extended Data Fig\. 1$/.test(spans())) && !v.dom.querySelector(".xref-none");
+    // 3. The right-click menu
+    const menu = async (n, label) => {
+      const el = v.nodeDOM(refAt(n)), b = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 }));
+      await wait(30);
+      const items = [...document.querySelectorAll(".context-menu .cm-item")];
+      seen.menu = items.map((i) => i.textContent);
+      const it = items.find((i) => i.textContent === label);
+      if (it) it.click(); else app.contextMenu.close();
+      return !!it;
+    };
+    const press = (dlg, label) => [...dlg.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === label)?.click();
+    let dlg = await menu(4, "Change Figure…") && await settleDialog();
+    seen.figures = dlg ? [...dlg.querySelectorAll(".xref-group")].map((g) => g.textContent) : null;
+    if (dlg) { dlg.querySelector('input[value="fig-pe4"]').click(); press(dlg, "Change"); }
+    r.figure = await until(() => /Extended Data Fig\. 2$/.test(spans()));
+    dlg = await menu(4, "Change Panels…") && await settleDialog();
+    if (dlg) { dlg.querySelector(".ref-panels").value = "A, B"; press(dlg, "Change"); }
+    r.panels = await until(() => /Extended Data Fig\. 2a,b$/.test(spans()));
+    r.unlink = await menu(4, "Remove Link") && await until(() => refAt(4) === null) && read().endsWith("(Extended Data Fig. 2a,b).");
+    app.linkFigureRefs("figures");
+    await wait(30);
+    r.unlinked = refAt(4) === null;
+    // 4. In the legend, typed in the page itself after “(a) ” and its bold space
+    let cap = null;
+    v.state.doc.descendants((n, p) => { if (cap === null && n.type === N.figcaption) cap = p; return cap === null; });
+    v.focus();
+    await go(cap + 1 + "Trees. (a) ".length);
+    document.execCommand("insertText", false, "New words of ");
+    await wait(60);
+    const legend = v.state.doc.nodeAt(cap), bold = [];
+    legend.forEach((c) => { if (c.isText && schema.marks.strong.isInSet(c.marks)) bold.push(c.text); });
+    seen.legend = [legend.textContent, bold];
+    r.legend = legend.textContent === "Trees. (a) New words of Height. (b) Width." && !bold.join("").includes("New");
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, spans: spans(), text: read(), ...seen });
+  });
+
   await check("Following a figure reference as he has the window (Pages Beside with the pages shown, the default view; 119%, comments shown): a real plain click on “Fig. 1b” goes to panel b in the legend, the cursor at its label, its part of the legend lit up and scrolled into view; the typeset pages scroll to the figure and mark panel b’s part there; the figure with its legend in the middle of the text and of the pages; both still lit at 3 s and gone by 5 s; ⌘-click goes there too; a click just before or just after the reference puts the cursor there, a drag starting on it selects, the arrow keys step past it, Shift-click stretches the selection to it and a double-click opens its dialog, none of them following it; the same click with Typeset Pages beside Print Layout; its tooltip says Click to go to Fig. 1b, its pointer is a hand", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
