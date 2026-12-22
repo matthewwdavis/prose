@@ -3,9 +3,10 @@
 // coordinates, years, figure panels, "from 10 to 20", a sentence's start, code and links).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EditorState } from "prosemirror-state";
+import { EditorState, TextSelection } from "prosemirror-state";
+import { history } from "prosemirror-history";
 import { schema } from "../src/schema.js";
-import { planHouse, applyHouse, fixHouse, findIssues, blockText, describeHouse, keepKey, houseNow } from "../src/housestyle.js";
+import { planHouse, applyHouse, fixHouse, findIssues, blockText, describeHouse, keepKey, houseNow, houseStylePlugin } from "../src/housestyle.js";
 
 const N = schema.nodes, M = schema.marks;
 const NB = "\u00A0", THIN = "\u2009";
@@ -152,4 +153,63 @@ test("left alone: code and links; several rules together; as you type, only what
   const typed = findIssues(s, italic, all, { typing: true }).filter((f) => (f.last ?? f.end) >= s.length - 1);
   assert.deepEqual(typed.map((f) => f.rule), ["range"], "only the range just finished");
   assert.equal(describeHouse(planHouse(N.doc.create(null, [N.paragraph.create(null, schema.text("p<0.05, p<0.01 and 10-20"))]), all)), "2 P values, 1 range");
+});
+
+// A stand-in for the editor's view with the plugins that put words in italics as you type: each
+// character through handleTextInput, then in the text with the marks the cursor has, as typing does
+async function typing(plugins, start = "") {
+  let state = EditorState.create({ doc: N.doc.create(null, [N.paragraph.create(null, start ? schema.text(start) : null)]), plugins: [history(), ...plugins] });
+  state = state.apply(state.tr.setSelection(TextSelection.atEnd(state.doc)));
+  const view = { get state() { return state; }, dispatch(tr) { state = state.apply(tr); } };
+  return {
+    get state() { return state; },
+    dispatch: (tr) => view.dispatch(tr),
+    async type(text) {
+      for (const ch of text) {
+        const at = state.selection.from;
+        for (const p of plugins) p.props.handleTextInput.call(p, view, at, at, ch);
+        view.dispatch(state.tr.insertText(ch));
+        await Promise.resolve();
+      }
+    },
+    italic: () => { const out = []; state.doc.descendants((n) => { if (n.isText && n.marks.some((m) => m.type === M.em)) out.push(n.text); return true; }); return out; },
+  };
+}
+const LATIN_STYLE = { latin: { italic: true }, etal: { italic: true } };
+const house = () => houseStylePlugin({ style: () => LATIN_STYLE, on: () => true });
+
+test("as you type: only the Latin phrase itself goes italic, whatever follows it", async () => {
+  for (const phrase of ["in vitro", "in vivo", "in situ", "in planta", "ex vivo", "ex situ", "de novo", "in silico", "per se", "ad hoc", "a priori", "sensu lato", "sensu stricto", "et al."]) {
+    for (const after of [" and then more words.", ", but not here.", ". Then a sentence.", ") closed it"]) {
+      const t = await typing([house()]);
+      await t.type(`Grown ${phrase}${after}`);
+      assert.deepEqual(t.italic(), [phrase], `${phrase}${after}`);
+      assert.equal(t.state.doc.textContent, `Grown ${phrase}${after}`);
+    }
+  }
+});
+
+test("as you type: a word that only starts like a Latin phrase stays as typed", async () => {
+  const t = await typing([house()]);
+  await t.type("Shoots per seedling, per second, a prioritized list.");
+  assert.deepEqual(t.italic(), []);
+});
+
+test("typing goes on plain after a phrase house style put in italics: back at its end later, or pasted with the cursor after it", async () => {
+  const t = await typing([house()]);
+  await t.type("Grown in vitro x");
+  t.dispatch(t.state.tr.delete(t.state.selection.from - 2, t.state.selection.from));   // (back to the phrase's end)
+  await t.type(" again here");
+  assert.deepEqual(t.italic(), ["in vitro"]);
+  // (what a paste does, a moment after: the cursor still at the phrase's end)
+  const p = await typing([house()], "Grown in vitro");
+  p.dispatch(applyHouse(p.state, planHouse(p.state.doc, LATIN_STYLE, { typing: true })));
+  await p.type(" again");
+  assert.deepEqual(p.italic(), ["in vitro"]);
+  // (italics you turned on yourself go on)
+  const m = await typing([house()]);
+  await m.type("Grown ");
+  m.dispatch(m.state.tr.addStoredMark(M.em.create()));
+  await m.type("in vitro assays");
+  assert.deepEqual(m.italic(), ["in vitro assays"]);
 });

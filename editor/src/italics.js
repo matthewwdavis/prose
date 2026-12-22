@@ -11,7 +11,7 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
-import { blockText } from "./housestyle.js";
+import { blockText, typeOnAsBefore, plainAfter } from "./housestyle.js";
 
 const N = schema.nodes, M = schema.marks;
 
@@ -145,6 +145,8 @@ export function applyItalics(state, fixes) {
   const tr = state.tr;
   for (const f of fixes) tr.addMark(f.from, f.to, M.em.create());
   if (!tr.docChanged) return null;
+  typeOnAsBefore(state, tr);
+  tr.setMeta(ITALICIZED, fixes.map((f) => f.to));
   closeHistory(tr);
   tr.setMeta(suggestChangesKey, { skip: true });
   return tr;
@@ -192,20 +194,23 @@ export function learnFrom(doc, lists, refs = []) {
 
 // 3. As you type and paste
 export const italicsKey = new PluginKey("italics");
+const ITALICIZED = "italicized";   // (where the names a change put in italics end)
 
 export function italicsPlugin(opts) {
   return new Plugin({
     key: italicsKey,
     state: {
-      init: () => ({ undoable: null, pasted: null }),
+      init: () => ({ undoable: null, pasted: null, ends: [] }),
       apply(tr, prev, oldState, newState) {
-        let { undoable, pasted } = prev;
+        let { undoable, pasted, ends } = prev;
+        if (tr.docChanged && ends.length) ends = ends.map((e) => tr.mapping.mapResult(e, -1)).filter((r) => !r.deleted).map((r) => r.pos);
+        if (tr.getMeta(ITALICIZED)) ends = [...ends, ...tr.getMeta(ITALICIZED)].slice(-300);
         if (pasted && tr.docChanged) pasted = { from: tr.mapping.map(pasted.from, -1), to: tr.mapping.map(pasted.to, 1) };
         const meta = tr.getMeta(italicsKey);
-        if (meta) return { undoable, pasted, ...meta };
+        if (meta) return { undoable, pasted, ends, ...meta };
         if (tr.docChanged || tr.selectionSet) undoable = null;
         if ((tr.getMeta("paste") || tr.getMeta("uiEvent") === "drop") && tr.docChanged) pasted = { from: tr.mapping.map(oldState.selection.from, -1), to: newState.selection.to };
-        return { undoable, pasted };
+        return { undoable, pasted, ends };
       },
     },
     props: {
@@ -215,6 +220,8 @@ export function italicsPlugin(opts) {
         const $p = view.state.doc.resolve(from);
         if (!$p.parent.inlineContent) return false;
         queueMicrotask(() => {
+          const plain = plainAfter(view.state, view.state.selection.from, italicsKey.getState(view.state).ends);
+          if (plain) view.dispatch(plain);
           const st = view.state;
           const at = st.selection.from;
           const $a = st.doc.resolve(at);

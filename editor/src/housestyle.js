@@ -22,6 +22,7 @@
 import { Plugin, PluginKey } from "prosemirror-state";
 import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { Mark } from "prosemirror-model";
 import { schema } from "./schema.js";
 import { sentences, startsSentence } from "./sentences.js";
 
@@ -405,9 +406,29 @@ export function applyHouse(state, fixes) {
   if (!tr.docChanged) return null;
   // (what each fix replaced, where it is now: right-click ▸ Keep as Typed puts it back)
   tr.setMeta(HOUSE_CHANGES, fixes.map((f) => ({ from: tr.mapping.map(f.from, -1), to: tr.mapping.map(f.to, 1), was: state.doc.textBetween(f.from, f.to), slice: state.doc.slice(f.from, f.to), rule: f.rule })));
+  typeOnAsBefore(state, tr);
   closeHistory(tr);
   tr.setMeta(suggestChangesKey, { skip: true });
   return tr;
+}
+
+// A change that put the words just before the cursor in italics (or raised them): what's typed next
+// is as it would have been without it, not in italics too (a mark goes on at its end)
+export function typeOnAsBefore(state, tr) {
+  if (!state.selection.empty || !tr.selection.empty) return;
+  const marks = state.storedMarks || state.selection.$from.marks();
+  if (!Mark.sameSet(marks, tr.selection.$from.marks())) tr.setStoredMarks(marks);
+}
+
+// The same later on, the cursor back at the end of a phrase put in italics: a space or punctuation
+// just typed there (the character before `at`) and what follows it are plain. ends: where those
+// phrases end. null when there's nothing to do
+export function plainAfter(state, at, ends) {
+  if (!ends.includes(at - 1) || /[\p{L}\p{N}]/u.test(state.doc.textBetween(at - 1, at, "", OBJ))) return null;
+  if (!state.doc.rangeHasMark(at - 1, at, M.em)) return null;
+  const tr = state.tr.removeMark(at - 1, at, M.em);
+  tr.setMeta(suggestChangesKey, { skip: true });
+  return tr.setMeta("addToHistory", false);   // (undone with the character itself)
 }
 
 // Every fix the journal's style makes, in one transaction: a second and third look for what a first
@@ -477,6 +498,8 @@ export function houseStylePlugin(opts) {
         if (!$p.parent.inlineContent || $p.parent.type === N.title) return false;
         if (text === "." && /\d$/.test($p.parent.textBetween(0, $p.parentOffset, "", OBJ))) return false;   // (a decimal point: the number may go on)
         queueMicrotask(() => {
+          const plain = plainAfter(view.state, view.state.selection.from, houseChanges(view.state).filter((c) => c.rule === "latin" || c.rule === "etal").map((c) => c.to));
+          if (plain) view.dispatch(plain);
           const st = view.state;
           const at = st.selection.from;
           const $a = st.doc.resolve(at);
@@ -488,7 +511,9 @@ export function houseStylePlugin(opts) {
           const cut = italic.slice(0, upTo);
           cut.sup = (italic.sup || []).slice(0, upTo);
           const fixes = findIssues(s.slice(0, upTo), cut, style, { typing: true })
-            .filter((f) => (f.last ?? f.end) >= upTo - 1 && (f.last ?? f.end) <= upTo).map((f) => ({ ...f, from: start + f.start, to: start + f.end }));
+            .filter((f) => (f.last ?? f.end) >= upTo - 1 && (f.last ?? f.end) <= upTo)
+            // (a Latin phrase once something follows it: "per se" may be going on to "per seedling")
+            .filter((f) => f.rule !== "latin" || f.end < upTo).map((f) => ({ ...f, from: start + f.start, to: start + f.end }));
           const tr = applyHouse(st, fixes);
           if (!tr) return;
           tr.setMeta(houseKey, { undoable: { at: tr.selection.from } });
