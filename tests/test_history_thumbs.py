@@ -31,7 +31,7 @@ def paper(*blocks, settings=None, references=(), assets=()) -> dict:
 
 def kept() -> list:
     from prose import historythumbs
-    return sorted(os.listdir(historythumbs.folder())) if os.path.isdir(historythumbs.folder()) else []
+    return sorted(n for n in os.listdir(historythumbs.folder()) if n.endswith(".png")) if os.path.isdir(historythumbs.folder()) else []
 
 
 def newest(api, uid: str) -> str:
@@ -175,5 +175,80 @@ def test_the_pictures_kept_are_trimmed_the_least_used_first(home):
         with open(os.path.join(folder, f"{i:02d}.png"), "wb") as fh:
             fh.write(b"0" * 1_000_000)
         os.utime(os.path.join(folder, f"{i:02d}.png"), (1000 + i, 1000 + i))
-    assert historythumbs._kept.trim(folder) == 15
+    assert api_().history_service.pictures.trim() == 15
     assert kept() == [f"{i:02d}.png" for i in range(15, 35)]
+
+
+def test_a_deleted_checkpoints_picture_goes_at_once(home):
+    d = Doc(home)
+    a, b = d.save(paper(para("One."))), d.save(paper(para("Two.")))
+    last = d.save(paper(para("Three.")))
+    assert all(d.picture(c) for c in (a, b, last)) and len(kept()) == 3
+    d.api.history("delete", {"doc": d.uid, "ids": [a]})
+    assert len(kept()) == 2, "it shows a page of the paper: gone with its checkpoint"
+    d.api.history("delete", {"doc": d.uid, "ids": [b]})
+    assert len(kept()) == 1 and d.picture(last) is not None
+
+
+def test_a_picture_another_checkpoint_shares_stays_until_the_last_goes(home):
+    d = Doc(home)
+    start = [para(f"{i} " + WORDS * 8) for i in range(24)]
+    a, b = d.save(paper(*start, para("The end."))), d.save(paper(*start, para("Another end.")))
+    d.save(paper(para("A new beginning.")))
+    assert d.picture(a) and d.picture(b) and len(kept()) == 1
+    d.api.history("delete", {"doc": d.uid, "ids": [a]})
+    assert len(kept()) == 1, "the second checkpoint's page 1 is the same"
+    d.api.history("delete", {"doc": d.uid, "ids": [b]})
+    assert kept() == []
+
+
+def test_clean_up_now_takes_the_pictures_of_what_it_removes(home):
+    d = Doc(home)
+    ids = [d.save(paper(para(f"Draft {i}."))) for i in range(4)]
+    assert all(d.picture(c) for c in ids) and len(kept()) == 4
+    d.api.history("set_settings", {"changes": {"keep_all_hours": 0, "hourly_days": 0, "daily_days": 0, "weekly_days": 0, "after": "delete"}})
+    d.api.history("clean_up", {})
+    left = [e["id"] for e in d.api.history("list", {"doc": d.uid})["entries"]]
+    assert len(left) < 4 and len(kept()) == len(left)
+
+
+def test_pictures_turned_off_none_drawn_or_kept(home, monkeypatch):
+    from prose import historythumbs
+    d = Doc(home)
+    cid = d.save(paper(para("Text.")))
+    assert d.api.history("settings", {})["rules"]["pictures"] is True, "on unless turned off"
+    assert d.picture(cid) is not None and len(kept()) == 1
+    d.api.history("set_settings", {"changes": {"pictures": False}})
+    assert kept() == [], "those there are removed"
+    with monkeypatch.context() as m:
+        m.setattr(historythumbs, "draw", lambda *a: pytest.fail("drawn"))
+        assert d.picture(cid) is None
+    assert d.api.history("list", {"doc": d.uid})["pictures"] is False
+    d.api.history("set_settings", {"changes": {"pictures": True}})
+    assert d.picture(cid) is not None and len(kept()) == 1
+
+
+def test_a_checkpoint_deleted_while_its_picture_is_drawn_leaves_none(home, monkeypatch):
+    from prose import historythumbs
+    d = Doc(home)
+    cid = d.save(paper(para("One.")))
+    d.save(paper(para("Two.")))
+    real = historythumbs.draw
+
+    def slow(*a):
+        d.api.history("delete", {"doc": d.uid, "ids": [cid]})
+        return real(*a)
+    monkeypatch.setattr(historythumbs, "draw", slow)
+    assert d.picture(cid) is None and kept() == []
+
+
+def test_pictures_an_earlier_prose_left_go_when_it_starts(home):
+    from prose import historythumbs
+    d = Doc(home)
+    cid = d.save(paper(para("Text.")))
+    os.makedirs(historythumbs.folder(), exist_ok=True)
+    with open(os.path.join(historythumbs.folder(), "0" * 40 + ".png"), "wb") as fh:
+        fh.write(b"old")
+    d.api.history_start(existing=False).join(60)
+    assert kept() == []
+    assert d.picture(cid) is not None and len(kept()) == 1

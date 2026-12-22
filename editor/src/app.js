@@ -85,7 +85,7 @@ import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, se
 import { combineOne } from "./combine.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
-import { combineRest, describeRest } from "./combinerest.js";
+import { combineRest, describeRest, versionsFor, describeVersions } from "./combinerest.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
 import { chaptersPlugin, chapterKey, chapterNode, paperChapters, chapterAt, unlinkChapter, defaultNote, DEFAULT_PARTS } from "./chapters.js";
@@ -134,7 +134,8 @@ import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceO
 import * as versions from "./versions.js";
 import { currentKey, currentSettings } from "./journalids.js";
 import { printedDoc } from "./leaveout.js";
-import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks, outOfShown } from "./versionmarks.js";
+import { shownVersion, setShownVersion, resolveVersion, hasVersionMarks, namesUsed, outOfShown } from "./versionmarks.js";
+import { everywhere } from "./combineplaces.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
@@ -175,7 +176,11 @@ const MM_PX = 96 / 25.4;
 // was sent, and the text of Layout versions other than the one sent (sentVersion, kept with it: null
 // for all; a copy kept before 7 Dec 2026 doesn't say, and the version shown now is taken). The
 // version itself is kept whole, so restoring it or opening it as a copy loses nothing
-const sentAs = (got) => withoutLeftOut("sentVersion" in got ? resolveVersion(pandocToDoc(got.pandoc).doc, got.sentVersion) : pandocToDoc(got.pandoc).doc).doc;
+const sentAs = (got) => asSent("sentVersion" in got ? resolveVersion(pandocToDoc(got.pandoc).doc, got.sentVersion) : pandocToDoc(got.pandoc).doc);
+// (a document as a Word file of it reads: what's left out gone, the rest in no version in particular)
+const asSent = (doc) => everywhere(withoutLeftOut(doc).doc);
+// (a co-author's prose copy has all of it, what's left out and every version: so has its base)
+const baseFor = (got, whole) => (whole ? pandocToDoc(got.pandoc).doc : sentAs(got));
 
 // A restore of a copy kept when sending (“Sent as Word”, “Sent to Google Docs”) between Leave Out
 // (2 Dec 2026) and 7 Dec 2026: those were kept without the text left out or in other Layout versions
@@ -2322,6 +2327,7 @@ export class App {
       ours: { meta: this.meta, settings: this.settings, references: this.references },
       theirs: { meta: them.meta, settings: got.theirs.settings, references: got.theirs.references } });
     this.applyCombinedRest(rest);
+    const added = this.addVersionsUsed(got.theirs.settings && got.theirs.settings.versions);
     let entry;
     try {
       entry = await call("history_combined", this.docId, this.payload(this.view.state.doc), got.theirs.entry.id, other, this.path, this.name);
@@ -2335,8 +2341,20 @@ export class App {
     else this.showHistoryNotice(restoreNotice(entry, this.settings.id), 30000);
     await this.combineReport([{ name: what || `the draft “${who}”`, author: who, changes: res.changes, comments: res.comments.length, conflicts: res.conflicts.length,
       clashes: res.clashes.length, leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: got.base ? "the checkpoint both came from" : "this draft as it was",
-      details: describeRest(rest, `“${who}”`).join(" ") || null }], { history: true });
+      details: [...describeRest(rest, `“${who}”`), describeVersions(added)].filter(Boolean).join(" ") || null }], { history: true });
     return entry;
+  }
+
+  // Layout versions the text is in now that the document doesn't have (theirs: the other side's), added
+  // to its own: their names
+  addVersionsUsed(theirs) {
+    const got = versionsFor(namesUsed(this.view.state.doc), this.settings.versions, theirs);
+    if (!got) return [];
+    this.settings.versions = got.versions;
+    versions.loadVersions(this);
+    this.markDirty();
+    this.refreshUI();
+    return got.added;
   }
 
   // Document Info, settings and references from the other side (combinerest.js), into the document
@@ -4532,13 +4550,13 @@ export class App {
       let base = null, baseName = "";
       const [uid, vid] = String(got.stamp || "").split("/");
       if (uid && vid && uid === this.settings.id) {
-        try { base = sentAs(await call("version_pandoc", this.docId, uid, vid)); baseName = "the version it was made from"; } catch { base = null; }
+        try { base = baseFor(await call("version_pandoc", this.docId, uid, vid), got.prose); baseName = "the version it was made from"; } catch { base = null; }
       }
       if (!base && baseVid && this.settings.id) {
-        try { base = sentAs(await call("version_pandoc", this.docId, this.settings.id, baseVid)); baseName = "the version sent to Google Docs"; } catch { base = null; }
+        try { base = baseFor(await call("version_pandoc", this.docId, this.settings.id, baseVid), got.prose); baseName = "the version sent to Google Docs"; } catch { base = null; }
       }
       if (!base) {
-        const chosen = await this.chooseSentVersion(got.name);
+        const chosen = await this.chooseSentVersion(got.name, got.prose);
         if (!chosen) continue;
         ({ doc: base, name: baseName } = chosen);
       }
@@ -4551,7 +4569,8 @@ export class App {
       this.archive.saidRenamed(got.renamed, `${who}’s copy`);
       // (the ORCID iDs and e-mails they filled in: their Word copy's table, or their copy's Document Info)
       const theirMeta = pandocToDoc(got.pandoc).meta;
-      const details = authorApp.takeRows(this, theirMeta["prose-coauthor-details"] || rowsOfMeta(theirMeta), `${who}’s copy`);
+      const details = [authorApp.takeRows(this, theirMeta["prose-coauthor-details"] || rowsOfMeta(theirMeta), `${who}’s copy`),
+        describeVersions(this.addVersionsUsed(got.versions))].filter(Boolean).map((x) => x.replace(/\.?$/, ".")).join(" ") || null;
       report.push({ name: got.name, author: who, changes: res.changes, comments: res.comments.length, conflicts: res.conflicts.length, clashes: res.clashes.length,
         leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: baseName, details });
     }
@@ -4579,7 +4598,8 @@ export class App {
   // The version a copy was made from, when its Word file doesn't say (Google Docs' doesn't): the
   // versions named when they were sent first, newest first; or the document as it is now (a plain
   // comparison, as Compare)
-  async chooseSentVersion(name) {
+  // (whole: the copy is a prose document, with what's left out and every version in it)
+  async chooseSentVersion(name, whole = false) {
     let list = [];
     try { list = this.settings.id ? (await call("versions_list", this.settings.id)).versions || [] : []; } catch { list = []; }
     const named = list.filter((v) => v.label), rest = list.filter((v) => !v.label).slice(0, 12);
@@ -4591,11 +4611,11 @@ export class App {
     const vid = await openDialog({ title: "Combine", body, width: 560,
       buttons: [{ label: "Cancel", value: null }, { label: "Combine", value: (dlg) => (dlg.querySelector("input:checked") || {}).value ?? "", primary: true }] });
     if (vid === null || vid === undefined) return null;
-    if (!vid) return { doc: this.view.state.doc, name: "the document as it is now" };
+    if (!vid) return { doc: whole ? this.view.state.doc : asSent(this.view.state.doc), name: "the document as it is now" };
     try {
       const got = await call("version_pandoc", this.docId, this.settings.id, vid);
       const v = list.find((x) => x.id === vid);
-      return { doc: sentAs(got), name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
+      return { doc: baseFor(got, whole), name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
     } catch (e) { await message("Couldn't read that version", e.message); return null; }
   }
 
@@ -4624,11 +4644,11 @@ export class App {
     const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
     const body = document.createElement("div");
     body.innerHTML = report.map((r) => r.error ? `<p><b>${esc(r.name)}</b>: couldn't be read (${esc(r.error)}).</p>`
-      : `<p><b>${esc(r.author)}</b> (${esc(r.name)}, compared with ${esc(r.base)}): ${plural(r.changes, "change")}, ${plural(r.comments, "comment")}${r.clashes ? `; ${plural(r.clashes, "place")} where ${esc(r.author)} and someone else changed the same words (both tracked side by side, with a note: keep one)` : ""}${r.conflicts ? `; ${plural(r.conflicts, "paragraph")} that couldn't be merged (yours kept, theirs in a note on it)` : ""}${r.leftOut ? `; ${plural(r.leftOut, "change")} of theirs to paragraphs you've deleted or rewritten since (in a note where each was)` : ""}.${r.gone.length ? ` Couldn't be placed in the text: “${esc(r.gone[0].slice(0, 120))}”${r.gone.length > 1 ? ` and ${r.gone.length - 1} more` : ""}.` : ""}</p>`).join("")
+      : `<p><b>${esc(r.author)}</b> (${esc(r.name)}, compared with ${esc(r.base)}): ${plural(r.changes, "change")}, ${plural(r.comments, "comment")}${r.clashes ? `; ${plural(r.clashes, "place")} where ${esc(r.author)} and someone else changed the same words, or where they appear (both side by side, with a note: keep one)` : ""}${r.conflicts ? `; ${plural(r.conflicts, "paragraph")} that couldn't be merged (yours kept, theirs in a note on it)` : ""}${r.leftOut ? `; ${plural(r.leftOut, "change")} of theirs to paragraphs you've deleted or rewritten since (in a note where each was)` : ""}.${r.gone.length ? ` Couldn't be placed in the text: “${esc(r.gone[0].slice(0, 120))}”${r.gone.length > 1 ? ` and ${r.gone.length - 1} more` : ""}.` : ""}</p>`).join("")
       + report.filter((r) => r.details).map((r) => `<p>${esc(r.details.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, "."))}</p>`).join("")
       + (history
         // (History's drafts and copies: kept as a checkpoint, undone with Undo Combine; what combine.js leaves as yours)
-        ? "<p class=\"note\">Their changes are tracked under the draft's or copy's name: Review ▸ Accept or Reject, one by one or all of them (Review ▸ Reviewers). Undo Combine (File ▸ History…, or the status bar) brings back the document as it was. Text only left out, put back or moved between Layout versions there, its words the same, stays as it is here.</p>"
+        ? "<p class=\"note\">Their changes are tracked under the draft's or copy's name: Review ▸ Accept or Reject, one by one or all of them (Review ▸ Reviewers). Undo Combine (File ▸ History…, or the status bar) brings back the document as it was. Text only left out, put back or put in some Layout versions there, its words the same, is tracked too: the words as they were, deleted, and the same words as they are there.</p>"
         : "<p class=\"note\">Their changes are tracked under their names: Review ▸ Accept or Reject, one by one or all of one person's (Review ▸ Reviewers). ⌘Z takes the combining back.</p>");
     await openDialog({ title: "Combined", body, width: 560, buttons: [{ label: "OK", value: true, primary: true }] });
     return report;

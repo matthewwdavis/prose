@@ -11,13 +11,15 @@
 //     with a note on those words naming whose is whose, to keep one. A tracked change already there
 //     is left as it is; the words of yours that aren't tracked are what theirs is set against
 //     (Accept theirs, and theirs is what's left; Reject, and yours).
-// Two edits a word or more apart (a space between them unchanged) both come in tracked.
+// Two edits a word or more apart (a space between them unchanged) both come in tracked. Where the
+// words appear (left out, in some versions only) is merged the same way, after them: combineplaces.js.
 //
 // (26 Nov 2026: asked for two co-authors' copies of a paragraph to merge as Word's Combine
 // merges them: a paragraph both changed used to keep the first's and put the second's in a comment.)
 
 import { schema } from "./schema.js";
-import { tokens, inlineNodes, lcs } from "./compare.js";
+import { tokens, inlineNodes, lcs, MAX_CELLS } from "./compare.js";
+import { placesOf, placeUnits, lcsPlaced } from "./combineplaces.js";
 
 const M = schema.marks;
 const sameKey = (x, y) => x.key === y.key;
@@ -47,20 +49,26 @@ const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 // paragraph is too long to compare word by word (combine.js then notes it whole). ch: compare.js's
 // Changes, under their name; o: {me (your name), noteId() (a new comment's id)}
 export function mergeText(base, mine, theirs, ch, o = {}) {
-  const tb = tokens(base), tt = tokens(theirs);
-  const tm = tokens(mine).map((u) => ({ ...u, track: trackOf(u.marks) }));
+  // (whether anything is left out, or in some versions only, in any of the three: combineplaces.js. A
+  // footnote with such text in it is a word of its own kind, changed whole)
+  const places = !!(placesOf(base) || placesOf(mine) || placesOf(theirs));
+  const words = (n) => tokens(n).map((u) => (places && u.node && u.node.childCount ? { ...u, key: `${u.key}|${placesOf(u.node.mark([]))}` } : u));
+  const tb = words(base), tt = words(theirs).map((u, j) => ({ ...u, j }));
+  const tm = words(mine).map((u, k) => ({ ...u, k, track: trackOf(u.marks) }));
+  const match = (a, b) => (places ? lcsPlaced(a, b, sameKey, MAX_CELLS) : lcs(a, b, sameKey));
   // (yours as it was before its tracked changes: without what they inserted)
   const old = [];
   tm.forEach((u, k) => { if (!u.track || u.track.kind !== "ins") old.push(k); });
-  const pm = lcs(tb, old.map((k) => tm[k]), sameKey);
-  const pt = lcs(tb, tt, sameKey);
+  const pm = match(tb, old.map((k) => tm[k]));
+  const pt = match(tb, tt);
   if (!pm || !pt) return null;
   // Each word of the version sent: where it is in yours (kept as it was: not deleted, tracked or not)
   // and in theirs, or -1
   const keptM = new Int32Array(tb.length).fill(-1), keptT = new Int32Array(tb.length).fill(-1);
   for (const [i, k] of pm) if (!tm[old[k]].track) keptM[i] = old[k];
   for (const [i, j] of pt) keptT[i] = j;
-  const out = [], clashes = [];
+  let out = [];
+  const clashes = [], firstId = ch.next;
   let changes = 0, agreed = 0;
   const marked = (u, mark) => ({ ...u, marks: mark.addToSet(u.marks) });
   // (the same words in the version sent and in one side, from-to: that side left them as they were)
@@ -131,5 +139,23 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
     i0 = i + 1; m0 = keptM[i] + 1; t0 = keptT[i] + 1;
   }
   stretch(i0, tb.length, m0, tm.length, t0, tt.length);
+  if (places) {
+    // Where each word appears (yours as it reads now: its tracked deletions aside)
+    const live = [];
+    tm.forEach((u, k) => { if (!u.track || u.track.kind !== "del") live.push(k); });
+    const pl = match(tb, live.map((k) => tm[k]));
+    if (!pl) return null;
+    const note = (units, text) => {
+      const id = o.noteId ? o.noteId() : null;
+      clashes.push({ id, text });
+      return id ? units.map((u) => marked(u, M.comment.create({ id }))) : units;
+    };
+    out = placeUnits(out, { tb, tm, tt, pairsM: pl.map(([i, x]) => [i, live[x]]), pairsT: pt, ch, me: o.me || "", names: namesText, note });
+    // (words and where they appear changed together are one change: counted as what's there)
+    const ids = new Set();
+    for (const u of out) for (const m of u.marks) if ((m.type === M.insertion || m.type === M.deletion) && m.attrs.id >= firstId && m.attrs.author === ch.author && m.attrs.date === ch.date) ids.add(m.attrs.id);
+    ch.count += ids.size - (ch.next - firstId);
+    changes = ids.size;
+  }
   return { node: mine.type.create(mine.attrs, inlineNodes(out), mine.marks), changes, clashes, agreed };
 }

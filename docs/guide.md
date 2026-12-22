@@ -1261,7 +1261,14 @@ Track Changes on doesn't flip tabs.
     both are kept, tracked side by side, with a note from prose on those words saying whose is
     whose: accept one and reject the other. Lists, quotes, tables with the same rows and columns, and
     figure legends merge the same way; what can't be merged so (a table one of you reshaped) keeps
-    yours, with theirs in a note on it. However much you've changed the document since: a paragraph
+    yours, with theirs in a note on it. Text a co-author left out in their prose copy (Format ▸ Leave
+    Out), put back, or put in some Layout versions only, its words the same, is a change like any other:
+    the words as they were are tracked as deleted and the same words, as they are in theirs, as inserted
+    (a figure, table or equation whole). Accept it, and it's left out here too; reject it, and it stays as
+    it was. Where you had both changed it, differently, both are there side by side with a note saying
+    whose is whose. Words you've added inside a passage they left out go with it, and theirs inside one
+    you left out are left out with it. A version of theirs that this document doesn't have is added to its
+    versions. (A Word file carries none of this: what you've left out stays out.) However much you've changed the document since: a paragraph
     you moved gets their changes where it is now; paragraphs you joined get each one's changes; a
     paragraph you split gets them in the part that has those words. Their changes to a paragraph you
     rewrote completely, or deleted, don't come into the text: a note quotes theirs, on your rewrite or
@@ -1963,7 +1970,9 @@ Track Changes on doesn't flip tabs.
     notes and word counts (**While editing** and **Named only** choose which show), and beside each a
     small picture of its first page. The pictures are drawn as you look at the
     list, not when you save, and kept, so each is drawn once; one that can't be drawn leaves its
-    space empty. **Restore**
+    space empty. A checkpoint you delete, or that's cleaned up, takes its picture with it. Settings ▸
+    History ▸ **Show a picture of each checkpoint** turns the pictures off: none is drawn or kept, and
+    those there are removed. **Restore**
     makes the one you choose the document as it is, and saves it: it's kept as a new checkpoint
     ("Restored from …"), so nothing after it is lost and a restore can be undone by restoring the
     one before. **Open as Copy…** saves a checkpoint as a document of its own and opens it; its
@@ -1995,8 +2004,8 @@ Track Changes on doesn't flip tabs.
     side with a note to keep one. Comments, figures, tables and references come in with their text;
     Document Info (authors, affiliations, keywords) and settings (the journal, Layout versions) come
     from the other side where only it changed them, and stay as yours where both did (the report says
-    which). Text the other side only left out, put back, or moved between Layout versions, its words
-    the same, stays as it is here. **Undo Combine** (in the panel, then the status bar) brings back
+    which). Text the other side only left out, put back, or put in some Layout versions, its words
+    the same, comes in tracked too (see Review ▸ Combine). **Undo Combine** (in the panel, then the status bar) brings back
     the document as it was. Combining needs History on: while it's off, Combine with a Copy… (and
     Restore from Backup…) are greyed in the File menu, and the line after them, **History Is Off:
     Settings ▸ History…**, opens the setting.

@@ -36,6 +36,18 @@ export function joinVersions(base, ours, theirs) {
   return { ...ours, list: [...(ours.list || []), ...more] };
 }
 
+// Layout versions the combined text is in that aren't among the document's (a co-author's copy with
+// a version of its own, or one this draft has taken out since): the settings with them added, their
+// journals the other side's, or null when there are none. names: every version the text names
+export function versionsFor(names, ours, theirs) {
+  const have = new Set(((ours && ours.list) || []).map((v) => v.name));
+  const more = names.filter((n) => !have.has(n));
+  if (!more.length) return null;
+  const journalOf = (n) => { const v = ((theirs && theirs.list) || []).find((x) => x.name === n); return (v && v.journal) || null; };
+  return { versions: { shown: null, all: null, ...(ours || {}), list: [...((ours && ours.list) || []), ...more.map((name) => ({ name, journal: journalOf(name) }))] }, added: more };
+}
+export const describeVersions = (added) => (added.length ? `Layout version${added.length === 1 ? "" : "s"} added, as text of theirs is in ${added.length === 1 ? "it" : "them"}: ${added.map((n) => `“${n}”`).join(", ")}.` : "");
+
 // The rest combined: {meta, settings (the parts to set: undefined takes one out), references (to
 // add), taken: {meta: [part], settings: [part]}, clashes: {meta: [part], settings: [part]}}
 export function combineRest({ base, ours, theirs }) {
