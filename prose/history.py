@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import os
 
-from . import constants, docfile, pandoc_io
+from . import constants, docfile, historythumbs, pandoc_io
 from ._labapp import historyimport
 from ._labapp.history import MAIN, HistoryError, new_document_id   # noqa: F401 (the API's)
 from ._labapp.history import settings as _settings
@@ -57,6 +57,7 @@ def make_service(prefs_get, prefs_set, author=None, notify=None, backup_target=N
         prefs_get=lambda: prefs_get().get("history"),
         prefs_set=lambda rules: prefs_set({"history": rules}),
         author=author, log=diagnostics.note, notify=notify, backup_target=backup_target, backup_ready=backup_ready,
+        pictures=historythumbs.folder(), pictures_mb=historythumbs.ROOM_MB,
         importer=lambda store, progress: historyimport.import_prose(store, versions_root(), progress),
         # (how many of those versions aren't in History yet: resume_import brings them in at each start)
         waiting=lambda store_root: historyimport.prose_waiting(store_root, versions_root()))

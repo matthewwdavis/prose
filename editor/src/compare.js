@@ -322,4 +322,4 @@ export function compareDocs(original, revised, { author = "Compared", date = new
 
 // (for Combine, combine.js: the same matching and comparing, block by block; and word by word,
 // merge3.js: a paragraph's words, and its inline content again from them)
-export { keyOf, similarity, lcs, compareNode, Changes, fromWord, tokens, inlineNodes, sameAttrs, CONTAINERS, FIXED };
+export { keyOf, similarity, lcs, compareNode, Changes, fromWord, tokens, inlineNodes, sameAttrs, CONTAINERS, FIXED, MAX_CELLS };

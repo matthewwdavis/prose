@@ -1295,7 +1295,9 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         pd = got["pandoc"] or pandoc_io.md_to_json(got["markdown"])
         out = {"review": got.get("review") or {"comments": {}},
                "author": os.path.splitext(os.path.basename(path))[0], "stamp": (got.get("settings") or {}).get("sentFrom"),
-               "name": os.path.basename(path)}
+               "name": os.path.basename(path),
+               # (a prose copy: what's left out and every Layout version are in it, unlike a Word file)
+               "prose": True, "versions": (got.get("settings") or {}).get("versions")}
         if references is not None:
             from ..archivelink import rename_cites
             from .._labapp.references import documents
@@ -1402,14 +1404,15 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
 
     def history_thumbnail(self, doc_uid: str | None, cid: str) -> str | None:
         """A checkpoint's first page, small, for its row in the History panel: a PNG data URL (drawn
-        once, then kept in the cache: prose/historythumbs.py). None when there's none to show: the
-        row keeps its empty box, and nothing is said (a line in the log)."""
+        once, then kept in the cache while the checkpoint is: prose/historythumbs.py). None when
+        there's none to show, or pictures are turned off (Settings ▸ History): the row keeps its empty
+        box, and nothing is said (a line in the log)."""
         hist = self.history_service
         if not doc_uid or self._history_quitting or not hist.exists():
             return None
         from .. import historythumbs
         try:
-            path = historythumbs.thumbnail(hist.store, doc_uid, cid)
+            path = historythumbs.thumbnail(hist, doc_uid, cid)
             if not path:
                 return None
             with open(path, "rb") as fh:
@@ -1637,11 +1640,13 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         then, once, the notice for someone who used prose before History came on by default that
         it's on now (or stays off, as they set it). A window shows it when it asks (takeHistoryNotices),
         and is told when there is one (_history_notify). existing: whether prose was used here before
-        (None: its settings file was there when read, or it kept versions). The thread."""
+        (None: its settings file was there when read, or it kept versions). First, pictures of
+        checkpoints that have gone are removed. The thread."""
         hist = self.history_service
 
         def start():
             try:
+                hist.tidy_pictures()   # (what an earlier prose, or one that was stopped, left of checkpoints gone)
                 hist.resume_import(go_on=lambda: not self._history_quitting)
                 if self._history_quitting:
                     return

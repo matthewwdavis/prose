@@ -122,9 +122,14 @@
   off as they set it. With History off and nothing to bring in, nothing of History is written.
   Each row's picture in the panel (`historythumbs.py`, `api.history_thumbnail`) is the checkpoint's
   first page: the first 12,000 characters typeset on their own as its row comes into view, one at a
-  time (`editor/src/inturn.js`), never on a save, and kept in the cache's `history-thumbs/` under a
-  hash of what the page is made from, so checkpoints with the same first page share one (30 MB at
-  most, the least recently used going first; all of it can go).
+  time (`editor/src/inturn.js`, and the panel asks only for rows in view), never on a save, and kept
+  in the cache's `history-thumbs/` under a hash of what the page is made from, so checkpoints with the
+  same first page share one (30 MB at most, the least recently used going first; all of it can go). It
+  shows a page of a paper that may not be published, so it goes with its checkpoints
+  (`_labapp/historypictures.py`, the History service's `pictures`, with a list of which checkpoint has
+  used each): one deleted or cleaned up takes its picture at once, unless one that's left has it too,
+  and prose's start removes any left over. Settings ▸ History ▸ Show a picture of each checkpoint, off,
+  removes them all and draws none.
   Without git on the computer (Windows, a Mac without the developer tools) everything works with
   dulwich alone: git is only used, when it's there, to pack the store tighter and to send backups.
 - **Word import tidying** (`wordimport.py`): comment replies, which Word ties to their first

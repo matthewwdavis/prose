@@ -3,10 +3,13 @@
 Nothing is made when a document is saved or edited. The panel asks for a picture as a checkpoint's row
 comes into view (api.history_thumbnail, one at a time), so checkpoints kept before prose had pictures
 get theirs the same way. One takes about a third of a second to draw, then it's kept:
-- in prose's cache (history-thumbs/), so it can always go: the least recently used do, past MAX_MB;
+- in prose's cache (history-thumbs/), so it can always go: the least recently used do, past ROOM_MB;
 - under what the page is made from (`page_one` and `key`: the first stretch of text, its figures, the
   references it cites, the settings that shape the pages), so all the checkpoints whose first page is
-  the same, a paper being edited on page 9, say, share one.
+  the same, a paper being edited on page 9, say, share one;
+- for as long as a checkpoint has it: deleted or cleaned up, its picture goes at once, unless one that's
+  left shares it. With Settings ▸ History ▸ Show a picture of each checkpoint off, none is drawn or kept
+  (all of this in _labapp/historypictures.py, the History service's `pictures`).
 
 Only that first stretch is typeset (a page holds far less than FIRST_CHARS), as the pages are
 (render.py), in a working folder of its own that goes straight after; only the figures in it are read
@@ -20,11 +23,10 @@ import hashlib
 import json
 import os
 import threading
-import time
 
 from . import constants
 from ._labapp.kept import safe_name
-from .workspace import PreviewCache, Workspace
+from .workspace import Workspace
 
 FIRST_CHARS = 12000   # the characters typeset for page 1 (the fullest journal page holds about 8000)
 LONG_SIDE = 144       # px, a picture's longer side (the panel's box is 48 px tall: sharp at 2x and 3x)
@@ -33,12 +35,7 @@ FORMAT = 1            # (goes into the name: a change in how the pictures are dr
 SHAPING = ("journal", "submission", "styles", "font", "numberedHeadings", "raggedRight", "hyphenate", "look")
 
 
-class _Kept(PreviewCache):
-    MAX_MB = 30
-    KEEP_MB = 20
-
-
-_kept = _Kept()
+ROOM_MB = (30, 20)    # past 30 MB of pictures, the least recently used go until 20 are left
 _one = threading.Lock()   # (one drawn at a time, whichever window asks)
 
 
@@ -182,29 +179,19 @@ def draw(page: dict, read) -> bytes:
         ws.close()
 
 
-def thumbnail(store, doc: str, cid: str) -> str | None:
+def thumbnail(service, doc: str, cid: str) -> str | None:
     """A checkpoint's picture: the PNG's path, drawn now if it isn't kept; None if History hasn't
-    that checkpoint whole. What stops it being typeset or drawn is raised (the caller's to note)."""
+    that checkpoint whole (or it went while its picture was drawn), or pictures are turned off. What
+    stops it being typeset or drawn is raised (the caller's to note)."""
+    store, pictures = service.store, service.pictures
+    if not pictures.wanted():
+        return None
     blobs = store.files(doc, cid)
     if "document.json" not in blobs:
         return None
     data = lambda name: store.repo.object_store[blobs[name]].data if name in blobs else None   # noqa: E731
     part = lambda name, none: json.loads(data(name) or b"null") or none   # noqa: E731
     page = page_one(part("document.json", {}), part("settings.json", {}), part("references.json", []))
-    out = os.path.join(folder(), key(page) + ".png")
+    name, who = key(page) + ".png", pictures.of(doc, cid)
     with _one:
-        try:
-            os.utime(out)   # (used now: kept longest)
-            return out
-        except OSError:
-            pass
-        body = draw(page, lambda name: data("assets/" + name))
-        os.makedirs(folder(), exist_ok=True)
-        tmp = f"{out}.{os.getpid()}.tmp"
-        with open(tmp, "wb") as fh:
-            fh.write(body)
-        os.replace(tmp, out)
-        if time.time() - _kept.trimmed > 60:
-            _kept.trimmed = time.time()
-            _kept.trim(folder())
-    return out
+        return pictures.find(name, who) or pictures.keep(name, who, draw(page, lambda n: data("assets/" + n)))

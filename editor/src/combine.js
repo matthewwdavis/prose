@@ -11,13 +11,17 @@
 // beside yours with a note naming whose is whose. Lists, quotes, the abstract, tables (the same rows
 // and columns) and figure legends are merged the same way, paragraph by paragraph. What can't be
 // merged so (a table reshaped, a paragraph turned into a heading) keeps yours, with theirs in a note
-// on it; a paragraph you've deleted that they changed is noted. (Before 26 Nov 2026 any paragraph
+// on it; a paragraph you've deleted that they changed is noted. Text a prose copy has left out, put back
+// or put in some Layout versions only, its words the same, is their change too, tracked the same way: a
+// figure, table or equation as the old one deleted and the same one, left out, inserted
+// (combineplaces.js; a Word copy carries none of this: its version is given with none). (Before 26 Nov 2026 any paragraph
 // both changed kept yours, theirs in a comment.)
 
 import { Fragment } from "prosemirror-model";
 import { schema } from "./schema.js";
 import { keyOf, lcs, compareNode, Changes, similarity, sameAttrs, CONTAINERS, FIXED } from "./compare.js";
 import { mergeText, namesText } from "./merge3.js";
+import { placeOf, samePlaces, putAt, placeText, didTo } from "./combineplaces.js";
 import { clean as cleanCopy } from "./submission.js";
 import { typedAuthors } from "./switching.js";
 import { sameFirst, threadNews } from "./commentedit.js";
@@ -38,7 +42,7 @@ const same = (a, b) => keyOf(a) === keyOf(b) && a.eq(b);
 
 // How the blocks of one version line up with another's: for each block of `as`, its counterpart in
 // `bs` ("same", "changed": the index; "gone"), and the blocks of `bs` new after each of `as`
-// (after[-1]: before the first)
+// (after[-1]: before the first). The same words left out, or in other versions, are "changed"
 function lineUp(as, bs) {
   const anchors = lcs(as, bs, (x, y) => keyOf(x) === keyOf(y)) || [];
   const fate = new Array(as.length).fill(null);
@@ -58,7 +62,7 @@ function lineUp(as, bs) {
       y = k + 1;
     }
     for (let t = y; t < rb.length; t++) addAfter(ai - 1, j + t);
-    if (ai < as.length) fate[ai] = { kind: "same", j: bj };
+    if (ai < as.length) fate[ai] = { kind: samePlaces(as[ai], bs[bj]) ? "same" : "changed", j: bj };
     i = ai + 1; j = bj + 1;
   }
   return { fate, after };
@@ -156,8 +160,8 @@ function mergeBlock(b, m, t, ch, st) {
     const content = [];
     for (let k = 0; k < b.childCount; k++) {
       const [x, y, z] = [b.child(k), m.child(k), t.child(k)];
-      if (keyOf(x) === keyOf(z)) content.push(y);   // (theirs as sent: yours)
-      else if (same(x, y)) {
+      if (keyOf(x) === keyOf(z) && samePlaces(x, z)) content.push(y);   // (theirs as sent: yours)
+      else if (same(x, y) && samePlaces(x, z)) {
         const got = compareNode(x, z, ch);
         if (got.length !== 1) return null;
         content.push(got[0]);
@@ -201,7 +205,26 @@ function within(a, b) {
 //   4. a block left whose words are mostly in a block of yours next to it (merged into it), or a block
 //      of yours left whose words are mostly in a block of the version next to it (split from it);
 //   5. between anchors still, what's left of the version and of yours, in order, of a kind (rewritten).
+// (a block a co-author's tracked change replaced, the old one deleted and the new one after it, is one
+// block of yours, the new one: the old goes with it)
 export function lineUpMine(B, Ms) {
+  const olds = new Map();
+  Ms.forEach((m, j) => { if (replacedBy(m, Ms[j + 1])) olds.set(j, j + 1); });
+  if (!olds.size) return lineUpBlocks(B, Ms);
+  const at = Ms.map((_, j) => j).filter((j) => !olds.has(j));
+  const got = lineUpBlocks(B, at.map((j) => Ms[j]));
+  const mg = new Array(Ms.length).fill(-1);
+  at.forEach((j, x) => { mg[j] = got.mg[x]; });
+  for (const [j, k] of olds) mg[j] = mg[k];
+  return { groups: got.groups.map((g) => ({ ...g, ms: g.ms.map((x) => at[x]) })), bg: got.bg, mg };
+}
+const trackedBy = (n, type) => { const m = n && n.marks.find((x) => x.type === type); return m ? (m.attrs.author || "") : null; };
+function replacedBy(a, b) {
+  const by = trackedBy(a, schema.marks.deletion);
+  return by !== null && !a.isTextblock && !!b && a.type === b.type && a.attrs.id === b.attrs.id && trackedBy(b, schema.marks.insertion) === by;
+}
+
+function lineUpBlocks(B, Ms) {
   const groups = [];
   const bg = new Array(B.length).fill(-1), mg = new Array(Ms.length).fill(-1);
   const add = (bs, ms, kind) => { const g = groups.length; groups.push({ bs, ms, kind }); for (const i of bs) bg[i] = g; for (const j of ms) mg[j] = g; };
@@ -343,20 +366,22 @@ function mergeBlocks(B, Ms, T, ch, st) {
     if (!withNote) st.gone.push(text);
     return withNote || node;
   };
-  // One block of the version, one of yours (the same, changed, moved or rewritten), with theirs
+  // One block of the version, one of yours (the same, changed, moved or rewritten), with theirs: the
+  // block merged, or the two blocks a change of a whole one makes (the old, then the new)
   const one = (i, j, kind) => {
     const tf = bt.fate[i];
     const what = kindOf(Ms[j]);
+    if (tf.kind === "changed" && kind !== "rewritten" && !samePlaces(B[i], T[tf.j])) return moved(B[i], Ms[j], T[tf.j]);
     if (kind === "rewritten") {
       const text = tf.kind === "gone"
         ? `${them} deleted this ${what}'s earlier version, which ${whoChanged(B[i], Ms[j], me)} rewrote since it was sent.`
-        : `${them} changed this ${what}'s earlier version, which ${whoChanged(B[i], Ms[j], me)} rewrote since it was sent. ${them}'s: “${T[tf.j].textContent}”`;
+        : `${them} ${didTo(B[i], T[tf.j], keyOf(B[i]) === keyOf(T[tf.j]))} this ${what}'s earlier version, which ${whoChanged(B[i], Ms[j], me)} rewrote since it was sent. ${them}'s: “${T[tf.j].textContent}”`;
       return noteOn(Ms[j], text, st.leftOut);
     }
     const mineAsSent = keyOf(B[i]) === keyOf(Ms[j]) && same(B[i], Ms[j]);
     if (tf.kind === "gone") {
       if (deletedBlock(Ms[j]) !== null) return Ms[j];   // (deleted already, by a tracked change: the same)
-      if (keyOf(B[i]) === keyOf(Ms[j])) return Ms[j].mark(ch.mark("deletion", ch.id()).addToSet(Ms[j].marks));
+      if (keyOf(B[i]) === keyOf(Ms[j]) && trackedBy(Ms[j], schema.marks.insertion) === null) return Ms[j].mark(ch.mark("deletion", ch.id()).addToSet(Ms[j].marks));
       return noteOn(Ms[j], `${them} deleted this ${what}, which ${whoChanged(B[i], Ms[j], me)} changed since it was sent.`, st.conflicts);
     }
     if (mineAsSent) {
@@ -372,6 +397,41 @@ function mergeBlocks(B, Ms, T, ch, st) {
     if (by === null) return merged;
     return noteOn(merged, `${capitalName(namesText([by], me))} deleted this ${what} and ${them} changed it: keep one (${them}'s changes are tracked in it).`, st.clashes);
   };
+  // One block of theirs that has its words, or itself, in another place than it was sent (left out, put
+  // back, in other versions), and yours
+  const moved = (b, m, t) => {
+    const what = kindOf(m), del = schema.marks.deletion, ins = schema.marks.insertion;
+    const was = placeOf(b.marks), mine = placeOf(m.marks), theirs = placeOf(t.marks);
+    const mineAsSent = same(b, m) && samePlaces(b, m);
+    // Its words, merged (the block's own place apart)
+    let merged = m;
+    if (keyOf(b) !== keyOf(t) || !samePlaces(putAt(b, ""), putAt(t, ""))) {
+      merged = mergeBlock(putAt(b, ""), m, putAt(t, ""), ch, st);
+      if (!merged && mineAsSent) {   // (it can't be merged, and yours is as it was sent: theirs in its place)
+        const id = ch.id();
+        return [m.mark(ch.mark("deletion", id).addToSet(m.marks)), t.mark(ch.mark("insertion", id).addToSet(t.marks))];
+      }
+      if (!merged) return noteOn(m, `${them} also changed this ${what}, which ${whoChanged(b, m, me)} changed since it was sent${placed(b, t)}. ${them}'s: “${t.textContent}”`, st.conflicts);
+    }
+    const by = trackedBy(m, del);
+    if (theirs === was || theirs === mine) {
+      return by === null ? merged : noteOn(merged, `${capitalName(namesText([by], me))} deleted this ${what} and ${them} ${didTo(b, t, keyOf(b) === keyOf(t))} it: keep one.`, st.clashes);
+    }
+    // The whole block somewhere else: as it was deleted, and there inserted, one change
+    if (by !== null) return noteOn(merged, `${capitalName(namesText([by], me))} deleted this ${what} and ${them} ${didTo(b, t, true)} it: keep the deletion, or reject it and do the same here.`, st.clashes);
+    const id = ch.id();
+    const there = putAt(merged, theirs);
+    const put = there.mark(ch.mark("insertion", id).addToSet(there.marks));
+    const other = trackedBy(m, ins);
+    if (other !== null || mine !== was) {   // (both changed it: both kept, noted)
+      const who = other !== null ? other : me, n = namesText([who], me);
+      const where = mine !== was ? ` ${n === "you" ? "Yours" : capitalName(n)}: ${placeText(mine)}. ${them}: ${placeText(theirs)}.` : ` ${them}: ${placeText(theirs)}.`;
+      const old = other !== null ? m : m.mark(ch.mark("deletion", id).addToSet(m.marks));
+      return [old, noteOn(put, `${capitalName(n)} and ${them} both changed this ${what}: keep one.${where}`, st.clashes)];
+    }
+    return [m.mark(ch.mark("deletion", id).addToSet(m.marks)), put];
+  };
+  const placed = (b, t) => (placeOf(b.marks) === placeOf(t.marks) ? "" : ` (${them}: ${placeText(placeOf(t.marks))})`);
   // Blocks of the version merged into one of yours, or one split into several of yours: their words
   // joined (with the joints marked), merged word by word, and cut again where yours are cut
   const regroup = (g) => {
@@ -410,7 +470,7 @@ function mergeBlocks(B, Ms, T, ch, st) {
   }
   // Where a block of the version is now: its group's last block of yours; one you deleted, the block
   // of yours before it (the start: -1)
-  const placeOf = (i) => {
+  const whereNow = (i) => {
     for (let k = i; k >= 0; k--) if (lm.bg[k] >= 0) return Math.max(...lm.groups[lm.bg[k]].ms);
     return -1;
   };
@@ -418,14 +478,16 @@ function mergeBlocks(B, Ms, T, ch, st) {
   for (let i = 0; i < B.length; i++) {
     const f = bt.fate[i];
     if (lm.bg[i] >= 0 || !f || f.kind !== "changed") continue;
-    const at = placeOf(i);
+    const at = whereNow(i);
     const target = at >= 0 ? at : Ms.findIndex((_, j) => pieces.has(j) || lm.mg[j] < 0);
     const what = kindOf(B[i]);
-    const text = `${them} changed the ${what} that came ${at >= 0 ? "after" : "before"} this one, which you've deleted since it was sent. ${them}'s: “${T[f.j].textContent}”`;
-    const node = target >= 0 ? (pieces.get(target) || Ms[target]) : null;
+    const text = `${them} ${didTo(B[i], T[f.j], keyOf(B[i]) === keyOf(T[f.j]))} the ${what} that came ${at >= 0 ? "after" : "before"} this one, which you've deleted since it was sent. ${them}'s: “${T[f.j].textContent}”`;
+    // (a block of yours that's two now, the old and the new: the one next to where it was)
+    const now = target >= 0 ? [].concat(pieces.get(target) || Ms[target]) : [];
+    const node = now.length ? now[at >= 0 ? now.length - 1 : 0] : null;
     const id = st.o.noteId();
     const withNote = node ? noteOnEdge(node, id, at >= 0) : null;
-    if (withNote) { pieces.set(target, withNote); st.leftOut.push({ id, note: text, text }); }
+    if (withNote) { pieces.set(target, now.map((n) => (n === node ? withNote : n))); st.leftOut.push({ id, note: text, text }); }
     else { st.leftOut.push({ id: null, note: text, text }); st.gone.push(T[f.j].textContent); }
   }
   // Their new blocks: after the block of yours theirs followed
@@ -433,7 +495,7 @@ function mergeBlocks(B, Ms, T, ch, st) {
   for (let i = -1; i < B.length; i++) {
     const js = bt.after.get(i);
     if (!js) continue;
-    const at = i < 0 ? -1 : placeOf(i);
+    const at = i < 0 ? -1 : whereNow(i);
     if (!theirsAt.has(at)) theirsAt.set(at, []);
     theirsAt.get(at).push(...js.map((k) => T[k].mark(ch.mark("insertion", ch.id()).addToSet(T[k].marks))));
   }
@@ -449,13 +511,13 @@ function mergeBlocks(B, Ms, T, ch, st) {
   const out = [];
   const at = (place, j) => {   // (yours new from j on, with theirs at place: the index after yours)
     const run = [];
-    while (j < Ms.length && lm.mg[j] < 0) run.push(pieces.get(j) || Ms[j]), j++;
+    while (j < Ms.length && lm.mg[j] < 0) run.push(...[].concat(pieces.get(j) || Ms[j])), j++;
     out.push(...together(run, theirsAt.get(place) || []));
     return j;
   };
   let j = theirsAt.has(-1) ? at(-1, 0) : 0;
   for (; j < Ms.length; j++) {
-    out.push(pieces.get(j) || Ms[j]);
+    out.push(...[].concat(pieces.get(j) || Ms[j]));
     if (theirsAt.has(j)) j = at(j, j + 1) - 1;
   }
   return out;
@@ -493,8 +555,8 @@ export function combineOne(base, mine, theirs, { author, date = new Date().toISO
   for (const type of [N.title, N.abstract]) {
     const b = head(base, type), m = head(mine, type), t = head(theirsFinal, type);
     if (!m) continue;
-    if (!b || !t || keyOf(b) === keyOf(t)) { blocks.push(m); continue; }   // (theirs as sent)
-    if (same(b, m)) { blocks.push(...compareNode(b, t, ch)); continue; }
+    if (!b || !t || (keyOf(b) === keyOf(t) && samePlaces(b, t))) { blocks.push(m); continue; }   // (theirs as sent)
+    if (same(b, m) && samePlaces(b, t)) { blocks.push(...compareNode(b, t, ch)); continue; }
     const merged = mergeBlock(b, m, t, ch, st);
     if (merged) { blocks.push(merged); continue; }
     // (can't be merged: yours, theirs in a note)
@@ -523,15 +585,20 @@ export function combineOne(base, mine, theirs, { author, date = new Date().toISO
   const conflicts = st.conflicts.map(placed), clashes = st.clashes.map(placed), leftOut = st.leftOut.map(placed);
   const notes = [...conflicts, ...clashes, ...leftOut].filter((c) => c.id).map((c) => ({ id: c.id, text: c.note || c.text }));
   // Where their comments go: the same words, found again in the new document
+  // (words left out come twice, the old deleted and the same inserted: on the ones that stay, if they're there)
   const comments = [];
-  const text = [];
-  const positions = [];
-  doc.descendants((n, pos) => {
-    if (n.isText) for (let k = 0; k < n.text.length; k++) { text.push(n.text[k]); positions.push(pos + k); }
-    else if (n.isBlock && text.length) { text.push(" "); positions.push(-1); }
-    return true;
-  });
-  const flat = text.join("");
+  const flatten = (deletedToo) => {
+    const text = [], positions = [];
+    const gone = (n) => !deletedToo && n.marks.some((m) => m.type === schema.marks.deletion);
+    doc.descendants((n, pos) => {
+      if (gone(n)) return false;
+      if (n.isText) for (let k = 0; k < n.text.length; k++) { text.push(n.text[k]); positions.push(pos + k); }
+      else if (n.isBlock && text.length) { text.push(" "); positions.push(-1); }
+      return true;
+    });
+    return { flat: text.join(""), positions };
+  };
+  const places = [flatten(false), flatten(true)];
   const replies = [];
   for (const c of commentsOf(theirs, threads)) {
     const yours = yoursOf(c.id, c.thread, ours);
@@ -543,13 +610,14 @@ export function combineOne(base, mine, theirs, { author, date = new Date().toISO
       continue;
     }
     if (!c.text.trim()) continue;
-    let at = flat.indexOf(c.before + c.text);
-    let off = c.before.length;
-    if (at < 0) { at = flat.indexOf(c.text); off = 0; }
-    if (at < 0) continue;
-    const from = positions[at + off], to = positions[at + off + c.text.length - 1];
-    if (from < 0 || to < 0) continue;
-    comments.push({ id: c.id, thread: c.thread, from, to: to + 1 });
+    for (const [flat, positions, off] of [...places.map((x) => [x.flat, x.positions, c.before.length]), ...places.map((x) => [x.flat, x.positions, 0])]) {
+      const at = flat.indexOf(off ? c.before + c.text : c.text);
+      if (at < 0) continue;
+      const from = positions[at + off], to = positions[at + off + c.text.length - 1];
+      if (from === undefined || to === undefined || from < 0 || to < 0) continue;
+      comments.push({ id: c.id, thread: c.thread, from, to: to + 1 });
+      break;
+    }
   }
   return { doc, changes: ch.count, next: ch.next, conflicts, clashes, leftOut, notes, gone: st.gone, comments, replies };
 }

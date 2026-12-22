@@ -3937,7 +3937,16 @@ export async function runSelfTest(app) {
       r.inside = pics().every((img) => img && img.getBoundingClientRect().height <= 48.5 && img.getBoundingClientRect().width <= 37.5);
       clickIn(dlg, "Close");
       await p;
+      // Settings ▸ History ▸ Show a picture of each checkpoint, off: no boxes, and none drawn
+      await call("history", "set_settings", { changes: { pictures: false } });
+      const q = app.openHistory();
+      const bare = await settleDialog();
+      r.offRows = await untilTrue(() => bare.querySelectorAll(".labapp-history-row").length >= 2);
+      r.offNone = !bare.querySelector(".labapp-history-thumb") && (await call("history_thumbnail", uid, ids[0])) === null;
+      clickIn(bare, "Close");
+      await q;
     } finally {
+      await call("history", "set_settings", { changes: { pictures: true } });
       for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Close") || clickIn(d, "Cancel");
       if (app.name === name) { v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, was.content)); await app.save(false); }
     }
@@ -11484,6 +11493,43 @@ export async function runSelfTest(app) {
       app.dirty = false;
       return Object.values(r).every(Boolean) || JSON.stringify({ ...r, texts });
     } finally { await historySwitch(true); }
+  });
+
+  await check("Combine with a co-author's prose copy: a paragraph they left out and a sentence they put in a Layout version of their own come in as tracked changes, and the version is added to this document's", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (x, ...marks) => schema.text(x, marks);
+    const LO = schema.marks.leftout.create(), TH = schema.marks.version.create({ names: ["Thesis"] });
+    const write = (...paras) => v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Combine left out")), ...paras.map((c) => N.paragraph.create(null, c))]));
+    const r = {};
+    const mine = `${dir}/combine-places.prose`, theirs = `${dir}/combine-places-nora.prose`;
+    write([t("Irrigated trees grow tall. "), t("Leaves are green in spring.")], [t("Roots spread wide in sandy soil.")]);
+    app.path = mine;
+    await app.save(false);
+    // (Nora's copy: a file of its own)
+    write([t("Irrigated trees grow tall. "), t("Leaves are green in spring.", TH)], [t("Roots spread wide in sandy soil.", LO)]);
+    app.settings.versions = { list: [{ name: "Thesis", journal: null }], shown: null, all: null };
+    app.path = theirs;
+    await app.save(false);
+    await app.openPath(mine);
+    r.mine = !app.settings.versions && textOf().includes("Roots spread");
+    const done = app.combineFiles([theirs], { author: "Nora" });
+    const ask = await settleDialog(done);
+    const now = ask && ask.querySelector('input[name="base"][value=""]');   // (compared with the document as it is)
+    if (now) now.checked = true;
+    ask?.querySelector(".dialog-buttons button.primary")?.click();
+    let dlg = null;
+    await untilTrue(() => (dlg = [...document.querySelectorAll("dialog[open]")].pop()) && dlg !== ask && /Nora/.test(dlg.textContent));
+    r.report = (/2 changes/.test(dlg.textContent) && /“Thesis”/.test(dlg.textContent)) || dlg.textContent;
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await done;
+    const at = (type, mark) => { let out = ""; v.state.doc.descendants((n) => { if (n.isText && n.marks.some((m) => m.type.name === type && m.attrs.author === "Nora") && n.marks.some((m) => m.type.name === mark)) out += n.text; return true; }); return out; };
+    r.left = at("insertion", "leftout") === "Roots spread wide in sandy soil." || at("insertion", "leftout");
+    r.version = at("insertion", "version") === "Leaves are green in spring." || at("insertion", "version");
+    r.added = (app.settings.versions?.list || []).map((x) => x.name).join() === "Thesis";
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
   await check("Combine with several co-authors' Word copies of one paragraph: edits to different words all come in, tracked under each one's name; the same words both tracked, with a note naming both", async () => {
