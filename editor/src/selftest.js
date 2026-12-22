@@ -4127,6 +4127,93 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
+  await check("Google Docs (a stand-in for Google): Setup… walks through a key that lasts; Send makes a Google Doc and remembers it; sent again, it asks: a new one unless you choose to replace one, and co-authors' edits and comments there are said before anything is replaced; Bring Back asks which, one too big for Google to hand over says how by hand, and an ended sign-in asks to sign in again", async () => {
+    const r = {};
+    await ensureSaved("google-docs-alone");
+    app.selftestNoBrowser = true;
+    app.selftestOpened = [];
+    const kept = { googleDoc: app.settings.googleDoc, googleDocs: app.settings.googleDocs };
+    Object.assign(app.settings, { googleDoc: null, googleDocs: [] });
+    let dlg = null;
+    const asks = (re) => untilTrue(() => (dlg = [...document.querySelectorAll("dialog.prose-dialog[open]")].at(-1)) && re.test(dlg.textContent), 30000);
+    const press = (label) => clickIn(dlg, label);
+    const files = async () => (await call("selftest_google", "look")).files;
+    const list = () => app.settings.googleDocs;
+    try {
+      // Setup…, with no key: Google's Personal mode, step by step
+      let p = app.googleSetup();
+      r.setup = await asks(/Personal mode.*Desktop app.*Continue.*Download JSON.*Choose the Key File/s) && !/test user/i.test(dlg.textContent);
+      press("Open Google’s Page");
+      r.page = app.selftestOpened.at(-1) === "https://console.cloud.google.com/auth/overview/personal";
+      press("Done");
+      await p;
+      await call("selftest_google", "on");
+      p = app.googleSetup();
+      r.signedIn = await asks(/Signed in to Google as someone@example\.org/);
+      press("Done");
+      await p;
+      // Sent: no window in the way the first time
+      app.dirty = false;
+      const one = await app.sendToGoogle();
+      r.sent = !!one && one.id === "FILE1" && !!one.version && app.selftestOpened.at(-1) === one.link && app.dirty && list().length === 1;
+      // Again: a new one is what's chosen; the one before, with Ana's work in it, isn't replaced unasked
+      p = app.sendToGoogle();
+      r.asked = await asks(/A new Google Doc.*Replace the text/s) && dlg.querySelector('[value="new"]').checked;
+      await call("selftest_google", "edit", { id: "FILE1", by: "Ana", comments: 2 });
+      dlg.querySelector('[value="old"]').click();
+      press("Send");
+      r.warned = await asks(/Bring It Back First/) && /changed by Ana/.test(dlg.textContent) && /2 comments/.test(dlg.textContent);
+      press("Send as a New Google Doc");
+      const two = await p;
+      r.asNew = !!two && two.id === "FILE2" && list().map((d) => d.id).join() === "FILE2,FILE1" && Object.keys(await files()).length === 2;
+      // Replaced, nobody having touched it
+      p = app.sendToGoogle();
+      await asks(/Replace the text/);
+      dlg.querySelector('[value="old"]').click();
+      press("Send");
+      const again = await p;
+      r.replaced = !!again && again.id === "FILE2" && Object.keys(await files()).length === 2 && list().length === 2;
+      // Bring Back: which one
+      p = app.fetchFromGoogle();
+      r.which = await asks(/Which Google Doc/) && dlg.querySelectorAll(".google-row").length === 2;
+      dlg.querySelector('[value="FILE1"]').click();
+      press("Bring Back");
+      r.combined = await asks(/compared with/);
+      press("OK");
+      await p;
+      r.when = !!list().find((d) => d.id === "FILE1").fetched && !list().find((d) => d.id === "FILE2").fetched;
+      // Too big for Google to hand over
+      await call("selftest_google", "trouble", { export_limit: 10, no_long: true });
+      p = app.fetchFromGoogle();
+      await asks(/Which Google Doc/);
+      press("Bring Back");
+      r.byHand = await asks(/downloaded by hand/) && /10 MB/.test(dlg.textContent);
+      press("Download in Browser");
+      r.link = await untilTrue(() => /exportFormat=docx/.test(app.selftestOpened.at(-1)));
+      await asks(/downloaded by hand/);
+      press("Close");
+      await p;
+      // The sign-in ended
+      await call("selftest_google", "trouble", { revoked: true });
+      p = app.fetchFromGoogle();
+      await asks(/Which Google Doc/);
+      press("Bring Back");
+      r.ended = await asks(/Sign in to Google again/) && /has ended/.test(dlg.textContent);
+      press("Cancel");
+      await p;
+      p = app.googleSetup();
+      r.endedSetup = await asks(/sign-in \(someone@example\.org\) has ended/);
+      press("Done");
+      await p;
+    } finally {
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Done") || clickIn(d, "Close");
+      await call("selftest_google", "off").catch(() => {});
+      app.selftestNoBrowser = false;
+      Object.assign(app.settings, kept);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify({ ...r, now: dlg && dlg.textContent.slice(0, 200) });
+  });
+
   await check("History's GitHub backup (a stand-in for GitHub): while this copy isn't set up, Settings ▸ History says so and what to do meanwhile, with nothing to press; Settings ▸ History signs in with a code, then shows the switches for backing up; the panel's foot says when it was backed up, with Back Up Now; File ▸ Restore from Backup… only while signed in; Sign Out takes it all away again", async () => {
     const r = {};
     await ensureSaved("history-backup-alone");

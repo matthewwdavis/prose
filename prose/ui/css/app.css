@@ -1731,3 +1731,12 @@ body.show-abbrev #abbrevpane { display: flex; flex-direction: column; }
 .sbs-mark-removed { background: var(--del); } .sbs-mark-added { background: var(--ins); } .sbs-mark-moved { background: var(--sbs-moved); }
 .sbs-mark.sbs-current { left: 0; right: 0; }
 .sbs-window { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--ink) 13%, transparent); pointer-events: none; min-height: 6px; }
+
+/* Google Docs Setup…, Send to Google Docs (where to) and Bring Back (which one): googledocs.js */
+.google-setup .steps li { margin: 7px 0; line-height: 1.5; }
+.google-setup .note, .google-where .note { color: var(--ink-2); font-size: 12px; }
+.google-setup button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.google-where .g-under { margin: 0 0 8px 24px; }
+.google-buttons { display: flex; gap: 8px; margin: 8px 0; }
+.google-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.google-row > span { flex: none; }
