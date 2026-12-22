@@ -1167,9 +1167,12 @@ Track Changes on doesn't flip tabs.
     words too, including the card of a comment whose own words were deleted (that one can also be
     reached with Tab: it opens, Tab goes on to its buttons, and Escape goes back to the text).
   - **Review ▸ Delete Outdated:** deletes every comment that's done with, in one go: those whose
-    text was deleted, and the resolved ones (to-dos marked done are resolved too), each with its
+    text was deleted, and the resolved ones, each with its
     replies. It asks first, with how many there are ("Delete 7 comments? 5 whose text was deleted,
-    2 resolved."), and one ⌘Z puts them all back where they were, even after you've typed since. The
+    2 resolved."), and one ⌘Z puts them all back where they were, even after you've typed since.
+    When some are to-dos marked done, the question has a tick box, **Keep to-dos marked done**, ticked
+    to start with: they stay, those whose text was deleted too, and the question says how many ("4
+    to-dos marked done are kept."). Untick it to delete them as well; prose remembers your choice. The
     button is grey when there are none. Cards marked "Not on any words", which a Word file's comment
     on a spot has, stay.
   - **Editing your own comments:** on the open card, each comment and reply you wrote has a small
@@ -1179,8 +1182,9 @@ Track Changes on doesn't flip tabs.
     its words (point at it to see when: "Edited 16 Nov 20:41"); the date stays the one it was
     written on. ⌘Z straight after Save puts the old words back (⇧⌘Z: the new ones again); once
     you've typed in the document, ⌘Z is the document's, and Edit again is the way back. Your
-    replies also have **Delete** beside Edit, to delete just that reply (⌘Z straight after puts it
-    back); to delete a whole comment, use the card's Delete, as before. Other people's comments
+    replies also have **Delete** beside Edit, to delete just that reply; to delete a whole comment,
+    use the card's Delete, as before. ⌘Z puts either back, even after you've typed since: a
+    comment with its replies, on its words (or where they were), resolved if it was; ⇧⌘Z deletes it again. Other people's comments
     and replies have neither: you can't change what someone else wrote. Yours are the ones under
     your name (Preferences ▸ Your name; capitals don't matter, so a Word file's comments under your
     name count), and the ones you typed in prose under an earlier name. A comment with no name on

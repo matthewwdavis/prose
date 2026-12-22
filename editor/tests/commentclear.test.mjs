@@ -11,7 +11,7 @@ import { Step } from "prosemirror-transform";
 import { suggestChanges, withSuggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "../src/schema.js";
 import { commentAnchorsPlugin, commentSpans, detachedOf, CommentsStep } from "../src/anchors.js";
-import { outdatedQuestion } from "../src/commentclear.js";
+import { outdatedQuestion, keepDoneTodos } from "../src/commentclear.js";
 
 class El {
   constructor(tag, attrs = "") {
@@ -62,6 +62,7 @@ globalThis.window = { getSelection: () => null };
 globalThis.document = { createElement: (t) => new El(t), head: new El("head"), activeElement: null, getElementById: () => null };
 globalThis.CSS ??= { escape: (s) => s };
 const { Comments } = await import("../src/comments.js");
+const { todoList } = await import("../src/todos.js");
 
 const N = schema.nodes;
 const on = (...ids) => ids.map((id) => schema.marks.comment.create({ id }));
@@ -137,6 +138,92 @@ for (const track of [false, true]) test(`deleted together, replies too, and one 
   assert.equal(c.threads.c2.thread.length, 3);
 });
 
+// One comment deleted (its card's Delete, Review ▸ Delete): a step of the history like any other
+for (const track of [false, true]) test(`one comment deleted: ⌘Z brings it back with its replies, its place and whether it was resolved, after later typing too; ⇧⌘Z deletes it again${track ? " (Track Changes on)" : ""}`, () => {
+  for (const [id, how] of [["c1", "on words"], ["c2", "its text deleted"], ["c4", "resolved"], ["c5", "a to-do"]]) {
+    const { c, view, at, cut, card, type, undo, redo } = setup();
+    if (id === "c2") cut("wide");
+    if (id === "c5") c.setTodo("c5", true);
+    if (id === "c4") c.showResolved = true;
+    if (track) enableSuggestChanges(view.state, view.dispatch);
+    c.active = id;
+    c.render();
+    const snap = () => JSON.parse(JSON.stringify(c.data())), before = snap(), text = view.state.doc.textContent;
+    card(id).querySelector(".delete").onclick();
+    assert.equal(c.threads[id], undefined, how);
+    assert.equal(Object.keys(c.threads).length, 4, "only that one");
+    assert.ok(!commentSpans(view.state.doc).has(id) && !detachedOf(view.state).has(id), how);
+    assert.equal(view.state.doc.textContent, text);
+    view.state.doc.descendants((n) => { assert.ok(!n.marks.some((m) => ["insertion", "deletion", "modification"].includes(m.type.name)), "not tracked as a change"); });
+    type("New ", at("Leaves"));
+    assert.ok(undo());
+    assert.equal(c.threads[id], undefined, "the typing alone taken back");
+    assert.ok(undo());
+    c.render();
+    assert.deepEqual(snap(), before, how);
+    assert.ok(card(id), "its card again");
+    if (id === "c5") assert.deepEqual(todoList(c.threads, c.places(), view.state.doc).map((t) => [t.id, t.words]), [["c5", "out"]]);
+    assert.ok(redo());
+    assert.equal(c.threads[id], undefined, `${how}: ⇧⌘Z`);
+    assert.ok(undo());
+    assert.deepEqual(snap(), before);
+  }
+});
+
+test("a comment deleted with its reply box in use: the editor has the keyboard after it, for ⌘Z, and the card comes back without taking it; what was typed in the box is back", () => {
+  const { c, card, undo } = setup();
+  c.active = "c1";
+  c.render();
+  const box = card("c1").querySelector(".comment-reply");
+  box.value = "Half a thought";
+  box.focus();
+  c.remove("c1");
+  assert.equal(globalThis.document.activeElement, null, "the editor's (the stand-in's focus)");
+  assert.ok(undo());
+  c.render();
+  assert.equal(globalThis.document.activeElement, null);
+  assert.equal(card("c1").querySelector(".comment-reply").value, "Half a thought");
+});
+
+test("one reply deleted: a step too, ⌘Z after later typing puts it back where it was; the reply and then the whole comment, back in turn", () => {
+  const { c, at, type, undo, redo } = setup();
+  c.post("c1", "Mine");
+  c.post("c1", "And another");
+  const words = () => c.threads.c1.thread.map((m) => m.text), mine = c.threads.c1.thread[1];
+  assert.equal(c.deleteMessage("c1", mine.id), true);
+  assert.deepEqual(words(), ["Which leaves?", "And another"]);
+  type("New ", at("Leaves"));
+  assert.ok(undo());
+  assert.deepEqual(words(), ["Which leaves?", "And another"], "the typing alone taken back");
+  assert.ok(undo());
+  assert.deepEqual(words(), ["Which leaves?", "Mine", "And another"]);
+  assert.equal(c.threads.c1.removed, undefined);
+  assert.ok(redo());
+  assert.deepEqual(words(), ["Which leaves?", "And another"]);
+  assert.equal(c.threads.c1.removed.length, 1, "known as deleted, for Combine");
+  c.remove("c1");
+  assert.ok(undo());
+  assert.deepEqual(words(), ["Which leaves?", "And another"]);
+  assert.ok(undo());
+  assert.deepEqual(words(), ["Which leaves?", "Mine", "And another"]);
+});
+
+test("to-dos marked done: kept while the box is ticked, one whose text was deleted too; an open to-do whose text was deleted isn't “done”", () => {
+  const { c, cut } = setup();
+  for (const id of ["c1", "c2", "c5"]) c.setTodo(id, true);
+  c.resolve("c1");
+  c.resolve("c2");
+  cut("wide");
+  cut("out");
+  const all = c.outdated();
+  assert.deepEqual(all, { deleted: ["c2", "c5"], resolved: ["c1", "c4"] });
+  const keep = keepDoneTodos(all, c.threads);
+  assert.deepEqual(keep, { deleted: ["c5"], resolved: ["c4"], kept: ["c2", "c1"] });
+  assert.equal(outdatedQuestion(keep), "Delete 2 comments? 1 whose text was deleted, 1 resolved. 2 to-dos marked done are kept.");
+  assert.equal(outdatedQuestion(all), "Delete 4 comments? 2 whose text was deleted, 2 resolved.");
+  assert.equal(outdatedQuestion({ deleted: [], resolved: [], kept: ["c1"] }), "Nothing to delete. 1 to-do marked done is kept.");
+});
+
 test("the step: its places follow changes before them, and it goes to JSON and back", () => {
   const { view } = setup();
   const step = new CommentsStep(["c2"], [["c2", { pos: 20, text: "wide", was: null }]]);
@@ -145,6 +232,8 @@ test("the step: its places follow changes before them, and it goes to JSON and b
   const back = Step.fromJSON(schema, JSON.parse(JSON.stringify(step.invert())));
   assert.ok(back instanceof CommentsStep && back.back);
   assert.deepEqual(back.detached, step.detached);
+  const reply = Step.fromJSON(schema, JSON.parse(JSON.stringify(new CommentsStep([], [], false, { id: "c1", msgId: "m1" }).map(view.state.tr.mapping).invert())));
+  assert.deepEqual([reply.back, reply.message], [true, { id: "c1", msgId: "m1" }]);
 });
 
 test("a text-deleted comment's card: a click on its message, its name or its note opens it, inside another comment's words too; moving away closes it", () => {

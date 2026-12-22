@@ -190,23 +190,25 @@ function extraAround(oldDoc, newDoc, mapping, from, to, limit) {
   return { n, within, from: l, to: r };
 }
 
-// Comments deleted together (Review ▸ Delete Outdated: commentclear.js), as a step in the editor's
-// history, so ⌘Z puts them back and ⇧⌘Z takes them again. The text is untouched. ids: the comments;
-// detached: [[id, {pos, text, was}]], where those with no words were; back: put back, not deleted.
+// Comments deleted (one, or together by Review ▸ Delete Outdated: commentclear.js), as a step in the
+// editor's history, so ⌘Z puts them back and ⇧⌘Z takes them again. The text is untouched. ids: the
+// comments; detached: [[id, {pos, text, was}]], where those with no words were; back: put back, not
+// deleted; message: {id, msgId}, one reply of a comment instead of whole ones.
 // (Their threads are kept by comments.js, which follows the step)
 export class CommentsStep extends Step {
-  constructor(ids, detached = [], back = false) {
+  constructor(ids, detached = [], back = false, message = null) {
     super();
     this.ids = ids;
     this.detached = detached;
     this.back = back;
+    this.message = message;
   }
   apply(doc) { return StepResult.ok(doc); }
   getMap() { return StepMap.empty; }
-  invert() { return new CommentsStep(this.ids, this.detached, !this.back); }
-  map(mapping) { return new CommentsStep(this.ids, this.detached.map(([id, d]) => [id, { ...d, pos: mapping.map(d.pos, -1) }]), this.back); }
-  toJSON() { return { stepType: "proseComments", ids: this.ids, detached: this.detached, back: this.back }; }
-  static fromJSON(schema, json) { return new CommentsStep(json.ids, json.detached, json.back); }
+  invert() { return new CommentsStep(this.ids, this.detached, !this.back, this.message); }
+  map(mapping) { return new CommentsStep(this.ids, this.detached.map(([id, d]) => [id, { ...d, pos: mapping.map(d.pos, -1) }]), this.back, this.message); }
+  toJSON() { return { stepType: "proseComments", ids: this.ids, detached: this.detached, back: this.back, ...(this.message ? { message: this.message } : {}) }; }
+  static fromJSON(schema, json) { return new CommentsStep(json.ids, json.detached, json.back, json.message || null); }
 }
 Step.jsonID("proseComments", CommentsStep);
 

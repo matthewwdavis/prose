@@ -62,7 +62,7 @@ import { PARTS, countParts, countRangeFull, limitsFor, methodsInMain, overLimits
 import { sectionAt, sectionLabel, charsText } from "./sectioncount.js";
 import { compareDocs } from "./compare.js";
 import { SideBySide } from "./sidebyside.js";
-import { outdatedQuestion } from "./commentclear.js";
+import { outdatedQuestion, keepDoneTodos } from "./commentclear.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
 // (AI agents: the ribbon's AI Agents tab, the chat pane and Settings ▸ AI agents, only while that's on:
@@ -696,7 +696,7 @@ export class App {
     const state = this.view.state.apply(tr);
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
-    if (tr.docChanged) this.comments?.follow(tr);   // (comments deleted together, or put back by ⌘Z: commentclear.js)
+    if (tr.docChanged) this.comments?.follow(tr);   // (comments deleted, or put back by ⌘Z: commentclear.js)
     if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
     keepPlace(this.view, this.scroller, tr.scrolledIntoView);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
     if (hold) hold(tr.mapping);
@@ -888,11 +888,36 @@ export class App {
   }
 
   // Review ▸ Delete Outdated (commentclear.js): the comments whose text was deleted and the resolved
-  // ones, asked first with how many of each; one ⌘Z puts them back
+  // ones, asked first with how many of each; one ⌘Z puts them back. With to-dos marked done among
+  // them, a tick box keeps those (remembered: prefs.keepDoneTodos), the question following it
   async deleteOutdated() {
-    const found = this.comments.outdated(), ids = [...found.deleted, ...found.resolved];
-    if (!ids.length) return this.flash("No outdated comments: none is resolved, and none has had its text deleted");
-    if (!(await confirmBox("Delete Outdated Comments", `${outdatedQuestion(found)} Their replies go with them. ${keyLabel("⌘Z")} puts them back.`, "Delete"))) return null;
+    const found = this.comments.outdated(), keeping = keepDoneTodos(found, this.comments.threads);
+    if (!found.deleted.length && !found.resolved.length) return this.flash("No outdated comments: none is resolved, and none has had its text deleted");
+    const asks = keeping.kept.length > 0, idsOf = (f) => [...f.deleted, ...f.resolved];
+    const say = (f) => `${outdatedQuestion(f)}${idsOf(f).length ? ` Their replies go with them. ${keyLabel("⌘Z")} puts them back.` : ""}`;
+    const keep = asks && this.prefs.keepDoneTodos !== false;
+    const got = await openDialog({ title: "Delete Outdated Comments",
+      body: `<p class="outdated-ask">${esc(say(keep ? keeping : found))}</p>${asks ? `<label class="check"><input type="checkbox" class="outdated-keep" ${keep ? "checked" : ""}> Keep to-dos marked done</label>` : ""}`,
+      buttons: [{ label: "Cancel", value: null }, { label: "Delete", primary: true, value: (dlg) => ({ keep: !!dlg.querySelector(".outdated-keep")?.checked }) }],
+      validate: (v) => (v.keep && !idsOf(keeping).length ? "Untick the box to delete the to-dos marked done." : null),
+      onOpen: (dlg) => {
+        const box = dlg.querySelector(".outdated-keep"), yes = dlg.querySelector(".dialog-buttons .primary");
+        if (!box) return;
+        const follow = () => {
+          dlg.querySelector(".outdated-ask").textContent = say(box.checked ? keeping : found);
+          yes.disabled = box.checked && !idsOf(keeping).length;
+          dlg.querySelector(".dialog-error").hidden = true;
+        };
+        box.onchange = follow;
+        follow();
+        box.focus();
+      } });
+    if (!got) return null;
+    if (asks && got.keep !== keep) {
+      this.prefs = { ...this.prefs, keepDoneTodos: got.keep };
+      call("prefs_set", { keepDoneTodos: got.keep }).then((p) => { this.prefs = p; }).catch(() => {});
+    }
+    const ids = idsOf(got.keep ? keeping : found);
     this.comments.clear(ids);
     this.view.focus();
     return this.flash(`${ids.length} comment${ids.length === 1 ? "" : "s"} deleted (${keyLabel("⌘Z")} puts ${ids.length === 1 ? "it" : "them"} back)`);
@@ -994,7 +1019,7 @@ export class App {
       // in text these keys stay the cursor's)
       "Alt-ArrowUp": (state, dispatch) => state.selection instanceof NodeSelection && moveItem(-1)(state, dispatch),
       "Alt-ArrowDown": (state, dispatch) => state.selection instanceof NodeSelection && moveItem(1)(state, dispatch),
-      // (straight after a comment edited or a reply deleted, ⌘Z takes that back first: comments.js)
+      // (straight after a comment edited, ⌘Z takes that back first: comments.js)
       "Mod-z": (s, d) => this.comments.undoLast() || undo(s, d), "Mod-Shift-z": (s, d) => this.comments.redoLast() || redo(s, d), "Mod-y": (s, d) => this.comments.redoLast() || redo(s, d),
       "Shift-Enter": chainCommands(exitCode, (state, dispatch) => {
         if (dispatch) dispatch(state.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView());
