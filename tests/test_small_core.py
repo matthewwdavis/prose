@@ -362,7 +362,8 @@ out = {"error": st["error"], "used": r["used"], "failed": r["failed"], "listed":
     assert user.cached() == [f"genetics@{_journal('genetics')['version']}.json"]
     base = "/matthewwdavis/prose-journals/main/"
     # (the file; the list too, and the file again, when the library has changed since this prose was made)
-    assert set(p for p, _ in github.seen) == {base + "index.json", base + "journals/genetics.json"} and len(github.seen) <= 3
+    asked = [p for p, _ in github.seen]
+    assert base + "journals/genetics.json" in asked and set(asked) <= {base + "index.json", base + "journals/genetics.json"} and len(asked) <= 3
     for _path, headers in github.seen:   # (no name, address, document or sign-in goes with it)
         assert set(k.lower() for k in headers) <= {"accept-encoding", "host", "user-agent", "connection"}
         assert headers["User-Agent"] == "labapp-journal-library"
