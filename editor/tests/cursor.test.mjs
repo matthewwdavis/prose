@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { schema } from "../src/schema.js";
-import { pagesPlugin, pagesKey, keptLean, withLean } from "../src/pages.js";
+import { pagesPlugin, pagesKey, keptLean, withLean, carryStart, pageAt } from "../src/pages.js";
 import { bandSide, inBand, wordAround, multiClickRange } from "../src/breakcaret.js";
 import { chordTracker } from "../src/cmdchord.js";
 
@@ -185,4 +185,114 @@ test("a double-click on a mark selects the nearer line's word; a triple-click th
   // (on a space: the cursor there, nothing selected)
   assert.deepEqual(multiClickRange(doc, at(" Its"), 2), { from: at(" Its"), to: at(" Its") });
   assert.deepEqual(multiClickRange(doc, at("Its"), 3), { from: 1, to: 1 + doc.textContent.length });
+});
+
+// 21 Dec 2026: the cursor hopping at the marks again, once the pages catch up with the typing
+test("a render that puts a page's start on the cursor keeps the cursor at the end of the line it's on; one already below its mark stays below", () => {
+  const { at } = sample();
+  const doc = N.doc.create(null, [p("One two three four."), p("Five.")]);
+  let state = EditorState.create({ doc, plugins: [pagesPlugin(() => {})] });
+  const render = (pos, cols = []) => { state = state.apply(state.tr.setMeta(pagesKey, { starts: [{ page: 1, pos: 0 }, { page: 2, pos }], cols })); return pagesKey.getState(state).lean; };
+  render(at - 4);
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at)));
+  // The page's start moves onto the cursor: it stays on its line, the mark after it
+  assert.equal(render(at), at);
+  assert.equal(widgets(state)[0].spec.side, 1);
+  // ... a column's start too
+  render(at - 4);
+  assert.equal(render(at - 4, [{ page: 1, pos: at }]), at);
+  // Clicked at the start of the page's first line, below the mark: the next render leaves it there
+  render(at);
+  state = state.apply(withLean(state.tr.setSelection(TextSelection.create(state.doc, at)), null));
+  assert.equal(render(at), null);
+  // Text selected: nothing leans
+  render(at - 4);
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at, at + 2)));
+  assert.equal(render(at), null);
+});
+
+test("text typed at the end of a page while the pages are being typeset stays on that page when they come back", () => {
+  const { at } = sample();
+  const doc = N.doc.create(null, [p("One two three four."), p("Five.")]);
+  let state = EditorState.create({ doc, plugins: [pagesPlugin(() => {})] });
+  const run = (leaning) => {
+    const steps = [];
+    let s = state.apply(state.tr.setMeta(pagesKey, { starts: [{ page: 1, pos: 0 }, { page: 2, pos: at }] }));
+    s = s.apply(withLean(s.tr.setSelection(TextSelection.create(s.doc, at)), leaning ? at : null));
+    for (const ch of "and ") { const tr = s.tr.insertText(ch); steps.push({ mapping: tr.mapping, lean: pagesKey.getState(s).lean }); s = s.apply(tr); }
+    const pos = carryStart(at, steps);
+    s = s.apply(s.tr.setMeta(pagesKey, { starts: [{ page: 1, pos: 0 }, { page: 2, pos }] }));
+    return { pos, head: s.selection.head, lean: pagesKey.getState(s).lean, page: pageAt(s, s.selection.head) };
+  };
+  assert.deepEqual(run(true), { pos: at + 4, head: at + 4, lean: at + 4, page: 1 });   // (typed on the line above)
+  assert.deepEqual(run(false), { pos: at, head: at + 4, lean: null, page: 2 });        // (typed at the start of the page)
+});
+
+test("Break Markers off: no page or column lines in the text, Print Layout's sheets kept, the pages still known; on again, they're back", () => {
+  const { at } = sample();
+  const doc = N.doc.create(null, [p("One two three four."), p("Five.")]);
+  const keys = (s) => pagesKey.get(s).props.decorations(s).find().map((d) => d.spec.key).filter((k) => /^p[bc]\d/.test(k)).map((k) => k.slice(0, 3)).sort();
+  let state = EditorState.create({ doc, plugins: [pagesPlugin(() => {}, { marks: () => false })] });
+  const set = (meta) => { state = state.apply(state.tr.setMeta(pagesKey, meta)); };
+  set({ mode: "draft", starts: [{ page: 1, pos: 0 }, { page: 2, pos: at }], cols: [{ page: 1, pos: 5 }] });
+  assert.deepEqual(keys(state), []);
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at + 1)));
+  assert.equal(pageAt(state, state.selection.head), 2);
+  set({ mode: "print" });
+  assert.deepEqual(keys(state), ["pb2"]);
+  set({ mode: "draft", marks: true });
+  assert.deepEqual(keys(state), ["pb2", "pc1"]);
+  // (typing, and a new render, keep the choice)
+  set({ marks: false });
+  state = state.apply(state.tr.insertText("x", 2));
+  set({ starts: [{ page: 1, pos: 0 }, { page: 2, pos: at + 1 }] });
+  assert.deepEqual(keys(state), []);
+});
+
+test("after a copy, a ⌘ pressed again early for the ⌘V to come doesn't make the click a sentence's; the same spot twice, or typing first, does", () => {
+  const t = chordTracker(true);
+  const key = (type, k, meta) => t.key({ type, key: k, metaKey: meta, ctrlKey: false });
+  const e = { metaKey: true, ctrlKey: false };
+  const press = () => { key("keydown", "Meta", true); t.press(); };
+  // ⌘-click: the sentence
+  press();
+  assert.ok(t.sentenceClick(e, 40, 10));
+  key("keyup", "Meta", false);
+  // ⌘C, ⌘ let go, pressed again, a click: the cursor only. Following a reference still works
+  key("keydown", "Meta", true); key("keydown", "c", true); t.clipboard(); key("keyup", "Meta", false);
+  press();
+  assert.ok(!t.sentenceClick(e, 40, 10));
+  assert.ok(t.commandClick(e));
+  key("keyup", "Meta", false);
+  // The same spot again: the sentence after all; another spot: the cursor
+  press();
+  assert.ok(t.sentenceClick(e, 40, 40));
+  assert.ok(!t.sentenceClick(e, 70, 40));
+  // Pasted, and on to the next place to paste it: the cursor again
+  key("keydown", "v", true); t.clipboard(); key("keyup", "Meta", false);
+  press();
+  assert.ok(!t.sentenceClick(e, 90, 80));
+  key("keyup", "Meta", false);
+  // Typed since: a ⌘-click selects the sentence
+  key("keydown", "a", false);
+  press();
+  assert.ok(t.sentenceClick(e, 90, 91));
+});
+
+test("⌘V before the ⌘ of a ⌘-click is let go goes in where the click was, not over the sentence it selected", () => {
+  const t = chordTracker(true);
+  const key = (type, k, meta) => t.key({ type, key: k, metaKey: meta, ctrlKey: false });
+  key("keydown", "Meta", true);
+  t.press();
+  t.picked(40, 20, 90);
+  key("keydown", "v", true);
+  assert.equal(t.pasteAt(20, 90), 40);
+  assert.equal(t.pasteAt(20, 90), null);     // (once)
+  t.picked(40, 20, 90);
+  assert.equal(t.pasteAt(30, 90), null);     // (something else selected since)
+  // ⌘ let go, then ⌘V: over the sentence, as chosen
+  t.picked(40, 20, 90);
+  key("keyup", "Meta", false);
+  key("keydown", "Meta", true); key("keydown", "v", true);
+  assert.equal(t.pasteAt(20, 90), null);
 });

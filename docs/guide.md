@@ -226,7 +226,7 @@ it too. mosaic has the same command search on the same keys.
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Published Versions (cited preprints since published, from archive), Cross-reference, Abbreviations (the pane), List of Abbreviations |
 | Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Compare, Side by Side, Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
-| View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (the theme, 22 of them or Match the System; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
+| View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Break Markers, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (the theme, 22 of them or Match the System; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
 | Picture | (while a figure is selected) Crop, To the Drawing, Whole Page, Replace Picture, Choose Page, Alt Text, Move Up, Move Down, Keep Here, Relabel |
 | Table | (while the cursor is in a table) Insert Above/Below/Left/Right, Delete Row/Column/Table, Merge Cells, Split Cell, Header Row, Note; for a table linked to a file, Update Now and Unlink |
 | Equation | (while an equation is selected) Edit, Inline or Numbered, fractions and other structures, Greek letters and symbols |
@@ -314,11 +314,14 @@ Print Layout, the gaps between sheets don't get in the cursor's way:
 - **↑ and ↓** go to the very next line of text, over the dotted line, at the same distance along.
 - **The text stays still as you type.** On macOS 27 the text could jump up the window by a few lines
   when you typed near a dotted line, while your typing still went in the right place; it no longer
-  moves.
+  moves, and it stays put too when the pages catch up with what you typed.
 - **Spaces at the end of a line** each take room at the end of that line (or wrap to the next),
   so → steps between two spaces there one at a time and a click can reach
   either side of them. (Before, they sat out in the margin, and the cursor seemed to jump past them
   into the next line.)
+- **To type without the lines,** turn off View ▸ Break Markers (View ▸ Page and Column Break Markers
+  in the menu bar): the text runs on with no dotted or dashed lines in it, and the pages are laid out
+  as before. Print Layout keeps its sheets and drops only the "Column 2" lines. Your choice is kept.
 
 **Moved figures in Print Layout.** When a figure prints on a different page from the one it's
 typed on, Print Layout shows it where it prints, so each sheet is as long as its printed page:
@@ -2250,7 +2253,7 @@ Updates says where things stand and when it last looked.
 | ⇧⌘K / ⇧⌘A | Small caps / all caps |
 | ⇧⌘> / ⇧⌘< | Bigger / smaller text (in steps: 8, 9, 10, 10.5, 11, 12, 14 … 72 pt) |
 | ⌃Space | Remove character formatting (highlights stay) |
-| ⌘-click | Select the sentence (⌘ pressed for the click: with ⌘ still held from ⌘C or ⌘X, a click only places the cursor, ready for ⌘V) |
+| ⌘-click | Select the sentence (after a copy, cut or paste, until you type, a click with ⌘ down only places the cursor, ready for ⌘V; ⌘-click the same spot again for the sentence) |
 | ⌥⌘P | Print Preview |
 | ⌘+ / ⌘− / ⌘0 | Zoom in / zoom out (10% steps) / 100% |
 | ⌘ + scroll, pinch | Zoom about the pointer |

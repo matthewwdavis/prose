@@ -160,6 +160,7 @@ export const ICONS = {
   reply: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M15.5 13c0-2-1.4-3.2-3.5-3.2H9.2M11.3 7.6L9.1 9.8l2.2 2.2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
   resolve: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 10.5l2.3 2.3 4.7-4.7" fill="none" stroke="#1d6b34" stroke-width="1.6"/></svg>',
   deleteComment: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 8l5 5M14.5 8l-5 5" stroke="#c8352c" stroke-width="1.6"/></svg>',
+  breakMarks: '<svg viewBox="0 0 24 24"><path d="M4 5h16M4 8.5h10M4 15.5h16M4 19h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-dasharray="1.5 2.2"/></svg>',
   compactRibbon: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 9.2h2.5M9 9.2h5M5 14.8h2.5M9 14.8h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   autoTabs: '<svg viewBox="0 0 24 24"><path d="M2.5 9V5.5h7V9M9.5 9V5.5h7V9" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 9h19v10h-19z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 12.5l1.2 5 1.2-1.9 2.1 2 .9-.9-2-2.1 1.9-1.2z" fill="currentColor"/></svg>',
 };

@@ -1,0 +1,53 @@
+// The text kept still on screen when something other than typing lays it out again: the pages come
+// back from Typst and their marks move, a sheet is padded out, numbers or notes are redrawn.
+//
+// ProseMirror did this itself wherever the browser had no scroll anchoring of its own. WebKit now has
+// one (macOS 27), so ProseMirror leaves it to WebKit, and prose turns WebKit's off, since it scrolled
+// the text by hundreds of pixels while typing at a page mark (22 Nov 2026). That left nobody
+// keeping the text still: each time the pages were typeset again, whatever changed height above the
+// cursor moved the line being typed up or down the window, or out of it (21 Dec 2026).
+//
+// What's kept still: the cursor's line, when it's in the window; else the line at the window's top.
+
+import { caretBox } from "./breakcaret.js";
+
+const inside = (box, r) => !!box && box.bottom > r.top + 1 && box.top < r.bottom - 1;
+
+// Where the text is on screen now: a function that puts it back there after a change (mapping: the
+// change's own, when it changed the text), or null with nothing to go by. leanNow: the place the
+// cursor leans at just then (pages.js), as a page's mark may have moved to or from it; byCursor: false,
+// the line at the window's top whether the cursor shows or not
+export function holdPlace(view, scroller, leanNow = () => null, byCursor = true) {
+  if (!view || !scroller || !scroller.clientHeight) return null;
+  const r = scroller.getBoundingClientRect();
+  const box = (pos, caret) => { try { return caret ? caretBox(view, pos, leanNow()) : view.coordsAtPos(pos, 1); } catch { return null; } };
+  const sel = view.state.selection;
+  let pos = null, was = null, caret = false;
+  if (byCursor && sel.$head.parent.inlineContent) {
+    const b = box(sel.head, true);
+    if (inside(b, r)) { pos = sel.head; was = b.top; caret = true; }
+  }
+  if (pos == null) {
+    const page = view.dom.getBoundingClientRect(), x = page.left + page.width / 2;
+    for (let y = Math.max(r.top, page.top) + 4; y < r.bottom && pos == null; y += 24) {
+      const hit = view.posAtCoords({ left: x, top: y });
+      const b = hit && box(hit.pos, false);
+      if (inside(b, r)) { pos = hit.pos; was = b.top; }
+    }
+  }
+  if (pos == null) return null;
+  return (mapping = null) => {
+    let at = pos;
+    if (mapping) {
+      const m = mapping.mapResult(pos, 1);
+      if (m.deleted) return 0;   // (its text is gone: nothing to line up with)
+      at = m.pos;
+    }
+    if (at > view.state.doc.content.size) return 0;
+    const b = box(at, caret);
+    const shift = b ? b.top - was : 0;
+    if (Math.abs(shift) < 1) return 0;
+    scroller.scrollTop += shift;
+    return shift;
+  };
+}

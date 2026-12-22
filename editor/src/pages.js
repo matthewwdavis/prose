@@ -99,9 +99,14 @@ function columnMark(page) {
   return el;
 }
 
+// Whether pages' starts are drawn: always in Print Layout (the sheets themselves); in Pages Beside, the
+// dotted lines, unless View ▸ Break Markers is off (marks), which leaves out the "Column 2" lines
+// in both. The pages stay as they are: only the marks go
+const shows = (mode, marks) => marks || mode === "print";
+
 // lean: the place of a page's or column's start where the cursor is drawn at the end of the line
 // above the mark, not at the start of the line below (breakcaret.js): its mark goes after the cursor
-function build(doc, starts, mode, cols = [], away = [], opts = {}, lean = null) {
+function build(doc, starts, mode, cols = [], away = [], opts = {}, lean = null, marks = true) {
   const max = doc.content.size;
   const decos = [];
   const slots = bandSlots(away, starts);
@@ -117,12 +122,12 @@ function build(doc, starts, mode, cols = [], away = [], opts = {}, lean = null) 
     decos.push(Decoration.widget(kind === "head" ? 0 : max, () => edgeWidget(kind, bands, opts),
       { side: kind === "head" ? -2 : 2, key: `pb-${kind}-${bandKey(bands)}`, ignoreSelection: true }));
   }
-  for (const c of cols) {
+  for (const c of marks ? cols : []) {
     if (c.pos == null) continue;
     const pos = Math.min(Math.max(c.pos, 0), max), leans = pos === lean;
     decos.push(Decoration.widget(pos, () => columnMark(c.page), { side: leans ? 1 : -1, key: `pc${c.page}${leans ? "-lean" : ""}`, ignoreSelection: true }));
   }
-  for (const s of starts) {
+  for (const s of shows(mode, marks) ? starts : []) {
     if (s.page <= 1 || s.pos == null) continue;
     let pos = Math.min(Math.max(s.pos, 0), max);
     // (a page that starts with a chapter from a paper starts before its band, not inside it)
@@ -142,18 +147,39 @@ export function keptLean(lean, selection, starts, cols, doc) {
   return lean > 0 && lean < doc.content.size && midText({ doc }, lean) ? lean : null;
 }
 
+// The lean once a render has said where pages and columns start: as it was; and a start that lands on the
+// cursor itself, where there was no mark before, leans too, so the cursor stays at the end of the line
+// it's on (21 Dec 2026: it was drawn below the new mark, and hopped down a line, or to the next sheet, and
+// back as the pages caught up with the typing)
+export function renderLean(value, selection, starts, cols, doc) {
+  const at = selection.empty ? selection.head : null;
+  const marked = (list, page = 0) => list.some((s) => s.pos === at && s.page > page);
+  const fresh = at != null && !marked(value.starts, 1) && !marked(value.cols);
+  return keptLean(value.lean ?? (fresh ? at : null), selection, starts, cols, doc);
+}
+
+// A page's or column's start carried through the changes made since its render was asked for: steps,
+// [{mapping, lean}], lean the place the cursor leaned at before that change. Text typed at a start goes
+// after it (on its page), but typed where the cursor leaned it went on the line above: the start moves on
+// past it, as the mark on screen did (apply, below)
+export function carryStart(pos, steps) {
+  for (const { mapping, lean } of steps) pos = mapping.map(pos, pos === lean ? 1 : -1);
+  return pos;
+}
+
 // A transaction that says which place leans (null: none)
 export const withLean = (tr, pos) => tr.setMeta(pagesKey, { lean: pos });
 
 // opts (Print Layout's moved figures, awayfigs.js): label(id), a figure's label ("Fig. 2"); thumb(attrs),
-// its picture's address; pick(id), a click on its band or picture beside the sheet
+// its picture's address; pick(id), a click on its band or picture beside the sheet;
+// marks(): whether the page and column marks are drawn (View ▸ Break Markers)
 export function pagesPlugin(onLayout, opts = {}) {
   const awayOf = (doc, starts, floats, mode) => (mode === "print" ? awayFigures(doc, starts, floats, doc.type.schema.nodes.figure) : []);
   const awaySig = (away) => away.map((f) => `${f.id}@${f.page}:${f.typed}`).join(",");
   return new Plugin({
     key: pagesKey,
     state: {
-      init: () => ({ starts: [], floats: [], cols: [], away: [], mode: "print", lean: null, deco: DecorationSet.empty }),
+      init: () => ({ starts: [], floats: [], cols: [], away: [], mode: "print", marks: opts.marks ? opts.marks() : true, lean: null, deco: DecorationSet.empty }),
       apply(tr, value, old, state) {
         const meta = tr.getMeta(pagesKey);
         if (meta) {
@@ -162,8 +188,10 @@ export function pagesPlugin(onLayout, opts = {}) {
           const cols = meta.cols ?? (meta.starts ? [] : value.cols);
           const mode = meta.mode ?? value.mode;
           const away = awayOf(state.doc, starts, floats, mode);
-          const lean = keptLean("lean" in meta ? meta.lean : value.lean, state.selection, starts, cols, state.doc);
-          return { starts, floats, cols, away, mode, lean, deco: build(state.doc, starts, mode, cols, away, opts, lean) };
+          const marks = meta.marks ?? value.marks;
+          const lean = !shows(mode, marks) ? null : meta.starts && !("lean" in meta) ? renderLean(value, state.selection, starts, cols, state.doc)
+            : keptLean("lean" in meta ? meta.lean : value.lean, state.selection, starts, cols, state.doc);
+          return { starts, floats, cols, away, mode, marks, lean, deco: build(state.doc, starts, mode, cols, away, opts, lean, marks) };
         }
         if (tr.docChanged) {
           const map = (p, assoc) => (p == null ? null : tr.mapping.map(p, assoc));
@@ -180,13 +208,13 @@ export function pagesPlugin(onLayout, opts = {}) {
           // (a figure kept here, deleted or now typed on the page it prints on: its band goes at once)
           next.away = awayOf(state.doc, next.starts, next.floats, value.mode);
           next.deco = awaySig(next.away) === awaySig(value.away) && next.lean === moved ? value.deco.map(tr.mapping, tr.doc)
-            : build(state.doc, next.starts, value.mode, next.cols, next.away, opts, next.lean);
+            : build(state.doc, next.starts, value.mode, next.cols, next.away, opts, next.lean, value.marks);
           return next;
         }
         // (the cursor moved off a leaning place: its mark goes back to drawing the cursor below it)
         if (tr.selectionSet && value.lean != null) {
           const lean = keptLean(value.lean, state.selection, value.starts, value.cols, state.doc);
-          if (lean !== value.lean) return { ...value, lean, deco: build(state.doc, value.starts, value.mode, value.cols, value.away, opts, lean) };
+          if (lean !== value.lean) return { ...value, lean, deco: build(state.doc, value.starts, value.mode, value.cols, value.away, opts, lean, value.marks) };
         }
         return value;
       },
@@ -252,14 +280,15 @@ export function awayNow(state) {
 // Which page a position is on: the last page starting at or before it; in a figure (or table) the
 // pages moved to another page, that page
 export function pageAt(state, pos) {
-  const { starts, floats } = pagesKey.getState(state);
+  const { starts, floats, lean } = pagesKey.getState(state);
   for (const f of floats || []) {
     if (f.pos == null || pos < f.pos) continue;
     const n = f.pos < state.doc.content.size ? state.doc.nodeAt(f.pos) : null;
     if (n && pos < f.pos + n.nodeSize) return f.page;
   }
   let page = 1;
-  for (const s of starts) if (s.pos != null && s.pos <= pos && s.page > page) page = s.page;
+  // (leaning at a page's start, the cursor is still at the end of the page above)
+  for (const s of starts) if (s.pos != null && (s.pos < pos || (s.pos === pos && pos !== lean)) && s.page > page) page = s.page;
   return page;
 }
 

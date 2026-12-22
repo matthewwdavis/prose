@@ -40,7 +40,7 @@ AGENTS_SAVE_FIRST = "Save the document first: the agent works in the document’
 # (_view_moved). Draft is no more: a view saved as "draft" is Pages Beside with the pages hidden.
 DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent": [],
                  "view": {"layout": "beside", "layoutVersion": 2, "pagesFraction": 0.45, "pagesHidden": False, "pages": True,
-                          "navigation": True, "comments": True, "zoom": 1.0, "markup": "all"},
+                          "navigation": True, "comments": True, "breakMarks": True, "zoom": 1.0, "markup": "all"},
                  # (AI agents: the switch, "agents", on by default, "agentsChosen" (the person set it), and the
                  # pane's own settings; read only by it)
                  **agentchat.PREFS}
