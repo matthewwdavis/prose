@@ -5,11 +5,12 @@
 # The window is shown rather than hidden: a hidden page's timers are held back, one a second, then
 # one a minute, and a hidden Qt window lays some things out as if it had no size.
 #
-# It runs whole, the self-test too, for every push to main and every pull request, and when started
-# by hand: the Actions tab's "Run workflow", or `gh workflow run tests.yml --ref <branch>` (add
-# `-f systems=linux` for one system; the other inputs below run only part of it, for a quick check of
-# a fix: `-f selftest=false` leaves the self-test out). Each part runs even when one before it
-# failed, so one run shows every failure.
+# It runs whole, the self-test too, for every push to main or to a test branch (test/<name>: work tried
+# here before it reaches main, docs/development.md), every pull request, and when started by hand: the
+# Actions tab's "Run workflow", or `gh workflow run tests.yml --ref <branch>` (add `-f systems=linux`
+# for one system; the other inputs below run only part of it, for a quick check of a fix:
+# `-f selftest=false` leaves the self-test out). Each part runs even when one before it failed, so one
+# run shows every failure.
 #
 # (A push or pull request has no inputs: each is null there, and GitHub compares null and false as
 # equal, so a test for `inputs.selftest != false` left the self-test, and the editor's tests, out of
@@ -42,7 +43,7 @@ on:
         type: string
         default: ""
   push:
-    branches: [main]
+    branches: [main, "test/**"]
   pull_request:
 
 # (a newer run of the same branch, for the same systems, stops the one still going: its minutes
