@@ -192,6 +192,7 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
    at their full size it gained none, and File, first on Home, gave way after it instead, 12-14) */
 .ribbon-body.compact .style-chip, .ribbon-group.gave-way .style-chip { width: 84px; height: 56px; }
 .ribbon-more .ribbon-split-arrow { height: 26px; }
+.ribbon-more.large .ribbon-split-arrow { height: 62px; }   /* (Compare's, in the full ribbon) */
 /* A part the app keeps current itself (the AI Agents tab's agent picker and slider: labapp's agentchat.js):
    a tall one takes both rows of the compact ribbon; in the full ribbon, as tall as the big buttons */
 .ribbon-body.compact .ribbon-element.tall { grid-row: span 2; align-self: center; }
@@ -578,6 +579,8 @@ body.layout-beside .version-tag { left: 11px; max-width: min(96px, calc(var(--be
 .comment-note { font-size: 11.5px; color: var(--ink-2); margin-bottom: 4px; }
 .comment-note i { color: var(--ink); }
 .comment-card.detached { border-style: dashed; }
+.comment-card.detached:focus { outline: none; }
+.comment-card.detached:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .comment-card.detached .comment-detached { color: var(--ink); font-weight: 600; }
 .comment-actions .attach { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 /* (only the active card shows its reply box and buttons, as in Google Docs: the others show the

@@ -11,7 +11,8 @@ import { schema } from "./schema.js";
 import { assetUrl } from "./rpc.js";
 import { columnPlaces } from "./cardlayout.js";
 import { BoxGrow } from "./boxgrow.js";
-import { anchorsKey, commentSpans, detachedComments, attachComment, restoreAnchors, savedAnchor, commentAt } from "./anchors.js";
+import { anchorsKey, commentSpans, detachedComments, attachComment, restoreAnchors, savedAnchor, commentAt, detachedOf, CommentsStep } from "./anchors.js";
+import { outdatedComments, clearComments } from "./commentclear.js";
 import { isMine, ensureIds, newMessageId, findMessage, editMessage, putBack, removeMessage, restoreMessage, applyNews, editedWhen } from "./commentedit.js";
 import { setTodo } from "./todos.js";
 
@@ -23,6 +24,10 @@ export class Comments {
     this.el = el;
     this.threads = {};
     this.active = null;
+    // (the threads Delete Outdated took, for ⌘Z: follow; the detached comment whose card was clicked
+    // last, {id, pos}: goTo, pickedAt)
+    this.gone = new Map();
+    this.picked = null;
     // (messages being edited, by comment: id -> {msgId, value, focused, start, end}; kept when
     // another card is made active, as a reply being typed is)
     this.editing = new Map();
@@ -53,6 +58,8 @@ export class Comments {
     // (each message an id of its own, kept from then on: commentedit.js)
     ensureIds(this.threads);
     this.editing = new Map();
+    this.gone = new Map();
+    this.picked = null;
     this.forget();
   }
 
@@ -390,6 +397,35 @@ export class Comments {
     this.render();
   }
 
+  // Review ▸ Delete Outdated (commentclear.js): the comments whose text was deleted and the resolved
+  // ones ({deleted, resolved}: their ids), and those deleted, in one step
+  outdated(state = this.app.view.state) {
+    return outdatedComments(state, this.threads);
+  }
+
+  clear(ids) {
+    if (!ids.length) return;
+    this.app.rawDispatch(clearComments(this.app.view.state, ids));
+    this.app.markDirty();
+    this.render();
+  }
+
+  // Every change to the document comes past (app.js baseDispatch): comments deleted together, or put
+  // back by ⌘Z, have their threads taken or put back, as they were when they went
+  follow(tr) {
+    for (const step of tr.steps) {
+      if (!(step instanceof CommentsStep)) continue;
+      for (const id of step.ids) {
+        if (step.back) { if (this.gone.has(id)) this.threads[id] = this.gone.get(id); continue; }
+        if (!this.threads[id]) continue;
+        this.gone.set(id, this.threads[id]);
+        delete this.threads[id];
+        this.editing.delete(id);
+      }
+      this.forget();
+    }
+  }
+
   // A card clicked: its words selected and scrolled to the middle of the window (the card then
   // lines up with them, render)
   goTo(id) {
@@ -400,6 +436,8 @@ export class Comments {
       const d = this.detached().get(id);
       if (!d) return;
       this.active = id;
+      this.picked = { id, pos: d.pos };
+      this.movedByYou = false;
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, d.pos)));
       view.focus();
       this.centre(d.pos);
@@ -408,6 +446,7 @@ export class Comments {
     }
     // (that one active, not another comment on the same words: activeAt)
     this.active = id;
+    this.picked = null;
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, a.from, a.to)));
     view.focus();
     this.centre(a.from);
@@ -447,7 +486,16 @@ export class Comments {
 
   // (overlapping comments: the innermost, anchors.js commentAt; two on the same words: the active one)
   activeAt(state) {
-    return commentAt(state, this.active);
+    return this.pickedAt(state) || commentAt(state, this.active);
+  }
+
+  // The detached comment whose card was clicked, while the cursor stays where its words were: that
+  // one is the active one, even where the place is inside another comment's words (that comment's card
+  // opened instead, and the clicked one's buttons never showed). Null once the cursor moves
+  pickedAt(state) {
+    const p = this.picked, sel = state.selection;
+    if (!p || this.movedByYou || !this.threads[p.id] || !sel.empty || sel.from !== p.pos) return null;
+    return detachedOf(state).get(p.id)?.pos === p.pos ? p.id : null;
   }
 
   // 2. The cards in the margin. Called after every change and every move of the cursor, so it
@@ -468,6 +516,7 @@ export class Comments {
     if (!view) return;
     this.app.todoPane?.soon();   // (the To-do List, while it's open: todopane.js)
     const anchors = this.places(view.state);
+    if (this.picked && !this.pickedAt(view.state)) this.picked = null;
     const at = this.activeAt(view.state);
     // The active comment: the one the cursor is in; else the one just made or whose card you're in
     // (its Reply clicked, its box being typed in), until you click or arrow away in the text or click
@@ -480,7 +529,7 @@ export class Comments {
     // cursor stays in the text while you type in a card. Before, a new comment on words that already
     // had one gave the old one's Reply box the focus: 26 Nov 2026)
     const focused = globalThis.document?.activeElement;
-    const typing = focused && this.cards?.find((c) => c.ta === focused || c.eb === focused)?.id;
+    const typing = focused && this.cards?.find((c) => c.ta === focused || c.eb === focused || (c.detached && c.card.contains(focused)))?.id;
     this.active = (focusNew && this.active) || (typing && anchors.has(typing) ? typing : null) || at || (!moved && this.active && anchors.has(this.active) ? this.active : null);
     // Highlights: resolved comments lose theirs, the active one gets a stronger one; a comment typed
     // over with Track Changes on: none on its struck-out old words (its card is on the new ones)
@@ -539,6 +588,8 @@ export class Comments {
       if (ta.value || focused) drafts.set(id, { value: ta.value, focused, start: ta.selectionStart, end: ta.selectionEnd });
       else drafts.delete(id);
     }
+    // (a detached card the keys are on: on it again once it's drawn)
+    const keysOn = this.cards?.find((c) => c.detached && c.card.contains(focused))?.id;
     this.grow.clear();
     this.el.innerHTML = "";
     const made = [];
@@ -571,13 +622,20 @@ export class Comments {
         card.innerHTML = `${note}${msgs}<div class="comment-actions"><button class="attach" title="Select the words it's about in the text first">Attach to Selection</button><button class="delete">Delete</button></div>`;
         card.querySelector(".attach").onclick = () => this.attach(id);
         card.querySelector(".delete").onclick = () => this.remove(id);
-        card.addEventListener("mousedown", (e) => {
-          if (e.button > 0 || e.ctrlKey || e.target.tagName === "BUTTON" || e.target.closest(".comment-text")) return;
-          e.preventDefault();
-          this.goTo(id);
-        });
+        // (it has no words in the text to put the cursor in, so the keys can come to the card itself:
+        // it opens, Tab goes on to its buttons, Escape back to the text. Not for a press of the mouse,
+        // which would move the card before the click lands: the click opens it)
+        card.tabIndex = 0;
+        card.setAttribute("role", "group");
+        card.setAttribute("aria-label", d.text ? "Comment whose text was deleted" : "Comment not on any words");
+        let pressed = false;
+        card.addEventListener("mousedown", () => { pressed = true; setTimeout(() => { pressed = false; }, 0); });
+        card.addEventListener("focus", () => { if (!pressed && this.active !== id) { this.active = id; this.render(); } });
+        card.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); this.app.view.focus(); } });
+        this.wireClick(card, id);
         this.el.appendChild(card);
-        made.push({ id, card, ta: null, draft: null });
+        made.push({ id, card, ta: null, draft: null, detached: true });
+        if (id === keysOn) card.focus({ preventScroll: true });
         continue;
       }
       card.innerHTML = `${note}${msgs}<textarea class="comment-reply" rows="2" placeholder="${t.thread.length ? "Reply…" : "Add a comment…"}"></textarea>
@@ -620,21 +678,7 @@ export class Comments {
       const eb = edit && card.querySelector(".comment-edit-box");
       if (eb) this.wireEdit(id, card, eb, edit);
       else card.classList.toggle("has-edit-draft", false);
-      // (a click on the card, not its reply box or buttons: its words selected; the editor keeps the
-      // focus. A message's own text can be selected, to copy: a drag across it doesn't jump, a click does)
-      card.addEventListener("mousedown", (e) => {
-        // (a right-click: the card's menu, the words selected in the text kept, for Attach to Selection)
-        if (e.button > 0 || e.ctrlKey) { if (!e.target.closest(".comment-text, textarea")) e.preventDefault(); return; }
-        if (e.target.tagName === "TEXTAREA" || e.target.tagName === "BUTTON" || e.target.closest(".comment-text")) return;
-        e.preventDefault();
-        this.goTo(id);
-      });
-      card.addEventListener("click", (e) => {
-        if (!e.target.closest(".comment-text")) return;
-        const sel = window.getSelection();
-        if (sel && !sel.isCollapsed && card.contains(sel.anchorNode)) return;
-        this.goTo(id);
-      });
+      this.wireClick(card, id);
       this.el.appendChild(card);
       made.push({ id, card, ta, draft, eb, edit });
     }
@@ -664,6 +708,24 @@ export class Comments {
       if (m.draft && m.draft.focused) { m.ta.focus(); try { m.ta.setSelectionRange(m.draft.start, m.draft.end); } catch { /* gone */ } }
       else if (focusNew && m.id === this.active) setTimeout(() => m.ta.focus(), 0);
     }
+  }
+
+  // (a click on the card, not its reply box or buttons: its words selected; the editor keeps the
+  // focus. A message's own text can be selected, to copy: a drag across it doesn't jump, a click does)
+  wireClick(card, id) {
+    card.addEventListener("mousedown", (e) => {
+      // (a right-click: the card's menu, the words selected in the text kept, for Attach to Selection)
+      if (e.button > 0 || e.ctrlKey) { if (!e.target.closest(".comment-text, textarea")) e.preventDefault(); return; }
+      if (e.target.tagName === "TEXTAREA" || e.target.tagName === "BUTTON" || e.target.closest(".comment-text")) return;
+      e.preventDefault();
+      this.goTo(id);
+    });
+    card.addEventListener("click", (e) => {
+      if (!e.target.closest(".comment-text")) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && card.contains(sel.anchorNode)) return;
+      this.goTo(id);
+    });
   }
 
   // A message's edit box: its words (what was typed, if it was left unsaved), Tab completion and

@@ -160,6 +160,8 @@ export const ICONS = {
   reply: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M15.5 13c0-2-1.4-3.2-3.5-3.2H9.2M11.3 7.6L9.1 9.8l2.2 2.2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
   resolve: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 10.5l2.3 2.3 4.7-4.7" fill="none" stroke="#1d6b34" stroke-width="1.6"/></svg>',
   deleteComment: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 8l5 5M14.5 8l-5 5" stroke="#c8352c" stroke-width="1.6"/></svg>',
+  // (two comments, one behind the other, crossed out: Delete Outdated)
+  deleteOutdated: '<svg viewBox="0 0 24 24"><path d="M7 5.5V3h14v9.5h-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M3 7.5h13.5v9.5H8l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.5 10l4.6 4.6M12.1 10l-4.6 4.6" stroke="#c8352c" stroke-width="1.6"/></svg>',
   compactRibbon: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 9.2h2.5M9 9.2h5M5 14.8h2.5M9 14.8h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   autoTabs: '<svg viewBox="0 0 24 24"><path d="M2.5 9V5.5h7V9M9.5 9V5.5h7V9" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 9h19v10h-19z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 12.5l1.2 5 1.2-1.9 2.1 2 .9-.9-2-2.1 1.9-1.2z" fill="currentColor"/></svg>',
 };
@@ -402,7 +404,22 @@ export class Ribbon {
     b.onclick = () => it.run();
     if (it.id === "painter") b.ondblclick = () => it.dblclick?.();
     let el = b;
-    if (size === "medium" && it.more && this.opts.menu) {
+    // (choices: a button that is one of several commands, the last chosen, with them all in its arrow's
+    // menu, in the full ribbon too: Compare)
+    if (it.choices && this.opts.menu) {
+      el = document.createElement("span");
+      el.className = `ribbon-split ribbon-more ${size}`;
+      const arrow = document.createElement("button");
+      arrow.className = "ribbon-split-arrow";
+      arrow.title = it.choicesTitle;
+      arrow.setAttribute("aria-label", it.choicesTitle);
+      arrow.setAttribute("aria-haspopup", "menu");
+      tip(arrow, it.choicesTitle);
+      arrow.innerHTML = CHEVRON;
+      arrow.onmousedown = (e) => e.preventDefault();
+      arrow.onclick = () => { const r = b.getBoundingClientRect(); this.opts.menu(it.choices(), r.left, r.bottom); };
+      el.append(b, arrow);
+    } else if (size === "medium" && it.more && this.opts.menu) {
       el = document.createElement("span");
       el.className = "ribbon-split ribbon-more";
       const arrow = document.createElement("button");
@@ -418,7 +435,7 @@ export class Ribbon {
       el.append(b, arrow);
     }
     row.appendChild(el);
-    this.buttons.push({ el: b, wrap: el !== b ? el : null, active: it.active, enabled: it.enabled, shown: it.shown });
+    this.buttons.push({ el: b, wrap: el !== b ? el : null, active: it.active, enabled: it.enabled, shown: it.shown, item: it });
     if (it.shown) { b.hidden = !it.shown(this.lastState); if (el !== b) el.hidden = b.hidden; }
     return el;
   }
@@ -510,7 +527,15 @@ export class Ribbon {
       if (b.shown) { b.el.hidden = !b.shown(state); if (b.wrap) b.wrap.hidden = b.el.hidden; }   // (a button only some documents have: a response's)
       if (b.look) drawChip(b.el, b.name, (looks ??= b.look())?.[b.styleId]);   // (a style in the gallery: as the journal prints it)
       if (b.active) b.el.classList.toggle("on", !!b.active(state));
-      if (b.enabled) b.el.disabled = !b.enabled(state);
+      if (b.enabled) {
+        const on = !!b.enabled(state);
+        b.el.disabled = !on;
+        // (greyed: its callout saying why, where the button says)
+        if (b.item?.disabledTitle) {
+          const say = on ? b.item.title : b.item.disabledTitle;
+          if (b.el.dataset.tipDesc !== say) { b.el.title = say; tip(b.el, b.item.label, b.item.keys || "", say); }
+        }
+      }
     }
     // (a group whose buttons are all hidden goes too: a dissertation's, in a paper)
     for (const g of this.el.querySelectorAll(".ribbon-group")) {

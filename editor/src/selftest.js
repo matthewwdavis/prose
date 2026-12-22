@@ -981,6 +981,37 @@ export async function scene(app, which) {
     box.focus();
     for (const ch of "We saw teh chromothripsis in Betula.") { document.execCommand("insertText", false, ch); await wait0(5); }
     await wait0(1500);
+  } else if (which === "comments-outdated" || which === "comments-outdated-full" || which === "comments-outdated-ask") {
+    // Review ▸ Delete Outdated and Compare's ▾ (compact and full ribbon): a comment whose text was
+    // deleted with its card opened by a click on its message, one resolved, one neither; -ask: the question
+    app.contextMenu.close();
+    app.setJournal("nature");
+    const t = (x) => schema.text(x);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade and growth in sunflower")),
+      N.paragraph.create(null, t("Seedlings wilt by noon in the glasshouse, so the trays were watered twice a day.")),
+      N.paragraph.create(null, t("Roots spread out in the summer heat. Shoots branch at every node."))]));
+    await app.setView({ comments: true });
+    app.prefs = { ...app.prefs, ribbonCompact: which !== "comments-outdated-full" };   // (after setView: it reads the settings again)
+    const still = document.createElement("style");
+    still.textContent = ".comment-card { transition: none !important; }";
+    document.head.append(still);
+    const at = (w) => { let p = null; v.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(w)) p = pos + n.text.indexOf(w); return p === null; }); return p; };
+    const ids = [];
+    for (const [w, say] of [["by noon", "Which noon: solar or clock?"], ["Roots", "Is this from the 2024 data?"], ["Shoots", "Count the branches."]]) {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(w), at(w) + w.length)));
+      app.comments.add();
+      ids.push(app.comments.active);
+      app.comments.post(app.comments.active, say);
+    }
+    app.comments.resolve(ids[2]);
+    v.dispatch(v.state.tr.delete(at("by noon"), at("by noon") + 8));
+    await new Promise((r) => setTimeout(r, 80));
+    document.querySelector(`.comment-card[data-id="${ids[0]}"] .comment-text`).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    app.ribbon.select("review");
+    await new Promise((r) => setTimeout(r, 200));
+    if (which === "comments-outdated-ask") app.run("commentsOutdated");
+    else document.querySelector('[data-id="compareButton"]').parentElement.querySelector(".ribbon-split-arrow").click();
+    await new Promise((r) => setTimeout(r, 200));
   } else if (which === "todos" || which === "todos-package") {
     // To-dos: comments ticked as To-do on their cards, the To-do List beside the page (one done, shown);
     // todos-package: the Submission Package saying how many are still open, with Show them
@@ -7683,6 +7714,41 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, old, now });
   });
 
+  await check("Review ▸ Compare is one button with a ▾: Compare until another is chosen; Side by Side chosen in its menu runs, is kept in the settings and is what the button then says and does, in the compact ribbon and the full one; both stay in command search", async () => {
+    const wasWay = app.prefs.compareButton, wasCompact = app.prefs.ribbonCompact;
+    app.dirty = false;
+    await app.newDocument(true);
+    const r = {};
+    app.prefs = { ...app.prefs, compareButton: undefined, ribbonCompact: true };
+    app.ribbon.select("review");
+    const button = () => document.querySelector('.ribbon-body [data-id="compareButton"]');
+    const name = () => button()?.dataset.tipName;
+    const alone = (text) => [...document.querySelectorAll(".ribbon-body .ribbon-btn")].filter((b) => b.dataset.tipName === text).length;
+    const menu = () => { button().parentElement.querySelector(".ribbon-split-arrow").click(); return [...document.querySelectorAll(".context-menu .cm-item")]; };
+    const told = async () => { const dlg = await settleDialog(); const ok = /no tracked changes/.test(dlg?.textContent || ""); clickIn(dlg, "Cancel"); await wait(40); return ok; };
+    r.first = name() === "Compare" && alone("Compare") === 1 && alone("Side by Side") === 0;
+    let items = menu();
+    r.menu = items.length === 2 && /^✓?Compare \(Tracked Changes\)…$/.test(items[0].textContent) && items[0].textContent.startsWith("✓") && items[1].textContent === "Side by Side";
+    items[1].click();
+    r.ran = await told();
+    r.kept = name() === "Side by Side" && (await call("prefs_get")).compareButton === "sideBySide";
+    button().click();
+    r.repeats = await told();
+    app.prefs = { ...app.prefs, ribbonCompact: false };
+    app.ribbon.select("review");
+    r.full = name() === "Side by Side" && !!button().parentElement.querySelector(".ribbon-split-arrow");
+    items = menu();
+    r.ticked = items[1]?.textContent === "✓Side by Side";
+    app.contextMenu.close();
+    const titles = JSON.stringify(app.menuSpec().find((m) => m.title === "Review").items);
+    r.search = /"compare"/.test(titles) && /"sideBySide"/.test(titles);
+    app.prefs = { ...app.prefs, ribbonCompact: wasCompact, compareButton: wasWay || "compare" };
+    await call("prefs_set", { compareButton: wasWay || "compare" }).catch(() => {});
+    app.ribbon.select("home");
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, name: name() });
+  });
+
   await check("Side by Side keeps every row level through a paragraph that got longer, one rewritten, one added, one removed and a list item added; a moved paragraph is shown as moved, with a note across from each place that goes to the other", async () => {
     app.dirty = false;
     await app.newDocument(true);
@@ -12083,6 +12149,48 @@ export async function runSelfTest(app) {
     r.attached = !!a && v.state.doc.textBetween(a.from, a.to) === "A second" && !!card() && !card().classList.contains("detached")
       && app.comments.threads[id].thread[0].text === "How tall?";
     r.checkClear = !app.checkIssues().some((x) => /lost its words/.test(x.text));
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("Review ▸ Delete Outdated: greyed with why when there's nothing to delete; asks first with how many of each; the comments whose text was deleted and the resolved ones go with their replies, one ⌘Z puts them back. A text-deleted comment's card opens by a click on its message, its buttons showing", async () => {
+    const { id, at, card } = await commentedDoc("Outdated");
+    app.comments.post(id, "In metres");
+    const button = () => [...document.querySelectorAll(".ribbon-body .ribbon-btn")].find((b) => b.dataset.tipName === "Delete Outdated");
+    app.ribbon.select("review");
+    await wait(60);
+    const r = {};
+    r.grey = !!button()?.disabled && /^Nothing to delete/.test(button().dataset.tipDesc) && /^Nothing to delete/.test(button().title);
+    // One comment resolved, one with its text deleted, one neither
+    const add = (w, say) => { v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(w), at(w) + w.length))); app.comments.add(); const x = app.comments.active; app.comments.post(x, say); return x; };
+    const done = add("early", "Which week?"), kept = add("paragraph", "Which one?");
+    app.comments.resolve(done);
+    v.dispatch(v.state.tr.delete(at("very tall"), at("very tall") + 9));
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at("paragraph") + 2)));
+    await wait(80);
+    r.ready = !!button() && !button().disabled && /^Delete every comment/.test(button().dataset.tipDesc);
+    const shown = (el) => !!el && el.getClientRects().length > 0;
+    r.closed = !shown(card()?.querySelector(".delete"));
+    card().querySelector(".comment-text").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await wait(80);
+    r.opened = card().classList.contains("active") && shown(card().querySelector(".delete")) && shown(card().querySelector(".attach")) && v.hasFocus();
+    // Cancel keeps them; Delete deletes them
+    for (const [say, left] of [["Cancel", 3], ["Delete", 1]]) {
+      button().click();
+      const dlg = await settleDialog();
+      r[`asked${say}`] = /Delete 2 comments\? 1 whose text was deleted, 1 resolved\./.test(dlg?.textContent || "");
+      clickIn(dlg, say);
+      await wait(80);
+      r[`left${say}`] = Object.keys(app.comments.threads).length === left;
+    }
+    r.gone = !card() && !app.comments.anchors(v.state.doc).has(done) && !!app.comments.threads[kept] && !!button()?.disabled;
+    app.run("undo");
+    await wait(80);
+    r.back = !!card() && card().classList.contains("detached") && /In metres/.test(card().textContent) && app.comments.threads[done]?.resolved === true && app.comments.anchors(v.state.doc).has(done) && !button()?.disabled;
+    app.run("redo");
+    await wait(80);
+    r.again = Object.keys(app.comments.threads).length === 1;
+    app.ribbon.select("home");
     app.dirty = false;
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });

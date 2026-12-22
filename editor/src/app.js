@@ -60,6 +60,7 @@ import { PARTS, countParts, countRangeFull, limitsFor, methodsInMain, overLimits
 import { sectionAt, sectionLabel, charsText } from "./sectioncount.js";
 import { compareDocs } from "./compare.js";
 import { SideBySide } from "./sidebyside.js";
+import { outdatedQuestion } from "./commentclear.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
 // (AI agents: the ribbon's AI Agents tab, the chat pane and Settings ▸ AI agents, only while that's on:
@@ -676,6 +677,7 @@ export class App {
     const state = this.view.state.apply(tr);
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
+    if (tr.docChanged) this.comments?.follow(tr);   // (comments deleted together, or put back by ⌘Z: commentclear.js)
     if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
     keepPlace(this.view, this.scroller);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
     // (a style changed, a theme chosen or the journal's fonts taken, or the change undone or redone:
@@ -850,6 +852,17 @@ export class App {
   onComment(fn) {
     const id = this.comments.activeAt(this.view.state);
     return id ? fn(id) : this.flash("Click in the commented text first");
+  }
+
+  // Review ▸ Delete Outdated (commentclear.js): the comments whose text was deleted and the resolved
+  // ones, asked first with how many of each; one ⌘Z puts them back
+  async deleteOutdated() {
+    const found = this.comments.outdated(), ids = [...found.deleted, ...found.resolved];
+    if (!ids.length) return this.flash("No outdated comments: none is resolved, and none has had its text deleted");
+    if (!(await confirmBox("Delete Outdated Comments", `${outdatedQuestion(found)} Their replies go with them. ${keyLabel("⌘Z")} puts them back.`, "Delete"))) return null;
+    this.comments.clear(ids);
+    this.view.focus();
+    return this.flash(`${ids.length} comment${ids.length === 1 ? "" : "s"} deleted (${keyLabel("⌘Z")} puts ${ids.length === 1 ? "it" : "them"} back)`);
   }
 
   // Review ▸ Reply: the comment's reply box (comments shown if they were hidden)
@@ -1040,7 +1053,7 @@ export class App {
       editCitationSel: () => { const s = v.state.selection; return s.node?.type === N.citation ? this.editCitation(s.from) : this.flash("Click a citation first"); },
       goToReference: () => this.goToReference(),
       commentReply: () => this.replyToComment(), commentResolve: () => this.onComment((id) => this.comments.resolveFromMenu(id)),
-      commentDelete: () => this.onComment((id) => this.comments.remove(id)),
+      commentDelete: () => this.onComment((id) => this.comments.remove(id)), commentsOutdated: () => this.deleteOutdated(),
       // (the comment whose card is chosen, onto the words selected: anchors.js)
       commentAttach: () => (this.comments.active ? this.comments.attach(this.comments.active) : this.flash("Click the comment's card first, then select the words to attach it to")),
       toggleRibbonAuto: () => this.toggleRibbonAuto(),
@@ -4830,6 +4843,31 @@ export class App {
     this.sideBySideTimer = setTimeout(() => { if (this.sideBySide) this.sideBySide.refresh(); }, 120);
   }
 
+  // Review ▸ Compare, one button for the two ways to compare (ribbon.js, choices): it runs, and is
+  // named for, the one last chosen in its ▾ menu (the setting compareButton; Compare until then).
+  // Compare here starts its dialog on tracked changes, as the menu says; Review ▸ Compare Documents…
+  // on the way of showing them last chosen
+  compareButton() {
+    const ways = {
+      compare: { label: "Compare", icon: "compare", item: "Compare (Tracked Changes)…", run: () => this.compareWith(null, "tracked"),
+        title: "This document and another version of it (a Word file back from a co-author), in a window of its own, the differences as tracked changes. The arrow has Side by Side" },
+      sideBySide: { label: "Side by Side", icon: "sideBySide", item: "Side by Side", run: () => this.run("sideBySide"),
+        title: "This document's tracked changes as two versions next to each other: the older on the left, the newer on the right, what differs lit up (read only). The arrow has Compare" },
+    };
+    const now = () => (this.prefs?.compareButton === "sideBySide" ? "sideBySide" : "compare");
+    const choose = (way) => {
+      if (way !== now()) {
+        this.prefs = { ...this.prefs, compareButton: way };
+        call("prefs_set", { compareButton: way }).catch(() => {});
+        this.ribbon.drawBody();
+      }
+      return ways[way].run();
+    };
+    return { id: "compareButton", get label() { return ways[now()].label; }, get icon() { return ways[now()].icon; }, get title() { return ways[now()].title; },
+      run: () => ways[now()].run(), choicesTitle: "Compare or Side by Side",
+      choices: () => Object.keys(ways).map((way) => ({ label: ways[way].item, checked: way === now(), run: () => choose(way) })) };
+  }
+
   // The Compare dialogs' choice of how the differences show, kept for the next time
   keepCompareView(body) {
     const shown = body.querySelector('input[name="cmp-view"]:checked').value;
@@ -8506,9 +8544,8 @@ export class App {
             width: "150px", options: () => [["all", "All Markup"], ["simple", "Simple Markup"], ["none", "No Markup"], ["original", "Original"]],
             value: () => this.prefs.view.markup || "all", change: (v) => this.setView({ markup: v }) }],
           [R("Reviewers", "comment", "reviewers", { title: "Whose changes show; accept or reject all of one person's" })]] },
-        { name: "Compare", items: [R("Compare", "compare", "compare", { title: "This document and another version of it (a Word file back from a co-author), in a window of its own: the differences as tracked changes, or the two versions side by side" }),
+        { name: "Compare", items: [this.compareButton(),
           R("Combine", "combine", "combine", { title: "Co-authors' copies (Word files back, Google Docs downloaded as Word) folded into this document: only what each changed since it was sent, tracked under their name" }),
-          R("Side by Side", "sideBySide", "sideBySide", { title: "This document's tracked changes as two versions next to each other: the older on the left, the newer on the right, what differs lit up (read only)" }),
           R("Annotated PDF", "pdfNotes", "annotatedPdf", { title: "A co-author's notes on a PDF of this document (Preview, Acrobat, an iPad): comments, strike-throughs and insertions as their tracked changes, handwriting and drawings as pictures" })] },
         { name: "Revision", items: [R("Response to Reviewers", "response", "responseToReviewers", { title: "A document answering the decision letter point by point (paste it), with this manuscript's comments too", shown: () => this.settings.role !== "response" }),
           R("Update Line Numbers", "lines", "updateLineNumbers", { title: "Work out the line references again from the manuscript as it stands", shown: () => this.settings.role === "response" }),
@@ -8520,9 +8557,13 @@ export class App {
           // (in the compact ribbon, behind Accept's and Reject's arrows)
           R("Accept All", "acceptAll", "acceptAll", { compactHidden: true }), R("Reject All", "rejectAll", "rejectAll", { compactHidden: true })] },
         { name: "Comments", items: [R("New Comment", "comment", "newComment", { keys: "⌥⌘A" }),
-          R("Reply", "reply", "commentReply", { title: "Reply to the comment the cursor is in", enabled: (s) => !!this.comments.activeAt(s) }),
+          // (not on a card with no reply box: a comment whose text was deleted)
+          R("Reply", "reply", "commentReply", { title: "Reply to the comment the cursor is in", enabled: (s) => !!this.comments.activeAt(s) && !this.comments.pickedAt(s) }),
           R("Resolve", "resolve", "commentResolve", { title: "Mark the comment the cursor is in as resolved", enabled: (s) => { const id = this.comments.activeAt(s); return !!id && !!this.comments.threads[id]?.thread.length; } }),
           R("Delete", "deleteComment", "commentDelete", { title: "Delete the comment the cursor is in", enabled: (s) => !!this.comments.activeAt(s) }),
+          R("Delete Outdated", "deleteOutdated", "commentsOutdated", { title: "Delete every comment whose text was deleted and every resolved one, with their replies (asks first)",
+            enabled: (s) => { const o = this.comments.outdated(s); return o.deleted.length + o.resolved.length > 0; },
+            disabledTitle: "Nothing to delete: no comment is resolved, and none has had its text deleted" }),
           R("To-dos", "todo", "todoList", { title: "The To-do List: comments ticked as To-do and not done yet, with Done to tick", active: () => !!this.todoPane && this.todoPane.visible }),
           R("Show Comments", "comment", "toggleComments", { active: () => this.prefs.view.comments })] },
         { name: "Proofing", items: [R("Thesaurus", "thesaurus", "thesaurus", { keys: "⇧F7", title: "Synonyms for the word at the cursor, how often each is used in papers, and scientific vocabularies' names for a term",
@@ -8755,7 +8796,7 @@ export class App {
         { title: "Accept Change", action: "accept" }, { title: "Reject Change", action: "reject" },
         { title: "Next Change", action: "nextChange" }, { title: "Previous Change", action: "prevChange" },
         { title: "Accept All Changes", action: "acceptAll" }, { title: "Reject All Changes", action: "rejectAll" }, "-",
-        { title: "New Comment", action: "newComment", keys: "⌥⌘A" }, { title: "Attach Comment to Selection", action: "commentAttach" }, { title: "Bring In an Annotated PDF…", action: "annotatedPdf" },
+        { title: "New Comment", action: "newComment", keys: "⌥⌘A" }, { title: "Attach Comment to Selection", action: "commentAttach" }, { title: "Delete Outdated Comments…", action: "commentsOutdated" }, { title: "Bring In an Annotated PDF…", action: "annotatedPdf" },
         { title: "New To-do", action: "newTodo" }, { title: "To-do List", action: "todoList", check: !!this.todoPane && this.todoPane.visible }, "-",
         { title: "All Markup", action: "markupAll", check: (this.prefs.view.markup || "all") === "all" },
         { title: "Simple Markup", action: "markupSimple", check: this.prefs.view.markup === "simple" },
