@@ -1,0 +1,12 @@
+{
+ "template": "publisher",
+ "class": "sn-jnl",
+ "wrapper": "journal.latex",
+ "files": {
+  "sn-jnl.cls": "36d0c3273a59d48dc6a9c7b080dfa1ec50dc10229d8751568d1f2e490ffa5ecc",
+  "sn-basic-heredity.bst": "01e23a6434d686503f3e9cd8eabb75a16ec7708c1d72f5366cc224081b225ffc"
+ },
+ "publisher": "Springer Nature",
+ "note": "Springer Nature LaTeX template, December 2024 (v3.1): sn-jnl with Heredity's author-year references (sn-basic.bst, adapted to list six authors before et al.)",
+ "source_notes": "SOURCE.md"
+}

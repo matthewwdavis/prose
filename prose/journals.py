@@ -7,6 +7,13 @@ re-vendor. The tables below (SETUP, FIGURE_REFS, LEGENDS ...) are made from thos
 starts (_tables), so nothing here is kept by hand; the comments above each say what its fields mean,
 and each file says where its facts come from (each section's "evidence", the file's "sources").
 
+prose's download holds the starter set's files (the index's "core": Nature, Science, Cell, PNAS and
+bioRxiv, with General, the cover letter and the dissertation); the other built-in journals' files are
+fetched from the journal library the first time each is used, kept by an update from a prose that had
+them, or come in a document (journallibrary.py). Their LaTeX and reference style files
+(templates/<key>/, templates/csl/) are in every copy: only facts about a journal are ever fetched.
+refresh_user() takes in one that has come.
+
   publisher   for grouping the Journal menu: the shared table's (its "publisher", which mosaic
               groups its journal lists by too: the journal file's "group", else its "publisher");
               an in-house template's its file's "publisher"
@@ -29,10 +36,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 
 from .fonts import typst_list
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+from . import journalplaces   # noqa: E402,F401 (first: where journals that aren't in prose's download are kept)
 
 # The journals' figure sizes, panel labels and figure rules: the table mosaic uses too (the shared
 # library's, _labapp/journals.py), by journal name, each with its rules beside it
@@ -673,14 +683,70 @@ def _build(key: str) -> dict:
         "submission": submission_rules(key), "supplement": supplement_spec(key), "house_style": house_style(key),
         "author_url": author_page((FILES.get(key) or {}).get("sources")),
         "abbreviations": ABBREVIATIONS.get(key, {}), "table_notes": table_notes(key), "letter": False, "cover_letter": cover_letter(key),
-        "csl": os.path.join(HERE, "templates", "csl", FILES[key]["references"]["file"]),
+        "csl": os.path.join(HERE, "templates", "csl", f"{key}.csl"),
         "latex": os.path.join(HERE, "templates", key),
         "house": False, "look": {}, "starter": None, "word": None, "word_header_placeholder": None,
         "numbered_headings": key in NUMBERED_HEADINGS, "typst": None, "thesis": False,
     }
 
 
-JOURNALS = {k: _build(k) for k in [*SETUP, *HOUSE, GENERAL]}
+JOURNALS: dict = {}
+
+
+def _build_all() -> None:
+    """Every journal's settings, in place (every part of prose holds JOURNALS), in the lists' order. A
+    fetched journal whose file prose can't use is left out, and said: it never stops prose."""
+    out = {}
+    for k in [*SETUP, *HOUSE, GENERAL]:
+        try:
+            out[k] = _build(k)
+        except Exception as exc:   # noqa: BLE001
+            if not _library.left_out(k):
+                raise
+            print(f"{k} from the library couldn't be used: {exc!r}")
+    for k in [k for k in SETUP if k not in out]:
+        SETUP.pop(k)
+    JOURNALS.update(out)   # (never empty in between: a render may be reading it)
+    for k in [k for k in JOURNALS if k not in out]:
+        JOURNALS.pop(k, None)
+
+
+_build_all()
+_built_from = _library.left_out_state()
+_reading = threading.RLock()
+
+
+def _read_built_in() -> None:
+    """The built-in journals read again when one prose's download doesn't hold has come to this computer
+    (fetched, updated, or in a document): every table made from their files, in place."""
+    with _reading:   # (one window's fetch and another's list at once: the second waits for the first)
+        state = _library.left_out_state()
+        if state != _built_from:
+            _take_in(state)
+
+
+def _take_in(state: tuple) -> None:
+    global _built_from
+    files = {j["id"]: j for j in _files.reload()}
+    _figure_table.reload()
+    FILES.update(files)
+    for k in [k for k in FILES if k not in files]:
+        FILES.pop(k)
+    MOSAIC.update({j["name"]: {**j, "rules": _figure_table.RULES.get(j["name"], {})} for j in _figure_table.JOURNALS})
+    for name, table in _tables().items():
+        was = globals()[name]
+        if name == "HOUSE":   # (your own journals and the library's stay in it: refresh_user)
+            was.update(table)
+            continue
+        was.update(table)
+        for k in [k for k in was if k not in table]:
+            was.discard(k) if isinstance(was, set) else was.pop(k)
+    MANUSCRIPT_FONT.clear()
+    MANUSCRIPT_FONT.update({k: j["manuscript_font"] for k, j in FILES.items() if j.get("manuscript_font")})
+    from . import exporting
+    exporting._LAYOUTS = None   # (each journal's Word layout: made again from the files)
+    _build_all()
+    _built_from = state
 
 
 def _user_limits() -> None:
@@ -696,8 +762,10 @@ _user_limits()
 
 
 def refresh_user() -> dict:
-    """Your own journals read again (one added, changed or deleted, here or in mosaic): the lists
-    every part of prose holds are changed in place. Returns public()."""
+    """Your own journals read again (one added, changed or deleted, here or in mosaic), and the
+    built-in ones when one has been fetched: the lists every part of prose holds are changed in
+    place. Returns public()."""
+    _read_built_in()
     for k in [k for k, h in HOUSE.items() if h.get("_user") or h.get("_library")]:
         HOUSE.pop(k, None)
         JOURNALS.pop(k, None)
@@ -723,7 +791,9 @@ def template_spec(key: str) -> dict | None:
     has no LaTeX template."""
     j = journal(key)
     if j["key"] in FILES and not j.get("user"):
-        lx = FILES[j["key"]].get("latex")
+        # (a journal prose's download leaves out: from its template's own folder, which every copy has.
+        # What LaTeX runs, and where its files may be fetched from, is never the fetched file's to say)
+        lx = _own_latex(j["key"]) if not (_library.built_in_item(j["key"]) or {}).get("core") else FILES[j["key"]].get("latex")
         if lx is None:
             return None
         return {k: (list(v) if k == "files" else json.loads(json.dumps(v))) for k, v in lx.items() if k in _files.TEMPLATE_KEYS}
@@ -732,6 +802,16 @@ def template_spec(key: str) -> dict | None:
         return None
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
+
+
+def _own_latex(key: str) -> dict | None:
+    """templates/<key>/template.json: the "latex" of a journal outside the starter set, as its journal
+    file had it when prose was made (tools/small_core.py writes it; tests keep the two the same)."""
+    try:
+        with open(os.path.join(HERE, "templates", key, "template.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
 
 
 def has_latex(key: str) -> bool:
@@ -991,6 +1071,23 @@ def statement_forms(key: str) -> dict:
     forms = dict(own if own is not None else STATEMENTS.get(key, {}))
     forms["credit"] = credit_policy(key, forms)
     return forms
+
+
+def away() -> list[dict]:
+    """The journals prose knows of that aren't on this computer, for the journal lists: the built-in ones
+    its download leaves out and the library's others, by name: [{"key", "name", "publisher" (the
+    group they're listed under), "verified", "summary"}]."""
+    known = {e["id"]: e for e in _library.library_entries()}
+    out = {}
+    for item in _files.builtin_index()["journals"]:
+        if item["id"] not in FILES:
+            e = known.get(item["id"]) or {}
+            out[item["id"]] = {"key": item["id"], "name": e.get("name") or item["name"], "publisher": e.get("group") or "From the library",
+                               "verified": e.get("verified", ""), "summary": e.get("summary", "")}
+    for i, e in known.items():
+        if i not in out and i not in JOURNALS and _library.current_id(i) == i and e["kind"] == "journal":
+            out[i] = {"key": i, "name": e["name"], "publisher": "From the library", "verified": e["verified"], "summary": e["summary"]}
+    return sorted(out.values(), key=lambda j: j["name"].lower())
 
 
 def public() -> dict:

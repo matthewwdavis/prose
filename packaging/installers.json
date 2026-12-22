@@ -3,5 +3,6 @@
  "APP": "PROSE",
  "self_updates": true,
  "clipboard_note": false,
- "start_flags": "-P "
+ "start_flags": "-P ",
+ "before_install": "packaging/keep_journals.py"
 }

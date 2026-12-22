@@ -1,0 +1,12 @@
+{
+ "template": "publisher",
+ "class": "oup-authoring-template",
+ "wrapper": "journal.latex",
+ "files": {
+  "oup-authoring-template.cls": "d821dccff84d040d68c4c3d0edb97a866f0778d51b5ab265a83d589b7ea7096a",
+  "oup-plain-unsorted.bst": "d5bbad019eedaf4b6c24379fa05d0d0a3eb9bbc5b6c2dbe64ade2b4006451a99"
+ },
+ "publisher": "Oxford University Press",
+ "note": "OUP's general LaTeX template (oup-authoring-template v1.5, July 2026), which Horticulture Research's author guidelines link to, with OUP's options for the journal: modern design, large page, unnumbered sections, numbered citations in the order cited (oup-plain without its sorting)",
+ "source_notes": "SOURCE.md"
+}

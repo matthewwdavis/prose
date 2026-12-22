@@ -1,0 +1,10 @@
+{
+ "template": "standard",
+ "wrapper": "journal.latex",
+ "files": {
+  "plos2025.bst": "8470ef5e547189a61d8eef2cfd7a65fbb84b77b881ccb42ed6815da86a04c490"
+ },
+ "publisher": "Public Library of Science (PLOS)",
+ "note": "PLOS LaTeX template v3.8, April 2026 (the article class with PLOS's preamble, and the plos2025 Vancouver reference style). As PLOS asks, figures are left out of the PDF and only their captions stay in the text; the figure files are in figures/ for upload.",
+ "source_notes": "SOURCE.md"
+}

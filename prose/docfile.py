@@ -9,6 +9,9 @@ saves as itself): one zip holding the document as plain, readable files.
     references.json    the references the document cites (CSL JSON), so it opens complete anywhere
     settings.json      journal template, submission version, file format
     assets/            figures, named by content (sha256.ext)
+    journals/          the journal files of its journals that not every copy of prose has
+                       (<id>@<version>.json, about 25 KB; journallibrary.py's for_document): it opens
+                       in its own journal on a computer that has never fetched it, with no connection
 
 Saved to a temporary file beside it first, written through to the disk, then moved into place, so
 a crash never leaves half a document; the file keeps its permissions and, on a Mac, its Finder tags
@@ -62,7 +65,10 @@ def save(path: str, markdown: str, review: dict, references: list, settings: dic
          used_assets: list[str], pandoc: dict | None = None) -> None:
     """Write a document; only the figures it still uses go in."""
     settings = {**settings, "format": FORMAT_VERSION, "markdown_sha256": _sha(markdown)}
+    if settings.get("journalWanted"):   # (one not on this computer, shown as General until it is: still the document's)
+        settings["journal"] = settings.pop("journalWanted")
     path = os.path.realpath(path)   # (an alias, a symbolic link, keeps pointing at the document)
+    carried = _journals_along(path, settings)
     folder = os.path.dirname(path) or "."
     # (made as any new file is, so it has the usual permissions: mkstemp's are the owner's only)
     tmp = os.path.join(folder, f".prose-{uuid.uuid4().hex[:12]}.tmp")
@@ -75,6 +81,8 @@ def save(path: str, markdown: str, review: dict, references: list, settings: dic
             z.writestr("review.json", json.dumps(review, indent=1, ensure_ascii=False))
             z.writestr("references.json", json.dumps(references, indent=1, ensure_ascii=False))
             z.writestr("settings.json", json.dumps(settings, indent=1))
+            for name, data in sorted(carried.items()):
+                z.writestr(name, data)
             for name in sorted(set(used_assets)):
                 src = os.path.join(assets_dir, name)
                 if name and os.path.isfile(src):
@@ -91,6 +99,33 @@ def save(path: str, markdown: str, review: dict, references: list, settings: dic
         raise
 
 
+JOURNAL_BYTES = 512 * 1024   # (the most read of one journal file or reference style in a document)
+
+
+def _journals_along(path: str, settings: dict) -> dict[str, bytes]:
+    """The journal files a document takes with it; those of a journal this computer can't use stay as the
+    file being saved over has them. Never in the way of a save."""
+    try:
+        from . import journallibrary
+        out = journallibrary.for_document(settings)
+        have = {n.split("@")[0] for n in out}
+        missing = [f"{journallibrary.FOLDER}{journallibrary.split_key(k)[0]}" for k in journallibrary.document_keys(settings)]
+        missing = [n for n in missing if n not in have]
+        if missing and os.path.isfile(path):
+            with zipfile.ZipFile(path) as z:
+                out.update({n: d for n, d in _journal_files(z).items() if n.split("@")[0] in missing})
+        return out
+    except Exception as exc:   # noqa: BLE001
+        print(f"The document's journal couldn't be put in its file: {exc!r}")
+        return {}
+
+
+def _journal_files(z: zipfile.ZipFile) -> dict[str, bytes]:
+    from .journallibrary import FOLDER, MOST
+    infos = [i for i in z.infolist() if i.filename.startswith(FOLDER) and i.filename.endswith((".json", ".csl")) and i.file_size <= JOURNAL_BYTES]
+    return {i.filename: z.read(i) for i in infos[:2 * MOST]}
+
+
 def read_id(path: str) -> str | None:
     """A document file's id (its settings.json's), without reading the rest; None if it has none."""
     try:
@@ -102,7 +137,8 @@ def read_id(path: str) -> str | None:
 
 def load(path: str, assets_dir: str | None) -> dict:
     """Read a document; its figures are copied into assets_dir (None: left in the file).
-    {"markdown", "review", "references", "settings"}."""
+    {"markdown", "review", "references", "settings", "journals": the ids of the journals it brought
+    that this computer didn't have}."""
     try:
         z = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError) as exc:
@@ -119,6 +155,14 @@ def load(path: str, assets_dir: str | None) -> dict:
         # in the same journal and is saved with the new id: journals.current_settings)
         from .journals import current_settings
         settings = current_settings(settings)
+        # (its journal, for a computer that doesn't have it: from_document)
+        brought: list = []
+        try:
+            from . import journallibrary
+            files = _journal_files(z)
+            brought = journallibrary.from_document(files) if files else []
+        except Exception as exc:   # noqa: BLE001 (the document opens all the same)
+            print(f"The journal in the document couldn't be used: {exc!r}")
         if assets_dir:
             os.makedirs(assets_dir, exist_ok=True)
         for n in (names if assets_dir else ()):
@@ -141,4 +185,5 @@ def load(path: str, assets_dir: str | None) -> dict:
             "review": read_json("review.json", {"comments": {}}),
             "references": read_json("references.json", []),
             "settings": settings,
+            "journals": brought,
         }

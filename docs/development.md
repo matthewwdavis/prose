@@ -94,6 +94,30 @@ next prose reads for What's new or the reason it failed. Going back never goes b
   it sets the version, tags it, uploads the ZIP and `release.json` signed with the release key, and
   a `--test` release is a GitHub pre-release that only the test channel takes until it's promoted.
 
+## The starter set of journals
+
+prose's download holds the journal files of the starter set: `"core": true` in
+`prose/_labapp/builtin_journals/index.json`. The other built-in journals' files stay in this repository,
+so a prose run from its folder has them all, and `export-ignore` lines in `.gitattributes` leave them
+out of a release's ZIP. Which journals a copy has is read from the files in it, so there's no switch
+to set; `LABAPP_CORE_ONLY=1` makes a checkout behave as the download does.
+
+- **Fetching** (`prose/journallibrary.py`, `prose/_labapp/journallibrary.py`): the public library's list, then the
+  journal's file over HTTPS with no sign-in, its SHA-256 compared with the list's, its contents checked
+  against the format, then kept in the cache prose and mosaic share. An update never touches the
+  cache. A journal file is data: its LaTeX template and reference style ship with every copy, and
+  what LaTeX runs is read from `prose/templates/<key>/template.json`, not from the fetched file.
+- **In documents** (`docfile.py`): a document holds the files of its journals outside the starter set
+  under `journals/`. One that came in a document is kept in the settings folder's
+  `document-journals`, apart from the shared cache, until the library's own copy replaces it.
+- **Updating**: the installers run `packaging/keep_journals.py` before they replace the installed
+  copy, which puts the journals it had into the cache.
+- After copying labapp again, run `python tools/small_core.py`: it writes the `.gitattributes` lines and
+  the `template.json` files. Before a release, the public library has to hold the journals outside the
+  starter set as they are here, each change under a higher version.
+- `tests/test_small_core.py` makes the download, unpacks it and runs it with no network, against a
+  stand-in library.
+
 ## The README's pictures
 
 `python tools/readme_shots.py` (the `prose` environment's Python, on a Mac) takes every picture in

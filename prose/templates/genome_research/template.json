@@ -1,0 +1,10 @@
+{
+ "template": "standard",
+ "wrapper": "journal.latex",
+ "files": {},
+ "publisher": "Cold Spring Harbor Laboratory Press",
+ "citations": "csl",
+ "provisional": true,
+ "note": "Provisional: a plain manuscript in Genome Research's house style (US Letter, 12 pt Times, unnumbered headings, \"Figure 1.\" captions) with the references written out in Cold Spring Harbor Laboratory Press's style. Made without the journal's guidelines, which couldn't be read: check them before relying on it.",
+ "source_notes": "SOURCE.md"
+}

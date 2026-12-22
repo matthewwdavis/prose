@@ -155,7 +155,7 @@ import { blankHintPlugin } from "./blankhint.js";
 import { Grammar, GrammarPane, grammarPlugin, DIALECTS } from "./grammar.js";
 import * as resubmit from "./resubmit.js";
 import { citeProse } from "./citeprose.js";
-import { findJournal, documentJournal, badgeHtml } from "./journalsearch.js";
+import { findJournal, documentJournal, badgeHtml, awayJournals, isAway, journalHere, downloadAll, tookJournals, hereText, NOT_HERE } from "./journalsearch.js";
 import { moveItem, canMove, movableAt } from "./movefigure.js";
 import { planStatements } from "./statements.js";
 import { planAbstract, addAbstractHeadings } from "./frontmatter.js";
@@ -1198,7 +1198,7 @@ export class App {
       commandSearch: () => commandSearch(this, (p) => call("prefs_set", p)),
       moveItems: () => resubmit.moveItems(this), figureFit: () => resubmit.figureFit(this),
       docInfo: () => this.documentInfo(), toggleSubmission: () => this.toggleSubmission(), journal: () => this.switchJournal(),
-      findJournal: () => findJournal(this).then((k) => k && this.changeJournal(k)),
+      findJournal: () => findJournal(this).then((k) => k && this.changeJournal(k)), downloadJournals: () => downloadAll(this),
       citationSources: () => this.citationSources(), preferences: () => this.citationSources(),
       themeSettings: () => this.citationSources({ focus: "theme" }),
     };
@@ -1624,6 +1624,7 @@ export class App {
   }
 
   loadResult(res, dirty) {
+    if (res.journals) tookJournals(this, res.journals);   // (the document brought its journal to this computer)
     const old = this.docId;
     const { doc, meta, comments } = pandocToDoc(res.pandoc);
     this.openClock.mark("convert");
@@ -3505,11 +3506,15 @@ export class App {
 
   // ---------------------------------------------------------------------------------------
   // Journals: every journal in mosaic, grouped by publisher
-  journalOptions() {
-    const all = Object.values(this.info.journals);
+  journalHere(key) { return journalHere(this, key); }   // (fetched if it isn't on this computer)
+
+  // (away: with those prose knows of that aren't on this computer, marked; journalHere fetches one chosen)
+  journalOptions({ away = false } = {}) {
+    const missing = away ? awayJournals(this) : [];
+    const all = [...Object.values(this.info.journals), ...missing];
     const order = (j) => (j.key === "general" ? "zzz" : `${j.publisher} ${j.name}`);
     return all.sort((a, b) => order(a).localeCompare(order(b))).map((j) => ({
-      value: j.key, label: j.name, group: j.key === "general" ? "Other" : j.publisher,
+      value: j.key, label: missing.includes(j) ? `${j.name} (${NOT_HERE})` : j.name, group: j.key === "general" ? "Other" : j.publisher,
     }));
   }
 
@@ -3542,7 +3547,13 @@ export class App {
     for (;;) {
       const key = await this.chooseJournalOnce(current, title, label);
       if (key && key.startsWith("__find")) { const found = await findJournal(this, key.slice(7)); if (found) return found; continue; }
-      if (key !== "__mine") return key;
+      if (key === "__all") { await downloadAll(this); continue; }
+      if (key !== "__mine") {   // (one not on this computer: fetched, or the list again)
+        const here = await journalHere(this, key);
+        if (here || !key) return here;
+        current = key;
+        continue;
+      }
       const added = await this.myJournals();
       if (added) current = added;
     }
@@ -3552,20 +3563,22 @@ export class App {
     const body = document.createElement("div");
     body.className = "journal-picker";
     const groups = new Map();
-    for (const o of this.journalOptions()) {
+    const missing = new Map(awayJournals(this).map((j) => [j.key, j]));
+    for (const o of this.journalOptions({ away: true })) {
       if (!groups.has(o.group)) groups.set(o.group, []);
-      groups.get(o.group).push(this.info.journals[o.value]);
+      groups.get(o.group).push(missing.get(o.value) || this.info.journals[o.value]);
     }
     body.innerHTML = `<input type="search" placeholder="Search journals" autocomplete="off"><div class="journal-list">${[...groups.entries()].map(([g, js]) =>
-      `<div class="journal-group">${esc(g)}</div>${js.map((j) => `<label class="journal-row" data-name="${esc((j.name + " " + j.publisher).toLowerCase())}"><input type="radio" name="journal" value="${esc(j.key)}" ${j.key === current ? "checked" : ""}> <span>${esc(j.name)}${j.library ? badgeHtml(j.verified) : ""}</span><span class="note">${j.paper === "letter" ? "US Letter" : "A4"}${Object.keys(j.figure_widths_mm).length ? (j.figure_any_width ? ` · figures any size up to ${j.figure_max_width_mm || Math.max(...Object.values(j.figure_widths_mm))} × ${j.figure_depth_mm} mm` : " · figures " + Object.values(j.figure_widths_mm).join(" / ") + " mm") : ""}${!j.latex ? " · no LaTeX template" : j.latex_provisional ? " · LaTeX template provisional" : ""}</span></label>`).join("")}`).join("")}</div>`;
+      `<div class="journal-group">${esc(g)}</div>${js.map((j) => `<label class="journal-row" data-name="${esc((j.name + " " + j.publisher).toLowerCase())}"><input type="radio" name="journal" value="${esc(j.key)}" ${j.key === current ? "checked" : ""}> <span>${esc(j.name)}${j.library || missing.has(j.key) ? badgeHtml(j.verified) : ""}${missing.has(j.key) ? ` <span class="note journal-away">${NOT_HERE}</span>` : ""}</span><span class="note">${missing.has(j.key) ? esc(String(j.summary || "").split("; ").slice(0, 2).join(" · ")) : `${j.paper === "letter" ? "US Letter" : "A4"}${Object.keys(j.figure_widths_mm).length ? (j.figure_any_width ? ` · figures any size up to ${j.figure_max_width_mm || Math.max(...Object.values(j.figure_widths_mm))} × ${j.figure_depth_mm} mm` : " · figures " + Object.values(j.figure_widths_mm).join(" / ") + " mm") : ""}${!j.latex ? " · no LaTeX template" : j.latex_provisional ? " · LaTeX template provisional" : ""}`}</span></label>`).join("")}`).join("")}</div>`;
     const search = body.querySelector("input[type=search]");
+    body.insertAdjacentHTML("beforeend", `<p class="note journal-here">${esc(hereText(this))}</p>`);
     search.addEventListener("input", () => {
       const q = search.value.toLowerCase().trim();
       for (const row of body.querySelectorAll(".journal-row")) row.style.display = !q || row.dataset.name.includes(q) ? "" : "none";
     });
     return openDialog({
       title, body, width: 520,
-      buttons: [{ label: "My Journals…", value: "__mine" }, { label: "Find a Journal…", value: (dlg) => `__find:${dlg.querySelector("input[type=search]").value}` }, { label: "Cancel", value: null },
+      buttons: [{ label: "My Journals…", value: "__mine" }, ...(missing.size ? [{ label: "Download All", value: "__all" }] : []), { label: "Find a Journal…", value: (dlg) => `__find:${dlg.querySelector("input[type=search]").value}` }, { label: "Cancel", value: null },
         { label, value: (dlg) => (dlg.querySelector("input[name=journal]:checked") || {}).value || null, primary: true }],
       onOpen: () => { search.focus(); const c = body.querySelector("input:checked"); if (c) c.closest(".journal-row").scrollIntoView({ block: "center" }); },
     });
@@ -3834,6 +3847,11 @@ export class App {
   // (figrefs.js). The authors, the abstract and the document's own style changes are listed, each
   // ticked, and one Apply does them all; untick any to leave it, ⌘Z puts back what's done
   async changeJournal(key) {
+    if (isAway(this, key)) {   // (chosen in the ribbon's list: fetched first; without it, the document stays in its journal)
+      const doc = this.docId;
+      key = await journalHere(this, key);
+      if (!key || this.docId !== doc) { this.refreshUI(); return; }
+    }
     if (!this.info.journals[key] || key === this.settings.journal) return;
     const before = this.journal();
     this.setJournal(key);
@@ -8663,7 +8681,7 @@ export class App {
           options: () => Object.entries(DOC_THEMES).map(([k, t]) => [k, t.name]), value: () => this.settings.docTheme || "classic", change: (v) => this.setDocTheme(v),
           shown: () => this.journal().key === "general" }]] },
         { name: "Journal", rows: [
-          [{ type: "select", title: "Journal template", width: "230px", options: () => this.journalOptions(), value: () => this.settings.journal, change: (v) => this.changeJournal(v) }],
+          [{ type: "select", title: "Journal template", width: "230px", options: () => this.journalOptions({ away: true }), value: () => this.settings.journal, change: (v) => this.changeJournal(v) }],
           [R("Submission Version", "submission", "toggleSubmission", { title: "Line numbers and double spacing, for submission", active: () => this.settings.submission })]] },
         { name: "Fonts", items: [R("Fonts", null, "wholeFont", { glyph: "Aa",
           title: "Font for Whole Document: one font and size for all the text (body, headings, title, legends) in the pages, PDF and Word file, or the journal’s again. Lit when your own font is in use",
@@ -8973,7 +8991,7 @@ export class App {
         { title: "Change Case", items: CASES.map(([k, label]) => ({ title: label, action: `case_${k}` })) },
         { title: "Copy Formatting", action: "copyFormat", keys: "⇧⌘C" }, { title: "Paste Formatting", action: "pasteFormat", keys: "⇧⌘V" }, "-",
         { title: "Crop Picture", action: "cropPicture" }, this.positionMenu(), "-",
-        { title: "Journal…", action: "journal" }, { title: "Find a Journal…", action: "findJournal" }, { title: "Document Information…", action: "docInfo" }, { title: "Statements…", action: "statements" }, { title: "CRediT Roles", action: "insertCredit" },
+        { title: "Journal…", action: "journal" }, { title: "Find a Journal…", action: "findJournal" }, { title: "Download All Journals", action: "downloadJournals" }, { title: "Document Information…", action: "docInfo" }, { title: "Statements…", action: "statements" }, { title: "CRediT Roles", action: "insertCredit" },
         { title: "Submission Version", action: "toggleSubmission", check: !!this.settings.submission },
         { title: "Numbered Headings", action: "toggleNumbering", check: this.numberedHeadings() },
         { title: "Figure References Follow the Template", action: "toggleFigrefs", check: this.prefs.figrefs !== false },

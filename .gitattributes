@@ -7,3 +7,17 @@ prose/templates/nature/sn-nature.bst -text
 *.bat text eol=crlf
 *.command text eol=lf
 *.sh text eol=lf
+# Journals outside the starter set: not in a release's ZIP, fetched from the journal library when first used
+prose/_labapp/builtin_journals/g3.json export-ignore
+prose/_labapp/builtin_journals/genetics.json export-ignore
+prose/_labapp/builtin_journals/genome_biology.json export-ignore
+prose/_labapp/builtin_journals/genome_research.json export-ignore
+prose/_labapp/builtin_journals/heredity.json export-ignore
+prose/_labapp/builtin_journals/horticulture_research.json export-ignore
+prose/_labapp/builtin_journals/mbe.json export-ignore
+prose/_labapp/builtin_journals/molecular_plant.json export-ignore
+prose/_labapp/builtin_journals/new_phytologist.json export-ignore
+prose/_labapp/builtin_journals/plant_cell.json export-ignore
+prose/_labapp/builtin_journals/plant_journal.json export-ignore
+prose/_labapp/builtin_journals/plos_genetics.json export-ignore
+# (written by tools/small_core.py)
