@@ -439,7 +439,7 @@ const baseMarks = {
     parseDOM: [{ tag: "span.lineref", getAttrs: (dom) => ({ id: dom.dataset.lineref }) }],
     toDOM: (mark) => ["span", { class: "lineref", "data-lineref": mark.attrs.id }, 0],
   },
-  // A figure reference whose link was removed (right-click ▸ Remove Link: refedit.js): ordinary text,
+  // A reference (a figure's, table's, equation's…) whose link was removed (right-click ▸ Remove Link: refedit.js): ordinary text,
   // which typing, opening and switching journals never link again (figrefs.js blockText)
   plainref: {
     inclusive: false,

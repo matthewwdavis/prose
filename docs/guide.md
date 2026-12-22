@@ -754,6 +754,22 @@ Track Changes on doesn't flip tabs.
   Table 3", "S1 Fig") and the headings: a heading goes in as its number ("Section 2.3", a
   dissertation's "Chapter 3"; its text when headings aren't numbered), its text, the number alone, or
   the page it's on. Click a cross-reference to go to what it refers to; double-click it to change that.
+  - **Edit it where it stands,** as you'd edit text. Backspace straight after it takes off one
+    character. Type another number and it links to that one: "Table 2" to "Table 3", "Supplementary
+    Table 4" to "5", "equation (3)" to "(4)" (you can leave the bracket open, or type "Eq. 4"),
+    "Section 2" to "Section 3". It links when you go on typing or move the cursor away. A
+    reference that reads as a heading's words links to the heading whose words you type.
+  - **A number that isn't there** ("Table 9") stays as you typed it, underlined, with a note saying
+    so. It's never linked to something else. If you add that table while the document is open, the
+    reference links itself.
+  - **To put it back,** press Escape while you're editing it, or ⌘Z. With Track Changes on, the old
+    reference is struck out and the new one put in.
+  - **Right-click it** for Change Table… (or Change Equation…, Change Data File…, Change Heading…),
+    which lists the document's own, and Remove Link, which leaves ordinary text. That text isn't
+    linked again until you right-click it and choose Link to Its Table (or Equation, and so on).
+  - **To take out the whole reference,** press ← to select it, then Backspace.
+  Figure references work the same way, with their panel letters: see "Figure references follow the
+  journal", below.
 - **Abbreviations** (References ▸ Abbreviations): type the short form everywhere, and prose spells
   it out where it's first used ("single-nucleotide polymorphism (SNP)"), on screen and in every
   export. Nothing is written into the text, so moving a paragraph moves the definition.
