@@ -155,6 +155,34 @@ export async function caretChecks({ check, app }) {
     return Object.values(got).every((g) => g.ok) || JSON.stringify(got);
   }, { limit: 900000 });
 
+  await check("going from one moved figure's legend to another's in Print Layout, and typing at its title's end, shows the legend (the page went back to the figure left, the cursor out of sight in the other)", async () => {
+    const got = await inViews(["print"], async () => {
+      // (two figures said to print a page after the one they're typed on, as a render says it)
+      const ids = ["fig-caret1", "fig-caret5"];
+      const moved = () => {
+        const { starts, cols } = marks(), floats = [];
+        v.state.doc.descendants((n, p) => { if (ids.includes(n.attrs?.id)) floats.push({ page: starts.filter((x) => x.pos != null && x.pos <= p).length + 1, pos: p, where: "top" }); return !n.isTextblock; });
+        app.rawDispatch(v.state.tr.setMeta(pagesKey, { starts, cols, floats }).setMeta("addToHistory", false));
+      };
+      const at = (id) => { let pos = null; v.state.doc.descendants((n, p) => { if (n.attrs?.id === id) pos = p; return pos === null; }); return pos + 2 + legendTitleEnd(v.state.doc.nodeAt(pos).firstChild); };
+      const shown = () => { const r = app.scroller.getBoundingClientRect(); return y() >= r.top - 1 && y() < r.bottom; };
+      const out = {};
+      for (const [k, id] of [ids[0], ids[1], ids[0]].entries()) {
+        moved();
+        if (marks().away.length !== 2) return { ok: false, why: `${marks().away.length} moved figures` };
+        v.focus();
+        v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(id))).scrollIntoView());
+        const went = shown();
+        await wait(80);
+        type(" x");
+        await wait(80);
+        out[k] = [went, shown()];
+      }
+      return { ok: Object.values(out).flat().every(Boolean), ...out };
+    });
+    return Object.values(got).every((g) => g.ok) || JSON.stringify(got);
+  }, { limit: 900000 });
+
   await check("View ▸ Break Markers off: no dotted “Page 2” or dashed “Column 2” lines in the text, the pages as they were, Print Layout's sheets kept; in the menu, the ribbon and the settings", async () => {
     const count = (sel) => v.dom.querySelectorAll(sel).length;
     const was = app.breakMarks();

@@ -683,7 +683,7 @@ export class App {
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
     if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
-    keepPlace(this.view, this.scroller);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
+    keepPlace(this.view, this.scroller, tr.scrolledIntoView);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
     if (hold) hold(tr.mapping);
     // (a style changed, a theme chosen or the journal's fonts taken, or the change undone or redone:
     // the document's settings follow: docstyles.js)
