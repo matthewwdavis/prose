@@ -1,13 +1,7 @@
 """Co-authors: a Word file stamped with the version it was made from (Review ▸ Combine compares with
-it); Google Docs through the Drive API, against a stand-in for Google: the sign-in (PKCE, a code back
-to a port on this Mac), the upload as a Google Doc, the Word file fetched back."""
-import http.server
-import json
+it), and comment threads to Word and back. (Google Docs through the Drive API: test_gdocs_send.py.)"""
 import os
 import sys
-import threading
-import urllib.parse
-import urllib.request
 
 import pytest
 
@@ -23,8 +17,6 @@ def home(tmp_path, monkeypatch):
 
     import prose.constants
     importlib.reload(prose.constants)
-    import prose.gdrive
-    importlib.reload(prose.gdrive)
     return tmp_path
 
 
@@ -39,94 +31,6 @@ def test_word_stamp(tmp_path):
     assert exporting.word_stamp_of(path) == "doc123/second", "stamped again: the new one"
     back = pandoc_io.run(["-f", "docx", "-t", "plain", path], "").decode()
     assert "Some text." in back, "still a Word file pandoc reads"
-
-
-class Fake(http.server.BaseHTTPRequestHandler):
-    """Google, as far as prose talks to it."""
-    seen = []
-
-    def _json(self, data, code=200):
-        body = json.dumps(data).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_POST(self):   # noqa: N802
-        n = int(self.headers.get("Content-Length") or 0)
-        data = self.rfile.read(n)
-        Fake.seen.append(("POST", self.path, self.headers.get("Authorization"), data))
-        if self.path.startswith("/token"):
-            fields = urllib.parse.parse_qs(data.decode())
-            if fields.get("grant_type") == ["authorization_code"]:
-                assert fields["code"] == ["the-code"] and fields["code_verifier"][0]
-                return self._json({"access_token": "tok-1", "refresh_token": "ref-1", "expires_in": 3600})
-            return self._json({"access_token": "tok-2", "expires_in": 3600})
-        if self.path.startswith("/upload/drive/v3/files"):
-            assert b'"mimeType": "application/vnd.google-apps.document"' in data and b"wordprocessingml" in data
-            return self._json({"id": "FILE1", "name": "Leaf area", "webViewLink": "https://docs.google.com/document/d/FILE1/edit"})
-        self._json({}, 404)
-
-    def do_GET(self):   # noqa: N802
-        Fake.seen.append(("GET", self.path, self.headers.get("Authorization"), b""))
-        if self.path.startswith("/oauth2/v3/userinfo"):
-            return self._json({"email": "someone@example.org"})
-        if self.path.startswith("/drive/v3/files/FILE1/export"):
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(b"PK-docx-bytes")
-            return
-        if self.path.startswith("/drive/v3/files/FILE1"):
-            return self._json({"name": "Leaf area", "modifiedTime": "2026-11-15T10:00:00Z", "lastModifyingUser": {"displayName": "Nora"}})
-        self._json({}, 404)
-
-    def log_message(self, *a):
-        pass
-
-
-@pytest.fixture()
-def google(monkeypatch, home):
-    from prose import gdrive
-    server = http.server.HTTPServer(("127.0.0.1", 0), Fake)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_port}"
-    monkeypatch.setattr(gdrive, "API", base)
-    monkeypatch.setattr(gdrive, "TOKEN_URL", base + "/token")
-    monkeypatch.setattr(gdrive, "AUTH_URL", base + "/auth")
-    Fake.seen = []
-    yield gdrive
-    server.shutdown()
-
-
-def test_google_sign_in_send_and_fetch(google, tmp_path):
-    gd = google
-    assert gd.status() == {"client": False, "signed_in": False, "email": None}
-    with pytest.raises(gd.GoogleError):
-        gd.set_client('{"installed": {"client_id": "x"}}')
-    gd.set_client(json.dumps({"installed": {"client_id": "cid.apps.googleusercontent.com", "client_secret": "sec"}}))
-    assert gd.status()["client"]
-
-    # The browser: Google's page asks, then sends the code back to prose's port
-    def browser(url):
-        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-        assert q["code_challenge_method"] == ["S256"] and q["scope"][0].startswith(gd.SCOPE)
-        back = f"{q['redirect_uri'][0]}/?code=the-code&state={q['state'][0]}"
-        threading.Thread(target=lambda: urllib.request.urlopen(back, timeout=10).read(), daemon=True).start()
-
-    st = gd.sign_in(timeout=20, open_browser=browser)
-    assert st["signed_in"] and st["email"] == "someone@example.org"
-    token = os.path.join(gd._dir(), "token.json")
-    # (Windows files have no Unix permissions: its own folder in the account's AppData keeps it the account's)
-    assert os.name == "nt" or oct(os.stat(token).st_mode & 0o777) == "0o600", "readable only by you"
-
-    docx = tmp_path / "a.docx"
-    docx.write_bytes(b"PK\x03\x04 a word file")
-    sent = gd.upload_docx(str(docx), "Leaf area")
-    assert sent == {"id": "FILE1", "name": "Leaf area", "link": "https://docs.google.com/document/d/FILE1/edit"}
-    assert any(s[0] == "POST" and s[1].startswith("/upload/") and s[2] == "Bearer tok-1" for s in Fake.seen)
-    back = gd.fetch_docx("FILE1", str(tmp_path / "back.docx"))
-    assert back["by"] == "Nora" and (tmp_path / "back.docx").read_bytes() == b"PK-docx-bytes"
-    assert gd.sign_out()["signed_in"] is False
 
 
 def test_comment_threads_go_to_word_and_back(home):
