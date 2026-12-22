@@ -81,6 +81,15 @@ the menus).
 - **Preprints since published.** References ▸ Check References lists cited preprints that have
   come out in a journal, each with **Use the Published Version** and **Put Back**, and **Update
   All** when there are several.
+- **Journals on this computer.** prose comes with Nature, Science, Cell, PNAS and the bioRxiv house
+  style, and with General, the cover letter and the dissertation. The other journals it knows are in
+  the Journal lists too, in their usual places, marked **not downloaded**. Choose one and prose gets
+  it from the public library of journals, once, with a progress bar and **Cancel**; from then on it
+  works without a connection. With no connection prose says so, and your document stays in the
+  journal it has. The Journal dialog says how many are on this computer, and **Download All** there
+  (or Format ▸ Download All Journals) gets every one, for working offline. An update keeps every
+  journal you had. prose asks the library only for its list and the journal's file: nothing about
+  you or your document goes with it.
 - **Find a Journal…** (Format ▸ Find a Journal…, or the button of that name in the Journal list). Type a journal's
   name, its ISSN (with or without the hyphen) or its usual abbreviation ("PNAS", "Mol Biol Evol"):
   prose looks through its own journals, yours, and the library of journals others have shared,
@@ -96,8 +105,10 @@ the menus).
 - **Documents and library journals.** A document remembers which journal it was set for and which
   version. Corrections to that journal (a fixed width, a new limit) arrive by themselves; a change
   big enough to alter documents already written (a new major version) waits: the document keeps
-  the version it was written with until you choose the journal again. Opened on a computer that
-  doesn't have its journal yet, prose fetches it; offline, the pages follow General's layout and a
+  the version it was written with until you choose the journal again. The document's file carries its
+  journal with it, so it opens, lays out and exports the same on a computer that has never had that
+  journal, with no connection. A document saved by an older prose doesn't carry it: opened where
+  the journal isn't, prose fetches it; offline, the pages follow General's layout and a
   bar says "This document is set for …, which isn't on this computer yet. prose will get it when
   you're online." Nothing in the document changes, and it switches back by itself.
 - **The library of journals** (My Journals ▸ Browse the Library…). Journals others have set up
@@ -106,8 +117,8 @@ the menus).
   copy of the library on GitHub, adds the journal there and asks for it to be taken in (a "pull
   request"), then shows the link; a maintainer looks it over and it joins the library as
   Community. A lab's own library (a shared folder, or a GitHub repository you can change) takes
-  it straight in. The library is a GitHub repository (read with GitHub's tool `gh`, signed in as
-  you), a folder a lab shares, or a web address; **Change the Library…** sets which. A publisher's
+  it straight in. The library is a GitHub repository (a private one is read with GitHub's tool `gh`,
+  signed in as you; prose's public one never is), a folder a lab shares, or a web address; **Change the Library…** sets which. A publisher's
   LaTeX files are never in it.
 
 What each journal asks for here was read from its own author pages on 14 November 2026

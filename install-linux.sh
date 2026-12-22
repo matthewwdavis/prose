@@ -130,6 +130,7 @@ fi
 
 # 4. prose itself, copied into the environment (this folder can be deleted afterwards)
 step "Installing prose"
+"$PY" -I packaging/keep_journals.py || true
 "$PY" -m pip install --upgrade --no-warn-script-location .
 mkdir -p "$PREFIX/etc/prose"
 echo linux > "$PREFIX/etc/prose/installer"

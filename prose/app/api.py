@@ -95,14 +95,6 @@ from .._labapp.platform import RUNNABLE, open_path as _open_path   # noqa: E402,
 
 
 
-def kind_of_safe(source: str) -> str:
-    from .. import journallibrary
-    try:
-        return journallibrary.kind_of(source)
-    except ValueError:
-        return ""
-
-
 def double_click_time() -> float:
     """The longest gap between a double-click's two clicks, in seconds, as the system has it (System
     Settings ▸ Mouse/Accessibility on a Mac, the Mouse control panel in Windows); 0.5 elsewhere."""
@@ -297,6 +289,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             from .. import journallibrary
             journallibrary.refresh_in_background(self._library())
         return {"version": __version__, "app": APP_NAME, "docExt": DOC_EXT, "docExts": list(DOC_EXTS), "mosaicExts": list(MOSAIC_EXTS), "journals": journals.refresh_user(),   # (your own journals read again: one added in mosaic since)
+                "journalsAway": journals.away(),   # (known, and not on this computer yet: listed, marked, and fetched when chosen)
                 "placeholders": journals.placeholders(),
                 "renamedJournals": dict(journals.RENAMED),   # (old journal ids, as they are now: editor/src/journalids.js)
                 "fonts": fonts.available(), "fontFallbacks": fonts.FALLBACKS, "sizes": fonts.SIZES, "prefs": self.prefs_get(), "platform": sys.platform,
@@ -627,7 +620,17 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         return {"docId": ws.id, "path": os.path.abspath(path), "name": os.path.splitext(os.path.basename(path))[0],
                 "pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "review": got["review"],
                 "references": got["references"], "settings": got["settings"], "stamp": datalinks.stamp(path),
-                **({"history": history} if history else {})}
+                **self._journals_brought(got), **({"history": history} if history else {})}
+
+    def _journals_brought(self, got: dict) -> dict:
+        """A document opened that brought its journal to a computer without it: every journal, for the
+        editor's lists. The library's own copy takes its place in the background, when it can be read."""
+        if not got.get("journals"):
+            return {}
+        if not self._library_offline():
+            from .. import journallibrary
+            journallibrary.refresh_in_background(self._library(), force=True)
+        return {"journals": journals.public()}
 
     def import_word(self, path: str | None = None) -> dict | None:
         """A Word file as a new prose document: its text, comments, tracked changes and pictures."""
@@ -2563,7 +2566,8 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
     def _library_offline(self) -> bool:
         """A scratch prose (PROSE_HOME: tests, the self-test) never reads a GitHub library: only a
         folder or web address set for it."""
-        return bool(os.environ.get("PROSE_HOME") or os.environ.get("PROSE_SMOKE") or os.environ.get("PROSE_LIBRARY_OFF")) and kind_of_safe(self._library()) == "github"
+        from .. import journallibrary
+        return journallibrary.closed(self._library())
 
     def _library_read(self, force: bool = False) -> dict:
         from .. import journallibrary
@@ -2593,6 +2597,21 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         got = journallibrary.use(self._library(), str(ident), version or None)
         return {**got, "journals": journals.public()}
 
+    def journals_get_start(self, idents: list | None = None) -> dict:
+        """Journals fetched from the library in the background (idents; None: every one that isn't on
+        this computer): export_status follows it, export_cancel stops it (what has come stays). Its
+        result: journallibrary.get's, with "journals" and "away" as they are now."""
+        from .. import journallibrary
+
+        def work(progress):
+            got = journallibrary.get(self._library(), None if idents is None else [str(i) for i in idents], progress)
+            return {**got, "journals": journals.public(), "away": journals.away()}
+        return self._background(work)
+
+    def journals_now(self) -> dict:
+        """{"journals", "away"} as they are now (after a stopped download, or one in another window)."""
+        return {"journals": journals.refresh_user(), "away": journals.away()}
+
     def document_journal(self, ident: str, version: str | None = None) -> dict:
         """A document set for a journal this computer doesn't list yet, as it opens: fetched from the
         library when it can be ({"key", "version", "update", "journals"}), else {"key": None,
@@ -2603,7 +2622,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                                                   online=not self._library_offline())
         except ValueError as exc:
             return {"key": None, "missing": str(exc)}
-        return {**got, "journals": journals.public() if got["key"] else None}
+        return {**got, "journals": journals.public() if got["key"] else None, "away": journals.away()}
 
     def my_journal_folder(self, ident: str) -> bool:
         """A journal's folder shown (its wrapper, journal.latex, is a text file you may edit)."""
@@ -2884,6 +2903,28 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         fakelibrary.make(folder)
         self.prefs_set({"journal_library": folder})
         return {"source": folder}
+
+    def selftest_small_core(self, on: bool = True) -> dict:
+        """prose as its download is (on): only the starter set's journals on this computer, and a library
+        in the scratch folder holding Genetics; or as it was (off). {"journals", "away"}"""
+        from .. import journallibrary
+        from .._labapp import fakelibrary, journalfile
+        if not os.environ.get("PROSE_HOME"):
+            raise PermissionError("only in a scratch prose (PROSE_HOME)")
+        cached = os.path.join(journallibrary.cache() or "", "journals")
+        for name in os.listdir(cached) if os.path.isdir(cached) else []:
+            if name.startswith("genetics@"):
+                os.remove(os.path.join(cached, name))
+        folder = os.path.join(self.selftest_dir(), "small-core-library")
+        shutil.rmtree(folder, ignore_errors=True)   # (the self-test's own scratch folder)
+        if on:
+            with open(os.path.join(journalfile.BUILTIN_DIR, "genetics.json"), encoding="utf-8") as fh:
+                fakelibrary.make(folder, [json.load(fh)])
+            os.environ["LABAPP_CORE_ONLY"] = "1"
+        else:
+            os.environ.pop("LABAPP_CORE_ONLY", None)
+        self.prefs_set({"journal_library": folder if on else None})
+        return self.journals_now()
 
     def selftest_click(self, x: float, y: float, command: bool = False, clicks: int = 1,
                        to_x: float | None = None, to_y: float | None = None, shift: bool = False, held: bool = False,

@@ -1,0 +1,12 @@
+{
+ "template": "publisher",
+ "class": "oup-authoring-template",
+ "wrapper": "journal.latex",
+ "files": {
+  "oup-authoring-template.cls": "d821dccff84d040d68c4c3d0edb97a866f0778d51b5ab265a83d589b7ea7096a",
+  "oup-abbrvnat.bst": "8004033e134786884125d7312a65f042d453c18f5970a54ecc193042904e00f9"
+ },
+ "publisher": "Genetics Society of America (Oxford University Press)",
+ "note": "OUP's general LaTeX template (oup-authoring-template v1.5, July 2026) with OUP's options for G3: Genes|Genomes|Genetics: contemporary design, large page, unnumbered sections, author-date citations (oup-abbrvnat)",
+ "source_notes": "SOURCE.md"
+}

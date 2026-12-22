@@ -12,6 +12,7 @@
 //                      and its mosaic document opened to make it again
 
 import { openDialog, message, esc } from "./dialogs.js";
+import { awayJournals, getJournals, NOT_HERE } from "./journalsearch.js";
 import { call } from "./rpc.js";
 import { schema } from "./schema.js";
 import { CREDIT, STATEMENTS, initials, fullName, statementText, planStatements, writeStatements } from "./statements.js";
@@ -203,17 +204,25 @@ export async function submissionForm(app) {
 // 3. Journals side by side
 
 export async function compareJournalsDialog(app) {
-  const all = app.journalOptions().map((o) => app.info.journals[o.value]).filter((j) => !j.thesis && !j.letter && j.key !== "general" && j.key !== "cover_letter");
+  const missing = new Map(awayJournals(app).map((j) => [j.key, j]));
+  const all = app.journalOptions({ away: true }).map((o) => missing.get(o.value) || app.info.journals[o.value]).filter((j) => !j.thesis && !j.letter && j.key !== "general" && j.key !== "cover_letter");
   const current = app.settings.journal;
   const before = new Set([current, ...((app.prefs.compare_journals || []).filter((k) => app.info.journals[k]))]);
   const pick = document.createElement("div");
   pick.className = "journal-picker";
   pick.innerHTML = `<p>Which journals? prose checks the manuscript as it is against each one.</p><div class="journal-list">${all.map((j) =>
-    `<label class="journal-row"><input type="checkbox" value="${esc(j.key)}" ${before.has(j.key) ? "checked" : ""}> <span>${esc(j.name)}</span><span class="note">${esc(j.publisher || "")}</span></label>`).join("")}</div>`;
-  const keys = await openDialog({ title: "Compare journals", body: pick, width: 520,
+    `<label class="journal-row"><input type="checkbox" value="${esc(j.key)}" ${before.has(j.key) ? "checked" : ""}> <span>${esc(j.name)}${missing.has(j.key) ? ` <span class="note journal-away">${NOT_HERE}</span>` : ""}</span><span class="note">${esc(j.publisher || "")}</span></label>`).join("")}</div>`;
+  let keys = await openDialog({ title: "Compare journals", body: pick, width: 520,
     buttons: [{ label: "Cancel", value: null }, { label: "Compare", value: (dlg) => [...dlg.querySelectorAll("input:checked")].map((i) => i.value), primary: true }],
     validate: (v) => (v && v.length < 2 ? "Choose at least two journals." : null) });
   if (!keys) return null;
+  const wanted = keys.filter((k) => missing.has(k));
+  if (wanted.length) {   // (fetched together; compared without any that couldn't be)
+    const got = await getJournals(app, wanted);
+    if (!got) return null;
+    keys = keys.map((k) => (missing.has(k) ? (got.used.find((u) => u.ident === k) || {}).key : k)).filter((k) => app.info.journals[k]);
+    if (keys.length < 2) return null;
+  }
   call("prefs_set", { compare_journals: keys.filter((k) => k !== current) }).then((p) => { app.prefs = p; }).catch(() => {});
   const doc = withoutLeftOut(app.view.state.doc).doc;   // (what's left out doesn't count: leaveout.js)
   const fits = fitAll(keys.map((k) => app.info.journals[k]), doc, app.meta, {}, current, app.countHow());

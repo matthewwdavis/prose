@@ -48,6 +48,7 @@ import urllib.request
 import zipfile
 
 from . import __version__
+from . import journalplaces   # noqa: F401 (first: where journals that aren't in prose's download are kept)
 from ._labapp import journalfile as _files
 from ._labapp import journals as _table
 from ._labapp import kept as _shared

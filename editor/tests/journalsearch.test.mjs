@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.location = { pathname: "/t/ui/index.html", search: "" };   // (rpc.js reads them as it loads)
-const { badgeHtml, resultRow, tookJournals, BADGES } = await import("../src/journalsearch.js");
+const { badgeHtml, resultRow, tookJournals, BADGES, awayJournals, isAway, hereText, failedText, journalHere } = await import("../src/journalsearch.js");
 
 test("badges: Verified green, Community grey, none for an unknown level", () => {
   assert.match(badgeHtml("verified"), /journal-badge-verified[^>]*>Verified</);
@@ -38,4 +38,32 @@ test("journals from an answer replace the editor's list in place", () => {
   assert.deepEqual(Object.keys(app.info.journals), ["nature", "tree_genetics_genomes"]);
   tookJournals(app, null);
   assert.equal(Object.keys(app.info.journals).length, 2);
+});
+
+test("the journals not on this computer: listed until they're here, counted, and only those are fetched", async () => {
+  const app = { info: { journals: { nature: { key: "nature", name: "Nature" }, general: { key: "general" }, cover_letter: { key: "cover_letter" }, my_x: { key: "my_x", user: true } },
+    journalsAway: [{ key: "genetics", name: "Genetics" }, { key: "g3", name: "G3" }] } };
+  assert.deepEqual(awayJournals(app).map((j) => j.key), ["genetics", "g3"]);
+  assert.equal(isAway(app, "genetics"), true);
+  assert.equal(isAway(app, "nature"), false);
+  assert.equal(isAway(app, "unknown"), false);
+  assert.match(hereText(app), /^1 of 3 journals are on this computer/);
+  assert.equal(await journalHere(app, "nature"), "nature");   // (here already: nothing asked)
+  assert.equal(await journalHere(app, null), null);
+  app.info.journals.genetics = { key: "genetics" };
+  app.info.journals.g3 = { key: "g3" };
+  assert.deepEqual(awayJournals(app), []);
+  assert.equal(hereText(app), "All 3 journals prose knows of are on this computer.");
+});
+
+test("what's said when a journal can't be had: the document is as it was", () => {
+  const [title, text] = failedText({ used: [], offline: true, failed: [{ name: "Genetics", why: "x" }] }, "Genetics", false);
+  assert.equal(title, "Genetics needs a connection the first time");
+  assert.match(text, /Your document is as it was\. Choose it again when you're online/);
+  const [, all] = failedText({ used: [1, 2], offline: true, failed: [{ name: "G3", why: "x" }] }, "", true);
+  assert.match(all, /2 journals came before that and stay on this computer/);
+  assert.doesNotMatch(all, /Your document/);
+  const [t2, bad] = failedText({ used: [], offline: false, failed: [{ name: "Genetics", why: "Its checksum differs." }] }, "Genetics", false);
+  assert.equal(t2, "Genetics couldn't be used");
+  assert.equal(bad, "Its checksum differs. Your document is as it was.");
 });

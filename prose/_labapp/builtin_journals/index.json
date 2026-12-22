@@ -55,7 +55,7 @@
    "name": "Cell",
    "kind": "journal",
    "version": "1.0.0",
-   "core": false
+   "core": true
   },
   {
    "id": "molecular_plant",
@@ -71,7 +71,7 @@
    "name": "Science",
    "kind": "journal",
    "version": "1.0.0",
-   "core": false
+   "core": true
   },
   {
    "id": "pnas",
@@ -79,7 +79,7 @@
    "name": "PNAS",
    "kind": "journal",
    "version": "1.0.0",
-   "core": false
+   "core": true
   },
   {
    "id": "plos_genetics",

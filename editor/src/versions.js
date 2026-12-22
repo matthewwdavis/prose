@@ -310,7 +310,7 @@ export async function manageVersions(app, { add = false } = {}) {
   if (add && !starting) rows.push({ name: "", journal: app.settings.journal, was: null });
   const options = (sel) => {
     const groups = new Map();
-    for (const o of app.journalOptions()) { if (!groups.has(o.group)) groups.set(o.group, []); groups.get(o.group).push(o); }
+    for (const o of app.journalOptions({ away: true })) { if (!groups.has(o.group)) groups.set(o.group, []); groups.get(o.group).push(o); }
     return [...groups].map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((o) => `<option value="${esc(o.value)}"${o.value === sel ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</optgroup>`).join("");
   };
   const body = document.createElement("div");
@@ -343,6 +343,9 @@ export async function manageVersions(app, { add = false } = {}) {
   if (!got) return false;
   const rowsNow = got.filter((r) => r.name);
   if (!rowsNow.length && !vs) return false;   // (none made)
+  for (const r of rowsNow) {   // (a journal not on this computer yet: fetched; if it can't be, the version keeps the journal it had)
+    r.journal = (await app.journalHere(r.journal)) || (now.find((v) => v.name === r.was) || {}).journal || app.settings.journal;
+  }
   return applyVersions(app, rowsNow, now);
 }
 

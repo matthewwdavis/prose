@@ -1,0 +1,12 @@
+{
+ "template": "publisher",
+ "class": "sn-jnl",
+ "wrapper": "journal.latex",
+ "files": {
+  "sn-jnl.cls": "36d0c3273a59d48dc6a9c7b080dfa1ec50dc10229d8751568d1f2e490ffa5ecc",
+  "sn-vancouver-num.bst": "7fa6df12ec8e8945c86958a50fb703d181522745adcf72bf95a86f3633540e8a"
+ },
+ "publisher": "BMC (Springer Nature)",
+ "note": "Springer Nature LaTeX template, December 2024 (v3.1), which Genome Biology's submission guidelines recommend: sn-jnl with the Vancouver numbered reference style (sn-vancouver-num)",
+ "source_notes": "SOURCE.md"
+}

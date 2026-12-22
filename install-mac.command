@@ -117,6 +117,7 @@ env_hash > "$PREFIX/etc/prose/environment.sha256"
 
 # 3. prose itself, copied into the environment (this folder can be deleted afterwards)
 step "Installing prose"
+"$PY" -I packaging/keep_journals.py || true
 "$PY" -m pip install --upgrade --no-warn-script-location .
 
 # 4. The app, in Applications (or your own Applications folder if that one isn't writable)

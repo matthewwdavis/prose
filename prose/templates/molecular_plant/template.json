@@ -1,0 +1,23 @@
+{
+ "template": "publisher",
+ "wrapper": "journal.latex",
+ "files": {},
+ "publisher": "Cell Press",
+ "note": "Cell Press LaTeX template, version 1.10 (May 2025), with Molecular Plant's author-year references (molecular_plant.bst: Cell Press's numbered.bst, unnumbered and in alphabetical order)",
+ "fetch": {
+  "store": "cell_press",
+  "publisher": "Cell Press",
+  "what": "the Cell Press LaTeX template (cell-press-latex-template.zip)",
+  "page": "https://www.cell.com/article-templates",
+  "files": {
+   "numbered.bst": "37c1228a7cbede2f2b0827f1fc2ee826ae17ce9192b23b6b55d3675de8e349e6"
+  },
+  "derived": {
+   "molecular_plant.bst": {
+    "from": "numbered.bst",
+    "edits": "molecular_plant.edits.json"
+   }
+  }
+ },
+ "source_notes": "SOURCE.md"
+}

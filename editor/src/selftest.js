@@ -34,7 +34,7 @@ import { creditBlocks, findCredit, creditToText } from "./creditblock.js";
 import { pictureScale, columnLeft, textRoomPx, paneWidth, MIN_PANE_PX, BESIDE_DEFAULT } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
-import { findJournal, documentJournal } from "./journalsearch.js";
+import { findJournal, documentJournal, tookJournals, awayJournals } from "./journalsearch.js";
 import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
 import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
 import { equalContributionChecks } from "./selftest-equal.js";   // (authors who contributed equally)
@@ -7013,6 +7013,93 @@ export async function runSelfTest(app) {
     const none = (await opening) === null;
     const r = { found, pnas, none };
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, rows: [...dlg.querySelectorAll(".journal-find-row")].map((x) => x.textContent.trim().slice(0, 80)) });
+  });
+
+  await check("With only the starter set on this computer: Genetics is marked not downloaded in the lists, fetched when it's chosen, and one that can't be had leaves the document in its journal", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    app.setJournal("nature");
+    const took = (got) => { tookJournals(app, got.journals); app.info.journalsAway = got.away; app.refreshUI(); };
+    took(await call("selftest_small_core", true));
+    try {
+      const marked = app.journalOptions({ away: true }).some((o) => o.value === "genetics" && /not downloaded/.test(o.label)) && !app.info.journals.genetics && !!app.info.journals.cell;
+      const picker = app.chooseJournal("nature", "Journal", "Use This Journal");
+      let dlg = await settleDialog();
+      const row = dlg.querySelector('.journal-row input[value="genetics"]').closest(".journal-row");
+      const listed = /not downloaded/.test(row.textContent) && /journals are on this computer/.test(dlg.querySelector(".journal-here").textContent)
+        && [...dlg.querySelectorAll(".dialog-buttons button")].some((b) => b.textContent === "Download All");
+      row.querySelector("input").checked = true;
+      dlg.querySelector(".dialog-buttons button.primary").click();
+      const key = await picker;
+      const fetched = key === "genetics" && !!app.info.journals.genetics && !awayJournals(app).some((j) => j.key === "genetics");
+      app.setJournal(key);
+      await wait(300);
+      const used = app.settings.journal === "genetics" && app.journal().name === "Genetics";
+      app.setJournal("nature");
+      // G3 isn't in this library, and a scratch prose never reads the public one: said, the document as it was
+      const trying = app.changeJournal("g3");
+      for (let i = 0; i < 100 && !/needs a connection/.test(document.querySelector("dialog.prose-dialog h2")?.textContent || ""); i += 1) await wait(100);
+      dlg = document.querySelector("dialog.prose-dialog");
+      const said = !!dlg && /G3 needs a connection the first time/.test(dlg.textContent) && /Your document is as it was/.test(dlg.textContent);
+      if (dlg) dlg.querySelector(".dialog-buttons button").click();
+      await trying;
+      const r = { marked, listed, fetched, used, said, kept: app.settings.journal === "nature" };
+      return Object.values(r).every(Boolean) || JSON.stringify({ ...r, key, text: dlg && dlg.textContent.slice(0, 200) });
+    } finally {
+      app.setJournal("nature");
+      app.dirty = false;
+      took(await call("selftest_small_core", false));
+    }
+  });
+
+  await check("With only the starter set on this computer: Compare Journals and Versions list the others too, a stopped download changes nothing, and Download All Journals says what couldn't be had", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    app.setJournal("nature");
+    const took = (got) => { tookJournals(app, got.journals); app.info.journalsAway = got.away; app.refreshUI(); };
+    const button = (d, label) => [...d.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === label);
+    const titled = async (re) => {
+      for (let i = 0; i < 100; i += 1) {
+        const d = [...document.querySelectorAll("dialog.prose-dialog")].find((x) => re.test(x.querySelector("h2")?.textContent || ""));
+        if (d) return d;
+        await wait(100);
+      }
+      return null;
+    };
+    took(await call("selftest_small_core", true));
+    try {
+      const comparing = app.run("compareJournals");
+      let dlg = await titled(/^Compare journals/);
+      const compare = !!dlg && /Genetics\s+not downloaded/.test(dlg.textContent);
+      if (dlg) button(dlg, "Cancel").click();
+      await comparing;
+      const versions = app.run("version:manage");
+      dlg = await titled(/^Versions/);
+      const inVersions = !!dlg && [...dlg.querySelectorAll("select option")].some((o) => o.value === "genetics" && /not downloaded/.test(o.textContent));
+      if (dlg) button(dlg, "Cancel").click();
+      await versions;
+      // (Cancel pressed the moment the download's dialog is up: this library is a folder, had at once)
+      let pressed = false;
+      const watch = new MutationObserver(() => {
+        const d = [...document.querySelectorAll("dialog.prose-dialog")].find((x) => /^Getting Genetics/.test(x.querySelector("h2")?.textContent || ""));
+        if (d && !pressed) { pressed = true; button(d, "Cancel").click(); }
+      });
+      watch.observe(document.body, { childList: true });
+      await app.changeJournal("genetics");
+      watch.disconnect();
+      const stopped = pressed && app.settings.journal === "nature";
+      const all = app.run("downloadJournals");
+      dlg = await titled(/can't be reached/);
+      const said = !!dlg && /Try again when you're online/.test(dlg.textContent);
+      if (dlg) button(dlg, "OK").click();
+      await all;
+      const r = { compare, inVersions, stopped, said, kept: app.settings.journal === "nature" && !app.settings.versions };
+      return Object.values(r).every(Boolean) || JSON.stringify(r);
+    } finally {
+      app.setJournal("nature");
+      app.dirty = false;
+      took(await call("selftest_small_core", false));
+    }
   });
 
   await check("A journal from the library is fetched the first time it's chosen, listed From the library with its badge, and lays out the pages; one that can't be had is said in a bar", async () => {

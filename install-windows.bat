@@ -157,6 +157,7 @@ if defined ENV_HASH (echo !ENV_HASH!)>"%PREFIX%\etc\prose\environment.sha256"
 rem 3. prose itself, copied into the environment (this folder can be deleted afterwards)
 echo.
 echo ==^> Installing prose
+"%PREFIX%\python.exe" -I packaging/keep_journals.py
 "%PREFIX%\python.exe" -m pip install --upgrade --no-warn-script-location .
 if errorlevel 1 (
   set "WHY=prose couldn't be installed (the messages above say why)"

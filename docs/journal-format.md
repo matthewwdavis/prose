@@ -7,7 +7,10 @@ the Word layout, and the rules for figures (sizes, panel letters, text, lines, r
 each with where the fact comes from.
 
 Every journal prose and mosaic come with is a journal file (in the shared library, labapp:
-`labapp/builtin_journals/`, one file per journal, listed in order by `index.json`). A journal you
+`labapp/builtin_journals/`, one file per journal, listed in order by `index.json`). prose's download
+holds the files of its starter set, `"core": true` in that list; the others come from the public
+library the first time each is chosen (their `latex` section always comes from prose itself, never
+from a fetched file). A journal you
 add yourself (Layout ▸ Journal ▸ My Journals… in prose, Size ▸ My Journals in mosaic) is one too, and
 so is a `.prosejournal` file you pass to a colleague or share to a library. They are all the same
 format, so a journal you write can hold everything a built-in one has.
