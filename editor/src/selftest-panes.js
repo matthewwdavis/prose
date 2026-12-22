@@ -5,11 +5,13 @@
 // listing every choice whatever is typed.
 
 import { schema } from "./schema.js";
+import { call } from "./rpc.js";
 import { rgba } from "./glass.js";
 import { rowSpacing } from "../../prose/_labapp/web/panes.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const px = (v) => parseFloat(v) || 0;
+const untilTrue = async (fn, ms) => { const t0 = Date.now(); while (!fn() && Date.now() - t0 < ms) await wait(40); return !!fn(); };
 const alpha = (c) => (rgba(c) || [0, 0, 0, 1])[3];
 
 // A document with enough in it for the panes to show something: a title, headings and paragraphs
@@ -350,6 +352,45 @@ export async function panesChecks({ check, app, focusEventsCome = () => true, sk
     return Object.values(r).every(Boolean) || JSON.stringify(Object.fromEntries(Object.entries(why).filter(([k]) => !r[k])));
   });
 
+
+  await check("Settings ▸ Smallest pane text: chosen there, a narrow window's ribbon and the typeset pages' bar stop at that size at once, and it's kept; 100%, never smaller", async () => {
+    const was = app.prefs.paneTextLeast, tabWas = app.ribbon.current, compactWas = app.prefs.ribbonCompact, viewWas = viewNow(), r = {};
+    const rowScale = () => { const v = ribbon.querySelector(".ribbon-body").style.getPropertyValue("--fit"); return v ? px(v.slice(5)) : 1; };
+    const at = (w) => { ribbon.style.width = w ? `${w}px` : ""; window.dispatchEvent(new Event("resize")); };
+    try {
+      await app.newDocument(true);
+      if (app.prefs.ribbonCompact === false) await app.toggleRibbonCompact();
+      app.ribbon.select("home", "auto");
+      await app.setView({ layout: "beside", pagesHidden: false, navigation: false });
+      const bar = app.el.preview.querySelector(".pz-fit"), size = () => px(getComputedStyle(bar).fontSize);
+      at(420);
+      const names = () => [...ribbon.querySelectorAll(".ribbon-tab")].filter((l) => l.getClientRects().length);
+      for (const pct of [100, 90, 60, 75]) {
+        const open = app.citationSources();
+        await untilTrue(() => document.querySelector("dialog[open] .pane-text-least"), 30000);
+        const sel = document.querySelector("dialog[open] .pane-text-least");
+        sel.value = String(pct);
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        await untilTrue(() => app.prefs.paneTextLeast === pct && Math.abs(px(getComputedStyle(document.documentElement).getPropertyValue("--fit-least")) - pct / 100) < 1e-6, 30000);
+        Object.assign(app.el.preview.style, { flex: "none", minWidth: "0", width: "130px" });   // (after the resize, which sets it)
+        const least = Math.max(pct / 100, Math.min(9, 12 * pct / 100) / 11.5);   // (the bar's words: 11.5 px)
+        const row = rowScale();
+        r[pct] = { row, bar: +(size() / 11.5).toFixed(3), tab: +Math.min(...names().map((l) => px(getComputedStyle(l).fontSize) / 13)).toFixed(3) };
+        r[pct].ok = Math.abs(row - pct / 100) < 0.002 && Math.abs(size() / 11.5 - least) < 0.01 && r[pct].tab >= pct / 100 - 0.002;
+        [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent === "Cancel").click();
+        await open;
+      }
+      r.kept = (await call("prefs_get")).paneTextLeast === 75;
+    } finally {
+      Object.assign(app.el.preview.style, { flex: "", minWidth: "", width: "" });
+      at(0);
+      await app.setPaneTextLeast(was);
+      if ((app.prefs.ribbonCompact !== false) !== (compactWas !== false)) await app.toggleRibbonCompact();
+      app.ribbon.select(tabWas, "auto");
+      await app.setView(viewWas);
+    }
+    return ([100, 90, 60, 75].every((k) => r[k]?.ok) && r.kept) || JSON.stringify(r);
+  });
 
   await check("The Abbreviations pane's heading (its two tabs, Edit List…, ✕) is on one line, all of it showing", async () => {
     const pane = document.getElementById("abbrevpane"), was = pane.style.display;

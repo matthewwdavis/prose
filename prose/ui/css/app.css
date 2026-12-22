@@ -133,11 +133,12 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 
 /* 1. Ribbon */
 /* Too wide for the window, a tab's words get smaller together before any group gives way (ribbon.js fit,
-   labapp fittext.js): --fit is a pixel at its usual size, down to 0.75 of one. No words under 9 px */
+   labapp fittext.js): --fit is a pixel at its usual size, down to 0.75 of one (--fit-least: Settings ▸ Smallest pane text). No words under
+   9 px (--fit-least-px) unless less than that is chosen */
 :root { --fit-unit: 1px; }
 #ribbon { background: var(--chrome); border-bottom: 1px solid var(--line-color); user-select: none; }
 .ribbon-tabs { display: flex; gap: 2px; padding: 6px 12px 0; }
-.ribbon-tab { flex: none; white-space: nowrap; font-size: max(9px, calc(13 * var(--fit))); line-height: 17.55px; border: 0; background: none; padding: 6px calc(12 * var(--fit)) 7px; border-radius: 6px 6px 0 0; cursor: default; color: var(--ink-2); }
+.ribbon-tab { flex: none; white-space: nowrap; font-size: max(var(--fit-least-px), calc(13 * var(--fit))); line-height: 17.55px; border: 0; background: none; padding: 6px calc(12 * var(--fit)) 7px; border-radius: 6px 6px 0 0; cursor: default; color: var(--ink-2); }
 .ribbon-tab.active { background: var(--surface); color: var(--ink); box-shadow: 0 -1px 0 var(--line-color) inset; font-weight: 600; }
 /* The objects' tabs (Picture, Table, Equation): only while one is selected, at the end, in colour */
 .ribbon-tab.contextual { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
@@ -155,7 +156,7 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
    was some 300 px tall) */
 .ribbon-body.squeeze .ribbon-group { flex: 0 1 auto; }
 .ribbon-items.small:not(.rows) { min-width: 90px; }
-.ribbon-group-label { white-space: nowrap; line-height: 14.85px; font-size: max(9px, calc(11 * var(--fit))); color: var(--ink-2); text-align: center; padding-top: 3px; }
+.ribbon-group-label { white-space: nowrap; line-height: 14.85px; font-size: max(var(--fit-least-px), calc(11 * var(--fit))); color: var(--ink-2); text-align: center; padding-top: 3px; }
 .ribbon-btn { border: 1px solid transparent; background: none; border-radius: 6px; cursor: default; display: flex; align-items: center; justify-content: center; }
 .ribbon-btn.large { flex-direction: column; min-width: calc(58 * var(--fit)); padding: 4px calc(6 * var(--fit)); gap: 3px; height: 62px; }
 .ribbon-btn.small { width: 28px; height: 26px; }
@@ -164,7 +165,7 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-btn.small .icon svg { width: 16px; height: 16px; }
 /* (a big button's name on two lines at most, the same two at every size: its width goes with its letters,
    and its lines, once drawn, are kept: ribbon.js keepLines) */
-.ribbon-btn .label { font-size: max(9px, calc(11.5 * var(--fit))); line-height: 1.15; text-align: center; max-width: 6.61em; }
+.ribbon-btn .label { font-size: max(var(--fit-least-px), calc(11.5 * var(--fit))); line-height: 1.15; text-align: center; max-width: 6.61em; }
 .ribbon-btn.large .label.lines { white-space: nowrap; max-width: none; }
 .ribbon-btn.large .label.wrapped { min-width: 6.61em; }   /* (on two lines: as wide as before they were kept) */
 .ribbon-btn:hover { background: var(--chrome); border-color: var(--line-color); }
@@ -269,7 +270,7 @@ body:not(.layout-beside) .preview-pages, body.beside-narrow .preview-pages { --p
 #preview { --fit-usual: 200; }   /* (its bar's words smaller in a pane narrower than this inside: labapp fittext.css) */
 .preview-bar { display: none; }
 body.layout-beside:not(.beside-narrow) .preview-bar { display: flex; position: sticky; top: 0; left: 0; z-index: 2; align-items: center; justify-content: flex-end; gap: 3px;
-  padding: 6px 0; margin-bottom: 4px; background: var(--preview-desk); white-space: nowrap; font: max(9px, calc(11.5 * var(--fit))) var(--ui); color: var(--ink-2); }
+  padding: 6px 0; margin-bottom: 4px; background: var(--preview-desk); white-space: nowrap; font: max(var(--fit-least-px), calc(11.5 * var(--fit))) var(--ui); color: var(--ink-2); }
 .preview-bar button { font: inherit; min-width: calc(24 * var(--fit)); height: 22px; padding: 0 calc(7 * var(--fit)); border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); color: var(--ink); }
 .preview-bar button.on { background: var(--accent-soft); border-color: var(--accent-line); }
 .preview-bar .pz-pct { min-width: calc(38 * var(--fit)); text-align: right; font-variant-numeric: tabular-nums; }

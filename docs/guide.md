@@ -203,7 +203,9 @@ compact ribbon, Accept All and Reject All are under the arrows beside Accept and
 Review's Compare is one button for two commands, in both ribbons: its arrow lists **Compare (Tracked
 Changes)…** and **Side by Side**, and the button takes the name of the one you chose last and does it again.
 In a narrow window a tab's names get smaller together, each still on its line, before its last
-groups show icons alone; with room again they go back to their usual size.
+groups show icons alone; with room again they go back to their usual size. Settings ▸ **Smallest pane
+text** says how small they may get, as a percentage of their usual size (75% unless you change it; at
+100% they never get smaller). It applies at once, to the bar over the typeset pages too.
 
 Rest the pointer on any button (the ribbon's, the status bar's, a comment card's, a pane's) for ¾
 second and a callout shows its name, its keyboard shortcut and what it does;

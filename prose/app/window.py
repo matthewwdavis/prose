@@ -121,6 +121,9 @@ def run_app(document: str | None = None) -> int:
         os.environ.setdefault("ARCHIVE_HOME", os.path.join(CACHE_DIR, "selftest-archive-home"))
         # (and the self-test's problem report goes in a scratch folder, not on the Desktop)
         os.environ.setdefault("PROSE_REPORT_DIR", os.path.join(CACHE_DIR, f"selftest-reports-{os.getpid()}"))
+    if smoke:   # (not slowed as a hidden window's app and page are: _labapp/mac/fullspeed.py)
+        from .._labapp.mac import fullspeed
+        fullspeed.hold("prose's self-test")
     if smoke and not api.prefs_get().get("user_name"):
         # (the self-test's comments and changes are by "Self-test": a fresh settings folder has no name)
         api.prefs_set({"user_name": "Self-test"})
@@ -535,6 +538,10 @@ def run_app(document: str | None = None) -> int:
 
     def smoke_check():
         ready = False
+        if sys.platform == "darwin":
+            from webview.platforms.cocoa import BrowserView
+            from .._labapp.mac import fullspeed, on_main
+            on_main(lambda: fullspeed.page(BrowserView.instances[window.uid].webview), 60)
         focused, asked = None, False   # (the focus asked for 2 s in, once the window is there; whether the page has it, said 2 s later)
         limit = int(os.environ.get("PROSE_SMOKE_LIMIT", "120"))   # seconds
         # (PROSE_SMOKE_PROGRESS=1: the check running printed as each starts, for a slow machine's log, the CI's)

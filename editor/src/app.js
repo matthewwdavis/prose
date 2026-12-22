@@ -145,6 +145,7 @@ import { refsPlugin, refsKey, RefPane, citedInOrder } from "./refs.js";
 import { CitePeek } from "./citepeek.js";
 import { MARK_COLOURS, markCSS, markKey, COMMENT_DEFAULT, FIND_DEFAULT } from "./markcolours.js";
 import { Glass, GLASS_LEVELS, glassLevel } from "./glass.js";
+import { FIT_CHOICES, fitPercent, setFitLeast } from "../../prose/_labapp/web/fittext.js";   // (Settings ▸ Smallest pane text)
 import { selectionContext, blankClick, OBJECT_TABS } from "./ribbonctx.js";
 import { installChord } from "./cmdchord.js";
 import { PrintPreview } from "./printpreview.js";
@@ -6262,6 +6263,7 @@ export class App {
   ownTheme() { const t = this.themeNow(); return t.id === "light" || t.id === "dark"; }
 
   applyTheme() {
+    setFitLeast(this.prefs.paneTextLeast);   // (Smallest pane text: the ribbon and the pages' bar at once)
     const pref = this.prefs.theme || "system";
     const t = this.themeNow(), dark = !!t.dark, own = t.id === "light" || t.id === "dark";
     const root = document.documentElement;
@@ -6323,6 +6325,13 @@ export class App {
     }
     const css = darkInkCSS(this.prefs.commentColour, this.prefs.findColour, coloursSeen());
     if (this.darkInkStyle.textContent !== css) this.darkInkStyle.textContent = css;
+  }
+
+  // Settings ▸ Smallest pane text: percent of the usual size, 100 never smaller (labapp's fittext.js)
+  async setPaneTextLeast(percent) {
+    const paneTextLeast = fitPercent(percent);
+    try { this.prefs = await call("prefs_set", { paneTextLeast }); } catch { this.prefs = { ...this.prefs, paneTextLeast }; }
+    setFitLeast(paneTextLeast);
   }
 
   async setTheme(changes) {
@@ -7890,6 +7899,8 @@ export class App {
     body.className = "sources";
     body.innerHTML = `<label class="field">Your name (on comments and tracked changes)<input class="name" value="${esc(this.prefs.user_name || "")}"></label>
       <h3 class="theme-head">Theme</h3><div class="theme-slot"></div>
+      <h3>Smallest pane text</h3><label class="pane-text-row">In a narrow window or pane, words get smaller to stay on one line, down to <select class="pane-text-least">${FIT_CHOICES.map((v) => `<option value="${v}"${v === fitPercent(this.prefs.paneTextLeast) ? " selected" : ""}>${v}%${v === 100 ? " (never smaller)" : v === 75 ? " (usual)" : ""}</option>`).join("")}</select> of their full size</label>
+      <p class="muted">Where that isn't enough, the ribbon's last groups show icons alone. Under 75%, some words are smaller than 9 pixels. It applies at once, as a theme does.</p>
       <div class="archive-slot"></div>
       <h3>Zotero</h3><p class="zotero-line muted">Looking for Zotero…</p>
       <h3>Paperpile</h3><p>In Paperpile, open Workflows and Integrations, set up a BibTeX export as a private web link, and paste the link here. A BibTeX file on GitHub works too: paste the file's page or its Raw link (the repository has to be public). prose checks for new references every minute.</p>
@@ -7965,6 +7976,8 @@ export class App {
     // (Settings ▸ Theme: labapp's gallery, web/themes.js, shared with mosaic and archive; a theme
     // chosen applies at once, as View ▸ Theme does)
     body.querySelector(".theme-slot").appendChild(this.themeGallery());
+    const least = body.querySelector(".pane-text-least");
+    least.addEventListener("change", () => this.setPaneTextLeast(Number(least.value)));
     const onOpen = opts.focus === "theme" ? () => {
       body.querySelector(".theme-head")?.scrollIntoView({ block: "start" });
       body.querySelector('.theme-tile[aria-checked="true"]')?.focus();

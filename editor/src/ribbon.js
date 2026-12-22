@@ -5,7 +5,7 @@
 import { openPalette } from "./colors.js";
 import { nextTab, blankTab } from "./ribbonctx.js";
 import { drawChip } from "./stylegallery.js";
-import { fitRows } from "../../prose/_labapp/web/fittext.js";   // (a tab's words smaller before its groups give way: labapp's, shared with mosaic)
+import { fitRows, onFitLeast } from "../../prose/_labapp/web/fittext.js";   // (a tab's words smaller before its groups give way: labapp's, shared with mosaic)
 
 // (the arrow beside a split button: a chevron, which a "▾" at this size isn't, reading as a dot)
 const CHEVRON = '<svg viewBox="0 0 8 5" width="8" height="5" aria-hidden="true"><path d="M.9.9L4 4.1 7.1.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -283,7 +283,7 @@ export class Ribbon {
   }
 
   // Too wide for the window: the tab's words get smaller together, by as little as fits it, down to
-  // three quarters of their size (labapp's fittext.js); then groups give way a step at a time, the last first (as the ribbon reads,
+  // the least set in Settings ▸ Smallest pane text, three quarters of their size unless changed (labapp's fittext.js); then groups give way a step at a time, the last first (as the ribbon reads,
   // the first groups are the most used): the full ribbon's to the compact layout, then each to icons
   // alone, until the tab fits; past that the ribbon scrolls sideways. Any tab, any buttons added
   // later: nothing here knows which.
@@ -349,6 +349,7 @@ export class Ribbon {
       const body = this.el.querySelector(".ribbon-body");
       if (body && body.clientWidth !== this.fitWidth) this.drawBody();
     });
+    onFitLeast(() => this.drawBody());   // (Settings ▸ Smallest pane text)
   }
 
   // Which buttons show (a button only some documents have, Checkpoint with History on): when that
