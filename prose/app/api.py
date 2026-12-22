@@ -41,6 +41,8 @@ AGENTS_SAVE_FIRST = "Save the document first: the agent works in the document’
 DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent": [],
                  "view": {"layout": "beside", "layoutVersion": 2, "pagesFraction": 0.45, "pagesHidden": False, "pages": True,
                           "navigation": True, "comments": True, "breakMarks": True, "zoom": 1.0, "markup": "all"},
+                 # How small a narrow window's or pane's words may get, percent of their usual size (100: never smaller)
+                 "paneTextLeast": 75,
                  # (AI agents: the switch, "agents", on by default, "agentsChosen" (the person set it), and the
                  # pane's own settings; read only by it)
                  **agentchat.PREFS}
