@@ -14,7 +14,7 @@
 // - A comment only partly covered by what's typed over keeps the words it has left.
 
 import { Plugin, PluginKey, Selection } from "prosemirror-state";
-import { Mapping } from "prosemirror-transform";
+import { Mapping, Step, StepResult, StepMap } from "prosemirror-transform";
 import { closeHistory } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
@@ -190,6 +190,26 @@ function extraAround(oldDoc, newDoc, mapping, from, to, limit) {
   return { n, within, from: l, to: r };
 }
 
+// Comments deleted together (Review ▸ Delete Outdated: commentclear.js), as a step in the editor's
+// history, so ⌘Z puts them back and ⇧⌘Z takes them again. The text is untouched. ids: the comments;
+// detached: [[id, {pos, text, was}]], where those with no words were; back: put back, not deleted.
+// (Their threads are kept by comments.js, which follows the step)
+export class CommentsStep extends Step {
+  constructor(ids, detached = [], back = false) {
+    super();
+    this.ids = ids;
+    this.detached = detached;
+    this.back = back;
+  }
+  apply(doc) { return StepResult.ok(doc); }
+  getMap() { return StepMap.empty; }
+  invert() { return new CommentsStep(this.ids, this.detached, !this.back); }
+  map(mapping) { return new CommentsStep(this.ids, this.detached.map(([id, d]) => [id, { ...d, pos: mapping.map(d.pos, -1) }]), this.back); }
+  toJSON() { return { stepType: "proseComments", ids: this.ids, detached: this.detached, back: this.back }; }
+  static fromJSON(schema, json) { return new CommentsStep(json.ids, json.detached, json.back); }
+}
+Step.jsonID("proseComments", CommentsStep);
+
 // 4. The plugin: comments moved onto what's typed over them, detached when their words go
 export function commentAnchorsPlugin() {
   return new Plugin({
@@ -204,6 +224,12 @@ export function commentAnchorsPlugin() {
           for (const [id, d] of detached) moved.set(id, { ...d, pos: tr.mapping.map(d.pos, -1) });
           detached = moved;
         }
+        tr.steps.forEach((step, i) => {
+          if (!(step instanceof CommentsStep)) return;
+          detached = new Map(detached);
+          if (step.back) for (const [id, d] of step.detached) detached.set(id, { ...d, pos: tr.mapping.slice(i + 1).map(d.pos, -1) });
+          else for (const id of step.ids) detached.delete(id);
+        });
         if (meta.reset) detached = new Map(meta.reset);
         if (meta.detach || meta.forget) {
           detached = new Map(detached);

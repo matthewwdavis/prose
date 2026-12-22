@@ -200,6 +200,8 @@ The ribbon has the tabs below. It's **compact** to start with: each button has i
 icon, in two rows, and a group's name shows when you hover over it. View ▸ Compact Ribbon turns
 that off for the full ribbon (big buttons, their names under them, the groups named). In the
 compact ribbon, Accept All and Reject All are under the arrows beside Accept and Reject.
+Review's Compare is one button for two commands, in both ribbons: its arrow lists **Compare (Tracked
+Changes)…** and **Side by Side**, and the button takes the name of the one you chose last and does it again.
 In a narrow window a tab's names get smaller together, each still on its line, before its last
 groups show icons alone; with room again they go back to their usual size.
 
@@ -225,7 +227,7 @@ it too. mosaic has the same command search on the same keys.
 | Insert | Picture, Table, Equation, Numbered Equation, Footnote, Link, Abstract, Page Break, Landscape Pages, Chapter from Paper (in a dissertation), Table from File, Value from File, Supplementary Information, Data File |
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Published Versions (cited preprints since published, from archive), Cross-reference, Abbreviations (the pane), List of Abbreviations |
-| Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Compare, Side by Side, Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
+| Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Delete Outdated, Compare (its ▾: Compare or Side by Side), Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
 | View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (the theme, 22 of them or Match the System; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
 | Picture | (while a figure is selected) Crop, To the Drawing, Whole Page, Replace Picture, Choose Page, Alt Text, Move Up, Move Down, Keep Here, Relabel |
 | Table | (while the cursor is in a table) Insert Above/Below/Left/Right, Delete Row/Column/Table, Merge Cells, Split Cell, Header Row, Note; for a table linked to a file, Update Now and Unlink |
@@ -1107,7 +1109,15 @@ Track Changes on doesn't flip tabs.
     small **Reply** shows in its corner: click it to open that card with the cursor in its reply box.
     A reply you've started but not posted isn't lost when you click another card: the closed card
     says "Reply not posted yet", and your words are back in the box when you open it again. A new
-    comment you haven't posted yet keeps its box open.
+    comment you haven't posted yet keeps its box open. A click anywhere on a card opens it, on its
+    words too, including the card of a comment whose own words were deleted (that one can also be
+    reached with Tab: it opens, Tab goes on to its buttons, and Escape goes back to the text).
+  - **Review ▸ Delete Outdated:** deletes every comment that's done with, in one go: those whose
+    text was deleted, and the resolved ones (to-dos marked done are resolved too), each with its
+    replies. It asks first, with how many there are ("Delete 7 comments? 5 whose text was deleted,
+    2 resolved."), and one ⌘Z puts them all back where they were, even after you've typed since. The
+    button is grey when there are none. Cards marked "Not on any words", which a Word file's comment
+    on a spot has, stay.
   - **Editing your own comments:** on the open card, each comment and reply you wrote has a small
     **Edit** under its words. Click it and its words open in a box: change them and click **Save**
     (or press ⌘↩), or **Cancel** (or Escape) to leave them as they were. The box completes words
@@ -1170,8 +1180,9 @@ Track Changes on doesn't flip tabs.
   - **Review ▸ Reviewers:** hide one person's changes, or accept or reject all of them at once.
   - **Review ▸ Compare:** compares this document with another version of it (a Word file back
     from a co-author, or another prose document), in a window of its own. The dialog asks how to
-    show the differences, and remembers your choice: **as tracked changes**, to accept or reject as
-    usual, or **side by side**. With a Word file, what Word has for prose's own (citations and
+    show the differences: **as tracked changes**, to accept or reject as usual, or **side by side**.
+    From the ribbon it starts on tracked changes; from the Review menu or command search (Compare
+    Documents…), on the way you chose last. With a Word file, what Word has for prose's own (citations and
     cross-references as text, caption labels, the reference list) doesn't count as a change.
   - **Side by side:** the older version on the left as it was, the newer on the right as it is.
     Words that were removed are lit on the left and words that were added on the right; a changed
@@ -1183,7 +1194,7 @@ Track Changes on doesn't flip tabs.
     through the differences with a count ("4 of 31 differences"), and the strip beside the
     scrollbar marks where they all are: click it to go there. The view is read only.
     **Tracked Changes** (or Esc) shows the same differences in the document to accept or reject,
-    and **Review ▸ Side by Side** brings the two versions back, without what you've accepted or
+    and **Review ▸ Side by Side** (in the menu, or under the ▾ beside Compare) brings the two versions back, without what you've accepted or
     rejected since. Side by Side works on any document with tracked changes, not only a
     comparison: the left is the text without them, the right with them.
   - **Review ▸ Combine:** co-authors' copies folded into this document, several at once (Word files
