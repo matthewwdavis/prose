@@ -118,7 +118,9 @@ export async function figureDragChecks({ check, app }) {
     const foot = () => { const b = sheet(page).getBoundingClientRect(); return [b.left + b.width * 0.75, b.bottom - 12]; };
     app.scroller.scrollTop += foot()[1] - (app.scroller.getBoundingClientRect().top + app.scroller.clientHeight * 0.6);
     await wait(60);
-    const top = app.scroller.scrollTop;
+    // (a paragraph in the middle of the window: where its words are is what stays put)
+    const mid = (() => { const w = app.scroller.getBoundingClientRect(), y = w.top + w.height / 2; let el = null; v.state.doc.forEach((n, p) => { const d = n.type === N.paragraph && v.nodeDOM(p), b = d && d.getBoundingClientRect(); if (b && b.bottom > w.top + 40 && b.top < y) el = d; }); return el; })();
+    const top = app.scroller.scrollTop, midAt = mid.getBoundingClientRect().top, figHigh = fig().getBoundingClientRect().height;
     send("pointermove", window, foot());
     r.named = tip() === `Page ${page}, bottom right` && sheet(page).querySelectorAll(".figure-spot.on").length === 1;
     seen.tip = tip();
@@ -126,7 +128,8 @@ export async function figureDragChecks({ check, app }) {
     seen.place = place(A);
     r.set = JSON.stringify(place(A)) === JSON.stringify({ where: "bottom", col: "right", page });
     r.selected = v.state.selection.node?.attrs.id === A && clean();
-    r.scroll = Math.abs(app.scroller.scrollTop - top) < 3;
+    r.scroll = mid.isConnected && Math.abs(mid.getBoundingClientRect().top - midAt) < 3;
+    seen.scroll = { words: mid.getBoundingClientRect().top - midAt, scrolled: app.scroller.scrollTop - top, figure: fig().getBoundingClientRect().height - figHigh, mid: mid.textContent.slice(0, 13) };
     await app.render();
     await wait(200);
     const rec = app.lastRender.placed.find((x) => x.id === A);
@@ -274,6 +277,7 @@ export async function figureDragScene(app, which) {
     const { half, sizes } = app.lastRender.sheet, list = app.preview.list, b = app.lastRender.figures[0];
     const at = (page, x, y) => { const q = list.children[page - 1].getBoundingClientRect(), [w, h] = sizes[page - 1]; return [q.left + (x / w) * q.width, q.top + (y / h) * q.height]; };
     app.preview.el.scrollTop = list.children[b.page - 1].offsetTop - 10;
+    await T.until(() => { const i = list.children[b.page - 1].querySelector("img"); return i.src && i.complete && i.naturalWidth > 0; }, 20000);
     await wait(900);
     start(list.children[b.page - 1], at(b.page, b.x > half ? half + 80 : 120, (b.top + b.bottom) / 2));
     const s = app.lastRender.places.find((p) => p[1] === b.page && p[2] === (b.x > half ? 0 : 1) && p[3] > 330) || app.lastRender.places.find((p) => p[1] === b.page && p[3] > b.bottom);
