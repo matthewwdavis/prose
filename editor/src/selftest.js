@@ -3643,7 +3643,7 @@ export async function runSelfTest(app) {
       choose(q(".agentchat-model"), "opus");
       await until(() => snap().choice?.model === "opus");
       // (the effort's Default is told anew for Opus)
-      r.opusEffort = await until(() => q(".agentchat-effort").options[0]?.textContent === saidDefault("defaultEffort", "Default effort"), 3000);
+      r.opusEffort = await until(() => q(".agentchat-effort").options[0]?.textContent === saidDefault("defaultEffort", "Default effort"));
       choose(q(".agentchat-effort"), "high");
       if (!app.agentsPane.visible) app.run("agentsPane");
       const words = () => document.getElementById("agents")?.querySelector(".agentchat-summary-words")?.textContent || "";
@@ -6647,6 +6647,7 @@ export async function runSelfTest(app) {
   });
 
   await check("Dragging a figure on the typeset pages: its places show while it's dragged (the ends of each page, each column), one page's grey with why; let go on one, the figure prints there; Escape, or letting go on itself, changes nothing; a click still goes to it in the text; Undo takes a drop back", async () => {
+    const view = { layout: app.layoutNow(), pagesHidden: !!app.prefs.view.pagesHidden };
     await placeDoc("biorxiv_house");
     await app.setView({ layout: "beside", pagesHidden: false });
     await app.render();
@@ -6706,6 +6707,7 @@ export async function runSelfTest(app) {
     for (let i = 0; i < 30 && !(v.state.selection instanceof NodeSelection); i++) await wait(100);
     r.click = v.state.selection instanceof NodeSelection && v.state.selection.from === figAt("fig-place01");
     app.preview.setZoom(zoom);
+    await app.setView(view);   // (left in Pages Beside, the checks after it had its narrow margin: a version's name shortened there)
     app.dirty = false;
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, b, now, page, first, a: attrs(), placed: app.lastRender.placed });
   });
@@ -7494,6 +7496,9 @@ export async function runSelfTest(app) {
     app.dirty = false;
     await app.newDocument(true);
     app.setJournal("nature");
+    // (Print Layout, whose margin has room for the whole name; beside the pages it can be shortened: the next check)
+    const layout = app.layoutNow();
+    await app.setView({ layout: "print" });
     const p = (text) => N.paragraph.create(null, schema.text(text));
     const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
     app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.heading.create({ level: 1 }, schema.text("Introduction")),
@@ -7516,6 +7521,7 @@ export async function runSelfTest(app) {
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
     app.run("version:only:Thesis");
     await wait(200);
+    versionsUI.fitVersionTags(v.dom);   // (as the app does a frame after they're drawn, which a hidden window, the self-test's on a Mac, never draws)
     const para = () => [...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Quokkas"));
     const tag = para()?.querySelector(".version-tag");
     const span = para()?.querySelector(".in-version");
@@ -7580,6 +7586,7 @@ export async function runSelfTest(app) {
     app.run("version:show:");
     await wait(300);
     r.all = shownVersion() === null && app.settings.journal === "nature" && !v.dom.querySelector(".version-out");
+    await app.setView({ layout });
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
