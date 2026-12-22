@@ -263,13 +263,25 @@ it and use **Picture ▸ Position on Page**, or Format ▸ Figure Position):
 - **On a Page…**: a page by its number, counted from the document's first page as the bottom of the
   window counts them, with its top or bottom (and column). **On Any Page** takes the number away.
 
-**Dragging a figure on the pages.** In the typeset pages (Pages Beside, or View ▸ Typeset Pages), press on a
-figure and drag it. The places it can go show as dashed outlines on every page: the top and bottom, and in each
-column for a figure no wider than one. The one under the pointer is filled and named ("Page 4, top
-right"); let go to put the figure there, the same as choosing it in the menu. The pages scroll when you hold it near
-the pane's top or bottom. A page that can't have the figure is grey, with the reason by the pointer. Press Escape, or
-let go off the pages or back on the figure, and nothing changes. Undo takes a drop back, and Automatic
-returns the figure to filling the page. A click without a drag still goes to the figure in the text.
+**Dragging a figure.** Press on a figure and drag it, in Print Layout or on the typeset pages (Pages Beside, or
+View ▸ Typeset Pages). It can go to:
+- **A page's top or bottom.** These places show as dashed outlines on every page, one in each column for a figure
+  no wider than a column. The one under the pointer is filled and named ("Page 4, top right"); let go to put the figure
+  there, the same as choosing it in the menu. A page whose top and bottom can't have the figure is grey, with the
+  reason by the pointer. A page's top or bottom margin always means that end of the page.
+- **Between two paragraphs.** Point at the space between them and a line shows there, with "Here, on page 4". Let go
+  and the figure moves to that place in the text and stays exactly there, as **Here** does; the figures renumber if
+  their order changed. Just above or below where the figure is typed now, it's kept there. The line is grey,
+  with the reason, where Here can't be: for a figure wider than a column in two-column pages, or from the main text
+  to the supplement and back (right-click moves it there first).
+
+The pages scroll when you hold the figure near the top or bottom of the window. Press Escape, or let go off the pages
+or back on the figure, and nothing changes. Undo takes a drop back, and Automatic returns the figure to filling the page.
+
+In Print Layout, take hold of the picture itself: a drag that starts in the legend works on its text, as before, and
+while you crop a figure its picture belongs to the crop. A figure that prints on another page can be dragged by its place on that
+page, or by the picture beside the sheet. A click without a drag does what it did: it selects the figure, or goes to
+it in the text.
 
 The line under the figure says what you chose ("position: Page 4, top right"), with **back to
 automatic** beside it. A figure given a position can print before or after the headings round its
@@ -377,7 +389,8 @@ typed on, Print Layout shows it where it prints, so each sheet is as long as its
   Keep Here). Click the bar to open the figure there in full: legend, Replace Picture, width, crop,
   Keep Here and the Picture tab work as before. It closes again when you click elsewhere in the
   text, and the text you clicked stays where it is on screen.
-- **Click the box or the picture** to go to the figure where it's typed, selected and open.
+- **Click the box or the picture** to go to the figure where it's typed, selected and open. **Drag** either one to
+  give the figure another place (Choosing where a figure goes on the page, above).
 - **Stays in the text as before:** a figure set to Keep Here, and one that prints on the page it's
   typed on. Pages Beside (no sheets) keeps every figure in the text, with the grey note under it.
 - The boxes and pictures follow your typing, and update each time the pages are typeset again.

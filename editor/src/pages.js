@@ -39,7 +39,7 @@ function band(f, opts) {
   el.dataset.id = f.id;
   el.dataset.page = f.page;
   el.style.height = `${bandHeightPt(f)}pt`;
-  el.title = `${label} prints here, at the ${f.where} of page ${f.page}. It's typed on page ${f.typed}: click to go to it.`;
+  el.title = `${label} prints here, at the ${f.where} of page ${f.page}. It's typed on page ${f.typed}: click to go to it, or drag it to another place.`;
   const text = document.createElement("div");
   text.className = "pb-band-text";
   const b = document.createElement("b");

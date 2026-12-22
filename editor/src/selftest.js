@@ -43,6 +43,7 @@ import { colourChecks, colourScene } from "./selftest-colours.js";   // (text co
 import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
 import { caretChecks } from "./selftest-caret.js";   // (the cursor and the scroll near page marks and legends)
 import { togetherChecks, togetherScene } from "./selftest-together.js";   // (features that meet)
+import { figureDragChecks, figureDragScene } from "./selftest-figuredrag.js";   // (figures dragged in Print Layout, and to Here)
 import * as versionsUI from "./versions.js";
 import { searchItems } from "./commandsearch.js";
 import { shownVersion } from "./versionmarks.js";
@@ -647,6 +648,8 @@ export async function scene(app, which) {
     await togetherScene(app, which);
   } else if (which === "figure-position" || which === "figure-position-page" || which === "figure-drag") {
     await figurePositionScene(app, which);
+  } else if (which === "figure-drag-print" || which.startsWith("figure-here")) {
+    await figureDragScene(app, which);
   } else if (which === "linked-table") {
     // A table linked to the file R writes, a number from its values file, a note on one cell; R
     // wrote both again with Track Changes on: its changes tracked as R's; the Table tab showing
@@ -4305,6 +4308,7 @@ export async function runSelfTest(app) {
   await saveIconsChecks({ check, app });
   await caretChecks({ check, app });
   await togetherChecks({ check, app });
+  await figureDragChecks({ check, app });
 
   await check("a Word file from Google Docs: Paperpile's citations become citations, look-alikes are chosen, replies threaded", async () => {
     const files = await call("selftest_paperpile_docx");
@@ -6683,7 +6687,7 @@ export async function runSelfTest(app) {
     send("pointerup", window, on());
     r.itself = !drag.now && attrs().place === "";
     // (dropped at the bottom right of a page: the next one, or its own)
-    const page = Math.min(b.page + 1, drag.sheet.sizes.length), to = () => at(page, half + 80, sheet().sizes[page - 1][1] - 90);
+    const page = Math.min(b.page + 1, drag.sheet.sizes.length), to = () => at(page, half + 80, sheet().sizes[page - 1][1] - 20);   // (in its bottom margin, never between two paragraphs)
     await start();
     send("pointermove", window, to());
     r.named = document.querySelector(".figure-drag-tip").textContent === `Page ${page}, bottom right` && list.children[page - 1].querySelectorAll(".figure-spot.on").length === 1;

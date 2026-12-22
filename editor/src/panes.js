@@ -8,7 +8,7 @@ import { headingNumbers } from "./headings.js";
 import { clampPaneZoom, pictureScale, revealTop } from "./beside.js";
 import { watchZoomGestures } from "./zoom.js";
 import { centreDelta } from "./panelrefs.js";
-import { FigureDrag } from "./figuredrag.js";
+import { PageFigureDrag } from "./figuredrag.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -213,7 +213,7 @@ export class Preview {
     // (a pinch or ⌘-scroll over the pages, in Pages Beside: these pages zoom, not the text)
     watchZoomGestures(el, { zoom: () => this.liveZoom ?? this.zoom, by: (f, x, y) => this.zoomBy(f, x, y), end: () => this.endZoom(),
       skip: () => !document.body.classList.contains("layout-beside") });
-    this.figureDrag = new FigureDrag(this, app);   // (a figure dragged to another place on the pages)
+    this.figureDrag = new PageFigureDrag(this, app);   // (a figure dragged to another place on the pages)
     this.showZoom();
   }
 

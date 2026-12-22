@@ -1,5 +1,5 @@
 // Where a figure goes on the page (right-click ▸ Position on Page, the Picture tab, or a drag on the
-// typeset pages: figuredrag.js): Automatic (it fills the page: the start for every figure), the top or
+// pages: figuredrag.js): Automatic (it fills the page: the start for every figure), the top or
 // bottom of a page, Here (exactly where it's typed); on two-column pages, for a figure no wider than
 // a column, the left or right one; and a page by its number. prose/placing.py puts it there.
 //
@@ -8,6 +8,8 @@
 // kept as its number, as asked for: Top and Bottom alone already follow the figure's place in the text.
 // Browser-free but for positionDialog(): the tests import it.
 
+import { NodeSelection, TextSelection } from "prosemirror-state";
+import { closeHistory } from "prosemirror-history";
 import { schema } from "./schema.js";
 import { openDialog } from "./dialogs.js";
 import { sectionsOf } from "./structure.js";
@@ -97,9 +99,15 @@ export function partAt(doc, pos, journal) {
 // What can be chosen for the figure at pos, and why not: {off (a reason none can), columns (whether the
 // left and right are its to choose), noColumns, noHere (reasons)}
 export function placeLimits(doc, pos, journal) {
-  const out = { off: "", columns: false, noColumns: "", noHere: "" };
   const node = doc.nodeAt(pos);
-  if (!node || node.type !== N.figure) return { ...out, off: "Only a figure has a position of its own" };
+  if (!node || node.type !== N.figure) return { off: "Only a figure has a position of its own", columns: false, noColumns: "", noHere: "" };
+  return limitsAt(doc, pos, node.attrs, journal);
+}
+
+// (the same for a figure with these attributes typed at pos: pos is its own, or a place between two blocks,
+// then what's before it says which part of the pages it's in, not a heading that starts there)
+function limitsAt(doc, pos, attrs, journal, between = false) {
+  const out = { off: "", columns: false, noColumns: "", noHere: "" };
   const $pos = doc.resolve(pos);
   for (let d = $pos.depth; d > 0; d--) {
     const t = $pos.node(d).type;
@@ -109,13 +117,57 @@ export function placeLimits(doc, pos, journal) {
   }
   const cols = $pos.depth ? null : columnsOf(journal);   // (the supplement is one column)
   if (!cols) return { ...out, noColumns: "The pages have one column" };
-  const part = partAt(doc, pos, journal);
+  const part = partAt(doc, between ? pos - 0.5 : pos, journal);
   if (part === "front") return { ...out, off: "Above the two columns, a figure stays where it is" };
   if (part === "end") return { ...out, noColumns: "This part of the document has one column" };
-  if (shownWidth(node.attrs) > cols.width + 0.5) {
+  if (shownWidth(attrs) > cols.width + 0.5) {
     return { ...out, noColumns: "It's wider than a column, so it goes across both", noHere: "It's wider than a column, so it goes at the top or bottom of a page, across both" };
   }
   return { ...out, columns: true };
+}
+
+// The places between two blocks a figure can be dropped at (Here: figuredrag.js), and those of the other part
+// of the document, main text or supplement, which hereWhy gives a reason for: positions, in order. Not above
+// the title, the authors and the abstract, nor inside a list, a table, a landscape page or a paper's chapter
+const TOP = () => [N.title, N.abstract, N.author_block];
+export function gapsOf(doc) {
+  const out = [];
+  const within = (parent, start) => {
+    let at = start, open = parent !== doc;
+    for (let i = 0; i <= parent.childCount; i++) {
+      const next = i < parent.childCount ? parent.child(i) : null;
+      if (!next || !TOP().includes(next.type)) open = true;
+      if (open && parent.canReplaceWith(i, i, N.figure)) out.push(at);
+      if (next && next.type === N.supplement) within(next, at + 1);
+      if (next) at += next.nodeSize;
+    }
+  };
+  within(doc, 0);
+  return out;
+}
+
+// Why the figure at pos can't be kept Here at a place between two blocks (to, one of gapsOf), or ""
+export function hereWhy(doc, pos, to, journal) {
+  const node = doc.nodeAt(pos);
+  if (!node || node.type !== N.figure) return "Only a figure has a position of its own";
+  const inSupp = (p) => doc.resolve(p).node(1)?.type === N.supplement;
+  if (inSupp(pos) !== inSupp(to)) return inSupp(pos) ? "It's in the supplement: right-click it to move it to the main text first" : "It's in the main text: right-click it to move it to the supplement first";
+  const at = limitsAt(doc, to, node.attrs, journal, true);
+  return at.off ? "Above the two columns, a figure has no position of its own" : at.noHere;
+}
+
+// The figure at pos kept Here at to (one of gapsOf), moved there when it's typed elsewhere: a transaction,
+// one Undo. What was selected stays selected: the figure, a place in its legend, or the text elsewhere
+export function hereTr(state, pos, to) {
+  const node = state.doc.nodeAt(pos), end = pos + node.nodeSize, sel = state.selection;
+  const kept = node.type.create(withPlace(node.attrs, { where: "here", col: "" }), node.content, node.marks);
+  const stays = to >= pos && to <= end, at = stays ? pos : to > pos ? to - node.nodeSize : to;
+  const tr = state.tr;
+  if (stays) tr.setNodeMarkup(pos, null, kept.attrs);
+  else tr.delete(pos, end).insert(at, kept);
+  if (sel.node === node) tr.setSelection(NodeSelection.create(tr.doc, at));
+  else if (sel.from > pos && sel.to < end) tr.setSelection(TextSelection.create(tr.doc, sel.anchor - pos + at, sel.head - pos + at));
+  return closeHistory(tr);
 }
 
 // The choices, for the menus and the Picture tab: [{value (a change for withPlace), label, checked, disabled, title}]
