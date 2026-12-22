@@ -18,6 +18,7 @@ import { AuthorBlockView } from "./authorblock.js";
 import { CreditBlockView } from "./creditblock.js";
 import { paintCitation, textKey } from "./citeforms.js";
 import { indexHtml, entryUses } from "./indexentries.js";
+import { placeOf, placeText, noteText } from "./figureplace.js";
 
 // The views that show numbers, refreshed after every change (labels.refresh)
 export const labels = {
@@ -32,9 +33,12 @@ export const labels = {
   // Where each figure that fills the page printed, away from where it sits in the text: Map of a
   // figure's id -> {page, where: "top" | "bottom"} (from each render: render.py moved_figures)
   places: new Map(),
-  refreshPlaces(places) {
+  // How each figure given a position came out: Map of its id -> {page, where, col, asked, note} (placing.py)
+  placed: new Map(),
+  refreshPlaces(places, placed = new Map()) {
     this.places = places;
-    for (const v of this.views) if (v.renderMeta) v.renderMeta();
+    this.placed = placed;
+    for (const v of this.views) if (v.renderMeta) { v.renderMeta(); if (v.renderAway) v.renderAway(); }
   },
 };
 
@@ -189,7 +193,18 @@ class FigureView {
     this.meta.append(" · ", alt);
     // Filling the page: where it prints when that's away from here; or kept here (Picture ▸ Keep Here)
     const place = labels.places.get(a.id);
-    if (a.pin) this.meta.append(" · kept here: ", link("let it fill the page", () => this.ctx.setPin(this.getPos(), false)));
+    const own = placeOf(a), note = noteText(labels.placed.get(a.id));
+    if (own.where !== "auto" && (own.where !== "here" || own.col)) {
+      // (given a position: which, a way back to Automatic, and why it isn't printed there when it can't be)
+      this.meta.append(" · position: ", link(placeText(own), () => this.ctx.editPosition(this.getPos())), " (",
+        link("back to automatic", () => this.ctx.setPosition(this.getPos(), { where: "auto" })), ")");
+      if (note) {
+        const n = document.createElement("div");
+        n.className = "figure-place-note";
+        n.textContent = `${note}.`;
+        this.meta.append(n);
+      }
+    } else if (a.pin) this.meta.append(" · kept here: ", link("let it fill the page", () => this.ctx.setPin(this.getPos(), false)));
     else if (place) {
       this.meta.append(` · prints at the ${place.where} of page ${place.page}, so the text fills the page: `,
         link("keep it here", () => this.ctx.setPin(this.getPos(), true)));
@@ -351,20 +366,30 @@ class FigureView {
     const label = (labels.nums && objectLabel(a.id, labels.nums, "fig").replace(/[\s|.:]+$/, "")) || "Figure";
     const b = document.createElement("b");
     b.textContent = label;
+    const own = placeOf(a), note = noteText(labels.placed.get(a.id));
     const legend = document.createElement("span");
     legend.className = "figure-away-legend";
     legend.textContent = this.node.textContent.slice(0, 160);
     const keep = document.createElement("a");
     keep.href = "#";
     keep.className = "figure-crop-switch";
-    keep.textContent = "Keep Here";
-    keep.title = "Print it where it's typed (Picture ▸ Keep Here)";
+    keep.textContent = own.where === "auto" ? "Keep Here" : "Automatic";
+    keep.title = own.where === "auto" ? "Print it where it's typed (Picture ▸ Keep Here)" : `Its position is set: ${placeText(own)}. Automatic lets it fill the page again`;
     keep.onmousedown = (e) => e.preventDefault();
-    keep.onclick = (e) => { e.preventDefault(); this.ctx.setPin(this.getPos(), true); };
+    keep.onclick = (e) => { e.preventDefault(); if (own.where === "auto") this.ctx.setPin(this.getPos(), true); else this.ctx.setPosition(this.getPos(), { where: "auto" }); };
     const icon = document.createElement("span");
     icon.className = "figure-away-icon";
     this.awayBar.title = `${label} prints at the ${w.where} of page ${w.page}: it's shown beside that page's sheet. Click to open it here.`;
-    this.awayBar.append(icon, b, ` prints at the ${w.where} of page ${w.page}`, legend, keep);
+    this.awayBar.append(icon, b, ` prints at the ${w.where} of page ${w.page}`);
+    if (note) {
+      const n = document.createElement("span");
+      n.className = "figure-place-note";
+      n.textContent = own.page ? `not page ${own.page}` : "not where asked";
+      n.title = `${note}.`;
+      this.awayBar.title = `${note}. Click to open it here.`;
+      this.awayBar.append(n);
+    }
+    this.awayBar.append(legend, keep);
   }
 
   update(node, decos) {

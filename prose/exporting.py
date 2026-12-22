@@ -443,6 +443,7 @@ def export_pdf(ws, pandoc_doc: dict, settings: dict, references: list, out: str,
         ws.renderer = Renderer(ws)
     source = ws.renderer.typst_source(pandoc_doc, settings, references)
     path = os.path.join(ws.dir, "export.typ")
+    source = ws.renderer.placed_source(source, settings, path)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(source)
     progress.begin("Typesetting the pages", 0.3, 0.95)
@@ -648,6 +649,7 @@ def _pages_positions(ws, doc: dict, settings: dict, references: list) -> tuple[d
             ws.renderer = Renderer(ws)
         src = ws.renderer.typst_source(marked, settings, references)
         path = os.path.join(ws.dir, f"word-figures-{os.getpid()}.typ")
+        src = ws.renderer.placed_source(src, settings, path)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(src)
         try:
@@ -744,7 +746,8 @@ def word_own_labels(doc: dict) -> list[dict]:
 
 def word_figures_of(doc: dict) -> list[dict]:
     """The figures Word shows, in order: [{"block": its top-level index or None, "pin": kept where it
-    is (Keep Here)}] (a copy repeated at the end isn't in Word)."""
+    is (Keep Here), "where": the end of the page asked for ("top", "bottom", None: its position is
+    Automatic)}] (a copy repeated at the end isn't in Word)."""
     out: list = []
 
     def walk(blocks, top):
@@ -755,7 +758,9 @@ def word_figures_of(doc: dict) -> list[dict]:
                 if "prose-again" in (b["c"][0][1] or []):
                     continue
                 img = _first_image(b)
-                out.append({"block": here, "pin": img is not None and dict(img["c"][0][2]).get("pin") == "true"})
+                kv = dict(img["c"][0][2]) if img is not None else {}
+                asked = kv.get("place") or ("top" if kv.get("place-page") or kv.get("place-col") else None)
+                out.append({"block": here, "pin": kv.get("pin") == "true", "where": None if kv.get("pin") == "true" else asked})
             elif t == "Div":
                 walk(b["c"][1], False)
             elif t == "BlockQuote":
@@ -943,9 +948,11 @@ def word_float_figures(path: str, figures: list, targets: dict | None) -> dict:
         # Where it should go: the page holding the text the journal's page held, top or bottom
         want, align, near = page_of(typed) or 1, "top", typed
         t = (targets or {}).get("figs", {}).get(figures[n_]["block"]) if figures[n_]["block"] is not None else None
+        asked, in_col = figures[n_]["where"], None
         if t:
             P, _col, y = t
-            align = "bottom" if y > _page_height_guess(targets) * 0.55 else "top"
+            align = "bottom" if y > _page_height_guess(targets) * 0.55 or asked == "bottom" else "top"
+            in_col = _col if asked and narrow else None
             on = sorted((k, i) for i, k in targets["paras"].items() if k[0] == P and i in el_of and el_of[i] in base.at)
             before = sorted((k, i) for i, k in targets["paras"].items() if k[0] < P and i in el_of and el_of[i] in base.at)
             after = sorted((k, i) for i, k in targets["paras"].items() if k > t and i in el_of and el_of[i] in base.at)
@@ -991,6 +998,8 @@ def word_float_figures(path: str, figures: list, targets: dict | None) -> dict:
                 if chosen and al == chosen[-1][1].align and _frames_may_meet(pages, placed + [fr], skip_all, chosen[-1][1].anchor, k, me):
                     continue
                 cost = gap * 4 + worst * 2 + abs(fp - want) * 200 + (40 if al != align else 0) + abs(rank[k] - near_rank) * 2
+                if asked:   # (its position chosen: Position on Page. Its end of the page and column, before a short page)
+                    cost += (400 if al != align else 0) + (150 if in_col is not None and k in r.at and r.at[k].col != in_col else 0)
                 out.append((cost, replace(fr, page_was=fp)))
         # (the better of top and bottom for each anchor)
         best: dict = {}
@@ -1002,7 +1011,11 @@ def word_float_figures(path: str, figures: list, targets: dict | None) -> dict:
     # The figures in order, a few of the best ways kept at each step (one figure's cheapest place can
     # leave the next none)
     beams = [(0.0, [])]
-    for n_ in sorted(floating):
+    order = sorted(floating)
+    if any(f["where"] for f in figures):   # (given positions: in the order of the pages they print on)
+        at = (targets or {}).get("figs", {})
+        order.sort(key=lambda n_: at.get(figures[n_]["block"], (0,)))
+    for n_ in order:
         grown = []
         for total, chosen in beams:
             opts = options(n_, chosen)
@@ -1220,6 +1233,8 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
     # (none floating with no pictures to float, nor for Google Docs, which has no frames)
     how = WORD_FIGURES if place_figures and not google and not settings.get(LEAVE_PICTURES) else "off"
     floating = how != "off" and any(not f["pin"] for f in word_figures_of(doc))
+    if floating and any(f["where"] for f in word_figures_of(doc)):
+        how = "pages"   # (figures given positions: prose's own pages have them there, placing.py)
     figures = _export_images(doc, settings)
     # (the bar's marks, from timings of a long paper: the journal's pages and Word's floating figures
     # take the longest; saving is quick)

@@ -8,6 +8,7 @@ import { sectionAt, sectionLabel } from "./sectioncount.js";
 import { schema } from "./schema.js";
 import { call, pageUrl, assetUrl, pending } from "./rpc.js";
 import { pagesKey, pageAt } from "./pages.js";
+import { placeNow } from "./pagejump.js";
 import { computeNumbers } from "./numbering.js";
 import { labels, objectLabel } from "./nodeviews.js";
 import { labelMenuItems } from "./legendlabels.js";
@@ -268,6 +269,55 @@ export function besideSample(app) {
   app.showComparison({ docId: app.docId, original: docToPandoc(older, {}), revised: docToPandoc(newer, {}), references: [], settings: { journal: "nature" }, author: "Sam",
     name: "leaf-v2 compared with leaf-v1", oldName: "leaf-v1", newName: "leaf-v2", view: "beside" });
   return app.sideBySide;
+}
+
+// A paper in two columns with a figure given a position it can't have (the note under it), its
+// right-click menu open at Position on Page, or the box for a page's number
+async function figurePositionScene(app, which) {
+  const v = app.view, N = schema.nodes, t = (x) => schema.text(x);
+  app.prefs.last_journal = "biorxiv_house";
+  app.dirty = false;
+  await app.newDocument(true);
+  const info = await call("selftest_figure", app.docId);
+  const para = (k) => N.paragraph.create(null, t(`Paragraph ${k}. ${"The trees grew through the season and were measured each week. ".repeat(9)}`));
+  const fig = N.figure.create({ id: "fig-place01", asset: info.asset, width: 80, height: Math.round(80 * info.height / info.width), autocrop: false, place: "top", placeCol: "right", placePage: 1 },
+    [N.figcaption.create(null, t("Shoots of each tree, counted in autumn."))]);
+  v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Figure positions")), N.heading.create({ level: 1 }, t("Introduction")),
+    ...Array.from({ length: 14 }, (_, k) => para(k + 1)), N.paragraph.create(null, [t("As "), N.xref.create({ target: "fig-place01" }), t(" shows, the trees grew.")]),
+    fig, ...Array.from({ length: 12 }, (_, k) => para(k + 15))]));
+  let at = null; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) at = pos; return at === null; });
+  v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, at)));
+  await app.render();
+  await new Promise((r) => setTimeout(r, 300));
+  app.ribbon.select("picture");
+  const dom = v.nodeDOM(at);
+  dom.scrollIntoView({ block: "center" });
+  await new Promise((r) => setTimeout(r, 200));
+  if (which === "figure-position-page") { app.editPosition(at); return; }
+  if (which === "figure-drag") {
+    await app.setView({ layout: "beside", pagesHidden: false });
+    app.setPosition(at, { where: "auto" });
+    await app.render();
+    app.preview.setZoom(0.55);
+    await new Promise((r) => setTimeout(r, 1200));
+    const b = app.lastRender.figures[0], { sizes, half } = app.lastRender.sheet, box = app.preview.list.children[b.page - 1];
+    app.preview.el.scrollTop = box.offsetTop - 60;
+    await new Promise((r) => setTimeout(r, 900));
+    const q = box.getBoundingClientRect(), [w, h] = sizes[b.page - 1];
+    const sx = (x) => q.left + (x / w) * q.width, sy = (y) => q.top + (y / h) * q.height;
+    const send = (type, target, x, y) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y, pointerId: 7 }));
+    const x = sx(b.x > half ? half + 60 : 100), y = sy((b.top + b.bottom) / 2);
+    send("pointerdown", box, x, y);
+    send("pointermove", window, x + 10, y + 10);
+    send("pointermove", window, sx(b.x > half ? 120 : half + 90), sy(b.top > h / 2 ? 140 : h - 160));
+    return;
+  }
+  const art = dom.querySelector(".figure-art"), b = art.getBoundingClientRect();
+  art.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: b.left + 30, clientY: b.top + 10 }));
+  await new Promise((r) => setTimeout(r, 300));
+  const row = [...document.querySelectorAll(".context-menu .cm-item")].find((x) => /Position on Page/.test(x.textContent));
+  row?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+  row?.click();
 }
 
 export async function scene(app, which) {
@@ -587,6 +637,8 @@ export async function scene(app, which) {
     await new Promise((r) => setTimeout(r, 400));
     const ch = v.dom.querySelector(".paper-chapter");
     if (ch) app.scroller.scrollTop = Math.max(0, ch.getBoundingClientRect().top + app.scroller.scrollTop - app.scroller.getBoundingClientRect().top - 40);
+  } else if (which === "figure-position" || which === "figure-position-page" || which === "figure-drag") {
+    await figurePositionScene(app, which);
   } else if (which === "linked-table") {
     // A table linked to the file R writes, a number from its values file, a note on one cell; R
     // wrote both again with Track Changes on: its changes tracked as R's; the Table tab showing
@@ -6466,6 +6518,140 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const r = { away, onPage2, beside, pageLong, picked, closed, steady, opened, inText, back, kept, keptAfter };
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, k, floats: app.lastRender.floats, sheet1, sheet2, pageH });
+  });
+
+  // (a paper in two columns or one, with three figures of the self-test's, for the checks of figure positions)
+  const placeDoc = async (journal, attrs = {}) => {
+    app.prefs.last_journal = journal;
+    app.dirty = false;
+    await app.newDocument(true);
+    const info = await call("selftest_figure", app.docId);
+    const t = (text) => schema.text(text);
+    const para = (k) => N.paragraph.create(null, t(`Paragraph ${k}. ${"The trees grew through the season and were measured each week. ".repeat(9)}`));
+    const fig = (id, width, more = {}) => N.figure.create({ id, asset: info.asset, width, height: Math.round(width * info.height / info.width), autocrop: false, ...more },
+      [N.figcaption.create(null, t(`The legend of ${id}.`))]);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Figure positions")), N.heading.create({ level: 1 }, t("Introduction")),
+      ...Array.from({ length: 5 }, (_, k) => para(k + 1)), N.paragraph.create(null, [t("As "), N.xref.create({ target: "fig-place01" }), t(" shows, the trees grew.")]),
+      fig("fig-place01", 80, attrs), ...Array.from({ length: 22 }, (_, k) => para(k + 6)), fig("fig-place02", 170), para(30)]));
+    await app.render();
+    await wait(200);
+  };
+  const figAt = (id) => { let at = null; v.state.doc.descendants((n, pos) => { if (n.type === N.figure && n.attrs.id === id) at = pos; return at === null; }); return at; };
+
+  await check("Position on Page: a figure goes to the top or bottom of its page, a page by its number and a column of two, from its right-click menu, the Picture tab and the Format menu; a page it can't have gives the nearest with a note under it; Automatic puts it all back", async () => {
+    await placeDoc("biorxiv_house");
+    const r = {};
+    const pick = () => v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, figAt("fig-place01"))));
+    const rec = () => (app.lastRender.placed || []).find((x) => x.id === "fig-place01");
+    const meta = () => v.nodeDOM(figAt("fig-place01")).querySelector(".figure-meta");
+    const before = app.lastRender.pages.map((x) => x.key || x).join();
+    r.none = (app.lastRender.placed || []).length === 0;
+    // (right-click ▸ Position on Page: Automatic ticked, and the columns offered)
+    pick();
+    const f = v.nodeDOM(figAt("fig-place01")).querySelector("img, .figure-art").getBoundingClientRect();
+    v.nodeDOM(figAt("fig-place01")).querySelector("img, .figure-art").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: f.left + 20, clientY: f.top + 20 }));
+    await wait(200);
+    const row = [...document.querySelectorAll(".context-menu *")].find((x) => x.childElementCount <= 3 && /^Position on Page/.test(x.textContent.trim()));
+    r.inMenu = !!row;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    document.querySelectorAll(".context-menu").forEach((x) => x.remove());
+    // (the menu commands)
+    app.run("figureBottom");
+    app.run("figureRight");
+    await app.setPosition(figAt("fig-place01"), { page: 2 });
+    await app.render();
+    await wait(200);
+    const a = v.state.doc.nodeAt(figAt("fig-place01")).attrs;
+    r.kept = a.place === "bottom" && a.placeCol === "right" && a.placePage === 2 && !a.pin;
+    r.put = !!rec() && rec().page === 2 && rec().where === "bottom" && rec().col === "right" && rec().note === null;
+    r.said = /position: .*Page 2, bottom right/.test(meta().textContent) && !meta().querySelector(".figure-place-note");
+    // (typed on another page: Print Layout's band and bar know where it prints)
+    const typed = pageAt(v.state, figAt("fig-place01") - 2);
+    const moved = (app.lastRender.floats || []).find((f) => placeNow(app.pageMap, f.id) === figAt("fig-place01"));
+    r.moved = typed === 2 || (!!moved && moved.page === 2 && moved.where === "bottom" && moved.wide === false);
+    r.menuTicks = app.positionMenu().items.filter((i) => i.check).map((i) => i.title).join() === "Bottom of Page,Right Column,On a Page…";
+    // (a page before the text first mentions it, or past the end)
+    await app.setPosition(figAt("fig-place01"), { page: 60 });
+    await app.render();
+    await wait(200);
+    r.pastEnd = !!rec() && rec().note?.why === "pages" && rec().asked.page === 60 && /Not on page 60/.test(meta().querySelector(".figure-place-note")?.textContent || "");
+    // (a wide one can't be Here in two columns: said, and nothing changed)
+    v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, figAt("fig-place02"))));
+    app.run("figureHere");
+    r.wide = !v.state.doc.nodeAt(figAt("fig-place02")).attrs.pin;
+    // (saved and opened again: figureplace.test.mjs; back to Automatic from under the figure: the same pages as before)
+    pick();
+    [...meta().querySelectorAll("a, button")].find((x) => x.textContent === "back to automatic").dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    [...meta().querySelectorAll("a, button")].find((x) => x.textContent === "back to automatic")?.click();
+    await app.render();
+    await wait(200);
+    r.back = (app.lastRender.placed || []).length === 0 && v.state.doc.nodeAt(figAt("fig-place01")).attrs.place === "" && app.lastRender.pages.map((x) => x.key || x).join() === before;
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, rec: rec(), meta: meta().textContent, a, menu: app.positionMenu().items.filter((i) => i.check).map((i) => i.title) });
+  });
+
+  await check("Dragging a figure on the typeset pages: its places show while it's dragged (the ends of each page, each column), one page's grey with why; let go on one, the figure prints there; Escape, or letting go on itself, changes nothing; a click still goes to it in the text; Undo takes a drop back", async () => {
+    await placeDoc("biorxiv_house");
+    await app.setView({ layout: "beside", pagesHidden: false });
+    await app.render();
+    await wait(400);
+    const r = {}, list = app.preview.list, drag = app.preview.figureDrag, sheet = () => app.lastRender.sheet;
+    const attrs = () => v.state.doc.nodeAt(figAt("fig-place01")).attrs;
+    const boxOf = () => app.lastRender.figures.find((f) => placeNow(app.pageMap, f.id) === figAt("fig-place01"));
+    // (a point on a page, in points from its top left, on screen)
+    const at = (page, x, y) => { const b = list.children[page - 1].getBoundingClientRect(), [w, h] = sheet().sizes[page - 1]; return [b.left + (x / w) * b.width, b.top + (y / h) * b.height]; };
+    const show = async (page) => { app.preview.el.scrollTop = list.children[page - 1].offsetTop - 10; await wait(60); };
+    const send = (type, target, [x, y]) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: type === "pointerup" ? 0 : 1, clientX: x, clientY: y, pointerId: 7 }));
+    // (pages shown small, so the one it's on and the next are in view)
+    const zoom = app.preview.zoom;
+    app.preview.setZoom(0.4);
+    await wait(200);
+    const b = boxOf();
+    r.known = !!b && b.bottom > b.top;
+    if (!b) return JSON.stringify({ figures: app.lastRender.figures });
+    const half = sheet().half, on = () => at(b.page, b.x > half ? half + 60 : 100, (b.top + b.bottom) / 2);
+    const start = async () => { await show(b.page); const q = on(); send("pointerdown", list.children[b.page - 1], q); send("pointermove", window, [q[0] + 3, q[1]]); const early = drag.now.active; send("pointermove", window, [q[0] + 14, q[1] + 14]); return early; };
+    // (a small move isn't a drag; then the places on every page it can go on, four on each)
+    r.threshold = (await start()) === false && drag.now.active === true;
+    const spotsOf = (page) => list.children[page - 1].querySelectorAll(".figure-spot").length;
+    const first = drag.now.pages.from;
+    r.places = spotsOf(first) === 4 && !!document.querySelector(".figure-ghost");
+    r.greyed = first === 1 || (spotsOf(first - 1) === 0 && list.children[first - 2].classList.contains("no-figure"));
+    r.home = document.querySelector(".figure-drag-tip").textContent === "Where it is now";
+    // (Escape: all of it gone, nothing changed)
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    r.escape = !drag.now && !document.querySelector(".figure-spot, .figure-ghost, .figure-drag-tip, .no-figure") && !document.body.classList.contains("figure-dragging") && attrs().place === "" && !attrs().pin;
+    // (let go on itself: nothing)
+    await start();
+    send("pointerup", window, on());
+    r.itself = !drag.now && attrs().place === "";
+    // (dropped at the bottom right of a page: the next one, or its own)
+    const page = Math.min(b.page + 1, drag.sheet.sizes.length), to = () => at(page, half + 80, sheet().sizes[page - 1][1] - 90);
+    await start();
+    send("pointermove", window, to());
+    r.named = document.querySelector(".figure-drag-tip").textContent === `Page ${page}, bottom right` && list.children[page - 1].querySelectorAll(".figure-spot.on").length === 1;
+    send("pointerup", window, to());
+    r.set = attrs().place === "bottom" && attrs().placeCol === "right" && attrs().placePage === page;
+    await app.render();
+    await wait(200);
+    const now = boxOf();
+    r.printed = now.page === page && now.x > half && now.bottom > sheet().sizes[page - 1][1] * 0.8 && app.lastRender.placed[0]?.note === null;
+    app.run("undo");
+    r.undone = attrs().place === "" && attrs().placePage === null;
+    await app.render();
+    await wait(500);
+    // (a click, with no move: the figure selected in the text)
+    v.dispatch(v.state.tr.setSelection(TextSelection.atStart(v.state.doc)));
+    await show(b.page);
+    const q = on(), box = list.children[b.page - 1];
+    send("pointerdown", box, q);
+    send("pointerup", window, q);
+    box.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: q[0], clientY: q[1] }));
+    for (let i = 0; i < 30 && !(v.state.selection instanceof NodeSelection); i++) await wait(100);
+    r.click = v.state.selection instanceof NodeSelection && v.state.selection.from === figAt("fig-place01");
+    app.preview.setZoom(zoom);
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, b, now, page, first, a: attrs(), placed: app.lastRender.placed });
   });
 
   await check("Typeset Pages: a click on a page goes to what's under the pointer in the text (a figure moved to that page, the line clicked, the page's top from its margin), near the top of the window, below the Find bar, at any zoom, and just after typing", async () => {

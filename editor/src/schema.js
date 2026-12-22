@@ -132,6 +132,9 @@ const nodes = {
                                      // file changes; off with a crop is a crop by hand
       pin: { default: false },       // Keep Here: printed exactly where it's placed. Otherwise it and its
                                      // legend go to the top or bottom of a page so the text fills the page
+      place: { default: "" },        // the top or bottom of a page ("top", "bottom"; "": Automatic, or Here
+      placeCol: { default: "" },     // with pin), in the "left" or "right" of two columns, on a page by its
+      placePage: { default: null },  // number: right-click ▸ Position on Page (figureplace.js)
       panels: { default: "" },       // the panels its picture prints, as read from it ("a,b,c(i),c(ii)"),
                                      // so the legend can be checked against them; "" unknown (panels.js)
       part: { default: null },       // the part it's numbered in, its own setting: "main", "supp" or
@@ -150,6 +153,7 @@ const nodes = {
         altAuto: dom.dataset.altAuto || "", pin: dom.dataset.pin === "true", panels: dom.dataset.panels || "",
         pageId: dom.dataset.pageId || "", sourceSig: dom.dataset.sourceSig || "", part: dom.dataset.part || null,
         label: dom.dataset.label ?? null,
+        place: dom.dataset.place || "", placeCol: dom.dataset.placeCol || "", placePage: Number(dom.dataset.placePage) || null,
       }),
     }],
     toDOM: (node) => ["figure", {
@@ -159,6 +163,8 @@ const nodes = {
       "data-crop-bottom": node.attrs.cropBottom, "data-crop-left": node.attrs.cropLeft,
       "data-crop-right": node.attrs.cropRight, "data-autocrop": String(node.attrs.autocrop), "data-alt": node.attrs.alt || "",
       "data-alt-auto": node.attrs.altAuto || "", ...(node.attrs.pin ? { "data-pin": "true" } : {}),
+      ...(node.attrs.place ? { "data-place": node.attrs.place } : {}), ...(node.attrs.placeCol ? { "data-place-col": node.attrs.placeCol } : {}),
+      ...(node.attrs.placePage ? { "data-place-page": node.attrs.placePage } : {}),
       ...(node.attrs.panels ? { "data-panels": node.attrs.panels } : {}),
       ...(node.attrs.pageId ? { "data-page-id": node.attrs.pageId } : {}), ...(node.attrs.sourceSig ? { "data-source-sig": node.attrs.sourceSig } : {}),
       ...(node.attrs.part ? { "data-part": node.attrs.part } : {}),

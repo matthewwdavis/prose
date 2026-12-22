@@ -626,6 +626,9 @@ local function Span(span)
     end
     return {}
   end
+  if span.classes:includes("prose-first-ref") then   -- (section 9b)
+    return is_typst and pandoc.RawInline("typst", '#metadata("' .. (span.attributes.fig or "") .. '")<prose-ref-mark>') or {}
+  end
   if span.classes:includes("linecite") then return span.content end
   if span.classes:includes("insertion") then
     if is_word then return nil end
@@ -888,6 +891,50 @@ local function legend_description(inlines)
   })
 end
 
+-- A figure given a place on the page of its own (the editor's figureplace.js: right-click ▸ Position on
+-- Page): place "top" or "bottom", place-page a page, place-col "left" or "right" (two columns, a figure no
+-- wider than one); pin, Here. Any of them, or nil: Automatic, or Here alone (Keep Here, as before)
+local function place_of(a)
+  local page, col = tonumber(a["place-page"] or ""), a["place-col"]
+  if col ~= "left" and col ~= "right" then col = nil end
+  if a.pin == "true" then return col and { where = "here", col = col } or nil end
+  local where = a.place
+  if where ~= "top" and where ~= "bottom" then where = (page or col) and "top" or nil end
+  return where and { where = where, col = col, page = page } or nil
+end
+
+-- The pages (section 9b): the figure between two marks, with where it goes beside it, in a call
+-- placing.py defines: it finds the page and column, and the text there that the figure is put in with
+-- (Typst floats a figure in the column its place in the text is in). As it is here, unread by
+-- placing.py, it floats from where it's typed. Its number is the editor's, on a kind of its own, and
+-- the figures' own count steps where it's typed: printed earlier or later, it doesn't renumber them
+local function placed_typst(id, a, body, cap, extra, label)
+  local p = place_of(a)
+  local wide = a["prose-col"] == "wide"
+  local main = not (supp_key(id) and numbers[id])
+  if main then
+    extra = ',\n  kind: "pfig", supplement: [' .. LABEL.fig .. '], numbering: _ => "' .. tostring(numbers[id] or ""):gsub('"', "") .. '"'
+  end
+  local info = '{"id": "' .. id .. '", "where": "' .. p.where .. '", "page": ' .. (p.page or "null") .. ', "col": '
+    .. (p.col and ('"' .. p.col .. '"') or "null") .. ', "wide": ' .. tostring(wide) .. ', "region": ' .. (a["prose-placed"] or "1") .. ', "pos": '
+    .. ((a["float-pos"] or ""):match("^%d+$") or "null") .. "}"
+  return pandoc.RawBlock("typst", '#prose-home("' .. id .. '", ' .. (p.where == "bottom" and "bottom" or "top") .. ", " .. tostring(wide)
+    .. ", /*prose-figure " .. info .. "*/[#figure(\n  " .. body .. ",\n  caption: [" .. cap .. "]" .. extra .. ",\n)" .. label
+    -- (a stand-in for its references, on the layouts it isn't in yet)
+    .. "]/*prose-figure-end*/, stand: [#figure([]" .. extra .. ")" .. label .. "])"
+    .. (main and "\n#counter(figure.where(kind: image)).step()" or ""))
+end
+
+-- LaTeX's own words for it: the top or bottom of the page it comes to (the page itself and the column
+-- are LaTeX's choice). A figure across two columns can only go at a page's top; p for a tall one,
+-- which [!t] alone would hold back, with every figure after it, to the end
+local function latex_place(a, env)
+  local p = place_of(a)
+  if not p or p.where == "here" then return a.pin == "true" and "!htbp" or "tbp" end
+  local h = a.height and (mm_num(a.height) - mm_num(a["crop-top"]) - mm_num(a["crop-bottom"])) or 0
+  return "!" .. ((p.where == "bottom" and env ~= "figure*") and "b" or "t") .. ((h == 0 or h > 120) and "p" or "")
+end
+
 local function Figure(fig)
   local img
   fig:walk({ Image = function(i) img = img or i end })
@@ -969,6 +1016,8 @@ local function Figure(fig)
       if extra == "" then extra = ",\n  kind: image" end   -- (its kind said, since its body is no longer the picture alone)
     end
     local label = id ~= "" and (" <" .. id .. ">") or ""
+    -- (given a place on the page of its own: section 9b, put there by placing.py)
+    if img.attributes["prose-placed"] then return placed_typst(id, img.attributes, body, cap, extra, label) end
     if col == "wide" then
       return pandoc.RawBlock("typst", "#prose-wide(always: true)[#figure(\n  " .. body .. ",\n  caption: [" .. cap .. "]" .. extra .. ",\n)" .. label .. "]")
     end
@@ -1009,8 +1058,9 @@ local function Figure(fig)
     end
     return pandoc.RawBlock("latex", table.concat({
       -- (a copy stays under its heading: [H] needs the float package, which such templates load)
-      -- (Keep Here: here if it possibly fits, before the top or bottom of a page)
-      again and "\\begin{figure}[H]" or (img.attributes.pin == "true" and ("\\begin{" .. env .. "}[!htbp]") or ("\\begin{" .. env .. "}[tbp]")),
+      -- (Keep Here: here if it possibly fits, before the top or bottom of a page;
+      -- given a place, section 9b: [!t] or [!b], as far as the class allows)
+      again and "\\begin{figure}[H]" or ("\\begin{" .. env .. "}[" .. latex_place(img.attributes, env) .. "]"),
       "\\centering" .. (where and ("\n" .. where) or "") .. own,
       "\\makebox[" .. box .. "][c]{\\includegraphics[" .. opts .. "]{" .. src .. "}}",
       again and ("\\caption*{" .. (again_label ~= "" and ("\\textbf{" .. again_label .. "} ") or "") .. cap .. "}")
@@ -1034,6 +1084,7 @@ local function Figure(fig)
     i.attributes["source-sig"] = nil
     i.attributes["word-mark"] = nil
     i.attributes["prose-col"] = nil
+    for _, k in ipairs({ "place", "place-col", "place-page", "prose-placed" }) do i.attributes[k] = nil end
     -- (its alt text: Word's picture description)
     if i.attributes.alt and i.attributes.alt ~= "" then i.caption = pandoc.Inlines({ pandoc.Str(i.attributes.alt) })
     else i.caption = legend_description(i.caption) end
@@ -1170,18 +1221,21 @@ local function word_toc(kind)
   return pandoc.RawBlock("openxml", table.concat(parts))
 end
 
+local any_placed = false   -- (a figure with a place of its own: a kind of its own on the pages, section 9b)
+
 local function contents_list(div)
   local kind = div.attributes.kind or "contents"
   if kind == "index" then return {} end   -- (the index: index.lua, run first)
   if is_typst then
+    local images = any_placed and 'figure.where(kind: image).or(figure.where(kind: "pfig"))' or "figure.where(kind: image)"
     if thesis and (kind == "figures" or kind == "tables") then
       -- (a dissertation's lists are in its contents: a heading of their own, which an outline's
       -- title isn't)
       local title = kind == "figures" and "List of Figures" or "List of Tables"
-      local target = kind == "figures" and "figure.where(kind: image)" or "figure.where(kind: table)"
+      local target = kind == "figures" and images or "figure.where(kind: table)"
       return pandoc.RawBlock("typst", "#heading(numbering: none)[" .. title .. "]\n#outline(title: none, target: " .. target .. ")")
     end
-    if kind == "figures" then return pandoc.RawBlock("typst", "#outline(title: [List of Figures], target: figure.where(kind: image))") end
+    if kind == "figures" then return pandoc.RawBlock("typst", "#outline(title: [List of Figures], target: " .. images .. ")") end
     if kind == "tables" then return pandoc.RawBlock("typst", "#outline(title: [List of Tables], target: figure.where(kind: table))") end
     return pandoc.RawBlock("typst", "#outline(title: [Contents], depth: 3)")
   elseif is_latex then
@@ -2611,6 +2665,131 @@ local function mark_columns(doc)
   return true
 end
 
+-- 9b. Figures given a place on the page (place_of), for the pages: each in the main text's flow or the
+-- supplement's marked (prose-placed: the part it's in), and places marked in the text of those parts
+-- for it to be put in with: before each block and after each word (#prose-at(n, part, kind)).
+-- placing.py asks where they landed and says which has the figure. One elsewhere (in the front matter
+-- above two columns, on a landscape page) stays Automatic. Nothing is marked in a document with none
+local function first_image(b)
+  local img
+  b:walk({ Image = function(i) img = img or i end })
+  return img
+end
+
+-- (before the references are made: the first reference to each figure given a page, marked for
+-- placing.py: a figure isn't printed on a page before the one that first refers to it)
+local function mark_first_refs(doc)
+  local want, any = {}, false
+  doc:walk({ Figure = function(f)
+    local img = first_image(f)
+    local p = img and place_of(img.attributes)
+    if p and p.page and f.identifier ~= "" then want[f.identifier] = true; any = true end
+  end })
+  if not any then return doc end
+  local function mark(b)
+    local out, changed = pandoc.Inlines({}), false
+    for _, el in ipairs(b.content) do
+      out:insert(el)
+      local function see(c)
+        for _, x in ipairs(c.citations) do
+          if want[x.id] then
+            want[x.id] = nil
+            changed = true
+            out:insert(pandoc.Span({}, pandoc.Attr("", { "prose-first-ref" }, { fig = x.id })))
+          end
+        end
+      end
+      if el.t == "Cite" then see(el) elseif el.content then pandoc.Inlines({ el }):walk({ Cite = see }) end
+    end
+    if changed then b.content = out; return b end
+  end
+  return doc:walk({ traverse = "topdown", Figure = function(f) return f, false end, Para = mark, Plain = mark })
+end
+
+-- (what a mark is: before a block; after a word of a paragraph, where it can be parted at a line's
+-- end; after one in bold, a link and the like, where it can't)
+local BLOCK, WORD, INNER = 0, 1, 2
+local function mark_places(doc, two)
+  local flows, region = {}, 1
+  local function gather(blocks)
+    local any = {}
+    for i, b in ipairs(blocks) do
+      if b.t == "RawBlock" and b.format == "prose-cols" then
+        if b.text == "body" or b.text == "body-newpage" then region = 2 elseif b.text == "end" then region = 3 end
+      elseif b.t == "Figure" and not b.classes:includes("prose-again") then
+        local img = first_image(b)
+        if img and b.identifier ~= "" and img.attributes["prose-col"] ~= "front" and place_of(img.attributes) then
+          -- (Here, and a column that isn't its choice: across both columns, or one-column pages)
+          local a = img.attributes
+          local columns = two and region == 2 and a["prose-col"] ~= "wide"
+          if not (a.pin == "true" and not columns) then
+            any[region] = true
+            blocks[i] = b:walk({ Image = function(im)
+              im.attributes["prose-placed"] = tostring(region)
+              if not columns then im.attributes["place-col"] = nil end
+              return im
+            end })
+          end
+        end
+      end
+    end
+    flows[#flows + 1] = any
+    return any
+  end
+  local top = gather(doc.blocks)
+  local supp_at, supp_any
+  for i, b in ipairs(doc.blocks) do
+    if b.t == "Div" and b.classes:includes("supplement") then
+      region = 4
+      local content = b.content
+      supp_any = gather(content)
+      if next(supp_any) then supp_at = i; b.content = content; doc.blocks[i] = b end
+      break
+    end
+  end
+  if not next(top) and not supp_at then return doc end
+  any_placed = true
+  local n = 0
+  local function at(r, kind) n = n + 1; return "#prose-at(" .. n .. ", " .. r .. ", " .. kind .. ");" end
+  local function words(list, r, kind)
+    local out = pandoc.Inlines({})
+    for _, el in ipairs(list) do
+      if el.t == "Space" or el.t == "SoftBreak" then
+        out:insert(pandoc.RawInline("typst", at(r, kind)))
+      elseif CONTAINERS[el.t] and el.content then
+        el.content = words(el.content, r, INNER)
+      end
+      out:insert(el)
+    end
+    return out
+  end
+  local function mark(blocks, any, r)
+    local out, after_heading = pandoc.Blocks({}), false
+    for _, b in ipairs(blocks) do
+      if b.t == "RawBlock" and b.format == "prose-cols" then
+        if b.text == "body" or b.text == "body-newpage" then r = 2 elseif b.text == "end" then r = 3 end
+        out:insert(b)
+      elseif not any[r] or b.t == "RawBlock" or b.t == "Null" then
+        out:insert(b)
+      else
+        -- (not between a heading and what follows it: they're kept together)
+        if not after_heading then out:insert(pandoc.RawBlock("typst", at(r, BLOCK))) end
+        after_heading = b.t == "Header"
+        if b.t == "Para" then b.content = words(b.content, r, WORD) end
+        out:insert(b)
+      end
+    end
+    -- (after the last block too: a figure for the part's end)
+    if any[r] then out:insert(pandoc.RawBlock("typst", at(r, BLOCK))) end
+    return out
+  end
+  if supp_at then doc.blocks[supp_at].content = mark(doc.blocks[supp_at].content, supp_any, 4) end
+  if next(top) then doc.blocks = mark(doc.blocks, top, 1) end
+  doc.meta["prose-placing"] = pandoc.MetaString('{"two": ' .. tostring(two and true or false) .. ', "thesis": ' .. tostring(thesis)
+    .. ', "title": ' .. tostring(doc_title ~= nil and not two) .. "}")
+  return doc
+end
+
 -- Word: an empty paragraph (as small as Word allows) ending a section, with that section's columns
 -- and how it starts (exporting.word_columns adds the page and margins and the running heads)
 local function word_section_break(cols, start)
@@ -2964,6 +3143,7 @@ function Pandoc(doc)
   if repeat_figures and not is_word and not no_pictures and not figures_apart then doc = add_repeats(doc) end
   doc = doc:walk({ BulletList = drop_deleted_items, OrderedList = drop_deleted_items })
   -- (cross-references first: each chapter's citations are then formatted on their own)
+  if is_typst then doc = mark_first_refs(doc) end
   doc = doc:walk({ Para = block_refs, Plain = block_refs, Header = block_refs })
   doc = doc:walk({ Span = plural_refs })
   doc = doc:walk({ Cite = Cite })
@@ -2979,6 +3159,7 @@ function Pandoc(doc)
   -- (long words given places to break before figures and tables are set as Typst or LaTeX of their own:
   -- longwords.lua, which runs again after the references are made)
   if longwords then doc = longwords(doc) end
+  if is_typst then doc = mark_places(doc, two) end
   doc = doc:walk({ Span = Span, Figure = Figure, Div = Div, Header = Header })
   if two then doc = set_columns(doc) end
   -- (the citations held back from the figures and tables written above, back in the document)
@@ -3007,6 +3188,14 @@ function Pandoc(doc)
   -- A table runs on to the next page (a figure is otherwise kept whole: a long table would leave the
   -- rest of its page empty, start on a new one, and run off its end)
   if is_typst then
+    -- (section 9b: what placing.py reads and defines again; as it is here, each floats from where it's typed)
+    local placing = doc.meta["prose-placing"]
+    if placing then
+      doc.meta["prose-placing"] = nil
+      doc.blocks:insert(1, pandoc.RawBlock("typst", "/*prose-placing " .. pandoc.utils.stringify(placing) .. "*/\n"
+        .. "#let prose-at(n, part, kind) = none\n#let prose-home(id, where, wide, body, stand: none) = place(center + where, float: true, "
+        .. 'scope: if wide { "parent" } else { "column" }, block(width: 100%, body))\n/*prose-placing-end*/'))
+    end
     doc.blocks:insert(1, pandoc.RawBlock("typst", '#show figure.where(kind: table): set block(breakable: true)\n'
       .. '#show figure.where(kind: "stbl"): set block(breakable: true)'
       .. (uses_etbl and '\n#show figure.where(kind: "etbl"): set block(breakable: true)' or "")))

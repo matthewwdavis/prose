@@ -27,6 +27,7 @@ import { contextItem as versionItem } from "./versions.js";
 import { entriesAt } from "./indexentries.js";
 import { labelMenuItems } from "./legendlabels.js";
 import { refMenuItems, plainRefMenuItems } from "./refedit.js";
+import { placeMenuItems, placeLimits } from "./figureplace.js";
 
 export { wordAt };
 
@@ -217,6 +218,9 @@ export class ContextMenu {
       if (fig && /\.pdf$/i.test(fig.attrs.asset || "")) items.push({ label: "Choose Page…", run: () => app.chooseFigurePage(figPos) });
       items.push({ label: "Move Up", keys: "⌥↑", disabled: !canMove(state, -1), run: () => app.run("moveItemUp") });
       items.push({ label: "Move Down", keys: "⌥↓", disabled: !canMove(state, 1), run: () => app.run("moveItemDown") });
+      // (where on a page it prints: figureplace.js)
+      if (fig) items.push({ label: "Position on Page", submenu: async () => placeMenuItems(fig.attrs, placeLimits(state.doc, figPos, app.journal()),
+        (change) => app.setPosition(figPos, change), () => app.editPosition(figPos)) });
       sep();
     }
     // A code box: its language

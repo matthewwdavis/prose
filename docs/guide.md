@@ -229,7 +229,7 @@ it too. mosaic has the same command search on the same keys.
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Published Versions (cited preprints since published, from archive), Cross-reference, Abbreviations (the pane), List of Abbreviations |
 | Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Delete Outdated, Compare (its ▾: Compare or Side by Side), Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
 | View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Break Markers, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (the theme, 22 of them or Match the System; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
-| Picture | (while a figure is selected) Crop, To the Drawing, Whole Page, Replace Picture, Choose Page, Alt Text, Move Up, Move Down, Keep Here, Relabel |
+| Picture | (while a figure is selected) Crop, To the Drawing, Whole Page, Replace Picture, Choose Page, Alt Text, Move Up, Move Down, Keep Here, Position on Page, Relabel |
 | Table | (while the cursor is in a table) Insert Above/Below/Left/Right, Delete Row/Column/Table, Merge Cells, Split Cell, Header Row, Note; for a table linked to a file, Update Now and Unlink |
 | Equation | (while an equation is selected) Edit, Inline or Numbered, fractions and other structures, Greek letters and symbols |
 | Code | (while the cursor is in a code box) Language (bash, R, python…, shown on the box), Remove Box (back to normal paragraphs, one a line) |
@@ -250,6 +250,46 @@ it prints ("prints at the top of page 2, so the text fills the page"), with a li
 click it again to let it fill the page. A figure always stays in the section you placed it in: it
 never moves past the next heading, of any level, in the pages, the PDF or LaTeX (if it can't go on
 the page where the section ends, it prints before the heading, at the top of the next page).
+
+**Choosing where a figure goes on the page.** Right-click a figure ▸ **Position on Page** (or select
+it and use **Picture ▸ Position on Page**, or Format ▸ Figure Position):
+- **Automatic** is where every figure starts: the rules above.
+- **Top of Page** or **Bottom of Page**: that end of the page the figure is typed on. As you edit and
+  its place in the text moves to another page, the figure goes with it.
+- **Here**: exactly where it's typed (the same as Keep Here).
+- **Left Column** or **Right Column**, in a template with two-column pages, for a figure no wider than
+  a column: with Top, Bottom or Here. A wider figure goes across both columns, at the top or bottom;
+  Here is grey for it.
+- **On a Page…**: a page by its number, counted from the document's first page as the bottom of the
+  window counts them, with its top or bottom (and column). **On Any Page** takes the number away.
+
+**Dragging a figure on the pages.** In the typeset pages (Pages Beside, or View ▸ Typeset Pages), press on a
+figure and drag it. The places it can go show as dashed outlines on every page: the top and bottom, and in each
+column for a figure no wider than one. The one under the pointer is filled and named ("Page 4, top
+right"); let go to put the figure there, the same as choosing it in the menu. The pages scroll when you hold it near
+the pane's top or bottom. A page that can't have the figure is grey, with the reason by the pointer. Press Escape, or
+let go off the pages or back on the figure, and nothing changes. Undo takes a drop back, and Automatic
+returns the figure to filling the page. A click without a drag still goes to the figure in the text.
+
+The line under the figure says what you chose ("position: Page 4, top right"), with **back to
+automatic** beside it. A figure given a position can print before or after the headings round its
+place in the text, and keeps its number whatever page it's on.
+
+If a page can't have the figure, it goes to the nearest place that can, and a note under it says why:
+"Not on page 2: the text first mentions it on page 5, so it's at the top of page 5." A figure isn't put
+on a page before its first mention in the text, past the last page of its part (the main text or the
+supplement), at the top of a page that starts with a title or a chapter, or where there's no room. The
+page you asked for is kept, so the figure goes there as soon as an edit makes it possible.
+
+The choices are grey, with the reason, for a figure that has no page position of its own: on a landscape page,
+above the two columns with the abstract, inside a list or a quote, or in a dissertation's chapter that
+comes from a paper.
+
+The PDF is laid out exactly as the pages are. In **Word**, the figure's frame is set to the top or bottom of
+its page, on the page prose's pages have it where Word has room for it; a figure set to Here stays in the text.
+In the **LaTeX** package, Top is `[!t]`, Bottom `[!b]` (Top for one across two columns, which LaTeX can't put at the bottom) and Here
+`[!htbp]`: LaTeX decides the page and the column. When the supplement is exported as a file of its own, its figures' pages are
+counted from its own first page.
 
 **Pages Beside, the usual view.** prose opens with your text on the left and the real typeset pages
 (exactly what Export as PDF gives) large on the right. View ▸ Pages Beside (or the View tab's first button) chooses it; Print Layout is still
@@ -587,7 +627,8 @@ Track Changes on doesn't flip tabs.
       sits in its column. A wider one spans both columns at the top or bottom of a page, with its
       legend, as journals print wide figures. That includes any width in between: a 120 mm figure
       spans both columns, centred, with white space either side. Keep Here can't hold a wide figure in the middle of
-      two columns, so it still goes to a page's top or bottom.
+      two columns, so it still goes to a page's top or bottom. Position on Page chooses which, and
+      the column of a narrower one.
     - **Where you see it:** Typeset Pages, the PDF, the LaTeX package and Word. The typing view
       stays one column.
     - **Print Layout and Pages Beside:** one sheet (or dotted page break) per printed page, as with any
@@ -2111,6 +2152,10 @@ Track Changes on doesn't flip tabs.
         in Word too; its figures don't float there, so a page may end early above one.
       - **Keep Here:** a figure with Keep Here stays in the text where you placed it, as before (in
         two columns, across both in a one-column section of its own).
+      - **A position you chose** (Position on Page): the frame is set to that end of the page (Top or
+        Bottom), and prose's own pages decide which page every figure goes on. If Word has no room there, the
+        nearest place it has. Word's own pages can differ a little from prose's, so check a page
+        chosen by its number.
       - **Opened again in prose** (Open, Review ▸ Combine, a Google Docs round trip): each figure
         comes back as a figure with its legend, where you had typed it (the Word file remembers that
         in File ▸ Properties ▸ Custom; if that's lost, as through Google Docs, it comes back where
