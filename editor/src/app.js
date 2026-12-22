@@ -97,6 +97,7 @@ import { IS_MAC, keyLabel, SHOW_IN, FILES_APP } from "./keys.js";
 import { installTips } from "../../prose/_labapp/web/tips.js";   // (labapp's, shared with mosaic)
 import { makeZoomBox } from "../../prose/_labapp/web/zoombox.js";   // (the zoom percentage to type into: labapp's, shared with mosaic)
 import { historyPanel, historySettings, historyAccount, historyNotice, restoreNotice } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
+import { inTurn } from "./inturn.js";
 import { themeGallery, themeInUse, svg as themeSvg } from "../../prose/_labapp/web/themes.js";   // (the theme gallery: labapp's, shared with mosaic and archive)
 import { abbrevPlugin, abbrevKey, undoAbbrev, definitions as abbrevDefinitions, expansions as abbrevExpansions, expansionMap,
   abbreviationList, undefinedAbbreviations, takeInDefinitions, definitionsIn, typedDefinitions } from "./abbrev.js";
@@ -2086,6 +2087,8 @@ export class App {
     const body = document.createElement("div");
     body.className = "history-dialog";
     this.historyRestored = null;
+    const uid = this.settings.id || null;
+    let open = true;
     await openDialog({
       title: `History of “${this.name}”`, body, width: 760, buttons: [{ label: "Close", value: null, primary: true }],
       onOpen: (dlg, finish) => {
@@ -2098,11 +2101,14 @@ export class App {
           compare: (entry) => this.historyCompare(entry, () => finish(null)),
           combine: (entry) => this.historyCombine({ theirs: entry.id, version: entry.version, panel: this.historyPanel }),
           openSettings: () => { finish(null); return this.openHistorySettings(); },
+          // (each checkpoint's first page, small: drawn in Python as its row comes into view, then kept)
+          thumbnail: inTurn((entry) => call("history_thumbnail", uid, entry.id), () => open && !!uid),
           confirm: confirmBox, ask, message, close: () => finish(null) });
         body.appendChild(this.historyPanel.el);
         dlg.querySelector(".dialog-buttons button")?.focus();
       },
     });
+    open = false;
     this.historyPanel = null;
     await this.historyChanged();   // (turned on from the panel: the File menu follows)
     this.historyDraftFollow();
@@ -2131,13 +2137,15 @@ export class App {
 
   // Settings ▸ History's GitHub backup: labapp's sign-in line (historyAccount, shared with mosaic),
   // signing in to GitHub with a code entered there; signed in, History's own switches for backing up
-  // show above (labapp's historySettings). Until the suite's GitHub App is set up, nothing shows
+  // show above (labapp's historySettings). Until the suite's GitHub App is set up, the line says that
+  // backups aren't set up in this copy of prose and what to do meanwhile
   backupSettings(el, historyBox) {
     const app = this;
     const row = historyAccount(document, {
       call: (action, p) => call("history_backup", action, p || {}), openUrl: (u) => call("open_url", u).catch(() => {}),
       confirm: confirmBox, message,
       changed: (st) => { historyBox.refresh(); app.backupSignedIn = !!(st && st.signed_in); app.buildMenus(); },
+      showNotSetUp: true,
       // (GitHub's page opened for the code; not by the self-test, which stands in for GitHub)
       get noBrowser() { return !!app.selftestNoBrowser; },
     });

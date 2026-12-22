@@ -4,8 +4,8 @@ sign-in through the suite's one GitHub App (_labapp/githubaccount.py, its Client
 _labapp/githubapp.json), where each document goes (_labapp/historybackup.py), and the sending
 (_labapp/historyservice.py, historysync.py). This only makes prose's two objects.
 
-Until the suite's GitHub App is set up (an empty client ID), nothing about GitHub shows in prose and
-nothing is ever sent. The sign-in is prose's own: kept in the Mac's Keychain as "prose GitHub
+Until the suite's GitHub App is set up (an empty client ID), a line in Settings ▸ History says backups
+aren't set up in this copy, nothing else about GitHub shows and nothing is ever sent. The sign-in is prose's own: kept in the Mac's Keychain as "prose GitHub
 sign-in (backups)" (Windows' Credential Manager; elsewhere, and with PROSE_KEYSTORE=file as the
 tests set, a private file in the settings folder). Which document goes where stays in prose's
 settings under "historyBackup", as before.

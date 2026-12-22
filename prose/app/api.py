@@ -1398,6 +1398,24 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             return None
         return {"name": ((rec.get("versions") or {}).get(cur) or {}).get("name") or "Draft", "id": cur}
 
+    def history_thumbnail(self, doc_uid: str | None, cid: str) -> str | None:
+        """A checkpoint's first page, small, for its row in the History panel: a PNG data URL (drawn
+        once, then kept in the cache: prose/historythumbs.py). None when there's none to show: the
+        row keeps its empty box, and nothing is said (a line in the log)."""
+        hist = self.history_service
+        if not doc_uid or self._history_quitting or not hist.exists():
+            return None
+        from .. import historythumbs
+        try:
+            path = historythumbs.thumbnail(hist.store, doc_uid, cid)
+            if not path:
+                return None
+            with open(path, "rb") as fh:
+                return "data:image/png;base64," + base64.b64encode(fh.read()).decode("ascii")
+        except Exception as exc:   # noqa: BLE001 (a row without its picture)
+            hist.note(f"a checkpoint's picture not drawn ({type(exc).__name__})")
+            return None
+
     def history_load(self, doc_id: str, doc_uid: str, cid: str) -> dict:
         """A checkpoint to put in the editor in place of the document (after Restore, or a switch of
         draft): {"pandoc", "review", "references", "settings", "assets"}, its figures in
