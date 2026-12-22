@@ -132,9 +132,12 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .context-menu .cm-tick + span { flex: 1; margin-left: -18px; text-align: left; }   /* (a ticked item's name just right of its tick, not pushed apart from it) */
 
 /* 1. Ribbon */
+/* Too wide for the window, a tab's words get smaller together before any group gives way (ribbon.js fit,
+   labapp fittext.js): --fit is a pixel at its usual size, down to 0.75 of one. No words under 9 px */
+:root { --fit-unit: 1px; }
 #ribbon { background: var(--chrome); border-bottom: 1px solid var(--line-color); user-select: none; }
 .ribbon-tabs { display: flex; gap: 2px; padding: 6px 12px 0; }
-.ribbon-tab { border: 0; background: none; padding: 6px 12px 7px; border-radius: 6px 6px 0 0; cursor: default; color: var(--ink-2); }
+.ribbon-tab { flex: none; white-space: nowrap; font-size: max(9px, calc(13 * var(--fit))); line-height: 17.55px; border: 0; background: none; padding: 6px calc(12 * var(--fit)) 7px; border-radius: 6px 6px 0 0; cursor: default; color: var(--ink-2); }
 .ribbon-tab.active { background: var(--surface); color: var(--ink); box-shadow: 0 -1px 0 var(--line-color) inset; font-weight: 600; }
 /* The objects' tabs (Picture, Table, Equation): only while one is selected, at the end, in colour */
 .ribbon-tab.contextual { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
@@ -143,21 +146,24 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-tab:not(.contextual) + .ribbon-tab.contextual::before { content: ""; position: absolute; left: -7px; top: 7px; bottom: 7px; width: 1px; background: var(--line-color); }
 .ribbon-btn .glyph { font-family: Georgia, "Times New Roman", serif; font-size: 15px; line-height: 1; }
 .ribbon-body { display: flex; align-items: stretch; gap: 0; background: var(--surface); padding: 6px 8px 4px; min-height: 84px; overflow-x: auto; }
-.ribbon-group { display: flex; flex-direction: column; justify-content: space-between; padding: 0 10px; border-right: 1px solid var(--chrome-2); }
+.ribbon-group { flex: none; display: flex; flex-direction: column; justify-content: space-between; padding: 0 calc(10 * var(--fit)); border-right: 1px solid var(--chrome-2); }
 .ribbon-group:last-child { border-right: 0; }
 .ribbon-items { display: flex; align-items: flex-start; gap: 2px; }
 .ribbon-items.small { flex-wrap: wrap; max-width: 170px; gap: 3px; }
-/* (in a narrow window three buttons a row at the least, Paragraph's three rows, and the ribbon scrolls
-   sideways after that: squeezed to one a row, the ribbon was some 300 px tall) */
+/* (in a window too narrow for icons alone (ribbon.js: .squeeze) three buttons a row at the least,
+   Paragraph's three rows, and the ribbon scrolls sideways after that: squeezed to one a row, the ribbon
+   was some 300 px tall) */
+.ribbon-body.squeeze .ribbon-group { flex: 0 1 auto; }
 .ribbon-items.small:not(.rows) { min-width: 90px; }
-.ribbon-group-label { font-size: 11px; color: var(--ink-2); text-align: center; padding-top: 3px; }
+.ribbon-group-label { white-space: nowrap; line-height: 14.85px; font-size: max(9px, calc(11 * var(--fit))); color: var(--ink-2); text-align: center; padding-top: 3px; }
 .ribbon-btn { border: 1px solid transparent; background: none; border-radius: 6px; cursor: default; display: flex; align-items: center; justify-content: center; }
-.ribbon-btn.large { flex-direction: column; min-width: 58px; padding: 4px 6px; gap: 3px; height: 62px; }
+.ribbon-btn.large { flex-direction: column; min-width: calc(58 * var(--fit)); padding: 4px calc(6 * var(--fit)); gap: 3px; height: 62px; }
 .ribbon-btn.small { width: 28px; height: 26px; }
 .ribbon-btn .icon { display: flex; align-items: center; justify-content: center; height: 24px; min-width: 22px; font-size: 14px; }
 .ribbon-btn .icon svg { width: 22px; height: 22px; fill: currentColor; }
 .ribbon-btn.small .icon svg { width: 16px; height: 16px; }
-.ribbon-btn .label { font-size: 11.5px; line-height: 1.15; text-align: center; max-width: 76px; }
+/* (a big button's name on two lines at most, the same two at every size: its width goes with its letters) */
+.ribbon-btn .label { font-size: max(9px, calc(11.5 * var(--fit))); line-height: 1.15; text-align: center; max-width: 6.61em; }
 .ribbon-btn:hover { background: var(--chrome); border-color: var(--line-color); }
 .ribbon-btn.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
 .ribbon-btn:disabled { opacity: .4; }
@@ -169,13 +175,13 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 /* The compact ribbon (the default; View ▸ Compact Ribbon): each button its icon and name side by
    side, two rows a group filled a column at a time, the group's name on hover */
 .ribbon-body.compact { min-height: 0; padding: 6px 6px; }
-.ribbon-body.compact .ribbon-group { padding: 0 5px; justify-content: center; }
+.ribbon-body.compact .ribbon-group { padding: 0 calc(5 * var(--fit)); justify-content: center; }
 .ribbon-items.grid { display: grid; grid-template-rows: repeat(2, 26px); grid-auto-flow: column; gap: 4px 2px; align-items: center; justify-items: start; }
-.ribbon-btn.medium { flex-direction: row; justify-content: flex-start; height: 26px; padding: 0 6px 0 3px; gap: 4px; white-space: nowrap; }
+.ribbon-btn.medium { flex-direction: row; justify-content: flex-start; height: 26px; padding: 0 calc(6 * var(--fit)) 0 calc(3 * var(--fit)); gap: calc(4 * var(--fit)); white-space: nowrap; }
 .ribbon-btn.medium .icon { height: 20px; min-width: 20px; font-size: 13px; }
 .ribbon-btn.medium .icon svg { width: 18px; height: 18px; }
 .ribbon-btn.medium .glyph { font-size: 14px; }
-.ribbon-btn.medium .label { font-size: 12px; line-height: 1; max-width: none; text-align: left; }
+.ribbon-btn.medium .label { font-size: calc(12 * var(--fit)); line-height: 1; max-width: none; text-align: left; }
 /* A tab too wide for the window (ribbon.js fit): its last groups give way first, the full ribbon's to
    the compact layout (under their names, as tall as the big buttons), then to icons alone */
 .ribbon-btn.medium.bare { padding: 0 3px; gap: 0; }
@@ -190,11 +196,12 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
    a tall one takes both rows of the compact ribbon; in the full ribbon, as tall as the big buttons */
 .ribbon-body.compact .ribbon-element.tall { grid-row: span 2; align-self: center; }
 .ribbon-items > .ribbon-element.tall { align-self: center; }
-.ribbon-element.agentchat-picker { height: 24px; width: 150px; }
+.ribbon-element.agentchat-picker { height: 24px; width: calc(150 * var(--fit)); }
+#ribbon { --agentchat-ribbon-width: calc(248 * var(--fit)); }
 /* The model and, under it, the effort (none for an agent program without one): one tall part */
 .agents-ribbon-choice { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
-.agents-ribbon-choice .ribbon-select { height: 24px; width: 150px; }
-.agents-ribbon-choice .agentchat-model-other { box-sizing: border-box; height: 24px; width: 150px; font: 12px var(--ui); padding: 0 6px;
+.agents-ribbon-choice .ribbon-select { height: 24px; width: calc(150 * var(--fit)); }
+.agents-ribbon-choice .agentchat-model-other { box-sizing: border-box; height: 24px; width: calc(150 * var(--fit)); font: calc(12 * var(--fit)) var(--ui); padding: 0 6px;
   border: 1px solid var(--line-color); border-radius: 5px; background: var(--surface); color: var(--ink); }
 #ribbon .agentchat-level-ribbon { --agentchat-panel: var(--surface); color: var(--ink); }
 #ribbon .agentchat-level-ribbon .agentchat-level-label { color: var(--ink-2); }
@@ -234,12 +241,13 @@ body.show-pages #preview { display: block; }
 .preview-pages { --pz: 1; }
 body:not(.layout-beside) .preview-pages, body.beside-narrow .preview-pages { --pz: 1 !important; }
 .preview-page { width: calc(100% * var(--pz)); }
+#preview { --fit-usual: 200; }   /* (its bar's words smaller in a pane narrower than this inside: labapp fittext.css) */
 .preview-bar { display: none; }
 body.layout-beside:not(.beside-narrow) .preview-bar { display: flex; position: sticky; top: 0; left: 0; z-index: 2; align-items: center; justify-content: flex-end; gap: 3px;
-  padding: 6px 0; margin-bottom: 4px; background: var(--preview-desk); font: 11.5px var(--ui); color: var(--ink-2); }
-.preview-bar button { font: 11.5px var(--ui); min-width: 24px; height: 22px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); color: var(--ink); }
+  padding: 6px 0; margin-bottom: 4px; background: var(--preview-desk); white-space: nowrap; font: max(9px, calc(11.5 * var(--fit))) var(--ui); color: var(--ink-2); }
+.preview-bar button { font: inherit; min-width: calc(24 * var(--fit)); height: 22px; padding: 0 calc(7 * var(--fit)); border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); color: var(--ink); }
 .preview-bar button.on { background: var(--accent-soft); border-color: var(--accent-line); }
-.preview-bar .pz-pct { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.preview-bar .pz-pct { min-width: calc(38 * var(--fit)); text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Pages Beside (beside.js): one clean column to type in (no sheet round it, dotted marks where pages
    start), the typeset pages large on the right, a divider between them to drag (double-click: the
@@ -810,7 +818,7 @@ label.ce-row:hover { background: var(--hover); }
 /* 7. Dropdowns in the ribbon, and the journal chooser */
 .ribbon-items.rows { flex-direction: column; align-items: stretch; gap: 4px; max-width: none; }
 .ribbon-row { display: flex; gap: 3px; align-items: center; }
-.ribbon-select { font: 12px var(--ui); height: 24px; border: 1px solid var(--line-color); border-radius: 5px; background: var(--surface); padding: 0 4px; }
+.ribbon-select { font: calc(12 * var(--fit)) var(--ui); height: 24px; border: 1px solid var(--line-color); border-radius: 5px; background: var(--surface); padding: 0 4px; }
 .ribbon-select:focus { outline: 2px solid var(--accent-soft); }
 .journal-picker input[type=search] { margin-bottom: 8px; }
 .journal-list { max-height: 50vh; overflow-y: auto; border: 1px solid var(--line-color); border-radius: 6px; }
@@ -1597,7 +1605,8 @@ body.show-abbrev #abbrevpane { display: flex; flex-direction: column; }
 .abbr-offer span { flex: 1; line-height: 1.35; }
 /* (its Defined Terms tab, and the term boxes: termspane.js) */
 #abbrevpane .ab-tabs { display: flex; gap: 2px; }
-#abbrevpane .ab-tab { border: 0; background: none; font: 600 13px var(--ui); color: var(--ink-2); padding: 2px 8px; border-radius: 6px; cursor: pointer; }
+#abbrevpane .ab-head button { flex: none; white-space: nowrap; }
+#abbrevpane .ab-tab { border: 0; background: none; font: 600 12px var(--ui); color: var(--ink-2); padding: 2px 6px; border-radius: 6px; cursor: pointer; }
 #abbrevpane .ab-tab.on { color: var(--ink); background: var(--surface); box-shadow: 0 0 0 1px var(--line-color); }
 #abbrevpane .ab-page[hidden], #abbrevpane .ab-edit[hidden] { display: none; }
 #abbrevpane .tm-actions { display: flex; gap: 6px; margin: 8px 12px 0; }

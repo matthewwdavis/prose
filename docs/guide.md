@@ -200,6 +200,8 @@ The ribbon has the tabs below. It's **compact** to start with: each button has i
 icon, in two rows, and a group's name shows when you hover over it. View ▸ Compact Ribbon turns
 that off for the full ribbon (big buttons, their names under them, the groups named). In the
 compact ribbon, Accept All and Reject All are under the arrows beside Accept and Reject.
+In a narrow window a tab's names get smaller together, each still on its line, before its last
+groups show icons alone; with room again they go back to their usual size.
 
 Rest the pointer on any button (the ribbon's, the status bar's, a comment card's, a pane's) for ¾
 second and a callout shows its name, its keyboard shortcut and what it does;

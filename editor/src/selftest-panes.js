@@ -293,4 +293,76 @@ export async function panesChecks({ check, app, focusEventsCome = () => true, sk
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  await check("A ribbon tab too wide for the window: its words get smaller together, on one line and never under 9 px, before any group gives way; wider again, they're their usual size; the ribbon is no taller", async () => {
+    // (21 Dec 2026: "I don't want the text to wrap when panes shrink. Can the text size dynamically
+    // decrease and increase?": the ribbon's part of it, labapp's fittext.js; its width set as a window's
+    // resize gives it, the self-test's window being hidden)
+    app.dirty = false;
+    await app.newDocument(true);
+    const was = app.prefs.ribbonCompact, tabWas = app.ribbon.current, r = {}, why = {};
+    const body = () => ribbon.querySelector(".ribbon-body"), size = (el) => px(getComputedStyle(el).fontSize);
+    const at = async (w) => { ribbon.style.width = w ? `${w}px` : ""; window.dispatchEvent(new Event("resize")); };   // (fitted there and then)
+    const names = () => [...body().querySelectorAll(".ribbon-btn .label")].filter((l) => l.getClientRects().length);
+    const small = () => app.ribbon.drawn.filter((d) => d.size !== app.ribbon.ladder[0] && !d.g.small).length;
+    try {
+      for (const compact of [true, false]) {
+        const key = compact ? "compact" : "full";
+        if ((app.prefs.ribbonCompact !== false) !== compact) await app.toggleRibbonCompact();
+        for (const tab of ["home", "references", "review"]) {
+          app.ribbon.select(tab, "auto");
+          await at(3000);
+          const usual = size(names()[0]), tall = body().offsetHeight, lines = names().map((l) => Math.round(l.offsetHeight / size(l)));
+          // The width it needs with every name at its usual size, then narrower a step at a time
+          let w = 500, wide = 3000;
+          while (wide - w > 1) { const mid = Math.floor((w + wide) / 2); await at(mid); if (body().style.getPropertyValue("--fit") || small()) w = mid; else wide = mid; }
+          const seen = [];
+          let last = usual, ok = true, first = null;
+          for (const by of [0, 40, 80, 120, 160, 200, 300]) {
+            await at(w - by);
+            const all = names(), sizes = new Set(all.map(size)), s = all.length ? size(all[0]) : null;
+            if (first === null) first = small() === 0 && s < usual;
+            seen.push([w - by, s && +s.toFixed(2), small()]);
+            if (!all.length) continue;
+            const same = small() ? all.every((l) => l.offsetHeight < 2.6 * size(l)) : all.every((l, i) => Math.round(l.offsetHeight / size(l)) === lines[i]);
+            ok = ok && sizes.size === 1 && s >= 8.99 && (small() || s <= last + 0.01) && same && body().offsetHeight <= tall + 1 && body().scrollWidth <= body().clientWidth;
+            last = s;
+          }
+          await at(3000);
+          r[`${key} ${tab}`] = ok && first && size(names()[0]) === usual && !small();
+          why[`${key} ${tab}`] = { usual, tall, seen, first };
+        }
+      }
+    } finally {
+      await at(0);
+      if ((app.prefs.ribbonCompact !== false) !== (was !== false)) await app.toggleRibbonCompact();
+      app.ribbon.select(tabWas, "auto");
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify({ r, why });
+  });
+
+  await check("The Abbreviations pane's heading (its two tabs, Edit List…, ✕) is on one line, all of it showing", async () => {
+    const pane = document.getElementById("abbrevpane"), was = pane.style.display;
+    pane.style.display = "block";
+    const head = pane.querySelector(".ab-head"), bs = [...head.querySelectorAll("button")].filter((b) => b.getClientRects().length);
+    const tall = bs.map((b) => b.offsetHeight), past = Math.max(...bs.map((b) => b.getBoundingClientRect().right)) - head.getBoundingClientRect().right;
+    pane.style.display = was;
+    return (bs.length === 4 && tall.every((t) => t < 30) && past <= 0 && head.scrollWidth <= head.clientWidth) || JSON.stringify({ tall, past, over: head.scrollWidth - head.clientWidth });
+  });
+
+  await check("The typeset pages' bar (Pages Beside) stays on one line in a narrow pane, its words smaller, and at their usual size in a wide one", async () => {
+    const viewWas = viewNow(), preview = app.el.preview, r = {};
+    try {
+      await app.setView({ layout: "beside", pagesHidden: false, navigation: false });
+      const bar = preview.querySelector(".preview-bar"), fitB = bar.querySelector(".pz-fit"), size = () => px(getComputedStyle(fitB).fontSize);
+      const inside = () => bar.scrollWidth <= bar.clientWidth + 1 && fitB.offsetHeight <= 24 && fitB.getClientRects().length === 1;
+      preview.style.width = "420px";
+      r.wide = size() === 11.5 && inside();
+      preview.style.width = "190px";
+      r.narrow = size() < 11.5 && size() >= 9 && inside();
+      r.size = size();
+      preview.style.width = "420px";
+      r.back = size() === 11.5;
+    } finally { preview.style.width = ""; await app.setView(viewWas); }
+    return (r.wide && r.narrow && r.back) || JSON.stringify(r);
+  });
 }

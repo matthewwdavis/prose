@@ -5,6 +5,7 @@
 import { openPalette } from "./colors.js";
 import { nextTab, blankTab } from "./ribbonctx.js";
 import { drawChip } from "./stylegallery.js";
+import { fitRows } from "../../prose/_labapp/web/fittext.js";   // (a tab's words smaller before its groups give way: labapp's, shared with mosaic)
 
 // (the arrow beside a split button: a chevron, which a "▾" at this size isn't, reading as a dot)
 const CHEVRON = '<svg viewBox="0 0 8 5" width="8" height="5" aria-hidden="true"><path d="M.9.9L4 4.1 7.1.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -197,6 +198,7 @@ export class Ribbon {
     const tabs = this.tabs.filter((t) => !t.object || this.shown.includes(t.id));
     strip.innerHTML = tabs.map((t) => `<button class="ribbon-tab${t.object ? " contextual" : ""}${t.id === this.current ? " active" : ""}" data-tab="${t.id}"${t.title ? ` title="${esc(t.title)}"` : ""}>${esc(t.name)}</button>`).join("");
     for (const b of strip.querySelectorAll(".ribbon-tab")) b.onclick = () => this.select(b.dataset.tab);
+    fitRows([strip]);
   }
 
   // A tab chosen by you ("click"; the app's own calls count as yours) or by the selection ("auto")
@@ -277,7 +279,8 @@ export class Ribbon {
     return { g, el: group, buttons, size };
   }
 
-  // Too wide for the window: groups give way a step at a time, the last first (as the ribbon reads,
+  // Too wide for the window: the tab's words get smaller together, by as little as fits it, down to
+  // three quarters of their size (labapp's fittext.js); then groups give way a step at a time, the last first (as the ribbon reads,
   // the first groups are the most used): the full ribbon's to the compact layout, then each to icons
   // alone, until the tab fits; past that the ribbon scrolls sideways. Any tab, any buttons added
   // later: nothing here knows which.
@@ -286,7 +289,9 @@ export class Ribbon {
     if (!body || !this.drawn) return;
     this.fitWidth = body.clientWidth;
     if (!body.clientWidth) return;   // (not shown: fitted when it is)
-    const over = () => body.scrollWidth > body.clientWidth;
+    body.classList.remove("squeeze");
+    const { fits } = fitRows([body, this.el.querySelector(".ribbon-tabs")])[0];
+    const over = () => !fits && body.scrollWidth > body.clientWidth;
     const compact = body.classList.contains("compact");
     for (let step = 1; step < this.ladder.length && over(); step++) {
       for (let i = this.drawn.length - 1; i >= 0 && over(); i--) {
@@ -299,6 +304,7 @@ export class Ribbon {
         if (this.lastState) this.refreshButtons(next.buttons, this.lastState);
       }
     }
+    body.classList.toggle("squeeze", over());
   }
 
   // The window's width changed (a resize): drawn again at full size and fitted to it
@@ -335,7 +341,7 @@ export class Ribbon {
       sel.className = "ribbon-select";
       sel.title = (it.title || "") + (it.keys ? ` (${keyLabel(it.keys)})` : "");
       tip(sel, it.title || "", it.keys || "");
-      sel.style.width = it.width || "auto";
+      sel.style.width = it.width ? it.width.replace(/^(\d{3})px$/, "calc($1 * var(--fit))") : "auto";   // (with the tab's words: fit; one under 100 px has no room to spare)
       sel.onchange = () => { const v = sel.value; it.change(v); };
       row.appendChild(sel);
       this.buttons.push({ el: sel, select: it, shown: it.shown });
