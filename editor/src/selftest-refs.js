@@ -66,7 +66,7 @@ export async function refChecks({ check, app, wait, settleDialog }) {
     r.undone = await until(() => spans() === "Table 3|equation (1)|Supplementary Table 1" && !v.dom.querySelector(".xref-none"));
     // 4. The right-click menu
     const menu = async (el, label) => {
-      const b = el.getBoundingClientRect();
+      const b = el.getClientRects()[0];   // (its first line: broken over two, the middle of the box around both is outside it)
       el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 }));
       await wait(30);
       const items = [...document.querySelectorAll(".context-menu .cm-item")];
