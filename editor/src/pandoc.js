@@ -543,6 +543,10 @@ function blockToPandoc(node, pos, ctx, tight = false) {
       if (a.alt) kv.push(["alt", a.alt]);
       if (a.altAuto) kv.push(["alt-auto", a.altAuto]);
       if (a.pin) kv.push(["pin", "true"]);   // (Keep Here: printed where it's placed; else it fills the page: the filter)
+      // (its position on the page: figureplace.js, placing.py)
+      if (a.place) kv.push(["place", a.place]);
+      if (a.placeCol) kv.push(["place-col", a.placeCol]);
+      if (a.placePage && !(ctx.pageShift && a.placePage <= ctx.pageShift)) kv.push(["place-page", String(a.placePage - (ctx.pageShift || 0))]);
       if (a.panels) kv.push(["panels", a.panels]);   // (the panels its picture prints: panels.js)
       if (a.part) kv.push(["part", a.part]);   // (the part it's numbered in, its own setting: numbering.js PARTS)
       if (a.label != null) kv.push(["own-label", a.label]);   // (its legend's label set by hand, "" none: legendlabels.js)
@@ -692,6 +696,8 @@ export function docToPandoc(doc, meta = {}, opts = {}) {
     // (part: "main" leaves the Supplementary Information out, "supplement" keeps only it; null: all)
     // (abbreviations spelled out at their first use: abbrev.js's expansionMap, by the block they're
     // in, so a copy of the document that shares its blocks spells them out too)
+    // (pageShift: the pages before the supplement, when it's a file of its own: a figure's page counts from its first)
+    pageShift: opts.pageShift || 0,
     part: opts.part || null, abbrevAt: opts.abbrevAt || null, abbrevList: opts.abbrevList || null,
     // (each legend's title marked for the filter: the pages' and exports', not a saved document's)
     legendTitles: !!opts.legendTitles,
@@ -986,6 +992,8 @@ function figureNode(image, captionInlines, id, ctx) {
     // again: Markdown's alt="…", a Word picture's description)
     alt: kvGet(kv, "alt") || (captionInlines.length && stringify(alt) !== stringify(captionInlines) ? stringify(alt).trim() : ""),
     altAuto: kvGet(kv, "alt-auto") || "", pin: kvGet(kv, "pin") === "true", panels: kvGet(kv, "panels") || "",
+    place: ["top", "bottom"].includes(kvGet(kv, "place")) ? kvGet(kv, "place") : "", placePage: parseInt(kvGet(kv, "place-page") || "", 10) || null,
+    placeCol: ["left", "right"].includes(kvGet(kv, "place-col")) ? kvGet(kv, "place-col") : "",
     pageId: kvGet(kv, "page-id") || "", sourceSig: kvGet(kv, "source-sig") || "", part: partValue(kvGet(kv, "part")),
     label: kvGet(kv, "own-label") ?? null,
   }, caption);

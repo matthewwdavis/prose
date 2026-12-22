@@ -24,7 +24,7 @@ export function awayFigures(doc, starts, floats, figure) {
   for (const f of floats || []) {
     if (f.pos == null || f.pos < 0 || f.pos >= doc.content.size) continue;
     const node = doc.nodeAt(f.pos);
-    if (!node || node.type !== figure || !node.attrs.id || node.attrs.pin || seen.has(node.attrs.id)) continue;
+    if (!node || node.type !== figure || !node.attrs.id || (node.attrs.pin && !node.attrs.placeCol) || seen.has(node.attrs.id)) continue;
     const typed = typedPage(starts, f.pos);
     if (typed === f.page) continue;   // (on its own page: it stays where it's typed)
     seen.add(node.attrs.id);

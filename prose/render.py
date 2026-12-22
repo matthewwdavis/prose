@@ -21,7 +21,7 @@ import threading
 import time
 from collections import OrderedDict
 
-from . import pandoc_io
+from . import pandoc_io, placing
 from .journals import current_key, journal
 from . import pdf as _pdf
 from .workspace import MM_PER_PT
@@ -480,6 +480,7 @@ class Renderer:
         self.keys: dict[int, str] = {}
         self.pngs: OrderedDict = OrderedDict()   # (page key, scale) -> PNG bytes, newest last
         self.last_source = None
+        self.placed: list[dict] = []   # (how each figure given a place came out: placing.settle)
         self.last_refs = None
         self.maps: dict[int, dict] = {}   # rev -> what's where on its pages (spot)
         self.closed = False   # (its document closed: no more renders, close)
@@ -545,11 +546,17 @@ class Renderer:
                 with open(self.main, "w", encoding="utf-8") as fh:
                     fh.write(source)
                 self.last_source = source
+                self.placed = []
+            else:
+                source = None   # (the same again: the file has it, its figures placed)
             if self.compiler is None:
                 self.compiler = typst.Compiler(self.main, root=self.ws.dir)
             try:
+                if source is not None and placing.is_placed(source):   # (figures given a place on the page: placing.py)
+                    self.placed = self._settle(source, settings)
                 pdf = self.compiler.compile(format="pdf")
             except Exception as exc:   # typst.TypstError: the message says what and where
+                source, self.last_source = self.last_source, None   # (tried again next time, whatever the file holds)
                 # Kept outside the document's folder, for finding out what went wrong
                 from .constants import CACHE_DIR
                 try:
@@ -582,6 +589,10 @@ class Renderer:
                 once.setdefault(f["id"], {**f, "page": b["page"], "y": b["top"], "x": b["x"]} if b else f)
             top = j["page"]["margin_mm"]["top"] / MM_PER_PT
             floats = with_boxes(moved_figures(markers, list(once.values()), top, half), first)
+            # (one given a position is at its top or bottom, wherever that is from its place in the text; one
+            # that landed as it would have been typed there isn't away from it)
+            asked = {p["pos"]: p["where"] for p in self.placed if p["where"] != "here"}
+            floats = [{**f, "where": asked.get(f["id"], f["where"])} for f in floats]
             moved = {f["id"] for f in floats}
             try:   # (where the two columns start and end, on a two-column template's pages)
                 cols = {c["at"]: (c["page"], float(c["y"])) for c in json.loads(self.compiler.query("<pcol>", field="value") or "[]")}
@@ -602,14 +613,32 @@ class Renderer:
                 del self.maps[old]
             # (a figure moved up under the text that starts its page: where it really sits, for Print Layout)
             for f in floats:
-                if f["where"] == "top" and f.get("top") is not None and f["top"] > top + 30:
+                if f["where"] == "top" and f["id"] not in asked and f.get("top") is not None and f["top"] > top + 30:
                     try:
                         settle_under_text(self.maps[self.rev], f, _pdf.chars(pdf, f["page"]))
                     except Exception:   # noqa: BLE001 (not known: the mark goes at the page's top)
                         pass
-            return {"rev": self.rev, "pages": pages, "starts": starts, "floats": floats, "columns": seconds,
+            return {"rev": self.rev, "pages": pages, "starts": starts, "floats": floats, "columns": seconds, "placed": self.placed,
                     "ms": {"pandoc": round((t1 - t0) * 1000), "typst": round((t2 - t1) * 1000),
                            "map": round((t3 - t2) * 1000)}}
+
+    def _settle(self, source: str, settings: dict) -> list[dict]:
+        """The figures given a place put there (placing.settle), the pages' file written with them."""
+        text, placed = placing.settle_or_leave(source, placing.layout_with(self.compiler, self.main), two_column_half(journal(settings.get("journal"))))
+        with open(self.main, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return placed
+
+    def placed_source(self, source: str, settings: dict, path: str) -> str:
+        """A source for another file than the pages' own (the PDF, Word's places, a numbered copy), its
+        figures put where they're asked to be, as on the pages; as it is when none has a place."""
+        if not placing.is_placed(source):
+            return source
+        import typst
+        with open(path, "w", encoding="utf-8") as fh:   # (there before the compiler reads it)
+            fh.write(source)
+        layout = placing.layout_with(typst.Compiler(path, root=self.ws.dir), path)
+        return placing.settle_or_leave(source, layout, two_column_half(journal(settings.get("journal"))))[0]
 
     def _layout(self, pdf: bytes, markers: list[dict], blocks: list[dict], j: dict, half: float | None = None,
                 boxes: list | None = None, moved: set | frozenset = frozenset(), cols: dict | None = None):
@@ -854,6 +883,7 @@ def line_numbers(ws, pandoc_doc: dict, settings: dict, references: list) -> dict
     with ws.renderer.lock:   # (typst_source writes the document's references file, shared with the pages)
         source = ws.renderer.typst_source(doc, s, references)
     path = os.path.join(ws.dir, "lines.typ")
+    source = ws.renderer.placed_source(source, s, path)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(source)
     compiler = typst.Compiler(path, root=ws.dir)   # (a compiler of its own: the pages' is left alone)

@@ -145,7 +145,8 @@ function withChapterIds(blocks, key, { appendix, dataNo, suppNo }) {
     const attrs = { ...n.attrs };
     if (attrs.id && !String(attrs.id).startsWith("sec-ch-")) attrs.id = want(attrs.id);
     if (n.type === N.table_figure) attrs.source = null;
-    if (n.type === N.figure) { attrs.original = ""; attrs.journalCopy = ""; }   // (the paper follows the figure's file)
+    // (the paper follows the figure's file; a page of the paper's isn't one of the dissertation's)
+    if (n.type === N.figure) { attrs.original = ""; attrs.journalCopy = ""; attrs.placePage = null; }
     return n.type.create(attrs, content, keep(n.marks));
   }));
 }

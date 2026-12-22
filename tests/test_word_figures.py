@@ -222,3 +222,23 @@ def test_never_anchored_to_an_equation(ws, tmp_path, key):  # noqa: F811
         if FRAME.search(ps[i]):
             assert "<m:oMath" not in ps[i + len(legend) + 1], key
     assert exporting.MEET_PT > exporting.ERROR_PT
+
+
+def placed(doc, fid, **place):
+    for b in doc["blocks"]:
+        if b["t"] == "Figure" and b["c"][0][0] == fid:
+            b["c"][2][0]["c"][0]["c"][0][2] += [[k.replace("_", "-"), v] for k, v in place.items()]
+    return doc
+
+
+@pytest.mark.parametrize("where", ["top", "bottom"])
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house"])
+def test_a_position_chosen_is_the_frames(ws, tmp_path, key, where):  # noqa: F811
+    """Position on Page (Top, Bottom): Word's frame is at that end of its page."""
+    doc = TOOL.sample_manuscript()
+    ids = [b["c"][0][0] for b in doc["blocks"] if b["t"] == "Figure"]
+    z = export(ws, tmp_path, key, placed(doc, ids[1], place=where), place=True)
+    ps, figs = figures(z)
+    frame = FRAME.search(ps[figs[-1][0]])
+    assert frame and attrs(frame.group(0))["yAlign"] == where
+    assert not re.search(r"place-page|prose-placed", z.read("word/document.xml").decode("utf-8"))

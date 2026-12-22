@@ -38,6 +38,7 @@ import * as cmd from "./commands.js";
 import * as track from "./track.js";
 import { Comments } from "./comments.js";
 import { commentAnchorsPlugin, undoMove, anchorsKey, restoreAnchors } from "./anchors.js";
+import { placeOf, withPlace, placeText, placeLimits, whereChoices, columnChoices, positionDialog } from "./figureplace.js";
 import { pagesPlugin, pagesKey, pageAt, equalizeSheets, awayNow, bandPageAt } from "./pages.js";
 import { keepPlace, paneWidth, PANE_GAP_PX } from "./awayfigs.js";
 import { jumpFlashPlugin, jumpKey, pageMap, addChange, placeNow, spotTarget, targetAt, nearTopDelta } from "./pagejump.js";
@@ -441,6 +442,7 @@ export class App {
       goTo: (pos) => this.goTo(pos),
       editAlt: (pos) => this.editAlt(pos),
       setPin: (pos, on) => this.setKeepHere(pos, on),
+      setPosition: (pos, change) => this.setPosition(pos, change), editPosition: (pos) => this.editPosition(pos),   // (figureplace.js)
       numberedHeadings: () => this.numberedHeadings(),
       pageOf: (state, pos) => pageAt(state, pos),
       abbreviationList: () => abbreviationList(this.view.state.doc, this.abbrevDefs()),
@@ -1035,6 +1037,10 @@ export class App {
       pictureAlt: () => this.onFigure((p) => this.editAlt(p)),
       moveItemUp: () => this.moveItem(-1), moveItemDown: () => this.moveItem(1),
       keepHere: () => { const at = movableAt(this.view.state); if (at) this.setKeepHere(at.pos, !at.node.attrs.pin); },
+      ...Object.fromEntries(Object.entries({ Auto: { where: "auto" }, Top: { where: "top" }, Bottom: { where: "bottom" }, Here: { where: "here" },
+        AnyColumn: { col: "" }, Left: { col: "left" }, Right: { col: "right" }, AnyPage: { page: null } })
+        .map(([k, change]) => [`figure${k}`, () => this.onFigure((p) => this.setPosition(p, change))])),
+      figurePage: () => this.onFigure((p) => this.editPosition(p)),
       editEquation: () => this.onEquation((p) => this.editMath(p)),
       equationInline: () => this.onEquation((p) => this.equationKind(p, false)), equationNumbered: () => this.onEquation((p) => this.equationKind(p, true)),
       editCitationSel: () => { const s = v.state.selection; return s.node?.type === N.citation ? this.editCitation(s.from) : this.flash("Click a citation first"); },
@@ -2763,8 +2769,9 @@ export class App {
           if (node && node.type === N.figure && node.attrs.id) places.set(node.attrs.id, { page: f.page, where: f.where });
         }
         // (only when one changed: drawing the notes again makes the browser lay the figures out again)
-        const placeKey = JSON.stringify([...places]);
-        if (placeKey !== this.placeKey) { this.placeKey = placeKey; labels.refreshPlaces(places); }
+        const placed = new Map((res.placed || []).map((p) => [p.id, p]));   // (those given a position: figureplace.js)
+        const placeKey = JSON.stringify([[...places], [...placed]]);
+        if (placeKey !== this.placeKey) { this.placeKey = placeKey; labels.refreshPlaces(places, placed); }
         this.rawDispatch(this.view.state.tr.setMeta(pagesKey, { starts, floats, cols }).setMeta("addToHistory", false));
         tocs.refresh();   // (the pages each entry is on)
         this.preview.update(res, this.docId);
@@ -5318,10 +5325,42 @@ export class App {
   setKeepHere(pos, on) {
     const node = this.view.state.doc.nodeAt(pos);
     if (!node || ![N.figure, N.table_figure].includes(node.type)) return false;
-    this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, pin: !!on }));
+    this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, null, node.type === N.figure ? withPlace(node.attrs, { where: on ? "here" : "auto" }) : { ...node.attrs, pin: !!on }));
     this.scheduleRender(0);
     this.flash(on ? "Kept here: it prints exactly where it's placed" : "It fills the page: it prints at the top or bottom of a page when it doesn't fit here");
     return true;
+  }
+
+  // Where a figure goes on the page (right-click ▸ Position on Page, the Picture tab, a drag on the
+  // typeset pages): change, as figureplace.js withPlace takes it. The figure selected, as it was
+  setPosition(pos, change) {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (!node || node.type !== N.figure) return false;
+    const limits = placeLimits(this.view.state.doc, pos, this.journal());
+    const why = change.where === "auto" ? "" : limits.off || (change.where === "here" ? limits.noHere : change.col ? limits.noColumns : "");
+    if (why) { this.flash(why); return false; }
+    const attrs = withPlace(node.attrs, change);
+    const selected = this.view.state.selection.node === node;
+    const tr = this.view.state.tr.setNodeMarkup(pos, null, attrs);
+    if (selected) tr.setSelection(NodeSelection.create(tr.doc, pos));
+    this.view.dispatch(tr);
+    this.scheduleRender(0);
+    const label = objectLabel(node.attrs.id, labels.nums, "fig").replace(/[\s|.:]+$/, "") || "The figure";
+    const now = placeOf(attrs);
+    this.flash(now.where === "auto" ? `${label} fills the page again (Automatic)` : `${label}: ${placeText(now)}`);
+    return true;
+  }
+
+  // Position on Page ▸ On a Page…: the page by its number
+  async editPosition(pos) {
+    const node = this.view.state.doc.nodeAt(pos);
+    if (!node || node.type !== N.figure) return null;
+    const limits = placeLimits(this.view.state.doc, pos, this.journal());
+    if (limits.off) return this.flash(limits.off);
+    const name = objectLabel(node.attrs.id, labels.nums, "fig").replace(/[\s|.:]+$/, "") || "The figure";
+    const at = labels.placed.get(node.attrs.id) || labels.places.get(node.attrs.id);
+    const change = await positionDialog(node.attrs, limits, { name, pages: this.pageCount || 0, now: (at && at.page) || pageAt(this.view.state, pos) });
+    return change && this.setPosition(pos, change);
   }
 
   // A figure, table or equation moved between the main text and the supplement (right-click)
@@ -5388,6 +5427,27 @@ export class App {
   }
 
   // (the ribbon's Numbered As list for the selected figure or table)
+  // (the Picture tab's Position on Page, and Format ▸ Figure Position)
+  positionLimits(state) {
+    const pos = selectedFigure(state);
+    return pos == null ? { off: "Click a figure first", columns: false, noColumns: "", noHere: "" } : placeLimits(state.doc, pos, this.journal());
+  }
+  positionOptions(state, what) {
+    const pos = selectedFigure(state), a = pos == null ? {} : state.doc.nodeAt(pos).attrs, limits = this.positionLimits(state);
+    return (what === "col" ? columnChoices(a, limits) : whereChoices(a, limits).filter((c) => !(c.change.where === "here" && limits.noHere && !c.checked)))
+      .map((c) => ({ value: c.change[what], label: c.label }));
+  }
+  positionMenu() {
+    const pos = selectedFigure(this.view.state), a = pos == null ? null : this.view.state.doc.nodeAt(pos).attrs;
+    const p = a ? placeOf(a) : null, tick = (k, v) => !!p && p.where !== "auto" && p[k] === v;
+    return { title: "Figure Position", items: [
+      { title: "Automatic", action: "figureAuto", check: !!p && p.where === "auto" }, { title: "Top of Page", action: "figureTop", check: tick("where", "top") },
+      { title: "Bottom of Page", action: "figureBottom", check: tick("where", "bottom") }, { title: "Here", action: "figureHere", check: tick("where", "here") }, "-",
+      { title: "Either Column", action: "figureAnyColumn", check: tick("col", "") }, { title: "Left Column", action: "figureLeft", check: tick("col", "left") },
+      { title: "Right Column", action: "figureRight", check: tick("col", "right") }, "-",
+      { title: "On a Page…", action: "figurePage", check: !!p && !!p.page }, { title: "On Any Page", action: "figureAnyPage" }] };
+  }
+
   partOptions(state) {
     const at = movableAt(state);
     const list = at && at.node.type !== N.math_display ? partChoices(state.doc, at.pos) : null;
@@ -7856,7 +7916,8 @@ export class App {
       if (supp && !supp.linked) {
         const nums = computeNumbers(doc);
         suppPandoc = docToPandoc(supplementForExport(doc, nums, this.journal().supplement, { range: this.figureRange() }).doc, this.meta,
-          this.pandocOpts(doc, { ...extra, part: "supplement" }));
+          // (its pages counted from its own first: a figure's page chosen there)
+          this.pandocOpts(doc, { ...extra, part: "supplement", pageShift: Math.max(0, pageAt(this.view.state, supp.pos + 1) - 1) }));
       } else if (supp) suppPandoc = await this.linkedSupplementPandoc(kind === "docx");
       const opts = this.pandocOpts(doc, { ...extra, part: supp ? "main" : null });
       if (supp && supp.linked && this.linkedSupplementCites) opts.cites = { main: opts.cites.main, supp: this.linkedSupplementCites };
@@ -8594,6 +8655,17 @@ export class App {
           R("Move Down", "moveDown", "moveItemDown", { keys: "⌥↓", title: "Below the paragraph, heading or figure after it, its legend with it (the keys work while it's selected)", enabled: (s) => canMove(s, 1) }),
           R("Keep Here", "keepHere", "keepHere", { title: "Print it exactly where it's placed. Off: when it doesn't fit here it goes, with its legend, to the top or bottom of a page, so the text fills the page",
             active: (s) => !!(movableAt(s) && movableAt(s).node.attrs.pin), enabled: (s) => { const at = movableAt(s); return !!at && at.node.type !== N.math_display; } })] },
+        // (where on a page it prints: figureplace.js)
+        { name: "Position on Page", rows: [
+          [{ type: "select", width: "130px", title: "Where on a page the figure prints: Automatic (where it's typed if it fits there, else the top or bottom of a page), the top or bottom of a page, or Here, exactly where it's typed",
+            options: (s) => this.positionOptions(s, "where"), value: (s) => (fig(s) ? placeOf(fig(s).attrs).where : "auto"),
+            enabled: (s) => !this.positionLimits(s).off, disabledTitle: () => this.positionLimits(this.view.state).off,
+            change: (v) => this.onFigure((p) => this.setPosition(p, { where: v })) },
+          R("On a Page…", "page", "figurePage", { small: true, title: "On the page you choose, by its number", active: (s) => !!(fig(s) && placeOf(fig(s).attrs).page), enabled: (s) => !this.positionLimits(s).off })],
+          [{ type: "select", width: "130px", title: "Which of the page's two columns it prints in",
+            options: (s) => this.positionOptions(s, "col"), value: (s) => (fig(s) ? placeOf(fig(s).attrs).col : ""),
+            enabled: (s) => this.positionLimits(s).columns, disabledTitle: () => this.positionLimits(this.view.state).off || this.positionLimits(this.view.state).noColumns,
+            change: (v) => this.onFigure((p) => this.setPosition(p, { col: v })) }]] },
         numberedAs("figure"),
         legendLabel("figure"),
         { name: "mosaic", items: [R("Relabel", "relabel", "relabelFigures", { title: "The panel labels in the journal’s style, in a copy mosaic makes beside the figure (Format ▸ Relabel Figures from mosaic)" })] },
@@ -8741,7 +8813,7 @@ export class App {
         { title: "Hyphenate", action: "toggleHyphenate", check: !!this.settings.hyphenate }, "-",
         { title: "Change Case", items: CASES.map(([k, label]) => ({ title: label, action: `case_${k}` })) },
         { title: "Copy Formatting", action: "copyFormat", keys: "⇧⌘C" }, { title: "Paste Formatting", action: "pasteFormat", keys: "⇧⌘V" }, "-",
-        { title: "Crop Picture", action: "cropPicture" }, "-",
+        { title: "Crop Picture", action: "cropPicture" }, this.positionMenu(), "-",
         { title: "Journal…", action: "journal" }, { title: "Find a Journal…", action: "findJournal" }, { title: "Document Information…", action: "docInfo" }, { title: "Statements…", action: "statements" }, { title: "CRediT Roles", action: "insertCredit" },
         { title: "Submission Version", action: "toggleSubmission", check: !!this.settings.submission },
         { title: "Numbered Headings", action: "toggleNumbering", check: this.numberedHeadings() },

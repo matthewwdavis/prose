@@ -380,6 +380,10 @@ body.layout-beside .ProseMirror { box-shadow: none; padding: 24px 32px 60px; min
 .ProseMirror-hideselection { caret-color: transparent; }
 .prose-figure .figure-meta { font: 11px var(--ui); color: var(--ink-3); text-align: center; margin: 4px 0 6px; user-select: none; }
 .prose-figure .figure-meta.warn { color: var(--del); }
+/* (why a figure given a position isn't printed there: figureplace.js) */
+.figure-place-note { color: var(--ink-2); font-style: italic; }
+.figure-away .figure-place-note { flex: none; }
+.figure-place-note::before { content: "\26A0\FE0E"; font-style: normal; margin-right: 4px; color: var(--warn, var(--del)); }
 .prose-figure figcaption { text-align: var(--body-align, justify); font-size: var(--caption-size, .92em); font-family: var(--caption-font, inherit); }
 .xref-bold .xref { font-weight: bold; }
 .prose-figure figcaption::before { content: var(--label); font-weight: bold; }
