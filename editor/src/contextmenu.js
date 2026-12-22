@@ -179,7 +179,7 @@ export class ContextMenu {
       const words = state.doc.textBetween(sel.from, sel.to, " ", " ").trim();
       if (words && !/\n/.test(words)) items.push({ label: "Add Spelling Exchange…", run: () => app.grammar.exchangesDialog(words) });
     }
-    // A cross-reference: Change Figure…, Change Panels…, Remove Link; one whose link was removed: linked again (refedit.js)
+    // A cross-reference: Change Figure… (Table…, Equation…), Change Panels…, Remove Link; one whose link was removed: linked again (refedit.js)
     const refItems = refPos !== null ? refMenuItems(app, refPos) : figPos === null && at ? plainRefMenuItems(app, at.pos) : [];
     if (refItems.length) { sep(); items.push(...refItems); sep(); }
     // House style changed (or would change) here: Keep as Typed (housekeep.js)

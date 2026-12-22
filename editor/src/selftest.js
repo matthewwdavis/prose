@@ -38,6 +38,7 @@ import { findJournal, documentJournal } from "./journalsearch.js";
 import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
 import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
 import { equalContributionChecks } from "./selftest-equal.js";   // (authors who contributed equally)
+import { refChecks } from "./selftest-refs.js";   // (table and equation references edited in place)
 import { panesChecks, panesScene } from "./selftest-panes.js";   // (the panes over the glass, the combo boxes)
 import { colourChecks, colourScene } from "./selftest-colours.js";   // (text colours on the dark page; colours left behind by a paste)
 import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
@@ -8603,6 +8604,9 @@ export async function runSelfTest(app) {
     app.dirty = false;
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, spans: spans(), text: read(), ...seen });
   });
+
+  // Table and equation references edited in place (selftest-refs.js)
+  await refChecks({ check, app, wait, settleDialog });
 
   await check("Following a figure reference as he has the window (Pages Beside with the pages shown, the default view; 119%, comments shown): a real plain click on “Fig. 1b” goes to panel b in the legend, the cursor at its label, its part of the legend lit up and scrolled into view; the typeset pages scroll to the figure and mark panel b’s part there; the figure with its legend in the middle of the text and of the pages; both still lit at 3 s and gone by 5 s; ⌘-click goes there too; a click just before or just after the reference puts the cursor there, a drag starting on it selects, the arrow keys step past it, Shift-click stretches the selection to it and a double-click opens its dialog, none of them following it; the same click with Typeset Pages beside Print Layout; its tooltip says Click to go to Fig. 1b, its pointer is a hand", async () => {
     app.prefs.last_journal = "nature";

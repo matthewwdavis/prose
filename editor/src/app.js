@@ -105,6 +105,7 @@ import { AbbrevPane, offerTyped, offerFollows, takeInTyped } from "./abbrevpane.
 import { OpenClock } from "./openclock.js";
 import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan as planFigrefs, formsOf, describe as describeFigrefs, supplementaryFigures, linkPass, absorbChanged, absorbRange, panelsText } from "./figrefs.js";
 import { refEditPlugin, editRef } from "./refedit.js";
+import { refGroup, TITLE as REF_TITLE } from "./refwords.js";
 import { plainTypingPlugin } from "./plaintyping.js";
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
 import { setItemLabel, removeSelectedLabel, itemLabelText } from "./legendlabels.js";
@@ -616,7 +617,7 @@ export class App {
         // Typed figure references in the template's form, as you type and paste (figrefs.js)
         figrefsPlugin({ on: () => this.prefs.figrefs !== false, context: (doc) => contextFor(doc, this.journal()),
           notify: (res) => this.flash(`Pasted: ${describeFigrefs(res, formsOf(this.journal()))}`, 6000) }),
-        // A linked figure reference edited where it stands, linked again by its new number (refedit.js)
+        // A linked reference (a figure's, table's, equation's…) edited where it stands, linked again by its new number (refedit.js)
         refEditPlugin({ context: (doc) => contextFor(doc, this.journal()), notify: (text) => this.flash(text, 7000) }),
         // Words typed after a bold panel letter or reference aren't bold (plaintyping.js)
         plainTypingPlugin(),
@@ -7098,9 +7099,10 @@ export class App {
     return out;
   }
 
-  // (figures: only the document's figures, right-click ▸ Change Figure…)
-  async pickTarget(current, currentForm = "label", currentPanels = null, { figures = false } = {}) {
-    const targets = this.targets().filter((t) => !figures || /^(?:fig|sfig|efig)-/.test(t.id || ""));
+  // (only: just the document's figures, tables, equations, data files or headings, "figure"…: right-click
+  // ▸ Change Figure…, Change Table…: refwords.js)
+  async pickTarget(current, currentForm = "label", currentPanels = null, { only = null } = {}) {
+    const targets = this.targets().filter((t) => !only || (t.heading ? "heading" : refGroup(t.id)) === only);
     if (!targets.length) {
       await message("Nothing to refer to yet", "Insert a figure, table, numbered equation or heading first; cross-references to it then renumber themselves.");
       return null;
@@ -7131,8 +7133,8 @@ export class App {
     body.addEventListener("change", sync);
     sync();
     const picked = await openDialog({
-      title: figures ? "Change Figure" : "Insert Cross-reference", body, width: 600,
-      buttons: [{ label: "Cancel", value: null }, { label: figures ? "Change" : "Insert", value: (dlg) => {
+      title: only ? `Change ${REF_TITLE[only]}` : "Insert Cross-reference", body, width: 600,
+      buttons: [{ label: "Cancel", value: null }, { label: only ? "Change" : "Insert", value: (dlg) => {
         const c = dlg.querySelector("input:checked");
         return c ? { t: targets[Number(c.dataset.i)], form: as.value, panels: panelsBox.value.trim() } : null;
       }, primary: true }],
