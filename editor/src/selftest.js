@@ -1405,7 +1405,7 @@ export async function runSelfTest(app) {
     app.comments.post(id, "Which shoots?");
     const span = () => document.querySelector(`.ProseMirror span.comment[data-comment-id="${id}"]`);
     const bg = () => (span() ? getComputedStyle(span()).backgroundColor : "none");
-    const strong = () => { const probe = document.createElement("span"); probe.style.background = "var(--comment-active)"; document.body.appendChild(probe); const c = getComputedStyle(probe).backgroundColor; probe.remove(); return c; };
+    const strong = () => { const probe = document.createElement("span"); probe.style.background = getComputedStyle(v.dom).getPropertyValue("--comment-active"); document.body.appendChild(probe); const c = getComputedStyle(probe).backgroundColor; probe.remove(); return c; };
     const settled = async () => { await wait(30); for (let i = 0; i < 100 && app.uiFrame; i++) await wait(20); };
     // (a click in the text, as ProseMirror's own clicks look)
     const click = async (pos) => {
