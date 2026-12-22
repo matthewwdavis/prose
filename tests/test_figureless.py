@@ -108,10 +108,12 @@ def made(ws, tmp_path, key, kind, pictures_out, legends_out):
     import pypdfium2
     out = str(tmp_path / "x.pdf")
     exporting.export_pdf(ws, document(key), settings, [], out)
-    doc = pypdfium2.PdfDocument(out)
-    text = flat(" ".join(doc[i].get_textpage().get_text_bounded() for i in range(len(doc))))
+    # (read whole, not left open: on Windows an open file can't be exported over again)
     with open(out, "rb") as fh:
-        return text, None if not pictures_out else 0, fh.read()
+        raw = fh.read()
+    doc = pypdfium2.PdfDocument(raw)
+    text = flat(" ".join(doc[i].get_textpage().get_text_bounded() for i in range(len(doc))))
+    return text, None if not pictures_out else 0, raw
 
 
 @pytest.mark.parametrize("kind", ["pdf", "docx", "latex"])

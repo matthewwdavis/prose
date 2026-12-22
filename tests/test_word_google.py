@@ -6,6 +6,7 @@ while the figures without a frame were as sent, and so were the one- and two-col
 file for Google Docs has none of what Google Docs can't lay out, in any journal; Word's own file
 floats its figures as before."""
 import copy
+import io
 import os
 import re
 import tempfile
@@ -45,7 +46,9 @@ def export(ws, tmp_path, key, doc, name="google.docx", **settings):
     from prose import exporting
     out = str(tmp_path / name)
     exporting.export_docx(ws, doc, {"journal": key, "forGoogle": True, **settings}, [], out)
-    return zipfile.ZipFile(out)
+    # (read whole, not left open: on Windows an open file can't be exported over again)
+    with open(out, "rb") as fh:
+        return zipfile.ZipFile(io.BytesIO(fh.read()))
 
 
 def hostile(z):
@@ -146,7 +149,7 @@ def test_a_figure_typed_after_a_heading_goes_after_its_first_paragraph(ws, tmp_p
     h = next(i for i, p in enumerate(ps) if text(p) == "Discussion")
     assert text(ps[h + 1]).startswith("Text.") and "<w:drawing" in ps[h + 2] and "Legend of fig-wide" in text(ps[h + 3])
     assert text(ps[h + 4]) == "Field trials"
-    back = pandoc_io.docx_to_json(z.filename, tempfile.mkdtemp())["blocks"]
+    back = pandoc_io.docx_to_json(str(tmp_path / "google.docx"), tempfile.mkdtemp())["blocks"]
     i = next(i for i, b in enumerate(back) if b["t"] == "Figure" and "wide" in str(b["c"][1]))
     assert back[i - 1]["t"] == "Header" and back[i + 1]["t"] == "Para"
 
