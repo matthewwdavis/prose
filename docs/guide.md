@@ -1533,7 +1533,9 @@ Track Changes on doesn't flip tabs.
     uses about 1 GB of memory while it runs and stops 10 minutes after the last check.
   - **Long sentences** (more than 40 words) are marked where sentences really end: a full stop
     after a bracket, a symbol or capitals ("(Fig. 1A).", "… in SFL-1.", "… 37 °C.") ends one, and
-    "Fig.", "e.g.", "et al." and "U.S." in the middle of one don't. The check for a capital at a
+    "Fig.", "e.g.", "et al." and "U.S." in the middle of one don't. A single capital ends one when
+    it names something or a new sentence clearly follows ("… chromosome A. The next"), not as an
+    initial ("J. Smith", "E. coli"). The check for a capital at a
     sentence's start goes by the same sentence ends.
   - **Issues** opens the pane: every issue in order, with Go To, the fixes, Ignore and Turn Off Rule.
   - **Rules…** lists every rule of both checkers, on or off: Harper's 971 in its 16 groups, with

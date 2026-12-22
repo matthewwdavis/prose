@@ -18,7 +18,7 @@ import { BoxSpelling } from "./boxspell.js";
 import { grammarKey, DIALECTS, DEFAULTS, LT_CATEGORIES, LT_SPELLING_RULES, blockText, textblocks, harperCategory, ltCategory, ignoreKey,
   exchangeList, exchangeMatches, macIssues, knownWords, spellingSkip, prevWord, sciKey, SCI_PARTS } from "./grammarcore.js";
 
-import { bySentences, startsSentence, SENTENCE_START_RULES } from "./sentences.js";
+import { bySentences, ltAgrees } from "./sentences.js";
 export { grammarKey, DIALECTS, grammarPlugin } from "./grammarcore.js";
 
 const N = schema.nodes;
@@ -533,7 +533,7 @@ export class Grammar {
         return { source: "LanguageTool", rule: m.rule, ruleName: m.description, kind: m.issueType, category: ltCategory(m.issueType, m.category, m.rule), ltCategory: m.category,
           message: m.message, problem: texts[i].slice(m.offset, m.offset + m.length), start: m.offset, end: m.offset + m.length,
           suggestions: (m.replacements || []).slice(0, 6).map((r) => ({ text: r, kind: r === "" ? "remove" : "replace" })) };
-      }).filter((m) => !SENTENCE_START_RULES.has(m.rule) || startsSentence(texts[i], m.start)));
+      }).filter((m) => ltAgrees(m.rule, texts[i], m.start, m.end)));
     }
     await this.run();
     const n = this.issues.filter((i) => i.source === "LanguageTool").length;
