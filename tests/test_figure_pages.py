@@ -125,6 +125,7 @@ def test_a_pdf_used_whole(tmp_path):
         assert exporting.one_page_pdf(src, page, out) is False and not os.path.exists(out)
 
 
+@pytest.mark.skipif(not __import__("prose.tools", fromlist=["tool"]).tool("tectonic"), reason="Tectonic isn't installed")
 @pytest.mark.parametrize("crop", [(), (["crop-top", "5mm"], ["crop-bottom", "10mm"], ["crop-left", "4mm"])])
 def test_the_latex_package(ws, tmp_path, monkeypatch, crop):
     """Each figN.pdf is one small page, the package compiles, and its pages are to the pixel those of
