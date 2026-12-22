@@ -1382,7 +1382,9 @@ Track Changes on doesn't flip tabs.
   heading is numbered. Leave Out (or Put Back In) is there too, for the paragraph, figure or
   selection clicked.
 - **Pasting from Word and Google Docs** keeps headings, lists, tables, footnotes, super- and
-  subscripts, and links. Pictures become figures, with a "Figure 1." line below as the caption.
+  subscripts, bold, italic and links. Text colours and highlights stay behind: what you paste takes
+  the Automatic colour, so text from a dark window shows on a white page. (Copied within prose, or
+  from one prose window to another, it keeps the colours you gave it.) Pictures become figures, with a "Figure 1." line below as the caption.
   Paperpile citations become citations. A PDF or picture on its own (copied from mosaic,
   PowerPoint, or as a file in the Finder) pastes as a figure at its true size.
 - **Copying into Word** (and other apps): text you haven't coloured pastes in Word's Automatic
@@ -1439,8 +1441,9 @@ Track Changes on doesn't flip tabs.
 - **Highlighter and font colour** (Home ▸ Font, Format ▸ Highlight / Font Color): click to give the
   colour shown in the button's bar, or the arrow for the others. There are 15 highlight colours
   (the ones a Word file can hold) and ten standard font colours, plus More Colors…. They go to Word
-  as Word's own highlights and colours, and come back from Word files and Google Docs (a Google
-  Docs highlight becomes the nearest of the 15). They also show in the PDF and the LaTeX export.
+  as Word's own highlights and colours, and come back from Word files you open (pasted text leaves
+  its colours behind). On Dark's dark page a colour shows in a lighter or darker shade where it needs
+  one to be read on the page, a comment or a highlight; the document keeps the colour you chose. They also show in the PDF and the LaTeX export.
   Clear Formatting and ⌃Space leave highlights alone.
 - **The mini toolbar:** select text with the mouse (drag, double- or triple-click) and a small bar
   appears above it. It has Bold, Italic, Underline, superscript and subscript, the highlighter,

@@ -11,10 +11,12 @@
 //   here, their LaTeX from pandoc just after (app.js fillPastedEquations); $…$, \(…\) and $$…$$ in
 //   pasted plain text too (textWithMath)
 // - Word's and Google Docs' footnotes become footnotes; super- and subscripts are kept
+// - text colours, highlights and backgrounds stay behind (21 Dec 2026: text copied from a dark window
+//   came in white on the white page): the words take the Automatic colour. Bold, italic, super- and
+//   subscripts, capitals and links are kept
 // - what Word's Track Changes deleted is left out, and so are Word's comment marks
 // prose's own copies (ProseMirror's) pass through untouched.
 
-import { hexOf, highlightForHex, chosenColor } from "./colors.js";
 import { Slice, Fragment } from "prosemirror-model";
 
 // A pasted equation's placeholder (until pandoc's LaTeX for it arrives): its number in the paste
@@ -301,29 +303,22 @@ export function tidyPastedHTML(html) {
     el.style.removeProperty("text-decoration-line");
     el.style.removeProperty("color");
   }
-  // 10b. Highlights, font colours and capitals given to words (Word: background and mso-highlight;
-  // Google Docs: background-color, and color on every run, black being no choice): the editor's
-  // own marks (colors.js), so a shaded table cell isn't taken for highlighted text
-  for (const el of [...body.querySelectorAll("span[style], font[color], font[style]")]) {
+  // 10b. Colours: none come in, whatever they were on (a run, a paragraph, the page itself). An
+  // element's own style isn't read by the editor (schema.js), but prose's marks for them are, and
+  // <mark>: a web page's, or prose's copied some other way than from its text
+  for (const el of [...body.querySelectorAll("mark")]) unwrap(el);
+  for (const el of [body, ...body.querySelectorAll("[style], [color], [bgcolor], [data-fc], [data-hl]")]) {
+    for (const p of ["color", "background", "background-color", "background-image", "-webkit-text-fill-color", "caret-color"]) el.style?.removeProperty(p);
+    for (const a of ["color", "bgcolor", "data-fc", "data-hl"]) el.removeAttribute(a);
+  }
+  // Capitals given to words: the editor's own mark
+  for (const el of [...body.querySelectorAll("span[style], font[style]")]) {
     const style = el.getAttribute("style") || "";
-    const hlRaw = (/mso-highlight:\s*([^;]+)/i.exec(style) || [])[1] || el.style.backgroundColor
-      || (/background:\s*([^;]+)/i.exec(style) || [])[1];
-    // (CSS's colour names, as Word's HTML writes its highlights: "green" is its dark green, "lime" its bright one)
-    const hlTok = hlRaw && hlRaw.trim().split(/\s+(?![^(]*\))/).find((t) => hexOf(t));
-    const hl = hlTok ? highlightForHex(hexOf(hlTok)) : null;
-    const fc = chosenColor(el.style.color || el.getAttribute("color"));
-    const caps = /text-transform:\s*uppercase/i.test(style);
-    let inner = el;
-    const wrap = (tag, attr, value) => {
-      const w = doc.createElement(tag);
-      w.setAttribute(attr, value);
-      while (inner.firstChild) w.appendChild(inner.firstChild);
-      inner.appendChild(w);
-      inner = w;
-    };
-    if (hl) wrap("mark", "data-hl", hl);
-    if (fc) wrap("span", "data-fc", fc);
-    if (caps) wrap("span", "data-caps", "true");
+    if (!/text-transform:\s*uppercase/i.test(style)) continue;
+    const w = doc.createElement("span");
+    w.setAttribute("data-caps", "true");
+    while (el.firstChild) w.appendChild(el.firstChild);
+    el.appendChild(w);
   }
   result.paperpile = body.querySelectorAll('a[href*="paperpile.com/c/"]').length;
   // 11. Empty lines: Google Docs' <br> between paragraphs, Word's &nbsp; paragraphs
