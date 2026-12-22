@@ -249,9 +249,9 @@ test("the reference list in the window: only the version shown's citations", asy
   assert.equal(outOfShown(d), null);
   assert.deepEqual(citedInOrder(d, outOfShown(d)).keys, ["smith", "lee", "kim", "out"]);
   setShownVersion("Paper");
-  assert.deepEqual(citedInOrder(d, outOfShown(d)).keys, ["lee", "out"], "Leave Out's own left as it was");
+  assert.deepEqual(citedInOrder(d, outOfShown(d)).keys, ["lee"], "text left out is in no version, so not in the one shown");
   setShownVersion("Thesis");
-  assert.deepEqual(citedInOrder(d, outOfShown(d)).keys, ["smith", "lee", "kim", "out"]);
+  assert.deepEqual(citedInOrder(d, outOfShown(d)).keys, ["smith", "lee", "kim"]);
 });
 
 test("a version tag shortened for a narrow margin: each name's shortest beginning no other version shares", async () => {

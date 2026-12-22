@@ -88,14 +88,13 @@ export function resolveVersion(doc, name = shown) {
 export const viewOf = (doc) => (shown == null || !doc ? doc : resolveVersion(doc, shown));
 
 // What isn't in the version shown, for a walk over the document (refs.js citedInOrder, so the
-// reference list in the window has only the version's references, as its pages do): (node, pos) =>
-// true for a node out of it, or null with all versions shown. Text left out in every version isn't
-// counted here (Leave Out's own)
+// reference list and pane have only the version's references, as its pages do): (node, pos) => true
+// for a node out of it, or null with all versions shown. Text left out is in no version, so it's out
+// of the one shown too (its references, listed, took numbers the text and the pages don't give them)
 export function outOfShown(doc) {
+  if (shown == null || !doc) return null;
   const view = viewOf(doc);
-  if (!view || view === doc) return null;
-  const out = (n) => n.marks.some((m) => m.type === LO);
-  return (node, pos) => { const v = view.nodeAt(pos); return !!v && out(v) && !out(node); };
+  return (_node, pos) => { const v = view.nodeAt(pos); return !!v && v.marks.some((m) => m.type === LO); };
 }
 
 // (the pages and every export: leaveout.js withoutLeftOut and printedDoc)

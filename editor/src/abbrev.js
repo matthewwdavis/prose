@@ -23,6 +23,7 @@ import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
 import { isBackMatter } from "./headings.js";
+import { viewOf } from "./versionmarks.js";
 
 const N = schema.nodes, M = schema.marks;
 const OBJ = "￼";
@@ -61,9 +62,11 @@ function blockText(block) {
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // The uses of each abbreviation in the document, in order, each with the part it's in:
-// [{def, from, to, plural, part}] (a part: "abstract", "main", "chapter:N", "legend:<pos>")
-export function usesOf(doc, defs, rules = {}, byChapter = false) {
+// [{def, from, to, plural, part}] (a part: "abstract", "main", "chapter:N", "legend:<pos>"). With one
+// version shown, only its uses (versionmarks.js): the first of them is where it's spelled out
+export function usesOf(source, defs, rules = {}, byChapter = false) {
   if (!defs.size) return [];
+  const doc = viewOf(source);
   const forms = [];
   for (const d of defs.values()) { forms.push([d.plural, d, true]); forms.push([d.short, d, false]); }
   forms.sort((a, b) => b[0].length - a[0].length);   // (SNPs before SNP)

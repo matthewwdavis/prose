@@ -44,6 +44,7 @@ import { colourChecks, colourScene } from "./selftest-colours.js";   // (text co
 import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
 import { caretChecks } from "./selftest-caret.js";   // (the cursor and the scroll near page marks and legends)
 import { togetherChecks, togetherScene } from "./selftest-together.js";   // (features that meet)
+import { layoutChecks, layoutScene } from "./selftest-layout.js";   // (the text agreeing with its pages: column marks, one version shown)
 import * as versionsUI from "./versions.js";
 import { searchItems } from "./commandsearch.js";
 import { shownVersion } from "./versionmarks.js";
@@ -646,6 +647,8 @@ export async function scene(app, which) {
     if (ch) app.scroller.scrollTop = Math.max(0, ch.getBoundingClientRect().top + app.scroller.scrollTop - app.scroller.getBoundingClientRect().top - 40);
   } else if (which === "export-choices" || which === "view-tab" || which === "view-tab-full") {
     await togetherScene(app, which);
+  } else if (which === "column-mark" || which === "one-version" || which === "one-version-all") {
+    await layoutScene(app, which);
   } else if (which === "figure-position" || which === "figure-position-page" || which === "figure-drag") {
     await figurePositionScene(app, which);
   } else if (which === "linked-table") {
@@ -4306,6 +4309,7 @@ export async function runSelfTest(app) {
   await saveIconsChecks({ check, app });
   await caretChecks({ check, app });
   await togetherChecks({ check, app });
+  await layoutChecks({ check, app });
 
   await check("a Word file from Google Docs: Paperpile's citations become citations, look-alikes are chosen, replies threaded", async () => {
     const files = await call("selftest_paperpile_docx");

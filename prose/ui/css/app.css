@@ -543,7 +543,7 @@ sup.citation .cite-n { font-size: .7em; vertical-align: super; line-height: 0; }
    % beside it; an ordered list's left-out item unnumbered, the rest numbered as they print */
 .ProseMirror .leftout, .ProseMirror .leftout * { color: var(--ink-faint) !important; }
 .ProseMirror .leftout :is(.math-inline, img, mark.hl) { opacity: .55; }
-.ProseMirror .leftout .footnote::after { counter-increment: none; content: "*"; }
+.ProseMirror :is(.leftout, .leftout-block) .footnote::after { counter-increment: none; content: "*"; }
 .leftout-pct { position: absolute; left: calc(var(--ml, 25mm) - 1.6em); font-style: normal; font-weight: normal; color: var(--ink-3);
   text-indent: 0; user-select: none; -webkit-user-select: none; pointer-events: none; }
 body.layout-beside .leftout-pct { left: calc(32px - 1.6em); }
@@ -561,8 +561,9 @@ body.layout-beside .leftout-pct { left: calc(32px - 1.6em); }
    %); outside the version shown it's greyed as left-out text is, a figure, table or equation faded */
 .ProseMirror .in-version { background-color: var(--accent-faint); border-radius: 2px; }
 .ProseMirror .version-out, .ProseMirror .version-out * { color: var(--ink-faint) !important; }
-.ProseMirror .version-out :is(.math-inline, img, mark.hl) { opacity: .55; }
-.ProseMirror .version-out .footnote::after { counter-increment: none; content: "*"; }
+.ProseMirror .version-out :is(.math-inline, img, mark.hl), .ProseMirror .version-out:is(.math-inline, img) { opacity: .55; }
+/* (a footnote, or an equation in a line, has the class itself: ProseMirror wraps only words) */
+.ProseMirror :is(.version-out, .version-out-block) .footnote::after, .ProseMirror .footnote.version-out::after { counter-increment: none; content: "*"; }
 .ProseMirror .version-out-block { opacity: .45; }
 .ProseMirror ol > li.version-out-item { list-style-type: none; }   /* (no number, as it prints: leaveout.js) */
 .version-tag { position: absolute; left: calc(var(--ml, 25mm) - 30px); transform: translateX(-100%); max-width: calc(var(--ml, 25mm) - 36px); box-sizing: border-box;

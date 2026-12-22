@@ -45,13 +45,13 @@ import { legendTitleEnd, panelStarts } from "./legends.js";
 import { labelPieces, promptText } from "./panels.js";
 import { schema, newId } from "./schema.js";
 import { noteLabels, sortedNotes, noteStyle } from "./tablenotes.js";
-import { referencedNumbers, referencedGone } from "./numbering.js";
+import { computeNumbers, referencedNumbers, referencedGone } from "./numbering.js";
 import { portableTex } from "./mathtex.js";
 import { writtenOut } from "./figrefs.js";
 import { leftOut, allLeftOut, cutsOf, keptPieces, goneNode, markLeftOut } from "./leaveout.js";
 import { citeToPandoc, citeFromPandoc } from "./citeforms.js";
 import { runsFromNodes } from "./terms.js";
-import { markVersion, readNames } from "./versionmarks.js";
+import { markVersion, readNames, resolveVersion } from "./versionmarks.js";
 import { indexWrappers } from "./indexentries.js";
 import { Transform } from "prosemirror-transform";
 import { commentSpans, locate } from "./anchors.js";
@@ -719,7 +719,9 @@ export function docToPandoc(doc, meta = {}, opts = {}) {
   if (ctx.part) pmeta["prose-part"] = toMetaValue(ctx.part);
   // (the number each referenced figure, table or equation last had: a reference whose item is gone
   // stands for the one with that number then, in the pages and when the document is opened again)
-  const xnums = referencedNumbers(doc);
+  // (counted over every version, as a save has them, whichever version is shown; the pages' and exports'
+  // document has only the version's text, marked so, and no version marks left)
+  const xnums = referencedNumbers(doc, computeNumbers(resolveVersion(doc, null)));
   if (Object.keys(xnums).length) pmeta["prose-xref-numbers"] = toMetaValue(xnums);
   // (and, for those deleted while it was open, the items there then: numbering.js xrefMemory.gone)
   const xgone = referencedGone(doc);

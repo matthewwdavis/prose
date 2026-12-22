@@ -10,15 +10,16 @@ import { convertLatexToMarkup } from "mathlive";
 import { assetUrl } from "./rpc.js";
 import { xrefLabel, citeLabel, labelStyle, numberingStyle, textPlace, suppTarget, suppLegend, suppNumber, suppSpec } from "./numbering.js";
 import { legendEnd, tableEnd } from "./legends.js";
-import { headingNumbers } from "./headings.js";
 import { baseName } from "./paths.js";
 import { SHOW_IN } from "./keys.js";
 import { resized } from "./awayfigs.js";
 import { AuthorBlockView } from "./authorblock.js";
 import { CreditBlockView } from "./creditblock.js";
 import { paintCitation, textKey } from "./citeforms.js";
-import { indexHtml, entryUses } from "./indexentries.js";
+import { indexHtml } from "./indexentries.js";
 import { placeOf, placeText, noteText } from "./figureplace.js";
+import { tocEntries, TOC_TITLES } from "./toclist.js";
+import { viewOf } from "./versionmarks.js";
 
 // The views that show numbers, refreshed after every change (labels.refresh)
 export const labels = {
@@ -652,20 +653,6 @@ export const tocs = {
   refresh() { for (const v of this.views) v.render(); },
 };
 
-const TOC_TITLES = { contents: "Contents", figures: "List of Figures", tables: "List of Tables", abbreviations: "List of Abbreviations", index: "Index" };
-
-// Which lists have something in them: {figures, tables, index}
-function listsWithEntries(doc) {
-  const has = { figures: false, tables: false };
-  doc.descendants((n) => {
-    if (n.type.name === "figure") has.figures = true;
-    else if (n.type.name === "table_figure") has.tables = true;
-    return !(has.figures && has.tables) && !n.isTextblock;
-  });
-  has.index = entryUses(doc).length > 0;   // (a dissertation's index, as its contents list it: index.lua)
-  return has;
-}
-
 class TocView {
   constructor(node, view, getPos, ctx) {
     this.node = node; this.view = view; this.getPos = getPos; this.ctx = ctx;
@@ -683,42 +670,14 @@ class TocView {
   }
 
   entries() {
-    const doc = this.view.state.doc, kind = this.node.attrs.kind;
-    const nums = labels.nums;
-    const out = [];
-    if (kind === "contents") {
-      const hn = this.ctx.numberedHeadings() ? headingNumbers(doc) : null;
-      // (a dissertation's lists are in its contents, as the class has them, when they have
-      // something in them)
-      const has = numberingStyle.byChapter ? listsWithEntries(doc) : null;
-      doc.descendants((n, pos) => {
-        if (has && n.type.name === "toc" && has[n.attrs.kind]) {
-          out.push({ pos, level: 1, num: "", text: TOC_TITLES[n.attrs.kind] });
-          return false;
-        }
-        if (n.type.name !== "heading") return !n.isTextblock;
-        out.push({ pos, level: n.attrs.level, num: (hn && hn.get(pos)) || "", text: n.textContent || "(empty heading)" });
-        return false;
-      });
-    } else {
-      const type = kind === "figures" ? "figure" : "table_figure";
-      const label = kind === "figures" ? labelStyle.fig : "Table";
-      doc.descendants((n, pos) => {
-        if (n.type.name !== type) return !n.isTextblock;
-        const caption = (type === "figure" ? n.textContent : n.firstChild.textContent).trim();
-        const k = type === "figure" ? "fig" : "tbl";
-        out.push({ pos, level: 1, num: `${label} ${(nums && nums[k] && nums[k].get(n.attrs.id)) || "?"}`, text: caption || "(no caption)" });
-        return false;
-      });
-    }
-    return out;
+    return tocEntries(this.view.state.doc, this.node.attrs.kind, { numbered: this.ctx.numberedHeadings(), nums: labels.nums });
   }
 
   render() {
     const kind = this.node.attrs.kind;
     if (kind === "index") {
       // (the words marked for the index, with their pages: indexentries.js)
-      const html = indexHtml(this.view.state.doc, (pos) => this.ctx.pageOf(this.view.state, pos));
+      const html = indexHtml(viewOf(this.view.state.doc), (pos) => this.ctx.pageOf(this.view.state, pos));
       if (html !== this.last) { this.dom.innerHTML = html; this.last = html; }
       return;
     }

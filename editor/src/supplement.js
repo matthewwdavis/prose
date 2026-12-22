@@ -18,6 +18,8 @@ import { Transform } from "prosemirror-transform";
 import { closeHistory } from "prosemirror-history";
 import { computeNumbers, idKind, DEFAULT_SUPP, suppLegend, suppTarget, numberTable, isNote, suppSpec, PARTS, labelStyle, numberingStyle } from "./numbering.js";
 import { sectionsOf, kindOf } from "./structure.js";
+import { allLeftOut } from "./leaveout.js";
+import { viewOf } from "./versionmarks.js";
 
 const N = schema.nodes;
 const BASE = { figure: "fig", table_figure: "tbl", math_display: "eq", heading: "sec" };
@@ -94,7 +96,8 @@ export function followRenamed(tr, renamed) {
 
 // In the editor: the supplement's notes labelled as the journal labels them ("Supplementary Note 1:",
 // drawn before each heading), where it numbers them
-function noteDecorations(doc) {
+function noteDecorations(source) {
+  const doc = viewOf(source);   // (the version shown: a note not in it isn't counted, versionmarks.js)
   const s = supplementOf(doc);
   if (!s || s.linked || !suppSpec("note")) return DecorationSet.empty;
   let top = 9;
@@ -102,7 +105,7 @@ function noteDecorations(doc) {
   const decos = [];
   let n = 0;
   s.node.forEach((c, offset) => {
-    if (c.type !== N.heading || c.marks.some((m) => m.type.name === "deletion") || !isNote(c, top)) return;
+    if (c.type !== N.heading || c.marks.some((m) => m.type.name === "deletion") || allLeftOut(c) || !isNote(c, top)) return;
     const pos = s.pos + 1 + offset;
     decos.push(Decoration.node(pos, pos + c.nodeSize, { "data-note": `${suppLegend("note", ++n)}:` }));
   });
