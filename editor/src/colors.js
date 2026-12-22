@@ -1,7 +1,7 @@
 // Text highlight and font colour (Home ▸ Font, the mini toolbar): Word's own choices, so they go to
-// Word as its highlights and colours. A highlight is one of Word's 15 named highlight colours (any
-// other background, pasted from a web page or Google Docs, takes the nearest); a font colour is any
-// colour, Word's ten standard ones offered first.
+// Word as its highlights and colours. A highlight is one of Word's 15 named highlight colours; a font
+// colour is any colour, Word's ten standard ones offered first. (Pasted text brings none in: paste.js.
+// On the dark page they show in shades that read there: darkink.js.)
 
 export const HIGHLIGHTS = [
   ["yellow", "Yellow", "FFFF00"], ["green", "Bright Green", "00FF00"], ["cyan", "Turquoise", "00FFFF"],
@@ -35,43 +35,6 @@ export function hexOf(css) {
     return [m[1], m[2], m[3]].map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0")).join("").toUpperCase();
   }
   return NAMED[v] || null;
-}
-
-const rgb = (hex) => [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
-
-// The Word highlight nearest a background colour (name), or null for none: white and transparent
-// backgrounds aren't highlights. By hue, as a reader sees it (Google Docs' pale yellow is yellow):
-// greys by how light they are, colours to the bright highlight of the nearest hue, or the dark one
-export function nearestHighlight(css) {
-  const name = String(css || "").trim();
-  if (HIGHLIGHT_HEX[name]) return name;                       // (Word's own name: mso-highlight)
-  const word = HIGHLIGHTS.find(([k]) => k.toLowerCase() === name.toLowerCase());
-  if (word) return word[0];
-  const hex = hexOf(css);
-  return hex ? highlightForHex(hex) : null;
-}
-
-const HUES = [[0, "red", "darkRed"], [60, "yellow", "darkYellow"], [120, "green", "darkGreen"], [180, "cyan", "darkCyan"],
-  [240, "blue", "darkBlue"], [300, "magenta", "darkMagenta"]];
-export function highlightForHex(hex) {
-  const [r, g, b] = rgb(hex).map((v) => v / 255);
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
-  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  if (sat < 0.15) return l > 0.93 ? null : l > 0.6 ? "lightGray" : l > 0.3 ? "darkGray" : "black";
-  let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  h = (h * 60 + 360) % 360;
-  const [, bright, dark] = HUES.reduce((a, c) => (Math.min(Math.abs(c[0] - h), 360 - Math.abs(c[0] - h)) < Math.min(Math.abs(a[0] - h), 360 - Math.abs(a[0] - h)) ? c : a));
-  return l < 0.3 ? dark : bright;
-}
-
-// A text colour that's a choice (RRGGBB), or null for the automatic black: pasted text carries
-// its colour on every run (Google Docs' #000000, Word's windowtext), which isn't one
-export function chosenColor(css) {
-  if (/^(windowtext|inherit|initial|auto|currentcolor|black)$/i.test(String(css || "").trim())) return null;
-  const hex = hexOf(css);
-  if (!hex) return null;
-  const [r, g, b] = rgb(hex);
-  return Math.max(r, g, b) < 0x30 && Math.max(r, g, b) - Math.min(r, g, b) < 0x10 ? null : hex;
 }
 
 // A palette below an element: the highlights ("highlight") or font colours ("color"), and "No

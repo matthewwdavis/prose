@@ -60,4 +60,11 @@ test("as you type: the name in italics once what follows it is typed; Backspace 
   assert.deepEqual(left.map((f) => f.text), ["Arabidopsis thaliana", "P. vera"]);
   state = state.apply(applyItalics(state, left));
   assert.equal(planItalics(state.doc, lists).length, 0);
+  // Back at a name's end later: what's typed there is plain, as it is after a Latin phrase
+  state = state.apply(state.tr.insertText(" Then TB1", state.doc.content.size - 1));
+  state = state.apply(state.tr.setSelection(TextSelection.atEnd(state.doc)));
+  await type(" x");
+  view.dispatch(state.tr.delete(state.selection.from - 2, state.selection.from));
+  await type(" and more");
+  assert.match(italicText(), /\[TB1\]$/);
 });

@@ -154,6 +154,7 @@ import { Completion } from "./completion.js";
 import * as macHelp from "./machelp.js";
 import { Updates } from "./updates.js";
 import { HIGHLIGHTS, FONT_COLORS, HIGHLIGHT_HEX } from "./colors.js";
+import { darkInkCSS, coloursSeen, watchColours } from "./darkink.js";
 import { baseName, dirName, isAbsolute, joinPath, splitExt } from "./paths.js";
 import { CloseTimer, exportNotes, closesByItself } from "./exportdone.js";
 import { submissionPackage } from "./packagedialog.js";
@@ -6113,6 +6114,7 @@ export class App {
     if (!this.markStyle) this.markStyle = document.head.appendChild(document.createElement("style"));
     const marks = markCSS(this.prefs.commentColour, this.prefs.findColour);
     if (this.markStyle.textContent !== marks) this.markStyle.textContent = marks;
+    this.applyDarkInk();
     // (a white page in prose's Dark: the light accent on it)
     if (this.el.page) for (const [k, v] of Object.entries(accentVars(accent, false))) {
       if (t.id === "dark" && this.prefs.pageWhite) this.el.page.style.setProperty(k, v);
@@ -6145,6 +6147,18 @@ export class App {
     // once it's painted (beside.js fixedWidth). At the start the glass comes after the first fit, which
     // left the pages 17 px too wide for the text beside them until the window was resized
     this.glassReady = ready.then(() => (this.glass ||= new Glass(this)).apply()).then((st) => { this.beside?.fit(); return st; });
+  }
+
+  // The dark page's text colours, each readable on what's behind it (darkink.js); written again when a
+  // font colour not seen before is drawn
+  applyDarkInk() {
+    if (!this.darkInkStyle) {
+      this.darkInkStyle = document.head.appendChild(document.createElement("style"));
+      let waiting = false;
+      watchColours(() => { if (waiting) return; waiting = true; queueMicrotask(() => { waiting = false; this.applyDarkInk(); }); });
+    }
+    const css = darkInkCSS(this.prefs.commentColour, this.prefs.findColour, coloursSeen());
+    if (this.darkInkStyle.textContent !== css) this.darkInkStyle.textContent = css;
   }
 
   async setTheme(changes) {

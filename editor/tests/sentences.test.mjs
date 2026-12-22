@@ -4,7 +4,7 @@
 // (grammar.js bySentences) go by it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sentences, startsSentence, endsAt, longSentences, wordCount, bySentences } from "../src/sentences.js";
+import { sentences, startsSentence, endsAt, longSentences, wordCount, bySentences, ltAgrees } from "../src/sentences.js";
 
 const words = (n, w = "tree") => Array.from({ length: n }, () => w).join(" ");
 const split = (s) => sentences(s).map((x) => s.slice(x.start, x.end));
@@ -33,6 +33,50 @@ test("“et al.”, “etc.” and “U.S.” end one only before a capital", ()
   assert.deepEqual(split("Grown in the U.S. Then moved."), ["Grown in the U.S.", "Then moved."]);
   assert.deepEqual(split("Apples, pears, etc. were grown. Done."), ["Apples, pears, etc. were grown.", "Done."]);
   assert.equal(endsAt("Smith et al. showed", 11), false);
+});
+
+test("a capital letter or a word in capitals before the full stop ends the sentence", () => {
+  const two = (a, b) => assert.deepEqual(split(`${a} ${b}`), [a, b]);
+  two("The reads mapped to chromosome A.", "The next step was assembly.");
+  two("The reads mapped to chromosome A.", "Plants were then grown.");
+  two("We compared haplotypes A and B.", "Trees with either were tall.");
+  two("Leaves were rich in vitamin C.", "Sunflowers were not.");
+  two("The cells were in phase S.", "RNA was extracted.");
+  two("Reads came from pool K.", "However, few mapped.");
+  two("Reads came from pool K.", "In the next step, they were dropped.");
+  two("(They came from pool K.)", "This was unexpected.");
+  two("The dose was 5 F.", "Then it rose.");
+  two("We extracted DNA.", "We then sequenced it.");
+  two("We extracted total RNA.", "Libraries were made.");
+  two("Peptides were measured by MS.", "We then compared them.");   // (not "Ms. We")
+  two("The buffer had CA.", "It was cold.");
+  two("Clones were grown in group C.", "12 of them died.");
+  // (so two 25-word sentences are never one of 50 words)
+  assert.deepEqual(longSentences(`The ${words(22)} on chromosome A. The ${words(23)} end.`), []);
+  assert.equal(startsSentence("On chromosome A. The", 17), true);
+  // (capitals as you type: "E. coli" and "strain K. pneumoniae" stay as typed)
+  assert.equal(startsSentence("On chromosome A. the", 17), false);
+});
+
+test("LanguageTool's long-sentence issue is kept only where the sentence is long by prose's ends", () => {
+  const s = `The ${words(22)} on chromosome A. The ${words(23)} end.`, long = `The ${words(50)} end.`;
+  assert.equal(ltAgrees("TOO_LONG_SENTENCE", s, 0, s.length), false);
+  assert.equal(ltAgrees("TOO_LONG_SENTENCE", long, 0, long.length), true);
+  assert.equal(ltAgrees("OTHER_RULE", s, 0, 3), true);
+});
+
+test("initials and abbreviations still don't end one", () => {
+  const one = (s) => assert.deepEqual(split(s), [s]);
+  one("We thank J. Smith for the seeds.");
+  one("We thank J. K. Rowling and A. Van Dijk for the seeds.");
+  one("The method of J. He et al. was used.");
+  one("The method of Y. An et al. was used.");
+  one("Leaves of A. thaliana and strain E. coli were used.");
+  one("It binds C. elegans and D. melanogaster proteins.");
+  one("Trees in the U.S. and the U.K. were tall.");
+  one("See FIG. 2 and NO. 5 for more.");
+  one("It was in Plant J. 12, as printed.");
+  one("We thank Dr. Smith and Prof. J. D. Watson.");
 });
 
 test("where a sentence starts: the text's start, or after a real end", () => {

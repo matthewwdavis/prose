@@ -38,6 +38,7 @@ import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from
 import { termChecks, termScene } from "./selftest-terms.js";   // (LaTeX-style typing and defined terms)
 import { equalContributionChecks } from "./selftest-equal.js";   // (authors who contributed equally)
 import { panesChecks, panesScene } from "./selftest-panes.js";   // (the panes over the glass, the combo boxes)
+import { colourChecks, colourScene } from "./selftest-colours.js";   // (text colours on the dark page; colours left behind by a paste)
 import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
 import * as versionsUI from "./versions.js";
 import { searchItems } from "./commandsearch.js";
@@ -856,6 +857,8 @@ export async function scene(app, which) {
       app.editCitation(second, { focus: "prefix" });
       await new Promise((r2) => setTimeout(r2, 900));
     }
+  } else if (which === "text-colours" || which === "text-colours-dark") {
+    await colourScene(app, which.endsWith("-dark"));
   } else if (which === "highlights" || which === "highlights-dark" || which === "highlights-view") {
     // Comments (yellow) and Find's matches (green, outlined), one match inside a comment: markcolours.js
     await app.setTheme({ theme: which.endsWith("-dark") ? "dark" : "light", pageWhite: false, accent: "blue", commentColour: null, findColour: null });
@@ -1433,7 +1436,7 @@ export async function runSelfTest(app) {
     app.comments.post(id, "Which shoots?");
     const span = () => document.querySelector(`.ProseMirror span.comment[data-comment-id="${id}"]`);
     const bg = () => (span() ? getComputedStyle(span()).backgroundColor : "none");
-    const strong = () => { const probe = document.createElement("span"); probe.style.background = "var(--comment-active)"; document.body.appendChild(probe); const c = getComputedStyle(probe).backgroundColor; probe.remove(); return c; };
+    const strong = () => { const probe = document.createElement("span"); probe.style.background = getComputedStyle(v.dom).getPropertyValue("--comment-active"); document.body.appendChild(probe); const c = getComputedStyle(probe).backgroundColor; probe.remove(); return c; };
     const settled = async () => { await wait(30); for (let i = 0; i < 100 && app.uiFrame; i++) await wait(20); };
     // (a click in the text, as ProseMirror's own clicks look)
     const click = async (pos) => {
@@ -9541,13 +9544,15 @@ export async function runSelfTest(app) {
     await mouseSelect(at, at + 6);
     const off = !bar.classList.contains("shown");
     app.prefs.miniToolbar = true;
-    // Pasted from Google Docs: its highlight and red kept, its black on every run and its link colour not
+    // Pasted from Google Docs: no highlight or colour of its own comes in, its link does
     const tidy = tidyPastedHTML('<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="color:#000000;background-color:#ffff00;">Marked</span><span style="color:#000000;"> plain </span><span style="color:#ff0000;">red</span> <a href="https://example.org"><span style="color:#1155cc;text-decoration:underline;">link</span></a></p></b>').html;
-    const pasted = /<mark data-hl="yellow">Marked<\/mark>/.test(tidy) && /data-fc="FF0000"/.test(tidy) && !/data-fc="000000"/.test(tidy) && !/1155cc/i.test(tidy);
+    const pasted = tidy.includes("Marked") && /href="https:\/\/example.org"/.test(tidy) && !/<mark|data-hl|data-fc|color/i.test(tidy);
     app.dirty = false;
     const got = { shown, formatted, hidden, notByKeys, fromRibbon, off, pasted };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, why, tidy });
   });
+
+  await colourChecks(app, check);
 
   await check("Figures from mosaic: their alt text from mosaic's description; a switch puts their panel labels in the journal’s style, in a copy mosaic makes beside them; ⌘Z puts back their own file; the Submission Package relabels them first", async () => {
     app.prefs.last_journal = "nature";

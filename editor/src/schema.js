@@ -5,6 +5,7 @@
 // @handlewithcare/prosemirror-suggest-changes, with the author and date added to them.
 
 import { HIGHLIGHT_HEX, hexOf } from "./colors.js";
+import { noteColour } from "./darkink.js";
 import { fontStack } from "./fonts.js";
 import { Schema } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
@@ -461,7 +462,8 @@ const baseMarks = {
   color: {
     attrs: { color: {} },
     parseDOM: [{ tag: "span[data-fc]", getAttrs: (dom) => (hexOf(dom.dataset.fc) ? { color: hexOf(dom.dataset.fc) } : false) }],
-    toDOM: (mark) => ["span", { class: "fc", "data-fc": mark.attrs.color, style: `color: #${mark.attrs.color}` }, 0],
+    // (noted: the dark page shows it in a shade that reads there, darkink.js)
+    toDOM: (mark) => { noteColour(mark.attrs.color); return ["span", { class: "fc", "data-fc": mark.attrs.color, style: `color: #${mark.attrs.color}` }, 0]; },
   },
   strong: {
     parseDOM: [{ tag: "strong" }, { tag: "b", getAttrs: (dom) => dom.style.fontWeight !== "normal" && null },

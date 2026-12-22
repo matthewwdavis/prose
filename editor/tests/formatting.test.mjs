@@ -8,7 +8,7 @@ import { schema } from "../src/schema.js";
 import * as cmd from "../src/commands.js";
 import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
 import { checkDocument } from "../src/check.js";
-import { nearestHighlight, highlightForHex, chosenColor, hexOf } from "../src/colors.js";
+import { hexOf } from "../src/colors.js";
 
 const N = schema.nodes, M = schema.marks;
 const doc = (...paras) => N.doc.create(null, [N.title.create(null, schema.text("T")), ...paras.map((p) => N.paragraph.create(null, typeof p === "string" ? schema.text(p) : p))]);
@@ -54,24 +54,11 @@ test("kept in the document's file, and Word's highlights (pandoc's mark) read as
   assert.equal(hl && hl.attrs.color, "yellow");
 });
 
-test("colours pasted from web pages and Google Docs: the nearest highlight, no colour for black", () => {
-  assert.equal(nearestHighlight("#ffff00"), "yellow");
-  assert.equal(nearestHighlight("rgb(255, 242, 204)"), "yellow");      // (Google Docs' pale yellow)
-  assert.equal(nearestHighlight("#cfe2f3"), "cyan");                    // (and its pale blue)
-  assert.equal(nearestHighlight("#d9d9d9"), "lightGray");
-  assert.equal(nearestHighlight("#274e13"), "darkGreen");
-  assert.equal(nearestHighlight("green"), "green");                     // (Word's own name, mso-highlight)
-  assert.equal(nearestHighlight("transparent"), null);
-  assert.equal(nearestHighlight("#ffffff"), null);
-  assert.equal(chosenColor("#000000"), null);
-  assert.equal(chosenColor("windowtext"), null);
-  assert.equal(chosenColor("rgb(192, 0, 0)"), "C00000");
+test("a CSS colour as RRGGBB", () => {
   assert.equal(hexOf("#abc"), "AABBCC");
-  // Word's HTML names its highlights in CSS's colours: green is its dark green, lime its bright one
-  assert.equal(highlightForHex(hexOf("green")), "darkGreen");
-  assert.equal(highlightForHex(hexOf("lime")), "green");
-  assert.equal(highlightForHex(hexOf("silver")), "lightGray");
-  assert.equal(highlightForHex(hexOf("teal")), "darkCyan");
+  assert.equal(hexOf("rgb(192, 0, 0)"), "C00000");
+  assert.equal(hexOf("green"), "008000");
+  assert.equal(hexOf("transparent"), null);
 });
 
 test("⌘-click: the sentence clicked in, with the space after it; not cut at Fig. or et al.", () => {
