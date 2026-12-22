@@ -36,6 +36,27 @@ environment.yml` makes it on macOS, Windows or Linux (the file says what Linux n
   after timing it against LaTeX: an edit reaches the pages in about a quarter of a second, a
   150-page thesis in about a third.
 
+## Test branches
+
+Work that has only run on a Mac is tried on Windows and Linux before it reaches `main`: a push to a
+branch named `test/<name>` runs `tests.yml` whole, as a push to `main` does (about half an hour). A
+newer push to the same test branch stops the run before it. `installers.yml` doesn't run for test
+branches (start it by hand where the installers changed). The branch's own copy of `tests.yml`
+decides, so a branch from before this was added needs `main` merged into it first.
+
+```sh
+git push --force-with-lease origin <branch>:refs/heads/test/<name>
+gh run list --workflow tests.yml --branch test/<name>      # then: gh run watch <id>
+git push origin :refs/heads/test/<name>                    # when it has passed
+```
+
+A test branch is public, like the rest of the repository: run `python -m pytest
+tests/test_public_words.py` before pushing one.
+
+The maintainer's `tools/test_branch.py`, in the shared library's own repository, does all of it for a
+branch or commit: it checks the public words first, pushes, waits, names each failed job and step,
+saves their logs, and deletes the test branch once the tests have passed.
+
 ## Updates and releases
 
 An installed prose updates itself ([`prose/updates.py`](../prose/updates.py), with the shared
