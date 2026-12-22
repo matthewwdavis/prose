@@ -408,14 +408,26 @@ export class Comments {
       if (!(step instanceof CommentsStep)) continue;
       if (step.message) this.followReply(step.message, step.back);
       for (const id of step.ids) {
-        if (step.back) { if (this.gone.has(id)) this.threads[id] = this.gone.get(id); continue; }
+        if (step.back) { this.putThread(id); continue; }
         if (!this.threads[id]) continue;
-        this.gone.set(id, this.threads[id]);
+        const all = Object.keys(this.threads);
+        this.gone.set(id, { thread: this.threads[id], next: all.slice(all.indexOf(id) + 1) });
         delete this.threads[id];
         this.editing.delete(id);
       }
       this.forget();
     }
+  }
+
+  // A deleted comment's thread back among the others where it was, before the first still there of
+  // those that came after it: the saved file is then the one it was, not the same comments in another
+  // order
+  putThread(id) {
+    const gone = this.gone.get(id);
+    if (!gone || this.threads[id]) return;
+    const all = Object.keys(this.threads), at = all.findIndex((k) => gone.next.includes(k));
+    this.threads[id] = gone.thread;
+    for (const k of at < 0 ? [] : all.slice(at)) { const t = this.threads[k]; delete this.threads[k]; this.threads[k] = t; }
   }
 
   followReply({ id, msgId }, back) {

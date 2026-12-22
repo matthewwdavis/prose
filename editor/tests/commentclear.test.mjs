@@ -128,6 +128,7 @@ for (const track of [false, true]) test(`deleted together, replies too, and one 
   assert.equal(c.threads.c2, undefined, "the typing alone taken back");
   assert.ok(undo());
   assert.deepEqual(JSON.parse(JSON.stringify(c.data())), before, "all back: threads, replies, resolved, places");
+  assert.deepEqual(Object.keys(c.threads), Object.keys(before.comments), "in the order they were");
   assert.equal(detachedOf(view.state).get("c2").pos, place);
   assert.equal(c.threads.c2.thread.length, 2);
   // (a reply since: kept through ⇧⌘Z and ⌘Z)
@@ -161,6 +162,7 @@ for (const track of [false, true]) test(`one comment deleted: ⌘Z brings it bac
     assert.ok(undo());
     c.render();
     assert.deepEqual(snap(), before, how);
+    assert.deepEqual(Object.keys(c.threads), Object.keys(before.comments), "in the order they were, so it saves as the same file");
     assert.ok(card(id), "its card again");
     if (id === "c5") assert.deepEqual(todoList(c.threads, c.places(), view.state.doc).map((t) => [t.id, t.words]), [["c5", "out"]]);
     assert.ok(redo());
