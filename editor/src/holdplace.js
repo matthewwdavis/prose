@@ -13,6 +13,13 @@ import { caretBox } from "./breakcaret.js";
 
 const inside = (box, r) => !!box && box.bottom > r.top + 1 && box.top < r.bottom - 1;
 
+// Whether a change starts above the paragraph the cursor is in (selection: the one before the change)
+export function changedAbove(tr, selection) {
+  if (!tr.docChanged) return false;
+  const start = selection.$head.start();
+  return tr.mapping.maps.some((map) => { let above = false; map.forEach((from) => { if (from < start) above = true; }); return above; });
+}
+
 // Where the text is on screen now: a function that puts it back there after a change (mapping: the
 // change's own, when it changed the text), or null with nothing to go by. leanNow: the place the
 // cursor leans at just then (pages.js), as a page's mark may have moved to or from it; byCursor: false,

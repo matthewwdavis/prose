@@ -2,6 +2,7 @@
 // (cmdchord.js): which line a press in a mark's gap goes to; the place a mark sits leaning (the cursor
 // drawn at the end of the line above it), kept while typing there and dropped when the cursor moves
 // off; and a click with ⌘ still down from ⌘C counted as a plain click.
+import { changedAbove } from "../src/holdplace.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
@@ -295,4 +296,15 @@ test("⌘V before the ⌘ of a ⌘-click is let go goes in where the click was, 
   key("keyup", "Meta", false);
   key("keydown", "Meta", true); key("keydown", "v", true);
   assert.equal(t.pasteAt(20, 90), null);
+});
+
+test("typing in the cursor's own paragraph isn't measured for keeping the text still; a change above it is", () => {
+  const doc = N.doc.create(null, [p("One two."), p("Three four."), p("Five.")]);
+  const at = doc.child(0).nodeSize + 4;
+  const state = EditorState.create({ doc, selection: TextSelection.create(doc, at) });
+  assert.equal(changedAbove(state.tr.insertText("x"), state.selection), false);
+  assert.equal(changedAbove(state.tr.insertText("x", doc.content.size - 1), state.selection), false);
+  assert.equal(changedAbove(state.tr.setSelection(TextSelection.create(doc, 1)), state.selection), false);
+  assert.equal(changedAbove(state.tr.insertText("x", 2), state.selection), true);
+  assert.equal(changedAbove(state.tr.insertText("x").insertText("y", 2), state.selection), true);
 });

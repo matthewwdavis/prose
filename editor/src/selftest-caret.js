@@ -216,9 +216,22 @@ export async function caretChecks({ check, app }) {
         await wait(150);
         return v.state.doc.child(0).nodeSize + 1;
       };
+      // (each step waited for, 8 s at most: on a busy Mac a click or a paste reaches the page late)
+      const until = async (ok) => { for (let i = 0; i < 160 && !ok(); i++) await wait(50); };
+      // (selected, and still selected a moment later: the browser's own selection event for the new text comes after)
+      const select = async (from, to) => {
+        const there = () => v.state.selection.from === from && v.state.selection.to === to;
+        for (let i = 0; i < 20; i++) {
+          v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, from, to)));
+          await wait(200);
+          if (there()) return;
+        }
+      };
       const click = async (pos, held = true) => {
+        const before = v.state.selection;
         const c = v.coordsAtPos(pos);
         await call("selftest_click", c.left + 1, (c.top + c.bottom) / 2, held, 1, null, null, false, held);
+        await until(() => !v.state.selection.eq(before));
         await wait(150);
       };
       const spot = text.indexOf("measured"), got = {}, seen = {};
@@ -228,7 +241,7 @@ export async function caretChecks({ check, app }) {
       const atSpot = () => all().length > text.length && all().startsWith(text.slice(0, spot)) && all().endsWith(text.slice(spot));
       // ⌘C, ⌘ let go; ⌘ pressed again, the click, ⌘V
       let at = await setUp();
-      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at, at + 6)));
+      await select(at, at + 6);
       await keys([["cmd", true], ["key", "c"]]);
       await call("selftest_edit", "copy");   // (as the Edit menu does for ⌘C in the app)
       await keys([["cmd", false]]);
@@ -241,11 +254,12 @@ export async function caretChecks({ check, app }) {
       await call("selftest_edit", "paste");
       await keys([["cmd", false]]);
       await wait(250);
+      await until(atSpot);
       got.pasted = atSpot();
       seen.pasted = all().slice(0, 200);
       // Something typed since the copy: a ⌘-click selects the sentence; ⌘V before ⌘ is let go goes in at the click
       at = await setUp();
-      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+      await select(at, at);
       await keys([["key", "k"], ["key", "backspace"]]);
       await wait(100);
       await keys([["cmd", true]]);
@@ -255,6 +269,7 @@ export async function caretChecks({ check, app }) {
       seen.sentence = [picked.from - at, picked.to - at];
       await call("selftest_edit", "paste");
       await wait(250);
+      await until(atSpot);
       got.atClick = atSpot();
       seen.atClick = all().slice(0, 200);
       await keys([["cmd", false]]);

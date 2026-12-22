@@ -39,7 +39,7 @@ import * as track from "./track.js";
 import { Comments } from "./comments.js";
 import { commentAnchorsPlugin, undoMove, anchorsKey, restoreAnchors } from "./anchors.js";
 import { pagesPlugin, pagesKey, pageAt, equalizeSheets, awayNow, bandPageAt, carryStart } from "./pages.js";
-import { holdPlace } from "./holdplace.js";
+import { holdPlace, changedAbove } from "./holdplace.js";
 import { keepPlace, paneWidth, PANE_GAP_PX } from "./awayfigs.js";
 import { jumpFlashPlugin, jumpKey, pageMap, addChange, placeNow, spotTarget, targetAt, nearTopDelta } from "./pagejump.js";
 import { ZOOM_PRESETS, ZOOM_MIN, ZOOM_MAX, SLIDER_MAX, clampZoom, stepZoom, anchorShift, liveStep, fitWidthZoom, wholePageZoom, sliderToZoom, zoomToSlider, watchZoomGestures, stopWindowZoom } from "./zoom.js";
@@ -677,8 +677,9 @@ export class App {
     if (tr.docChanged && !this.view.composing) absorbChanged(tr);
     const lean = pagesKey.getState(this.view.state).lean, marks = tr.getMeta(pagesKey);
     // (the marks moved: the line being worked on kept still; text changed by something other than typing: the
-    // text at the window's top, as the change may be in the cursor's own line)
-    const hold = !tr.scrolledIntoView && (tr.docChanged || (marks && (marks.starts || marks.mode || "marks" in marks))) ? this.holdStill(!tr.docChanged) : null;
+    // text at the window's top, as the change may be in the cursor's own line. Text put in the cursor's own
+    // paragraph or after it moves nothing above: not measured, so typing costs nothing more)
+    const hold = !tr.scrolledIntoView && (changedAbove(tr, this.view.state.selection) || (marks && (marks.starts || marks.mode || "marks" in marks))) ? this.holdStill(!tr.docChanged) : null;
     const state = this.view.state.apply(tr);
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
