@@ -7,6 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
+import { history, undo } from "prosemirror-history";
 import { schema } from "../src/schema.js";
 import { isMine, ensureIds, editMessage, textHash, threadNews, editedWhen } from "../src/commentedit.js";
 import { combineOne } from "../src/combine.js";
@@ -80,8 +81,8 @@ function setup({ me = ME } = {}) {
   const m = (id) => [schema.marks.comment.create({ id })];
   const doc = N.doc.create(null, [N.title.create(null, schema.text("Edits")),
     N.paragraph.create(null, [schema.text("Leaves", m("c1")), schema.text(" grow and "), schema.text("roots", m("c2")), schema.text(" spread.")])]);
-  const view = { state: EditorState.create({ doc }), dom: { isConnected: true }, coordsAtPos: () => ({ top: 0, bottom: 10 }), focus() {} };
-  view.dispatch = (tr) => { view.state = view.state.apply(tr); };
+  const view = { state: EditorState.create({ doc, plugins: [history()] }), dom: { isConnected: true }, coordsAtPos: () => ({ top: 0, bottom: 10 }), focus() {} };
+  view.dispatch = (tr) => { view.state = view.state.apply(tr); c.follow(tr); };   // (as app.js baseDispatch)
   const flashes = [];
   let dirty = 0;
   const app = { view, docId: "x", author: () => me.name || "Unknown author", me: () => me, markDirty() { dirty++; }, scroller: null,
@@ -208,15 +209,16 @@ test("⌘Z straight after Save puts the old text back, ⇧⌘Z makes the edit ag
 });
 
 test("your reply deleted on its own (⌘Z puts it back); others' can't be; the first message deletes the comment, as the card's Delete", () => {
-  const { c, click, msgs, flashes } = setup();
+  const { c, view, click, msgs, flashes } = setup();
   click("Leaves");
   const [first, theirs, reply] = msgs("c1");
   assert.equal(c.deleteMessage("c1", theirs.id), false, "Nora's");
   assert.equal(c.deleteMessage("c1", reply.id), true);
   assert.deepEqual(msgs("c1").map((m) => m.text), ["Which leaves?", "The young ones."]);
   assert.deepEqual(c.threads.c1.removed, [{ id: reply.id, h: textHash("Thanks.") }]);
-  assert.match(flashes.at(-1), /⌘Z/);
-  assert.equal(c.undoLast(), true);
+  assert.match(flashes.at(-1), /(⌘|Ctrl\+)Z/);
+  assert.equal(c.undoLast(), false, "a step in the text's own history");
+  assert.ok(undo(view.state, view.dispatch));
   assert.deepEqual(msgs("c1").map((m) => m.text), ["Which leaves?", "The young ones.", "Thanks."], "back where it was");
   assert.equal(c.threads.c1.removed, undefined);
   assert.equal(c.deleteMessage("c1", first.id), true);

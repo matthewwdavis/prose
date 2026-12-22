@@ -11,10 +11,11 @@ import { schema } from "./schema.js";
 import { assetUrl } from "./rpc.js";
 import { columnPlaces } from "./cardlayout.js";
 import { BoxGrow } from "./boxgrow.js";
-import { anchorsKey, commentSpans, detachedComments, attachComment, restoreAnchors, savedAnchor, commentAt, detachedOf, CommentsStep } from "./anchors.js";
-import { outdatedComments, clearComments } from "./commentclear.js";
+import { commentSpans, detachedComments, attachComment, restoreAnchors, savedAnchor, commentAt, detachedOf, CommentsStep } from "./anchors.js";
+import { outdatedComments, clearComments, clearReply } from "./commentclear.js";
 import { isMine, ensureIds, newMessageId, findMessage, editMessage, putBack, removeMessage, restoreMessage, applyNews, editedWhen } from "./commentedit.js";
 import { setTodo } from "./todos.js";
+import { keyLabel } from "./keys.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -24,9 +25,10 @@ export class Comments {
     this.el = el;
     this.threads = {};
     this.active = null;
-    // (the threads Delete Outdated took, for ⌘Z: follow; the detached comment whose card was clicked
+    // (the threads and the replies deleted, for ⌘Z: follow; the detached comment whose card was clicked
     // last, {id, pos}: goTo, pickedAt)
     this.gone = new Map();
+    this.goneReplies = new Map();
     this.picked = null;
     // (messages being edited, by comment: id -> {msgId, value, focused, start, end}; kept when
     // another card is made active, as a reply being typed is)
@@ -59,6 +61,7 @@ export class Comments {
     ensureIds(this.threads);
     this.editing = new Map();
     this.gone = new Map();
+    this.goneReplies = new Map();
     this.picked = null;
     this.forget();
   }
@@ -264,7 +267,7 @@ export class Comments {
     this.editing.delete(id);
     const before = editMessage(t, e.msgId, value);
     if (before) {
-      this.undo = { kind: "edit", id, before, after: { ...m, earlier: [...(m.earlier || [])] }, doc: this.app.view?.state.doc };
+      this.undo = { id, before, after: { ...m, earlier: [...(m.earlier || [])] }, doc: this.app.view?.state.doc };
       this.redo = null;
       this.app.markDirty();
     }
@@ -275,36 +278,32 @@ export class Comments {
   }
 
   // One of your replies deleted (Delete beside it). The first message is the comment itself: the
-  // card's own Delete deletes it all, as before
+  // card's own Delete deletes it all, as before. A step of the history too (commentclear.js)
   deleteMessage(id, msgId) {
     const t = this.threads[id];
     const m = findMessage(t, msgId);
     if (!m || !this.mine(m)) return false;
     if (t.thread[0] === m) { this.remove(id); return true; }
-    const gone = removeMessage(t, msgId);
-    if (!gone) return false;
-    if (this.editing.get(id)?.msgId === msgId) this.editing.delete(id);
-    this.undo = { kind: "delete", id, gone, doc: this.app.view?.state.doc };
-    this.redo = null;
+    this.app.rawDispatch(clearReply(this.app.view.state, id, msgId));
     this.app.markDirty();
     this.render();
-    this.app.flash?.("Reply deleted (⌘Z puts it back)");
+    this.app.view.focus();   // (⌘Z is the text's: remove)
+    this.app.flash?.(`Reply deleted (${keyLabel("⌘Z")} puts it back)`);
     return true;
   }
 
-  // ⌘Z straight after an edit or a deleted reply (nothing typed in the text since): taken back.
+  // ⌘Z straight after an edit (nothing typed in the text since): taken back.
   // false when there's none to take back (the text's own Undo then)
   undoLast() {
     const u = this.undo;
     this.undo = null;
     if (!u || !this.app.view || u.doc !== this.app.view.state.doc || !this.threads[u.id]) return false;
     const t = this.threads[u.id];
-    if (u.kind === "edit") { if (!putBack(t, u.before)) return false; }
-    else restoreMessage(t, u.gone);
+    if (!putBack(t, u.before)) return false;
     this.redo = u;
     this.app.markDirty();
     this.render();
-    this.app.flash?.(u.kind === "edit" ? "Edit to your comment undone" : "Reply put back");
+    this.app.flash?.("Edit to your comment undone");
     return true;
   }
 
@@ -314,8 +313,7 @@ export class Comments {
     this.redo = null;
     if (!u || !this.app.view || u.doc !== this.app.view.state.doc || !this.threads[u.id]) return false;
     const t = this.threads[u.id];
-    if (u.kind === "edit") { if (!putBack(t, u.after)) return false; }
-    else if (!removeMessage(t, u.gone.msg.id)) return false;
+    if (!putBack(t, u.after)) return false;
     this.undo = u;
     this.app.markDirty();
     this.render();
@@ -379,22 +377,15 @@ export class Comments {
     this.app.flash?.(words ? `Resolved the comment on “${words.length > 40 ? `${words.slice(0, 39)}…` : words}”` : "Comment resolved");
   }
 
+  // One comment deleted, its replies with it (its card's Delete, Review ▸ Delete): a step of the
+  // history (commentclear.js), so ⌘Z puts it back as it was, after later typing too
   remove(id) {
-    const view = this.app.view;
-    const tr = view.state.tr;
-    view.state.doc.descendants((node, pos) => {
-      const m = node.marks.find((x) => x.type === schema.marks.comment && x.attrs.id === id);
-      if (m) tr.removeMark(pos, pos + node.nodeSize, m);
-      return true;
-    });
-    delete this.threads[id];
-    this.editing.delete(id);
-    this.forget();
-    // (detached: no longer)
-    if (anchorsKey.getState(view.state)?.detached.has(id)) tr.setMeta(anchorsKey, { forget: [id] });
-    if (tr.docChanged || tr.steps.length || tr.getMeta(anchorsKey)) this.app.rawDispatch(tr);
-    this.app.markDirty();
-    this.render();
+    this.clear([id]);
+    // (the text has the keyboard, so ⌘Z is its; and put back, the card doesn't take it to its box,
+    // where it was if Delete was clicked from there)
+    const draft = this.drafts?.get(id);
+    if (draft) draft.focused = false;
+    this.app.view.focus();
   }
 
   // Review ▸ Delete Outdated (commentclear.js): the comments whose text was deleted and the resolved
@@ -410,11 +401,12 @@ export class Comments {
     this.render();
   }
 
-  // Every change to the document comes past (app.js baseDispatch): comments deleted together, or put
-  // back by ⌘Z, have their threads taken or put back, as they were when they went
+  // Every change to the document comes past (app.js baseDispatch): comments deleted, or put back
+  // by ⌘Z, have their threads (or the one reply) taken or put back, as they were when they went
   follow(tr) {
     for (const step of tr.steps) {
       if (!(step instanceof CommentsStep)) continue;
+      if (step.message) this.followReply(step.message, step.back);
       for (const id of step.ids) {
         if (step.back) { if (this.gone.has(id)) this.threads[id] = this.gone.get(id); continue; }
         if (!this.threads[id]) continue;
@@ -424,6 +416,19 @@ export class Comments {
       }
       this.forget();
     }
+  }
+
+  followReply({ id, msgId }, back) {
+    const t = this.threads[id];
+    if (!t) return;
+    if (back) {
+      const gone = this.goneReplies.get(msgId);
+      if (gone && !findMessage(t, msgId)) restoreMessage(t, gone);
+      return;
+    }
+    const gone = removeMessage(t, msgId);
+    if (gone) this.goneReplies.set(msgId, gone);
+    if (this.editing.get(id)?.msgId === msgId) this.editing.delete(id);
   }
 
   // A card clicked: its words selected and scrolled to the middle of the window (the card then

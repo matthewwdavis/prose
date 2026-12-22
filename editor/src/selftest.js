@@ -12576,6 +12576,111 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  await check("One comment's Delete (its card's, Review ▸ Delete) and a reply's: ⌘Z in the text, after typing too, brings it back with its replies, its words or its place, and resolved if it was; Redo deletes it again; Track Changes doesn't record it", async () => {
+    const { id, at, card } = await commentedDoc("Delete one");
+    const c = app.comments, r = {};
+    const add = (w, say) => { v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(w), at(w) + w.length))); c.add(); const x = c.active; c.post(x, say); return x; };
+    const cardOf = (x) => document.querySelector(`.comment-card[data-id="${x}"]`);
+    // (the key itself, where the keyboard is: the text has it after Delete is clicked)
+    const press = (key) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, code: "KeyZ", ...(IS_MAC ? { metaKey: true } : { ctrlKey: true }), bubbles: true, cancelable: true }));
+    const saved = () => JSON.stringify(c.data());
+    c.post(id, "In metres");
+    const todo = add("early", "Which week?"), done = add("paragraph", "Which one?");
+    c.setTodo(todo, true);
+    c.resolve(done);
+    v.dispatch(v.state.tr.delete(at("very tall"), at("very tall") + 9));   // (the first: its text deleted)
+    app.run("trackToggle");
+    try {
+      const text = v.state.doc.textContent;
+      for (const [x, how] of [[id, "detached"], [todo, "todo"], [done, "resolved"]]) {
+        const before = saved();
+        if (how === "resolved") {   // (hidden: Review ▸ Delete, the cursor in its words)
+          v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at("paragraph") + 2)));
+          app.run("commentDelete");
+        } else {
+          c.goTo(x);
+          c.render();
+          cardOf(x).querySelector(".comment-actions .delete").click();
+        }
+        r[`${how}Gone`] = await untilTrue(() => !c.threads[x] && !cardOf(x) && !c.places().has(x)) && v.state.doc.textContent === text && !document.querySelector(".ProseMirror ins, .ProseMirror del");
+        r[`${how}Keys`] = await untilTrue(() => v.hasFocus());
+        v.dispatch(v.state.tr.insertText("Now ", at("A second")));
+        press("z");
+        r[`${how}Typing`] = await untilTrue(() => v.state.doc.textContent === text) && !c.threads[x];
+        press("z");
+        r[`${how}Back`] = await untilTrue(() => saved() === before && (how === "resolved" ? c.threads[x].resolved : !!cardOf(x)));
+        app.run("redo");
+        r[`${how}Again`] = await untilTrue(() => !c.threads[x]);
+        app.run("undo");
+        r[`${how}Back2`] = await untilTrue(() => saved() === before);
+      }
+      r.detachedCard = /Text deleted: “very tall”/.test(card()?.textContent || "") && /In metres/.test(card()?.textContent || "");
+      // One reply
+      c.post(todo, "Mine");
+      c.goTo(todo);
+      c.render();
+      const before = saved();
+      cardOf(todo).querySelector(".comment-msg-delete").click();
+      r.replyGone = await untilTrue(() => c.threads[todo].thread.length === 1 && !/Mine/.test(cardOf(todo)?.textContent || ""));
+      v.dispatch(v.state.tr.insertText("Now ", at("A second")));
+      press("z");
+      press("z");
+      r.replyBack = await untilTrue(() => saved() === before && /Mine/.test(cardOf(todo)?.textContent || ""));
+    } finally {
+      if (isSuggestChangesEnabled(v.state)) app.run("trackToggle");
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("Review ▸ Delete Outdated with to-dos marked done: “Keep to-dos marked done” ticked to start with, the question's counts following it, one whose text was deleted kept too; the choice is remembered; with nothing else to delete, Delete is grey until it's unticked; no box when there are none", async () => {
+    const { id, at } = await commentedDoc("Keep to-dos");
+    const c = app.comments, r = {}, was = app.prefs.keepDoneTodos;
+    const add = (w, say) => { v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at(w), at(w) + w.length))); c.add(); const x = c.active; c.post(x, say); return x; };
+    const ask = async () => { app.run("commentsOutdated"); const dlg = await settleDialog(); return { dlg, box: dlg?.querySelector(".outdated-keep"), yes: dlg?.querySelector(".dialog-buttons .primary"), says: (t) => (dlg?.textContent || "").includes(t) }; };
+    const left = (...ids) => untilTrue(() => JSON.stringify(Object.keys(c.threads).sort()) === JSON.stringify([...ids].sort()));
+    const remembered = async (on) => untilTrue(async () => app.prefs.keepDoneTodos === on && (await call("prefs_get")).keepDoneTodos === on);
+    const closed = () => untilTrue(() => !document.querySelector("dialog[open]"));
+    try {
+      app.prefs = await call("prefs_set", { keepDoneTodos: null });   // (as never chosen)
+      c.resolve(id);
+      let q = await ask();
+      r.noBox = q.says("Delete 1 comment? 1 resolved.") && !q.box;
+      clickIn(q.dlg, "Cancel");
+      await closed();
+      const todo = add("early", "Which week?"), lost = add("paragraph", "Which one?");
+      for (const x of [todo, lost]) { c.setTodo(x, true); c.resolve(x); }
+      v.dispatch(v.state.tr.delete(at("paragraph"), at("paragraph") + 9));
+      q = await ask();
+      r.ticked = !!q.box?.checked && q.says("Delete 1 comment? 1 resolved. 2 to-dos marked done are kept.");
+      q.box?.click();
+      r.unticked = q.says("Delete 3 comments? 1 whose text was deleted, 2 resolved.") && !q.says("are kept");
+      q.box?.click();
+      r.tickedAgain = q.says("2 to-dos marked done are kept.");
+      clickIn(q.dlg, "Delete");
+      r.kept = await left(todo, lost);
+      await closed();
+      q = await ask();
+      r.nothing = q.says("Nothing to delete. 2 to-dos marked done are kept.") && !!q.yes?.disabled;
+      q.box?.click();
+      r.can = !q.yes?.disabled && q.says("Delete 2 comments? 1 whose text was deleted, 1 resolved.");
+      clickIn(q.dlg, "Delete");
+      r.allGone = await left();
+      r.saved = await remembered(false);
+      app.run("undo");
+      r.back = await left(todo, lost);
+      await closed();
+      q = await ask();
+      r.stays = !!q.box && !q.box.checked && q.says("Delete 2 comments?");
+      clickIn(q.dlg, "Cancel");
+      await closed();
+    } finally {
+      app.prefs = await call("prefs_set", { keepDoneTodos: was ?? null });
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
   await check("Track Changes on, a comment's words typed over: the old words a tracked deletion, the comment on the new ones (“was: …”); Reject puts it back on the old words, the note gone; Accept keeps it on the new words", async () => {
     const r = {};
     for (const how of ["reject", "accept"]) {
