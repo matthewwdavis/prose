@@ -1481,9 +1481,8 @@ body.show-grammar #grammar { display: block; }
 .ProseMirror .linecite.missing { color: var(--del); border-bottom-color: var(--del); }
 .ProseMirror .linecite.selected { outline: 2px solid var(--accent); }
 
-/* The dark page (View ▸ Appearance ▸ Dark, the page not kept white): highlighted words in dark ink,
-   as on paper; a template's heading colour lightened to read on it (app.js: --h1-color-dark) */
-:root[data-theme="dark"]:not([data-page="white"]) .ProseMirror mark.hl { color: #1d1d22; }
+/* The dark page (View ▸ Appearance ▸ Dark, the page not kept white): a template's heading colour
+   lightened to read on it (app.js: --h1-color-dark); highlighted and coloured words: darkink.js */
 :root[data-theme="dark"]:not([data-page="white"]) .ProseMirror h2 { color: var(--h1-color-dark, var(--h1-color, inherit)); }
 :root[data-theme="dark"]:not([data-page="white"]) .ProseMirror .math-body { color: var(--ink); }
 
