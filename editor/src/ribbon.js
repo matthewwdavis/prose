@@ -293,6 +293,7 @@ export class Ribbon {
     this.fitWidth = body.clientWidth;
     if (!body.clientWidth) return;   // (not shown: fitted when it is)
     body.classList.remove("squeeze");
+    this.keepLines(body);
     const { fits } = fitRows([body, this.el.querySelector(".ribbon-tabs")])[0];
     const over = () => !fits && body.scrollWidth > body.clientWidth;
     const compact = body.classList.contains("compact");
@@ -308,6 +309,36 @@ export class Ribbon {
       }
     }
     body.classList.toggle("squeeze", over());
+  }
+
+  // The big buttons' names kept on the lines they have at their usual size, however small they're made:
+  // letters don't get narrower exactly as they get smaller (Linux draws them on whole pixels; the
+  // Mac's own font spaces small ones out), so a name near the width of its line went on to a second
+  // one, or back, as the window narrowed. Read all at once, then written (a <br> where each
+  // line ends: the name reads the same); each name once
+  keepLines(body) {
+    const names = [...body.querySelectorAll(".ribbon-btn.large .label:not(.lines)")].filter((l) => l.getClientRects().length && l.firstChild?.nodeType === 3);
+    if (!names.length) return;
+    body.style.removeProperty("--fit");   // (at their usual size: a button only shown now, in a tab already made smaller)
+    const range = document.createRange();
+    const breaks = names.map((l) => {
+      const text = l.firstChild, at = [];
+      let top = null;
+      for (const m of text.data.matchAll(/[^\s-]+-*/g)) {   // (each word, or part of one: "Cross-", "reference")
+        range.setStart(text, m.index);
+        range.setEnd(text, m.index + 1);
+        const box = range.getBoundingClientRect();
+        if (top !== null && box.top > top + box.height / 2) at.push(m.index);
+        if (top === null || box.top > top + box.height / 2) top = box.top;
+      }
+      return at;
+    });
+    names.forEach((l, i) => {
+      const text = l.firstChild;
+      l.classList.toggle("wrapped", breaks[i].length > 0);
+      for (const k of breaks[i].reverse()) text.splitText(k).before(document.createElement("br"));
+      l.classList.add("lines");
+    });
   }
 
   // The window's width changed (a resize): drawn again at full size and fitted to it

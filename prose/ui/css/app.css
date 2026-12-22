@@ -162,8 +162,11 @@ body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
 .ribbon-btn .icon { display: flex; align-items: center; justify-content: center; height: 24px; min-width: 22px; font-size: 14px; }
 .ribbon-btn .icon svg { width: 22px; height: 22px; fill: currentColor; }
 .ribbon-btn.small .icon svg { width: 16px; height: 16px; }
-/* (a big button's name on two lines at most, the same two at every size: its width goes with its letters) */
+/* (a big button's name on two lines at most, the same two at every size: its width goes with its letters,
+   and its lines, once drawn, are kept: ribbon.js keepLines) */
 .ribbon-btn .label { font-size: max(9px, calc(11.5 * var(--fit))); line-height: 1.15; text-align: center; max-width: 6.61em; }
+.ribbon-btn.large .label.lines { white-space: nowrap; max-width: none; }
+.ribbon-btn.large .label.wrapped { min-width: 6.61em; }   /* (on two lines: as wide as before they were kept) */
 .ribbon-btn:hover { background: var(--chrome); border-color: var(--line-color); }
 .ribbon-btn.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
 .ribbon-btn:disabled { opacity: .4; }

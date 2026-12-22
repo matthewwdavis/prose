@@ -304,41 +304,52 @@ export async function panesChecks({ check, app, focusEventsCome = () => true, sk
     const at = async (w) => { ribbon.style.width = w ? `${w}px` : ""; window.dispatchEvent(new Event("resize")); };   // (fitted there and then)
     const names = () => [...body().querySelectorAll(".ribbon-btn .label")].filter((l) => l.getClientRects().length);
     const small = () => app.ribbon.drawn.filter((d) => d.size !== app.ribbon.ladder[0] && !d.g.small).length;
+    const linesOf = (l) => Math.round(l.offsetHeight / size(l));
+    // ("spaced": letters that don't get narrower as fast as they get smaller, as where a system draws
+    // them on whole pixels (Linux, 22 Dec 2026: "Track Changes" on one line, then on two))
+    const spaced = document.createElement("style");
+    spaced.textContent = "#ribbon .ribbon-btn .label { letter-spacing: calc((1px - var(--fit)) * 1.5); }";
     try {
-      for (const compact of [true, false]) {
-        const key = compact ? "compact" : "full";
+      for (const [key, compact, wide1] of [["compact", true, false], ["full", false, false], ["spaced", false, true]]) {
         if ((app.prefs.ribbonCompact !== false) !== compact) await app.toggleRibbonCompact();
+        if (wide1) document.head.append(spaced);
         for (const tab of ["home", "references", "review"]) {
           app.ribbon.select(tab, "auto");
           await at(3000);
-          const usual = size(names()[0]), tall = body().offsetHeight, lines = names().map((l) => Math.round(l.offsetHeight / size(l)));
+          const usual = size(names()[0]), tall = body().offsetHeight, lines = names().map(linesOf);
           // The width it needs with every name at its usual size, then narrower a step at a time
           let w = 500, wide = 3000;
           while (wide - w > 1) { const mid = Math.floor((w + wide) / 2); await at(mid); if (body().style.getPropertyValue("--fit") || small()) w = mid; else wide = mid; }
-          const seen = [];
-          let last = usual, ok = true, first = null;
+          const seen = [], wrong = [];
+          let last = usual, first = null;
           for (const by of [0, 40, 80, 120, 160, 200, 300]) {
             await at(w - by);
             const all = names(), sizes = new Set(all.map(size)), s = all.length ? size(all[0]) : null;
             if (first === null) first = small() === 0 && s < usual;
             seen.push([w - by, s && +s.toFixed(2), small()]);
             if (!all.length) continue;
-            const same = small() ? all.every((l) => l.offsetHeight < 2.6 * size(l)) : all.every((l, i) => Math.round(l.offsetHeight / size(l)) === lines[i]);
-            ok = ok && sizes.size === 1 && s >= 8.99 && (small() || s <= last + 0.01) && same && body().offsetHeight <= tall + 1 && body().scrollWidth <= body().clientWidth;
+            const rewrapped = all.filter((l, i) => (small() ? l.offsetHeight >= 2.6 * size(l) : linesOf(l) !== lines[i])).map((l) => `${l.textContent}: ${linesOf(l)} lines`);
+            if (rewrapped.length) wrong.push([w - by, ...rewrapped]);
+            if (sizes.size !== 1 || s < 8.99 || (!small() && s > last + 0.01)) wrong.push([w - by, "sizes", ...sizes]);
+            if (body().offsetHeight > tall + 1) wrong.push([w - by, "taller", body().offsetHeight]);
+            if (body().scrollWidth > body().clientWidth) wrong.push([w - by, "too wide", body().scrollWidth, body().clientWidth]);
             last = s;
           }
           await at(3000);
-          r[`${key} ${tab}`] = ok && first && size(names()[0]) === usual && !small();
-          why[`${key} ${tab}`] = { usual, tall, seen, first };
+          r[`${key} ${tab}`] = !wrong.length && first && size(names()[0]) === usual && !small();
+          why[`${key} ${tab}`] = { usual, tall, seen, first, wrong };
         }
       }
     } finally {
+      spaced.remove();
       await at(0);
       if ((app.prefs.ribbonCompact !== false) !== (was !== false)) await app.toggleRibbonCompact();
       app.ribbon.select(tabWas, "auto");
     }
-    return Object.values(r).every(Boolean) || JSON.stringify({ r, why });
+    // (only what's wrong is said: each tab whose words went wrong, at which widths and how)
+    return Object.values(r).every(Boolean) || JSON.stringify(Object.fromEntries(Object.entries(why).filter(([k]) => !r[k])));
   });
+
 
   await check("The Abbreviations pane's heading (its two tabs, Edit List…, ✕) is on one line, all of it showing", async () => {
     const pane = document.getElementById("abbrevpane"), was = pane.style.display;
