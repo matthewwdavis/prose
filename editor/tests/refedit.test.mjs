@@ -16,7 +16,7 @@ import { plainTypingPlugin } from "../src/plaintyping.js";
 import { legendsPlugin, legendParts, legendTitleEnd } from "../src/legends.js";
 
 const N = schema.nodes, M = schema.marks;
-// (bioRxiv in house, as his draft: references bold, letters lower case, Extended Data named)
+// (the in-house bioRxiv template: references bold, letters lower case, Extended Data named)
 const HOUSE = { label: "Figure", look: { "xref-bold": true }, figure_refs: { main: ["Fig.", "Figs."], list: "and", supp: null,
   panels: { case: "lower", style: { one: "closed", many: "closed", list: ",", range: "–" } } } };
 const NATURE = { ...HOUSE, label: "Fig.", look: {} };
