@@ -106,10 +106,9 @@ export function readNumbered(text, { kind = null, form = "label" } = {}) {
 // 2. What the document has
 
 // Its headings with their numbers and words, those never referred to (no id yet) too:
-// [{pos, node, id, num, text, chapter, note, supp}]
-const HEADINGS = new WeakMap();
+// [{pos, node, id, num, text, chapter, note, supp}]. Not kept for the document: showing one version, or
+// switching journals, numbers the same document differently
 export function headingsOf(doc) {
-  if (HEADINGS.has(doc)) return HEADINGS.get(doc);
   const found = [];
   doc.descendants((n, pos) => {
     if (n.type === N.heading) { if (n.textContent.trim()) found.push({ pos, node: n }); return false; }
@@ -123,7 +122,6 @@ export function headingsOf(doc) {
     const id = h.node.attrs.id || `new-${h.pos}`, sec = nums.sec.get(id);
     if (sec) out.push({ ...h, id: h.node.attrs.id || null, num: sec.num, text: sec.text, chapter: sec.chapter, note: nums.snote.get(id) ?? null, supp: inSupplement(doc, h.pos) });
   }
-  HEADINGS.set(doc, out);
   return out;
 }
 

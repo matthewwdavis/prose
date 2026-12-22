@@ -12,6 +12,8 @@ import { contextFor, figrefsPlugin, absorbChanged, linkPass } from "../src/figre
 import { peelPanels } from "../src/panelrefs.js";
 import { computeNumbers, xrefLabel, labelStyle, numberingStyle, resetXrefMemory, DEFAULT_SUPP } from "../src/numbering.js";
 import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
+import { readRef } from "../src/refwords.js";
+import { setShownVersion } from "../src/versionmarks.js";
 import { editRef, refEditPlugin, refEditKey, unlinkRef, relinkRef, plainRefAt, refMenuItems, plainRefMenuItems } from "../src/refedit.js";
 
 const N = schema.nodes, M = schema.marks;
@@ -329,4 +331,20 @@ test("right-click on a reference offers Change Table…, Change Equation… and 
     ["Reference to Results", "Change Heading…", "Remove Link"], ["Reference to Fig. 1", "Change Figure…", "Change Panels…", "Remove Link"]]);
   items.forEach((l) => l[1].run());
   assert.deepEqual(asked, ["table", "table", "equation", "heading", "figure"]);
+});
+
+test("with one version shown, a number typed names what has it in that version, as its pages do; the same text with all shown again goes by all", () => {
+  style({ headings: true });
+  const thesis = schema.marks.version.create({ names: ["Thesis"] });
+  const doc = docOf(head("Opening", "sec-o"), N.heading.create({ level: 1, id: "sec-s" }, t("Survey").mark([thesis])), head("Findings", "sec-f"),
+    table("tbl-t").mark([thesis]), table("tbl-p"));
+  const names = (text) => readRef(doc, text)?.attrs?.target;
+  const all = ["sec-s", "sec-f", "tbl-t"];
+  try {
+    assert.deepEqual([names("Section 2"), names("Section 3"), names("Table 1")], all);
+    setShownVersion("Paper");
+    assert.deepEqual([names("Section 2"), names("Section 3"), names("Table 1")], ["sec-f", undefined, "tbl-p"]);
+    setShownVersion(null);
+    assert.deepEqual([names("Section 2"), names("Section 3"), names("Table 1")], all);
+  } finally { setShownVersion(null); }
 });
