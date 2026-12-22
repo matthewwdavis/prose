@@ -38,7 +38,8 @@ import * as cmd from "./commands.js";
 import * as track from "./track.js";
 import { Comments } from "./comments.js";
 import { commentAnchorsPlugin, undoMove, anchorsKey, restoreAnchors } from "./anchors.js";
-import { pagesPlugin, pagesKey, pageAt, equalizeSheets, awayNow, bandPageAt } from "./pages.js";
+import { pagesPlugin, pagesKey, pageAt, equalizeSheets, awayNow, bandPageAt, carryStart } from "./pages.js";
+import { holdPlace, changedAbove } from "./holdplace.js";
 import { keepPlace, paneWidth, PANE_GAP_PX } from "./awayfigs.js";
 import { jumpFlashPlugin, jumpKey, pageMap, addChange, placeNow, spotTarget, targetAt, nearTopDelta } from "./pagejump.js";
 import { ZOOM_PRESETS, ZOOM_MIN, ZOOM_MAX, SLIDER_MAX, clampZoom, stepZoom, anchorShift, liveStep, fitWidthZoom, wholePageZoom, sliderToZoom, zoomToSlider, watchZoomGestures, stopWindowZoom } from "./zoom.js";
@@ -362,7 +363,7 @@ export class App {
     this.pageCount = 0;
     this.rendering = false;
     this.renderAgain = false;
-    this.inflightMaps = null;
+    this.inflight = null;
     this.lastRender = null;
   }
 
@@ -479,6 +480,7 @@ export class App {
       // Settings ▸ the Mac's writing help turns them back on: machelp.js)
       attributes: () => ({ spellcheck: !IS_MAC || this.prefs?.spelling === false ? "false" : "true", lang: this.spellingLanguage(), writingsuggestions: macHelp.suggestionsValue(this.prefs) }),
       handleDOMEvents: { focus: () => { this.refreshUI(); return false; }, mousedown: (view, event) => this.pressOnXref(view, event),
+        paste: (view) => this.pasteWhereClicked(view),
         // (a copy or cut: the HTML other apps read made ready for Word, colour and all: copyword.js)
         copy: (view, event) => copiedForWord(view, event, IS_MAC), cut: (view, event) => copiedForWord(view, event, IS_MAC) },
       handleClick: (view, pos, event) => this.clickSentence(view, pos, event),
@@ -651,7 +653,7 @@ export class App {
         pagesPlugin(() => this.layoutSoon(), {
           label: (id) => objectLabel(id, labels.nums || computeNumbers(this.view.state.doc), "fig").replace(/[\s|.:]+$/, ""),
           thumb: (a) => (a.asset && this.docId ? assetUrl(this.docId, a.asset, a.page || 1, 2) : ""),
-          pick: (id) => this.pickAway(id) }),
+          pick: (id) => this.pickAway(id), marks: () => this.breakMarks() }),
         jumpFlashPlugin(),   // (a click on Typeset Pages: what it went to, lit up for a moment: pagejump.js)
         headingNumbersPlugin(() => this.numberedHeadings()),
         structurePlugin(),
@@ -681,12 +683,18 @@ export class App {
   baseDispatch(tr) {
     // (figure references' panel letters taken into them wherever the change touched: figrefs.js)
     if (tr.docChanged && !this.view.composing) absorbChanged(tr);
+    const lean = pagesKey.getState(this.view.state).lean, marks = tr.getMeta(pagesKey);
+    // (the marks moved: the line being worked on kept still; text changed by something other than typing: the
+    // text at the window's top, as the change may be in the cursor's own line. Text put in the cursor's own
+    // paragraph or after it moves nothing above: not measured, so typing costs nothing more)
+    const hold = !tr.scrolledIntoView && (changedAbove(tr, this.view.state.selection) || (marks && (marks.starts || marks.mode || "marks" in marks))) ? this.holdStill(!tr.docChanged) : null;
     const state = this.view.state.apply(tr);
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
     if (tr.docChanged) this.comments?.follow(tr);   // (comments deleted together, or put back by ⌘Z: commentclear.js)
     if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
-    keepPlace(this.view, this.scroller);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
+    keepPlace(this.view, this.scroller, tr.scrolledIntoView);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
+    if (hold) hold(tr.mapping);
     // (a style changed, a theme chosen or the journal's fonts taken, or the change undone or redone:
     // the document's settings follow: docstyles.js)
     const changed = settingsOf(tr, this.settings);
@@ -702,7 +710,7 @@ export class App {
     }
     if (tr.docChanged) {
       if (this.abbrevOffer) offerFollows(this, tr);   // ("Add as abbreviation?" stays with its definition, or goes: abbrevpane.js)
-      if (this.inflightMaps) this.inflightMaps.push(tr.mapping);
+      if (this.inflight) this.inflight.push({ mapping: tr.mapping, lean });
       addChange(this.pageMap, tr.mapping);   // (the pages on screen: their places carried through the change)
       if (!tr.getMeta("noDirty")) { this.markDirty(); this.touched = true; }
       this.scheduleRender();
@@ -715,6 +723,20 @@ export class App {
   }
 
   rawDispatch(tr) { this.baseDispatch(tr); }
+
+  // The text's place on screen now, to put it back after a change (holdplace.js); null inside
+  // keepStill, whose own hold covers it. byCursor: by the cursor's line when it's in the window
+  holdStill(byCursor = true) {
+    return this.stillHeld ? null : holdPlace(this.view, this.scroller, () => pagesKey.getState(this.view.state).lean, byCursor);
+  }
+
+  // Something that lays the text out again (the pages back from Typst, sheets padded out), the line
+  // being worked on kept where it is on screen
+  keepStill(run) {
+    const hold = this.holdStill(), was = this.stillHeld;
+    this.stillHeld = true;
+    try { return run(); } finally { this.stillHeld = was; if (hold) hold(); }
+  }
 
   // (the Mac's menu bar asks for this when a window comes to the front: _labapp/mac/menu.py)
   syncMenus() { this.syncMenuChecks(); this.historyMenusFollow(); }
@@ -729,8 +751,7 @@ export class App {
       rememberNumbers(nums);
       // (figures came or went: their mentions linked, figrefs.js)
       if (this.figureSet(nums) !== this.figuresSeen) { this.figuresSeen = this.figureSet(nums); this.linkFigureRefs("figures"); }
-      labels.refresh(nums);
-      tocs.refresh();
+      this.keepStill(() => { labels.refresh(nums); tocs.refresh(); });
       this.navigation.update(this.view.state.doc);
       this.updateStatus();
       if (this.checkPane) this.checkPane.soon();
@@ -1120,6 +1141,7 @@ export class App {
       checkSubmission: () => { if (this.refPane.visible) this.refPane.close(); if (this.grammarPane.visible) this.grammarPane.close(); this.checkPane.toggle(); }, submissionPackage: () => this.submissionPackage(),
       viewPrint: () => this.setView({ layout: "print" }), viewBeside: () => this.setView({ layout: "beside" }),
       togglePages: () => this.togglePages(), toggleNav: () => this.setView({ navigation: !this.prefs.view.navigation }),
+      toggleBreakMarks: () => this.setView({ breakMarks: !this.breakMarks() }),
       toggleComments: () => this.setView({ comments: !this.prefs.view.comments }),
       zoomIn: () => this.zoomTo(stepZoom(this.zoomNow(), 1)), zoomOut: () => this.zoomTo(stepZoom(this.zoomNow(), -1)),
       zoomReset: () => this.zoomTo(1), zoomPageWidth: () => this.zoomFit("width"), zoomWholePage: () => this.zoomFit("page"),
@@ -1694,7 +1716,7 @@ export class App {
     this.navigation.update(doc);
     this.applyGeometry();
     this.pageMap = null;
-    this.view.dispatch(this.view.state.tr.setMeta(pagesKey, { starts: [], mode: this.pagesMode() }).setMeta("addToHistory", false));
+    this.view.dispatch(this.view.state.tr.setMeta(pagesKey, { starts: [], mode: this.pagesMode(), marks: this.breakMarks() }).setMeta("addToHistory", false));
     this.scheduleRender(0);
     this.refreshUI();
     this.scroller.scrollTop = 0;
@@ -2752,8 +2774,8 @@ export class App {
     const printed = printedDoc(state.doc);
     const { pandoc, blocks } = docToPandoc(printed, this.meta, this.pandocOpts(printed, { markers: true }));
     const positions = new Map(blocks.map((b) => [b.id, b.positions]));
-    const maps = [];
-    this.inflightMaps = maps;
+    const steps = [];   // (the changes made while it's typeset: pages.js carryStart)
+    this.inflight = steps;
     const docId = this.docId;
     try {
       const res = await call("render", docId, pandoc, blocks.map((b) => ({ id: b.id, text: b.text })),
@@ -2766,13 +2788,13 @@ export class App {
         this.openClock.pages(false);
       } else {
         // (the pages' places, kept with the changes made since, for a click on them: pagejump.js)
-        const map = pageMap(res.rev, positions, maps);
+        const map = pageMap(res.rev, positions, steps.map((x) => x.mapping));
         this.pageMap = map;
-        const starts = res.starts.map((s) => ({ page: s.page, pos: this.mapStart(s, positions, maps, state.doc),
+        const starts = res.starts.map((s) => ({ page: s.page, pos: this.mapStart(s, positions, steps, state.doc),
           ...(s.float != null ? { float: placeNow(map, s.float) } : {}) }));
         const floats = (res.floats || []).map((f) => ({ page: f.page, pos: placeNow(map, f.id), where: f.where, top: f.top, bottom: f.bottom, wide: f.wide,
-          under: f.under ? this.mapStart(f.under, positions, maps, state.doc) : null }));
-        const cols = (res.columns || []).map((c) => ({ page: c.page, pos: this.mapStart(c, positions, maps, state.doc) }));
+          under: f.under ? this.mapStart(f.under, positions, steps, state.doc) : null }));
+        const cols = (res.columns || []).map((c) => ({ page: c.page, pos: this.mapStart(c, positions, steps, state.doc) }));
         this.lastRender = res;
         this.pageCount = res.pages.length;
         // (the figures that printed away from where they sit, having gone to a page's top or bottom so
@@ -2784,9 +2806,13 @@ export class App {
         }
         // (only when one changed: drawing the notes again makes the browser lay the figures out again)
         const placeKey = JSON.stringify([...places]);
-        if (placeKey !== this.placeKey) { this.placeKey = placeKey; labels.refreshPlaces(places); }
-        this.rawDispatch(this.view.state.tr.setMeta(pagesKey, { starts, floats, cols }).setMeta("addToHistory", false));
-        tocs.refresh();   // (the pages each entry is on)
+        // (all of it at once, the sheets padded out too, with the line being typed kept where it is)
+        this.keepStill(() => {
+          if (placeKey !== this.placeKey) { this.placeKey = placeKey; labels.refreshPlaces(places); }
+          this.rawDispatch(this.view.state.tr.setMeta(pagesKey, { starts, floats, cols }).setMeta("addToHistory", false));
+          tocs.refresh();   // (the pages each entry is on)
+          this.padSheets();
+        });
         this.preview.update(res, this.docId);
         this.openClock.pages(true);
         this.setStatus("render", `Pages up to date (${((res.ms.pandoc + res.ms.typst + res.ms.map) / 1000).toFixed(2)} s)`);
@@ -2798,7 +2824,7 @@ export class App {
       else this.setStatus("render", `Pages not updated: ${e.message}`, true);
     } finally {
       this.rendering = false;
-      this.inflightMaps = null;
+      this.inflight = null;
       if (this.renderAgain) { this.renderAgain = false; this.renderNow(); } else this.finishWaiters();
     }
   }
@@ -2811,9 +2837,9 @@ export class App {
 
   // A page's (or column's) start where it is now: s.id (a block's place when the render was sent; with
   // s.after, past that block: pages of what isn't in the text, the references, the figures repeated
-  // at the end) and the offset in its text, through the changes made since (maps); doc: the
+  // at the end) and the offset in its text, through the changes made since (steps); doc: the
   // document as it was sent
-  mapStart(s, positions, maps, doc = null) {
+  mapStart(s, positions, steps, doc = null) {
     if (s.page === 1) return 0;
     if (s.id == null) return null;
     let pos = s.id;
@@ -2823,8 +2849,7 @@ export class App {
       const arr = positions.get(s.id);
       if (arr.length) pos = arr[Math.min(s.offset, arr.length - 1)];
     }
-    for (const m of maps) pos = m.map(pos, -1);
-    return pos;
+    return carryStart(pos, steps);
   }
 
   // The window being resized: Pages Beside's pane kept to its share each frame (beside.js), the rest
@@ -2838,7 +2863,7 @@ export class App {
     cancelAnimationFrame(this.layoutFrame);
     this.layoutFrame = requestAnimationFrame(() => {
       if (this.liveZoom) return;   // (a pinch under way: laid out when the fingers lift, endZoom)
-      this.equalize();
+      this.keepStill(() => this.equalize());
       this.comments.render();
     });
   }
@@ -2846,7 +2871,12 @@ export class App {
   equalize() {
     this.beside?.fit();   // (Pages Beside: the pane's width, the typing column's for the window and the zoom)
     this.fitAwayPane();
-    if (this.prefs.view.layout !== "print") return;
+    this.padSheets();
+  }
+
+  // Print Layout's sheets padded out to whole pages
+  padSheets() {
+    if (this.prefs.view.layout !== "print" || this.liveZoom) return;
     const j = this.journal();
     const content = (j.page.height_mm - j.page.margin_mm.top - j.page.margin_mm.bottom) * MM_PX;
     equalizeSheets(this.view, content, this.zoomNow());
@@ -3174,6 +3204,7 @@ export class App {
       this.view.setProps({});   // (Original is read only)
       if (changes.markup === "original") this.flash("Original: the text before the changes, read only (All Markup to edit)", 5000);
     }
+    if ("breakMarks" in changes) this.rawDispatch(this.view.state.tr.setMeta(pagesKey, { marks: this.breakMarks() }).setMeta("addToHistory", false));
     if ("layout" in changes) {
       this.rawDispatch(this.view.state.tr.setMeta(pagesKey, { mode: this.pagesMode() }).setMeta("addToHistory", false));
       this.fitAwayPane();   // (the room for moved figures' pictures: Print Layout only)
@@ -3193,6 +3224,10 @@ export class App {
   // The text's page breaks: sheets in Print Layout, dotted lines in Pages Beside (pages.js names
   // that mode "draft", after the view that had it first)
   pagesMode() { return this.layoutNow() === "print" ? "print" : "draft"; }
+
+  // View ▸ Break Markers: the dotted "Page 4" and dashed "Column 2" lines in the text (Print Layout's
+  // sheets stay as they are). Off, the text runs on across them; the pages are typeset as before
+  breakMarks() { return this.prefs?.view?.breakMarks !== false; }
 
   // View ▸ Typeset Pages ticked: in Pages Beside, the pages not hidden; in Print Layout, its pane shown
   typesetPagesShown() {
@@ -4214,18 +4249,31 @@ export class App {
   clickSentence(view, pos, event) {
     // (⌘ still down from ⌘C or ⌘X, not pressed for this click: a plain click, the cursor placed
     // where it was clicked, not ProseMirror's ⌘-click, which selects the whole paragraph: cmdchord.js)
-    if (this.chord.staleCommand(event) && !event.shiftKey && !event.altKey && view.state.doc.resolve(pos).parent.inlineContent) {
+    // (or pressed early for the ⌘V to come, after a copy)
+    const link = view.state.doc.resolve(pos).marks().some((m) => m.type === schema.marks.link);
+    const plain = !event.shiftKey && !event.altKey, now = view.state.selection;
+    const early = plain && !link && this.chord.commandClick(event) && !this.chord.sentenceClick(event, pos, now.empty ? now.head : null);
+    if ((early || this.chord.staleCommand(event)) && plain && view.state.doc.resolve(pos).parent.inlineContent) {
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)).setMeta("pointer", true));
       return true;
     }
     // (⌘-click on a Mac, Ctrl-click elsewhere: the sentence)
     const mod = this.chord.commandClick(event);
     if (!mod || event.shiftKey || event.altKey) return false;
-    if (view.state.doc.resolve(pos).marks().some((m) => m.type === schema.marks.link)) return false;
+    if (link) return false;
     const sel = cmd.sentenceAt(view.state, pos);
     if (!sel) return false;
     view.dispatch(view.state.tr.setSelection(sel));
+    this.chord.picked(pos, sel.from, sel.to);
     return true;
+  }
+
+  // ⌘V typed before the ⌘ of a ⌘-click is let go: pasted where the click was, not over the sentence
+  // it selected (cmdchord.js)
+  pasteWhereClicked(view) {
+    const { from, to } = view.state.selection, pos = this.chord.pasteAt(from, to);
+    if (pos != null) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)).setMeta("pointer", true));
+    return false;
   }
 
   // A range selected and shown (Go To in the panes, the next grammar issue): scrolled to by hand,
@@ -8613,6 +8661,7 @@ export class App {
         { name: "Views", items: [R("Pages Beside", "beside", "viewBeside", { active: () => this.layoutNow() === "beside", title: "Type in one clean column, with the typeset pages large beside it (drag the bar between them to resize)" }),
           R("Print Layout", "print", "viewPrint", { active: () => this.layoutNow() === "print", title: "Pages as sheets of paper" })] },
         { name: "Show", items: [R("Typeset Pages", "pages", "togglePages", { active: () => this.typesetPagesShown(), title: "Show or hide the typeset pages (in Pages Beside: hidden, the text has the window to itself)" }), R("Navigation Pane", "nav", "toggleNav", { active: () => this.prefs.view.navigation }),
+          R("Break Markers", "breakMarks", "toggleBreakMarks", { active: () => this.breakMarks(), title: "The dotted lines in the text where a page starts (“Page 4”) and the dashed ones where a second column does. Off: the text runs on without them, the pages as before" }),
           R("References", "reflist", "refsPane", { title: "The references cited, as the journal lists them", active: () => this.refPane.visible }),
           R("Print Preview", "printPreview", "printPreview", { keys: "⌥⌘P", title: "The pages as they'll print, filling the window" })] },
         { name: "Ribbon", items: [R("Compact Ribbon", "compactRibbon", "toggleRibbonCompact", { active: () => this.prefs.ribbonCompact !== false,
@@ -8748,6 +8797,7 @@ export class App {
         { title: "Pages Beside", action: "viewBeside", check: this.layoutNow() === "beside" },
         { title: "Print Layout", action: "viewPrint", check: this.layoutNow() === "print" }, "-",
         { title: "Typeset Pages", action: "togglePages", check: this.typesetPagesShown() }, { title: "Navigation Pane", action: "toggleNav", check: !!v.navigation },
+        { title: "Page and Column Break Markers", action: "toggleBreakMarks", check: this.breakMarks() },
         { title: "Comments", action: "toggleComments", check: !!v.comments }, { title: "References Pane", action: "refsPane", check: !!this.refPane && this.refPane.visible },
         // (View ▸ AI Agents: the chat pane, New Conversation, Stop, Settings; only while Settings ▸ AI agents is on)
         ...agentsMenuItems(agentsOn(this.prefs), { visible: !!this.agentsPane && this.agentsPane.visible, ...(this.agentsPane ? this.agentsPane.snapshot() : {}) }),
@@ -8939,7 +8989,7 @@ export class App {
   syncMenuChecks() {
     const v = this.prefs.view;
     const checks = {
-      viewBeside: this.layoutNow() === "beside", viewPrint: this.layoutNow() === "print", togglePages: this.typesetPagesShown(), toggleNav: !!v.navigation,
+      viewBeside: this.layoutNow() === "beside", viewPrint: this.layoutNow() === "print", togglePages: this.typesetPagesShown(), toggleNav: !!v.navigation, toggleBreakMarks: this.breakMarks(),
       markupAll: (v.markup || "all") === "all", markupSimple: v.markup === "simple", markupNone: v.markup === "none", markupOriginal: v.markup === "original",
       toggleComments: !!v.comments, toggleSubmission: !!this.settings.submission, toggleNumbering: this.numberedHeadings(), toggleJustify: !this.settings.raggedRight, toggleHyphenate: !!this.settings.hyphenate, toggleFigrefs: this.prefs.figrefs !== false, toggleHouseStyle: this.prefs.houseStyle !== false, toggleOrdinals: this.prefs.ordinals !== false, abbreviations: !!this.abbrevPane && this.abbrevPane.visible, toggleItalics: this.prefs.italicAuto !== false, trackToggle: isSuggestChangesEnabled(this.view.state),
       toggleMiniToolbar: this.prefs.miniToolbar !== false, toggleRibbonAuto: this.prefs.ribbonAuto !== false, toggleRibbonCompact: this.prefs.ribbonCompact !== false,

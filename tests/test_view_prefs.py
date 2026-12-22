@@ -70,3 +70,11 @@ def test_a_view_chosen_since_is_kept(fresh):
 def test_prefs_with_no_view_at_all(fresh):
     assert fresh({"user_name": "M"}).prefs_get()["view"]["layout"] == "beside"
     assert fresh({"view": "nonsense"}).prefs_get()["view"]["layout"] == "beside"
+
+
+def test_the_break_markers_show_until_turned_off_and_stay_off(fresh):
+    api = fresh({"view": {"layout": "beside", "layoutVersion": 2, "zoom": 1.2}})   # (prefs saved before the switch came)
+    assert api.prefs_get()["view"]["breakMarks"] is True
+    api.prefs_set({"view": {"breakMarks": False}})
+    again = fresh(None).prefs_get()["view"]
+    assert again["breakMarks"] is False and again["layout"] == "beside" and again["zoom"] == 1.2

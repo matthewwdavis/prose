@@ -83,9 +83,12 @@ export function openAway(away, sel) {
 // (resized: next, top); straight after the view is drawn (app.js baseDispatch: after ProseMirror has
 // kept its own idea of the scroll position, before anything scrolls on purpose, as a jump does), the
 // scroller moves so what follows the lowest such figure above the cursor is back where it was.
+// showing: the change scrolled to the cursor on purpose (typing, a jump). Its scroll moved what follows the
+// figure too, and putting that back undid it: the page went back to where it had been, pages away from
+// the legend being typed in (21 Dec 2026). So the text is put back only where the cursor stays in view.
 export const resized = [];
 
-export function keepPlace(view, scroller) {
+export function keepPlace(view, scroller, showing = false) {
   if (!resized.length) return;
   const list = resized.splice(0);
   if (!scroller) return;
@@ -101,7 +104,12 @@ export function keepPlace(view, scroller) {
   if (!low) return;
   const now = low.next && low.next.isConnected ? low.next.getBoundingClientRect().top : low.dom.getBoundingClientRect().bottom;
   const shift = now - low.top;
-  if (Math.abs(shift) >= 1) scroller.scrollTop += shift;
+  if (Math.abs(shift) < 1) return;
+  const was = scroller.scrollTop;
+  scroller.scrollTop += shift;
+  if (!showing) return;
+  const c = view.coordsAtPos(sel.head, 1), r = scroller.getBoundingClientRect();
+  if (c.top < r.top || c.bottom > r.bottom) scroller.scrollTop = was;
 }
 
 // The desk beside the sheets: room on the left for the pictures, their width the same on screen at

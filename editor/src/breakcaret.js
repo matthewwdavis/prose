@@ -60,6 +60,12 @@ function lineBelow(view, pos) {
   return sel ? view.coordsAtPos(sel.head, 1) : null;
 }
 
+// Where the cursor is drawn at a place: below a mark that sits there, or at the end of the line above it
+// while it leans there (pages.js)
+export function caretBox(view, pos, lean = null) {
+  return (lean === pos && lineAbove(view, pos)) || view.coordsAtPos(pos, 1);
+}
+
 // The lines round a mark, and how far its band goes: between two paragraphs, a figure, table or
 // equation next to the mark ends the band at its edge (its text may be far off, but a press on it is
 // its own)
