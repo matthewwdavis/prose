@@ -74,7 +74,7 @@ export function textToInlines(text) {
   return out;
 }
 
-const WRAPPERS = ["leftout", "version", "indexentry", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
+const WRAPPERS = ["leftout", "version", "indexentry", "plainref", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
 const PANDOC_NAME = {
   strong: "Strong", em: "Emph", underline: "Underline", strikeout: "Strikeout",
   smallcaps: "SmallCaps", superscript: "Superscript", subscript: "Subscript",
@@ -91,6 +91,8 @@ function chainFor(marks) {
         make: (c) => ({ t: "Link", c: [attr(), c, [m.attrs.href, m.attrs.title || ""]] }) });
     } else if (name === "leftout") {
       chain.push({ key: "leftout", make: (c) => ({ t: "Span", c: [attr("", ["leftout"], []), c] }) });
+    } else if (name === "plainref") {
+      chain.push({ key: "plainref", make: (c) => ({ t: "Span", c: [attr("", ["plain-ref"], []), c] }) });
     } else if (name === "version") {
       const names = JSON.stringify(m.attrs.names);
       chain.push({ key: `version:${names}`, make: (c) => ({ t: "Span", c: [attr("", ["version"], [["versions", names]]), c] }) });
@@ -912,6 +914,8 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           ctx.open.delete(id);
         } else if (classes.includes("leftout")) {
           wrap(content, "leftout");   // (Format ▸ Leave Out: leaveout.js)
+        } else if (classes.includes("plain-ref")) {
+          wrap(content, "plainref");   // (a figure reference with its link removed: refedit.js)
         } else if (classes.includes("version") && readNames(kvGet(kv, "versions"))) {
           wrap(content, "version", { names: readNames(kvGet(kv, "versions")) });   // (in some versions only: versions.js)
         } else if (classes.includes("indexentry")) {

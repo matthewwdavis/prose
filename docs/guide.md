@@ -811,7 +811,7 @@ Track Changes on doesn't flip tabs.
   plant journals' (a). Backspace straight after keeps what you typed. Only letters that start a
   panel's description (at the legend's start or after a full stop or semicolon), run in order from
   a or A, and are at least two, or are bold already, are taken as panel letters, so "A total of",
-  "a priori" and "B cells" stay as they are. Each journal's way is from two of its 2025–26
+  "a priori" and "B cells" stay as they are. Words you add after a letter later aren't bold. Each journal's way is from two of its 2025–26
   open-access articles and its author pages; it follows House Style Follows the Journal (off: as
   typed). Legends have a style of their own: with the cursor in a figure
   legend, a table caption or a data file's legend, the mini toolbar's style says Legend and the last
@@ -958,7 +958,13 @@ Track Changes on doesn't flip tabs.
     changes with the journal as a whole ("Fig. 2b" in Nature, "Figure 2B" in Cell) and prints the
     same in the pages, PDF, Word and LaTeX. To change the letters:
     - type straight after it (",c" makes "Fig. 2b,c");
-    - Backspace straight after it takes off the last letter, then the comma, then the reference;
+    - Backspace straight after it takes off the last letter, then the comma, then the number's last
+      digit. Type another number and it links to that figure ("Extended Data Fig. 4" to "5") when
+      you go on typing or move the cursor away; Escape puts the reference back. A number with no
+      such figure stays as you typed it, underlined, with a note saying so. To
+      take out the whole reference, press ← to select it, then Backspace;
+    - right-click it: Change Figure…, Change Panels… or Remove Link. Remove Link leaves ordinary
+      text that isn't linked again until you right-click it and choose Link to Its Figure;
     - or double-click it and type them in the Panels box ("b", "b,c" or "b–d"), as for which
       figure it points to.
     **Click** a reference to go to its figure, as you'd click a link (⌘-click, or Ctrl-click in
@@ -981,6 +987,10 @@ Track Changes on doesn't flip tabs.
     - **Double-click** a reference to choose what it refers to or change its panels, as before. (A
       click waits as long as a double-click takes, half a second as the Mac comes, before it goes.)
     - **Shift-click** a reference to stretch the selection to it.
+    **What counts as a panel letter:** a letter after a space joins the reference only when the
+    figure has that panel, it's in the same case as the letters before it, and a word isn't being
+    typed ("Fig. 2a, see", "Fig. 2a, n = 5" and "Fig. 2A, B cells" keep their words). The last
+    letter typed joins once you type past it or move the cursor away.
     Older documents' letters join their references when you open them, which doesn't count as a
     change. The file still stores them as text after the reference, so it reads the same anywhere.
     Letters that are commented on or tracked as a change on their own stay ordinary text after the

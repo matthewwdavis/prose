@@ -488,6 +488,9 @@ sup.citation.cite-ay { vertical-align: baseline; font-size: 1em; }   /* (author 
 /* (a numbered citation in a form: its names on the line, its number raised: citeforms.js) */
 sup.citation.cite-words { vertical-align: baseline; font-size: 1em; }
 sup.citation .cite-n { font-size: .7em; vertical-align: super; line-height: 0; }
+/* (a figure reference being edited, still one; and one whose number names no figure: refedit.js) */
+.xref-editing { color: var(--link); border-bottom: 1px dotted var(--accent-line); }
+.xref-none { text-decoration: underline wavy var(--bad) 1.3px; text-decoration-skip-ink: none; text-underline-offset: 2px; }
 .xref.selected, sup.citation.selected { background: var(--accent-soft); }
 /* (a figure reference's panel letters: part of it, "Fig. 2b"; and the panel they name, flashed when followed) */
 .xref .xref-letters { font-style: inherit; }

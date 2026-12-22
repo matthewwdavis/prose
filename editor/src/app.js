@@ -101,6 +101,8 @@ import { abbrevPlugin, abbrevKey, undoAbbrev, definitions as abbrevDefinitions, 
 import { AbbrevPane, offerTyped, offerFollows, takeInTyped } from "./abbrevpane.js";
 import { OpenClock } from "./openclock.js";
 import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan as planFigrefs, formsOf, describe as describeFigrefs, supplementaryFigures, linkPass, absorbChanged, absorbRange, panelsText } from "./figrefs.js";
+import { refEditPlugin, editRef } from "./refedit.js";
+import { plainTypingPlugin } from "./plaintyping.js";
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
 import { setItemLabel, removeSelectedLabel, itemLabelText } from "./legendlabels.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
@@ -607,6 +609,10 @@ export class App {
         // Typed figure references in the template's form, as you type and paste (figrefs.js)
         figrefsPlugin({ on: () => this.prefs.figrefs !== false, context: (doc) => contextFor(doc, this.journal()),
           notify: (res) => this.flash(`Pasted: ${describeFigrefs(res, formsOf(this.journal()))}`, 6000) }),
+        // A linked figure reference edited where it stands, linked again by its new number (refedit.js)
+        refEditPlugin({ context: (doc) => contextFor(doc, this.journal()), notify: (text) => this.flash(text, 7000) }),
+        // Words typed after a bold panel letter or reference aren't bold (plaintyping.js)
+        plainTypingPlugin(),
         // Deleting a figure or table the text refers to: asked first (lostrefs.js)
         figureGuardPlugin({ confirm: (tr, gone) => this.confirmItemDelete(tr, gone) }),
         // The journal's house style (P values, units, ranges…) as you type and paste (housestyle.js)
@@ -976,7 +982,7 @@ export class App {
       "Mod-Alt-i": () => (agentsOn(this.prefs) ? run(AGENTS_ACTION)() : false),
       // Straight after AutoCorrect, a smart quote or a figure reference, Backspace puts back what was typed
       // (a selected panel label: taken out, shown faintly, Use Automatic to put it back: legendlabels.js)
-      "Backspace": chainCommands(undoPanels, removeSelectedLabel, undoFigref, undoHouse, undoCapital, undoLegend, undoAbbrev, undoItalics, undoInputRule, undoMove, tableNoteBackspace, peelPanels),
+      "Backspace": chainCommands(undoPanels, removeSelectedLabel, undoFigref, undoHouse, undoCapital, undoLegend, undoAbbrev, undoItalics, undoInputRule, undoMove, tableNoteBackspace, peelPanels, editRef),
       "Delete": removeSelectedLabel,
       "Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(1)(state, dispatch) : sinkListItem(N.list_item)(state, dispatch) || true),
       "Shift-Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(-1)(state, dispatch) : liftListItem(N.list_item)(state, dispatch) || true),
@@ -1667,7 +1673,7 @@ export class App {
     this.view.updateState(this.createState(doc));
     this.comments.restore();
     // (an older document's panel letters after its figure references taken into them: nothing to save)
-    const own = absorbRange(this.view.state.tr);
+    const own = absorbRange(this.view.state.tr, 0, doc.content.size, null, { settled: true });
     if (own.docChanged) this.rawDispatch(own.setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
     termsLoaded(this);   // (each defined term's uses as its definition has them: termspane.js)
     this.openClock.mark("editor");
@@ -6949,8 +6955,9 @@ export class App {
     return out;
   }
 
-  async pickTarget(current, currentForm = "label", currentPanels = null) {
-    const targets = this.targets();
+  // (figures: only the document's figures, right-click ▸ Change Figure…)
+  async pickTarget(current, currentForm = "label", currentPanels = null, { figures = false } = {}) {
+    const targets = this.targets().filter((t) => !figures || /^(?:fig|sfig|efig)-/.test(t.id || ""));
     if (!targets.length) {
       await message("Nothing to refer to yet", "Insert a figure, table, numbered equation or heading first; cross-references to it then renumber themselves.");
       return null;
@@ -6981,8 +6988,8 @@ export class App {
     body.addEventListener("change", sync);
     sync();
     const picked = await openDialog({
-      title: "Insert Cross-reference", body, width: 600,
-      buttons: [{ label: "Cancel", value: null }, { label: "Insert", value: (dlg) => {
+      title: figures ? "Change Figure" : "Insert Cross-reference", body, width: 600,
+      buttons: [{ label: "Cancel", value: null }, { label: figures ? "Change" : "Insert", value: (dlg) => {
         const c = dlg.querySelector("input:checked");
         return c ? { t: targets[Number(c.dataset.i)], form: as.value, panels: panelsBox.value.trim() } : null;
       }, primary: true }],
@@ -7016,10 +7023,10 @@ export class App {
     this.view.focus();
   }
 
-  async editXref(pos) {
+  async editXref(pos, opts = {}) {
     const node = this.view.state.doc.nodeAt(pos);
     if (!node) return;
-    const p = await this.pickTarget(node.attrs.target, node.attrs.form, panelsText(node, ""));
+    const p = await this.pickTarget(node.attrs.target, node.attrs.form, panelsText(node, ""), opts);
     const now = this.view.state.doc.nodeAt(pos);
     if (p && now) {
       const figure = /^(?:fig|sfig|efig)-/.test(p.id);
