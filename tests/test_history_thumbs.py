@@ -159,7 +159,9 @@ def test_what_cannot_be_typeset_leaves_the_row_without_a_picture(home, monkeypat
     with monkeypatch.context() as m:
         m.setattr(historythumbs, "draw", broken)
         assert d.api.history_thumbnail(d.uid, cid) is None
-    assert kept() == [] and notes and "RuntimeError" in notes[0] and "Text." not in notes[0]
+    # (History's own upkeep, in the background, may have a line in the log too)
+    said = [n for n in notes if "picture" in n]
+    assert kept() == [] and len(said) == 1 and "RuntimeError" in said[0] and "Text." not in said[0]
     assert d.picture(cid) is not None, "asked again later, it's drawn"
     d.api._history_quitting = True
     assert d.api.history_thumbnail(d.uid, cid) is None, "none begun as prose quits"
