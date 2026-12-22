@@ -7858,8 +7858,8 @@ export class App {
     body.className = "sources";
     body.innerHTML = `<label class="field">Your name (on comments and tracked changes)<input class="name" value="${esc(this.prefs.user_name || "")}"></label>
       <h3 class="theme-head">Theme</h3><div class="theme-slot"></div>
-      <h3>Smallest pane text</h3><label class="pane-text-row">In a narrow window or pane, words get smaller to stay on one line, down to <select class="pane-text-least">${FIT_CHOICES.map((v) => `<option value="${v}"${v === fitPercent(this.prefs.paneTextLeast) ? " selected" : ""}>${v}%${v === 100 ? " (never smaller)" : v === 75 ? " (usual)" : ""}</option>`).join("")}</select></label>
-      <p class="muted">Of their usual size. Where that isn't enough, the ribbon's last groups show icons alone. Under 75%, some words are smaller than 9 pixels. It applies at once, as a theme does.</p>
+      <h3>Smallest pane text</h3><label class="pane-text-row">In a narrow window or pane, words get smaller to stay on one line, down to <select class="pane-text-least">${FIT_CHOICES.map((v) => `<option value="${v}"${v === fitPercent(this.prefs.paneTextLeast) ? " selected" : ""}>${v}%${v === 100 ? " (never smaller)" : v === 75 ? " (usual)" : ""}</option>`).join("")}</select> of their full size</label>
+      <p class="muted">Where that isn't enough, the ribbon's last groups show icons alone. Under 75%, some words are smaller than 9 pixels. It applies at once, as a theme does.</p>
       <div class="archive-slot"></div>
       <h3>Zotero</h3><p class="zotero-line muted">Looking for Zotero…</p>
       <h3>Paperpile</h3><p>In Paperpile, open Workflows and Integrations, set up a BibTeX export as a private web link, and paste the link here. A BibTeX file on GitHub works too: paste the file's page or its Raw link (the repository has to be public). prose checks for new references every minute.</p>
