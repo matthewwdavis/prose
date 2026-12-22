@@ -1566,7 +1566,7 @@ body.show-grammar #grammar { display: block; }
 .docinfo .equal-pick { flex: none; display: flex; align-items: center; gap: 4px; color: var(--ink-2); }
 .docinfo .equal-pick select { font-size: 12px; }
 .docinfo .equal-mark { min-width: 1.2em; font-weight: 600; color: var(--ink); text-align: center; }
-.word-choices .hint { color: var(--ink-3); font-size: 12px; }
+.export-choices .hint { color: var(--ink-3); font-size: 12px; margin: 2px 0 12px 22px; }
 
 /* Making a journal of your own (journalcreate.js): how to start, the reference styles, the guidelines read */
 .journal-start { display: flex; flex-direction: column; gap: 8px; }

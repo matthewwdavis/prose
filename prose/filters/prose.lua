@@ -2116,6 +2116,126 @@ local function legends_in_place(doc)
   })
 end
 
+-- An export with its figures' pictures or legends left out (prose-leave-pictures, prose-leave-legends:
+-- the two choices an export asks, exporting.with_figure_choices), every part's figures alike:
+--   pictures out: each legend where its figure was, in the Legend style, or (prose-legends-end: a
+--     journal whose manuscripts list them at the end, never in a supplement) under "Figure legends"
+--     (legends_at_end), and no gap: a heading with only such figures under it goes too, and a page
+--     break left beside another
+--   legends out: each picture with its label alone ("Figure 2"), so the text's references still find it
+--   both out: nothing of the figures; the text's references stay, as text, with their numbers
+-- Returns the document, and whether its legends are to be listed at the end.
+local function legend_block(f)
+  local long = f.caption.long
+  if #long == 0 or pandoc.utils.stringify(long) == "" then return {} end
+  local out = pandoc.Blocks({})
+  for _, b in ipairs(number_caption(pandoc.Blocks(long), f.identifier)) do
+    out:insert(b.t == "Plain" and pandoc.Para(b.content) or b)
+  end
+  if is_word then return { pandoc.Div(out, pandoc.Attr("", {}, { ["custom-style"] = "Image Caption" })) } end
+  if is_typst then
+    -- (the template's caption-size and caption-fonts, as data_file has them)
+    local vars = PANDOC_WRITER_OPTIONS.variables or {}
+    local size, fonts = vars["caption-size"], vars["caption-fonts"]
+    out:insert(1, pandoc.RawBlock("typst", "#block(width: 100%, above: 1.4em, below: 1.4em)["
+      .. (size and ("#set text(size: " .. tostring(size) .. "pt);") or "")
+      .. (fonts and ("#set text(font: (" .. tostring(fonts) .. ", \"Arial\", \"Liberation Sans\"));") or "")))
+    out:insert(pandoc.RawBlock("typst", "]"))
+  elseif is_latex then
+    out:insert(1, pandoc.RawBlock("latex", "\\par\\medskip\\begingroup\\small\\setlength{\\parindent}{0pt}"))
+    out:insert(pandoc.RawBlock("latex", "\\par\\endgroup\\medskip"))
+  end
+  return out
+end
+
+-- The references to figures that have gone from the pages: their text, no link to follow (\ref would
+-- print ??, and Typst stop)
+local function unlink_figures(doc)
+  doc:walk({ Figure = function(f) if f.identifier ~= "" then present[f.identifier] = nil end end })
+end
+
+local function is_pagebreak(b) return b.t == "Div" and b.classes:includes("pagebreak") end
+
+-- The headings that had only figures under them, and page breaks left side by side, taken out (all: a
+-- house template's empty "Figures" heading too, which its repeated figures would have filled)
+local function close_gaps(blocks, repeats)
+  local function nothing(b)
+    return b.t == "Figure" or is_pagebreak(b) or ((b.t == "Para" or b.t == "Plain") and #b.content == 0)
+  end
+  local drop = {}
+  for i = #blocks, 1, -1 do
+    local h = blocks[i]
+    if h.t == "Header" then
+      local figs, only = 0, true
+      for j = i + 1, #blocks do
+        local b = blocks[j]
+        if b.t == "Header" and b.level <= h.level then break end
+        if b.t == "Figure" then figs = figs + 1
+        elseif not nothing(b) and not drop[j] then only = false; break end
+      end
+      if only and (figs > 0 or (repeats and pandoc.utils.stringify(h.content):lower():match("^%s*figures%s*$"))) then
+        drop[i] = true
+        if h.identifier ~= "" then present[h.identifier] = nil end
+      end
+    end
+  end
+  local out = pandoc.Blocks({})
+  for i, b in ipairs(blocks) do
+    if not drop[i] then out:insert(b) end
+  end
+  return out
+end
+
+local function leave_out_figures(doc, pictures, legends)
+  if not pictures then
+    if not legends then return doc, false end
+    return doc:walk({ Figure = function(f)
+      local id = f.identifier
+      local own = own_labels[id]
+      if own == nil and numbers[id] then own = part_label(id, LABEL.fig, "\u{00A0}"); own_labels[id] = own end
+      legend_titles[id] = nil
+      f.caption = { long = pandoc.Blocks({ pandoc.Plain({}) }) }
+      -- (Word's picture description is the legend's words when it has no alt text of its own: not here)
+      return f:walk({ Image = function(i) i.caption = own and pandoc.Inlines({ pandoc.Str(own) }) or pandoc.Inlines({}); return i end })
+    end }), false
+  end
+  unlink_figures(doc)
+  local at_end = not legends and part ~= "supplement" and meta_text(doc, "prose-legends-end") == "true"
+  if legends or at_end then
+    doc.blocks = close_gaps(doc.blocks, repeat_figures)
+    doc = doc:walk({ Div = function(d)
+      if d.classes:includes("supplement") then d.content = close_gaps(d.content, false); return d end
+    end })
+  end
+  if at_end then return doc, true end
+  -- (a legend whose figure was typed straight after a heading: after the paragraph under it, or it
+  -- would stand between the heading and its text)
+  if not legends then
+    local b = doc.blocks
+    local function is_text(x)   -- (Word: a paragraph in a style of its own, paragraph_indents)
+      if x and x.t == "Div" and x.attributes["custom-style"] and #x.content == 1 then x = x.content[1] end
+      return x and x.t == "Para" and #x.content > 0
+    end
+    for i = 1, #b do
+      local j = i + 1
+      while b[i].t == "Header" and b[j] and b[j].t == "Figure" do j = j + 1 end
+      if j > i + 1 and is_text(b[j]) then
+        local text = b[j]
+        b:remove(j)
+        b:insert(i + 1, text)
+      end
+    end
+  end
+  doc = doc:walk({ Figure = function(f) if legends then return {} end return legend_block(f) end })
+  local out = pandoc.Blocks({})
+  for _, b in ipairs(doc.blocks) do
+    if not (is_pagebreak(b) and #out > 0 and is_pagebreak(out[#out])) then out:insert(b) end
+  end
+  while legends and #out > 0 and is_pagebreak(out[#out]) do out:remove(#out) end
+  doc.blocks = out
+  return doc, false
+end
+
 -- A journal that asks for each figure's alt text under its legend (Horticulture Research:
 -- prose-alt-caption): "Alt text: …" ends the legend, on a line of its own (in LaTeX's \caption, which
 -- can't hold a line break safely, after a space)
@@ -2833,8 +2953,15 @@ function Pandoc(doc)
   end
   collect(doc)
   doc = style_legends(doc)
+  -- (its figures' pictures or legends left out of this export: before the contents and the references
+  -- are made, so a list of figures and a link never name one that isn't there)
+  local no_pictures = meta_text(doc, "prose-leave-pictures") == "true"
+  local legends_last
+  doc, legends_last = leave_out_figures(doc, no_pictures, meta_text(doc, "prose-leave-legends") == "true")
+  local figures_apart = meta_text(doc, "prose-figures")
+  if figures_apart == "separate" or figures_apart == "legends" then unlink_figures(doc) end
   if is_word then collect_toc(doc) end
-  if repeat_figures and not is_word and not meta_text(doc, "prose-figures") then doc = add_repeats(doc) end
+  if repeat_figures and not is_word and not no_pictures and not figures_apart then doc = add_repeats(doc) end
   doc = doc:walk({ BulletList = drop_deleted_items, OrderedList = drop_deleted_items })
   -- (cross-references first: each chapter's citations are then formatted on their own)
   doc = doc:walk({ Para = block_refs, Plain = block_refs, Header = block_refs })
@@ -2842,9 +2969,9 @@ function Pandoc(doc)
   doc = doc:walk({ Cite = Cite })
   if chapter_refs then doc = chapter_citations(doc) end
   if thesis then doc = thesis_front(doc) end
-  local separate = meta_text(doc, "prose-figures") == "separate"
+  local separate = figures_apart == "separate" or legends_last
   if separate or meta_text(doc, "prose-tables") == "end" then doc = legends_at_end(doc, separate, meta_text(doc, "prose-tables") == "end") end
-  if meta_text(doc, "prose-figures") == "legends" then doc = legends_in_place(doc) end
+  if figures_apart == "legends" then doc = legends_in_place(doc) end
   -- (two columns, section 9: each figure and table marked with where it is, then each part set)
   COLS = (part ~= "supplement" and not thesis) and read_columns(doc.meta) or nil
   local two = COLS ~= nil and mark_columns(doc)

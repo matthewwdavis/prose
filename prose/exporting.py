@@ -294,6 +294,53 @@ def _images(node, found: list) -> None:
             _images(v, found)
 
 
+# An export's own choices about its figures (asked each time, editor/src/exportchoices.js; never kept
+# in the document), in its settings: the pictures left out, the legends left out
+LEAVE_PICTURES, LEAVE_LEGENDS = "leavePictures", "leaveLegends"
+# and a Word file for Google Docs (word_for_google)
+FOR_GOOGLE = "forGoogle"
+
+
+def with_figure_choices(pandoc_doc: dict, settings: dict) -> dict:
+    """The document told what this export leaves out of its figures (prose.lua leave_out_figures):
+    their pictures (LEAVE_PICTURES), their legends (LEAVE_LEGENDS), or both; unchanged with neither.
+    With the pictures out, the legends go where the journal's manuscripts have them: together under
+    "Figure legends" at the end for a journal whose structure lists them there, else each where its
+    figure was."""
+    pictures, legends = bool(settings.get(LEAVE_PICTURES)), bool(settings.get(LEAVE_LEGENDS))
+    if not pictures and not legends:
+        return pandoc_doc
+    meta = dict(pandoc_doc.get("meta") or {})
+    yes = {"t": "MetaString", "c": "true"}
+    if pictures:
+        meta["prose-leave-pictures"] = yes
+        back = (journal(current_key(settings.get("journal")) or "nature").get("structure") or {}).get("back") or []
+        if any(part[0] == "figure_legends" for part in back):
+            meta["prose-legends-end"] = yes
+    if legends:
+        meta["prose-leave-legends"] = yes
+    return {**pandoc_doc, "meta": meta}
+
+
+def _export_images(doc: dict, settings: dict) -> list:
+    """The pictures an export needs (Images from the document's assets, in place): all of them, or
+    with the figures' pictures left out only those that aren't figures."""
+    def loose(node, found: list) -> None:
+        if isinstance(node, dict):
+            if node.get("t") == "Figure":
+                return
+            if node.get("t") == "Image":
+                found.append(node)
+            for v in node.values():
+                loose(v, found)
+        elif isinstance(node, list):
+            for v in node:
+                loose(v, found)
+    found: list = []
+    (loose if settings.get(LEAVE_PICTURES) else _images)(doc, found)
+    return [img for img in found if img["c"][2][0].startswith("assets/")]
+
+
 def _figures_in_use(pandoc_doc: dict) -> list:
     """The document's figures (Images from its assets) in the parts the journal uses: not under a
     heading marked prose-unused (a section it leaves out of its pages), as the filter drops them."""
@@ -387,6 +434,7 @@ def export_pdf(ws, pandoc_doc: dict, settings: dict, references: list, out: str,
     if journal(settings.get("journal") or "nature").get("letter") and not settings.get("_letter_typst"):
         return export_letter_pdf(ws, pandoc_doc, settings, references, out, progress)
     import typst
+    pandoc_doc = with_figure_choices(pandoc_doc, settings)
     progress = progress or Progress()
     progress.begin("Preparing the text", 0.0, 0.3)
     progress.part(0, drift_to=0.9)
@@ -1033,6 +1081,102 @@ def _framed(p: str, frame: str, picture: bool) -> str:
     return m.group(1) + ppr + p[m.end():]
 
 
+def _figures_after_text(els: list, d, figures: list) -> tuple[list, dict]:
+    """The body's elements with each figure typed straight after a heading put after the paragraph
+    under that heading (with its one-column section, if it has one): in the text there, not floating,
+    it would leave the heading alone above it and its text below. Not one with Keep Here (figures:
+    word_figures_of). Returns the elements, and where each moved one was, as word_float_figures keeps
+    it, so a copy that comes back has it where it was typed."""
+    spans = _figure_spans(els)
+    pinned = [f["pin"] for f in figures] if len(figures) == len(spans) else [False] * len(spans)
+    passed = lambda k: els[k][0] in _BOOKMARKISH or (els[k][0] == "p" and _section_mark(els[k][1]))   # noqa: E731
+    moves, homes = {}, {}
+    n = 0
+    while n < len(spans):
+        first, last = n, n
+        while last + 1 < len(spans) and all(passed(k) for k in range(spans[last][1] + 1, spans[last + 1][0])):
+            last += 1   # (figures one after another go together)
+        n = last + 1
+        i = spans[first][0] - 1
+        while i >= 0 and passed(i):
+            i -= 1
+        j = spans[last][1] + 1
+        while j < len(els) and passed(j):
+            j += 1
+        if (i < 0 or j >= len(els) or any(pinned[first:last + 1]) or els[i][0] != "p" or els[j][0] != "p"
+                or not _p_style(els[i][1]).startswith("Heading") or _p_style(els[j][1]) not in BODY_STYLE_IDS
+                or not _p_text(els[j][1]) or "<w:sectPr" in els[j][1]):
+            continue
+        a, b = d.section_for(i), d.section_for(j)
+        if (a.cols, a.width) != (b.cols, b.width):
+            continue
+        # (a comment from the legend into the paragraph would end before it starts)
+        ends = set(re.findall(r'<w:commentRangeEnd\b[^>]*w:id="(\d+)"', els[j][1]))
+        if ends & set(re.findall(r'<w:commentRangeStart\b[^>]*w:id="(\d+)"', "".join(x for _, x in els[i + 1:j]))):
+            continue
+        moves[i] = j
+        for k in range(first, last + 1):
+            homes[f"{FIGURE_PROP}{k + 1}"] = json.dumps({"after": _p_text(els[i][1]), "legend": _p_text(els[spans[k][1]][1])[:40]}, ensure_ascii=False)
+    gone = set(moves.values())
+    out = []
+    for k, e in enumerate(els):
+        if k not in gone:
+            out.append(e)
+        if k in moves:
+            out.append(els[moves[k]])
+    return out, homes
+
+
+def word_for_google(path: str, figures: list | None = None) -> None:
+    """A Word file's figures as Google Docs can lay them out. Its importer drops w:framePr (Word's
+    frames, which float a figure and its legend: word_float_figures), so a framed figure arrives as
+    ordinary paragraphs where its anchor is: one as wide as the page inside a column half as wide,
+    lying over the next column and its text, its legend centred down one narrow column. So a file for
+    Google Docs (export_docx with FOR_GOOGLE) has no frames: each figure is in the text where it's
+    typed, one wider than a column in a one-column section of its own (as the filter and word_layout
+    write it before any figure floats), which Google Docs keeps. Here, each picture:
+      - no wider than the text it's in (Word centres a wider one over both margins with negative
+        indents; Google Docs would run it off to the right);
+      - kept with its legend, said on the paragraph itself, as Google Docs has no such styles, and
+        the legend whole where the page can hold both;
+      - after its section's first paragraph where it was typed straight after the heading
+        (_figures_after_text)."""
+    from . import wordpages
+    infos, items = _zip_items(path)
+    doc = items["word/document.xml"].decode("utf-8")
+    els, b0, b1, _root = wordpages.body_elements(doc)
+    parts = {n: v for n, v in items.items() if n.startswith("word/") and n != "word/document.xml" and n.endswith((".xml", ".rels"))}
+    d = wordpages.Doc(doc, parts)
+    els, homes = _figures_after_text(els, d, figures or [])
+    if homes:
+        d = wordpages.Doc(doc[:b0] + "".join(x for _, x in els) + doc[b1:], parts)
+    out = [x for _, x in els]
+    for a, b in _figure_spans(els):
+        sec = d.section_for(a)
+        room = int(sec.col_width() * 12700)   # (EMU; a section of one column: the text's width)
+        x = out[a]
+        size = re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"', x)
+        if size and int(size.group(1)) > room:
+            k = room / int(size.group(1))
+            x = re.sub(r'(<(?:wp:extent|a:ext)\b[^>]*?)\bcx="(\d+)"([^>]*?)\bcy="(\d+)"',
+                       lambda m: f'{m.group(1)}cx="{int(int(m.group(2)) * k)}"{m.group(3)}cy="{int(int(m.group(4)) * k)}"', x)
+        m = re.match(r"(<w:p\b[^>]*>)(\s*<w:pPr>(.*?)</w:pPr>)?", x, re.S)
+        new = {"ind": None, "keepNext": "<w:keepNext/>" if b > a else None}
+        out[a] = m.group(1) + "<w:pPr>" + _props_with(m.group(3) or "", new, PPR_ORDER) + "</w:pPr>" + x[m.end():]
+        # (taller together than a page holds: the legend may run on to the next, or all of it would
+        # move there and leave the picture's page half empty)
+        group = [k for k in range(a, b + 1) if els[k][0] == "p"]
+        if d.frame_height(group, sec.col_width()) > sec.height - sec.top - sec.bottom:
+            for k in group[1:]:
+                m = re.match(r"(<w:p\b[^>]*>)(\s*<w:pPr>(.*?)</w:pPr>)?", out[k], re.S)
+                split = _props_with(m.group(3) or "", {"keepLines": '<w:keepLines w:val="0"/>'}, PPR_ORDER)
+                out[k] = m.group(1) + "<w:pPr>" + split + "</w:pPr>" + out[k][m.end():]
+    items["word/document.xml"] = (doc[:b0] + "".join(out) + doc[b1:]).encode("utf-8")
+    _zip_write(path, infos, items, ".google")
+    if homes:
+        word_custom_properties(path, homes)
+
+
 def word_custom_properties(path: str, props: dict) -> None:
     """Custom properties set in a Word file (File ▸ Properties ▸ Custom), keeping the others."""
     from xml.sax.saxutils import escape
@@ -1065,17 +1209,18 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
     """A Word file on the Typeset Pages' page (word_page: the journal's paper, prose's margins), its
     styles as the journal's LaTeX class prints the paper (word_layout), with Submission Version's
     line numbers and spacing when it's on. Made in a private folder and put at out when finished
-    (staged)."""
+    (staged). For Google Docs (settings FOR_GOOGLE): its figures in the text, none floating, as
+    word_for_google says."""
     progress = progress or Progress()
     key = current_key(settings.get("journal")) or "nature"
-    doc = copy.deepcopy(pandoc_doc)
+    google = bool(settings.get(FOR_GOOGLE))
+    doc = copy.deepcopy(with_figure_choices(pandoc_doc, settings))
     # (each figure floating where the journal's pages print it, at the top or bottom of a page: Layout's
     # page filling, in Word; the paragraphs marked so Word's pages can be matched to the journal's)
-    how = WORD_FIGURES if place_figures else "off"
+    # (none floating with no pictures to float, nor for Google Docs, which has no frames)
+    how = WORD_FIGURES if place_figures and not google and not settings.get(LEAVE_PICTURES) else "off"
     floating = how != "off" and any(not f["pin"] for f in word_figures_of(doc))
-    images: list = []
-    _images(doc, images)
-    figures = [img for img in images if img["c"][2][0].startswith("assets/")]
+    figures = _export_images(doc, settings)
     # (the bar's marks, from timings of a long paper: the journal's pages and Word's floating figures
     # take the longest; saving is quick)
     if floating:
@@ -1091,9 +1236,7 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
         targets = figure_targets(ws, doc, settings, references, progress, how)
         floats = word_figures_of(doc)
         with_block_marks(doc)
-        images = []
-        _images(doc, images)
-        figures = [img for img in images if img["c"][2][0].startswith("assets/")]
+        figures = _export_images(doc, settings)
     for i, img in enumerate(figures):
         progress.begin(f"Preparing figure {i + 1} of {len(figures)}", start + (split - start) * i / len(figures),
                        start + (split - start) * (i + 1) / len(figures))
@@ -1167,7 +1310,7 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
         if carried:
             word_carrier(tmp, carried)
         # (legend labels set by hand: which they are, to be theirs again when the file comes back)
-        owned = word_own_labels(doc)
+        owned = [] if settings.get(LEAVE_PICTURES) or settings.get(LEAVE_LEGENDS) else word_own_labels(doc)
         if owned:
             word_custom_properties(tmp, {f"{LABEL_PROP}{n}": json.dumps(v, ensure_ascii=False) for n, v in enumerate(owned, 1)})
         if floats:
@@ -1175,6 +1318,8 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
             progress.begin("Placing the figures on the pages", styled, floated)
             progress.part(0, drift_to=0.9)
             word_float_figures(tmp, floats, targets)
+        if google:
+            word_for_google(tmp, word_figures_of(doc))
         progress.begin("Saving the Word file", floated, 1.0)
         progress.part(0, drift_to=0.9)
     progress.part(1)
@@ -1702,15 +1847,13 @@ def export_latex(ws, pandoc_doc: dict, settings: dict, references: list, out_zip
     progress = progress or Progress()
     tectonic = tool("tectonic") or os.path.join(os.path.dirname(sys.executable), "tectonic")
     checking = build_pdf and os.path.exists(tectonic)
-    doc = copy.deepcopy(pandoc_doc)
+    doc = copy.deepcopy(with_figure_choices(pandoc_doc, settings))
     with Staging(ws) as stage:
         tmp = stage.dir
         pkg = os.path.join(tmp, "manuscript")
         os.makedirs(os.path.join(pkg, "figures"))
         # 1. Figures, renamed fig1, fig2... in order
-        images: list = []
-        _images(doc, images)
-        figures = [img for img in images if img["c"][2][0].startswith("assets/")]
+        figures = _export_images(doc, settings)
         n = 0
         for img in figures:
             progress.begin(f"Copying figure {n + 1} of {len(figures)}", 0.15 * n / len(figures), 0.15 * (n + 1) / len(figures))
