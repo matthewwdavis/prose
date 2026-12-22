@@ -1314,11 +1314,56 @@ Track Changes on doesn't flip tabs.
     Word file was made from: every Export as Word keeps it (a named checkpoint, "Sent as Word", kept
     for good, with History on or off) and stamps its id in the file. A file without the stamp (Google Docs drops it) asks which version it
     came from, the ones named when they were sent first.
-  - **Google Docs:** File ▸ Copy for Google Docs… makes the Word file to upload and says how to bring
-    it back (download it as Word, then Combine). With your own Google Cloud key (File ▸ Google Docs
-    Setup…, which walks through making one), File ▸ Send to Google Docs uploads it as a Google Doc and
-    opens it in your browser to share, and Bring Back from Google Docs fetches it and combines it.
-    prose asks Google only for the files it puts in your Drive.
+  - **Google Docs, by hand:** File ▸ Copy for Google Docs… makes the Word file to upload and says how
+    to bring it back (download it as Word, then Combine). It needs no key and no sign-in.
+  - **Google Docs, in one step:** File ▸ **Send to Google Docs** puts the manuscript in your Google
+    Drive as a Google Doc and opens it in your browser to share; File ▸ **Bring Back from Google Docs**
+    fetches it and combines what your co-authors changed. Both need a key of your own from Google,
+    made once, free, in about five minutes. File ▸ **Google Docs Setup…** has these steps, with buttons
+    that open Google's pages:
+    1. **Open Google's Page** opens Google Cloud's *Personal mode* page
+       (<https://console.cloud.google.com/auth/overview/personal>). Sign in with the Google account
+       whose Drive should hold your documents. The first time, Google asks you to agree to its terms.
+    2. If it lists projects, choose **Create a new project**. For **Application type**, choose
+       **Desktop app**, and leave "Use this client for an AI-powered agent" unticked. Tick the box
+       that accepts the terms, and click **Continue**.
+    3. A box says **OAuth client created**. Click **Download JSON** before closing it: Google shows
+       this once. The file, whose name starts with "client_secret", goes to your Downloads folder.
+    4. In prose, **Choose the Key File…** and pick that file. You can then delete it: prose keeps its
+       own copy.
+    5. **Turn On Google Drive** opens Google's page for your key. Click **Enable** there.
+    6. **Sign In…** opens Google's sign-in in your browser. Choose the account that made the key and
+       allow what it asks. prose goes on by itself.
+
+    A Personal mode key works only for the account that made it, shows no warning, needs no review by
+    Google, and its sign-in lasts. (A key left in Google's "Testing" also works, but Google ends its
+    sign-in every 7 days.) If you also cite with archive's Google Docs add-on, turn on the Google Docs
+    API for the same project too: Bring Back then leaves out the reference list the add-on made.
+    - **Your key and sign-in** are kept in the Mac's Keychain, in Windows' Credential Manager, or on
+      Linux in files in prose's settings folder that only you can read. They never go into a document,
+      History, a backup, the log or a problem report, and prose sends them only to Google. prose can use
+      only the files it puts in your Drive itself, and your address, to show who's signed in. Google
+      Docs Setup… also signs out and removes the key.
+    - **Sending again** asks: **a new Google Doc** (chosen unless you change it), or **replace the text
+      of one you sent before**, which keeps its link and the people it's shared with. Replacing takes
+      out everything in it: your co-authors' edits and suggestions go (Google keeps the earlier text in
+      the Google Doc's File ▸ Version history), and their comments can lose the words they're on. So
+      prose first looks at what's there, says who changed it and how many comments it has, and offers
+      to bring it back first or to send a new one instead.
+    - **Bringing back** asks which Google Doc when you've sent several, with when each was sent and last
+      brought back. Each is compared with the version it was made from. **Open** shows one in the
+      browser; **Take Off the List** makes prose forget one and leaves it in your Drive. The list (names,
+      links and times) is kept in the document.
+    - **Size:** Google makes Google Docs of Word files up to 50 MB. A big file is sent in pieces, with
+      how far it is in the status bar, and Cancel; a dropped connection is picked up where it
+      stopped. On the way back, Google hands over up to 10 MB in the usual way. For a bigger one prose
+      asks Google in a longer way, and if that fails too it says how to download the Word file in your
+      browser, then takes it from your Downloads folder.
+    - **When Google says no:** a sign-in that ended (you took prose's access away, or it wasn't used
+      for six months) gets **Sign In Again…**, and the sending goes on. A university or company account
+      whose administrator doesn't allow it can't be used: use a personal Google account, or Copy for
+      Google Docs….
+    - Nothing goes to Google but when you choose these commands, and no AI has a part in it.
   - **File ▸ Copy Co-author Emails…:** every author in Document Info, in order, each ticked, with
     their email. **Copy** puts the ticked ones on the clipboard as
     `Jane Doe <jane@uni.edu>, John Roe <john@uni.edu>` (a name with a comma in quotes), ready to

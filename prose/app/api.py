@@ -1225,13 +1225,15 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                     raise
         raise ValueError("not kept")
 
-    # Google Docs, automatically (gdrive.py): your own Google Cloud key, signed in once
+    # Google Docs, automatically (gdrive.py; the editor's side, googledocs.js): your own Google key,
+    # signed in once. The ones that go on for a while are jobs (export_status, export_cancel) whose
+    # result is what they made, or {"problem", "message", "link"}: Google's no, in plain words
     def google_status(self) -> dict:
         from .. import gdrive
         return gdrive.status()
 
     def google_set_client(self, text: str | None = None) -> dict:
-        """The OAuth client JSON: its text, else asked for as a file."""
+        """The key file Google gave: its text, else asked for as a file."""
         from .. import gdrive
         if not text:
             text = self._dialog_open(("JSON files (*.json)",))
@@ -1239,30 +1241,65 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                 return gdrive.status()
         return gdrive.set_client(text)
 
-    def google_sign_in(self) -> dict:
+    def google_forget_client(self) -> dict:
         from .. import gdrive
-        return gdrive.sign_in()
+        return gdrive.forget_client()
 
     def google_sign_out(self) -> dict:
         from .. import gdrive
         return gdrive.sign_out()
 
-    def google_send(self, doc_id: str, pandoc: dict, settings: dict, references: list, name: str, stamp: str | None = None) -> dict:
-        """The document as a Word file made for Google Docs (no floating figures: exporting.word_for_google;
-        its version stamped), into your Drive as a Google Doc: {"id", "link"}."""
+    def _google(self, work) -> dict:
         from .. import gdrive
+
+        def run(progress):
+            try:
+                return work(progress)
+            except gdrive.GoogleError as exc:
+                return exc.told()
+        return self._background(run)
+
+    def google_sign_in_start(self) -> dict:
+        """Google's sign-in, in the browser, as a job: its result google_status()."""
+        from .. import gdrive
+        return self._google(lambda progress: gdrive.sign_in(progress=progress))
+
+    def google_look(self, file_id: str) -> dict:
+        """What a Google Doc sent before holds now (gdrive.look), before its text is replaced."""
+        from .. import gdrive
+        try:
+            return gdrive.look(file_id)
+        except gdrive.GoogleError as exc:
+            return exc.told()
+
+    def google_send_start(self, *args) -> dict:
+        """google_send as a job."""
+        return self._google(lambda progress: self.google_send(*args, progress=progress))
+
+    def google_send(self, doc_id: str, pandoc: dict, settings: dict, references: list, name: str, stamp: str | None = None,
+                    update: str | None = None, progress=None) -> dict:
+        """The document as a Word file made for Google Docs (no floating figures: exporting.word_for_google;
+        its version stamped), into your Drive as a Google Doc, or in place of what the Google Doc `update`
+        holds: {"id", "name", "link", "modified"}."""
+        from .. import gdrive
+        progress = progress or exporting.Progress()
         ws = self.workspace(doc_id)
         path = os.path.join(ws.dir, "for-google.docx")
-        exporting.export_docx(ws, pandoc, {**settings, exporting.FOR_GOOGLE: True}, references, path)
+        exporting.export_docx(ws, pandoc, {**settings, exporting.FOR_GOOGLE: True}, references, path, progress=progress.within(0.0, 0.4))
         if stamp:
             exporting.word_stamp(path, stamp)
-        return gdrive.upload_docx(path, name)
+        progress.begin("Sending it to Google", 0.4, 0.95)
+        return gdrive.upload_docx(path, name, update=update, progress=progress)
 
-    def google_fetch(self, doc_id: str, file_id: str) -> dict:
+    def google_fetch_start(self, doc_id: str, file_id: str) -> dict:
+        """google_fetch as a job."""
+        return self._google(lambda progress: self.google_fetch(doc_id, file_id, progress))
+
+    def google_fetch(self, doc_id: str, file_id: str, progress=None) -> dict:
         """The Google Doc back, as a Word file in this document's working folder: {"path", "modified", "by"}."""
         from .. import gdrive
         ws = self.workspace(doc_id)
-        got = gdrive.fetch_docx(file_id, os.path.join(ws.dir, f"from-google-{int(__import__('time').time())}.docx"))
+        got = gdrive.fetch_docx(file_id, os.path.join(ws.dir, f"from-google-{int(time.time())}.docx"), progress=progress)
         # (the reference list archive's Google Docs add-on made: left out, as prose makes its own)
         texts = gdrive.bibliography_texts(file_id)
         if texts:
@@ -3325,6 +3362,39 @@ docfile.save(doc, out)
             os.environ.update(PROSE_GITHUB_API=gh.api, PROSE_GITHUB_WEB=gh.web, PROSE_BACKUP_CLIENT_ID="Iv1.selftest", PROSE_KEYSTORE="file")
             self.backups.account.signout()   # (started signed out; asked again, it only says what's there)
         return {"on": True, "repos": [f"{o}/{n}" for o, n in gh.repos()]}
+
+    def selftest_google(self, act: str = "on", kw: dict | None = None) -> dict:
+        """The self-test's Google (tools/fake_google.py) in this process: "on" (its key given and signed
+        in), "edit" (a co-author's change there: kw), "trouble" (kw), "off". Only inside the self-test,
+        whose settings folder is its own (so the key goes in a file there, never the Keychain)."""
+        if not os.environ.get("PROSE_SMOKE") or not os.environ.get("PROSE_HOME"):
+            raise RuntimeError("only for the self-test")
+        from .. import gdrive
+        kw = dict(kw or {})
+        fake = getattr(self, "_selftest_google", None)
+        if act == "on" and fake is None:
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools"))
+            try:
+                from fake_google import CLIENT, FakeGoogle
+            finally:
+                sys.path.pop(0)
+            fake = self._selftest_google = FakeGoogle().start()
+            self._selftest_google_back = fake.use(gdrive)
+            gdrive.set_client(json.dumps(CLIENT))
+            gdrive.sign_in(timeout=20, open_browser=fake.browser)
+        elif act == "edit":
+            fake.edit(kw["id"], by=kw.get("by", "Ana"), comments=kw.get("comments", 0))
+        elif act == "trouble":
+            gdrive._pass.clear()
+            fake.export_limit = kw.pop("export_limit", fake.export_limit)
+            fake.trouble = kw
+        elif act == "off" and fake is not None:
+            gdrive.forget_client()
+            self._selftest_google_back()
+            fake.stop()
+            self._selftest_google = None
+            return {}
+        return {"files": {k: {"name": f["name"], "bytes": len(f["data"]), "comments": f["comments"]} for k, f in fake.files.items()}}
 
     def selftest_next_save(self, answer: str) -> bool:
         """The next save box stood in for: it answers `answer` (a folder: the name it offered, in

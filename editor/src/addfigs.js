@@ -6,8 +6,8 @@
 // Cancel leaves the document as it was and takes out what the add wrote. Under a second nothing shows.
 // A failure is said in plain words (Python's), its detail in the log.
 //
-// Work prose can't follow stage by stage (a Word or LaTeX file opened with its pictures, Bring Back from
-// Google Docs, pictures fetched for a paste): slowWork shows the same bar, without a fraction, past a
+// Work prose can't follow stage by stage (a Word or LaTeX file opened with its pictures, pictures
+// fetched for a paste): slowWork shows the same bar, without a fraction, past a
 // second; its Cancel drops the result when it comes, so nothing changes.
 
 import { call } from "./rpc.js";
@@ -19,7 +19,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const POLL = 100;
 
 // The progress for one piece of work, in the status bar; app.works: those running (the self-test's)
-function startWork(app, label, onCancel) {
+export function startWork(app, label, onCancel) {
   const ctl = { cancelled: false, job: null };
   ctl.work = workProgress(app.workHost(), { label, onCancel: () => { ctl.cancelled = true; onCancel(ctl); } });
   app.works = app.works || new Set();

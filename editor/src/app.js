@@ -133,6 +133,7 @@ import { patch as patchStatusParts } from "./statusparts.js";
 import { isLatexPath, latexFolders, openLatex, copyAsLatex, pastedLatex, latexPasteSetting, latexPasteFromSettings } from "./latexio.js";
 import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf, hasLeftOut } from "./leaveout.js";
 // (versions of the document, each in its own journal: versions.js; the pages from the version shown)
+import * as googleDocs from "./googledocs.js";
 import * as versions from "./versions.js";
 import { currentKey, currentSettings } from "./journalids.js";
 import { printedDoc } from "./leaveout.js";
@@ -1692,7 +1693,8 @@ export class App {
       houseKeep: settings.houseKeep || [],
       // (a manuscript's Response to Reviewers, and a response's manuscript and which copy its line numbers are in)
       response: settings.response || null, manuscript: settings.manuscript || null, lineCopy: settings.lineCopy || null,
-      googleDoc: settings.googleDoc || null,
+      // (the Google Docs sent from it, newest first, and the newest as an earlier prose reads it: googledocs.js)
+      googleDoc: settings.googleDoc || null, googleDocs: googleDocs.googleDocsOf(settings),
       // (the values file Value from File last used; linked files' paths from the document's folder)
       valuesFile: settings.valuesFile || null, linkedRel: settings.linkedRel || {},
       // (a manuscript's cover letter, and a letter's manuscript, journal and reviewers: letter.js)
@@ -4481,38 +4483,15 @@ export class App {
     return done;
   }
 
-  // Google Docs, automatically (gdrive.py, your own Google Cloud key): sent to your Drive as a Google
-  // Doc (its version kept, "Sent to Google Docs"), and brought back as a Word file into Combine
-  async googleSetup() {
-    let st;
-    try { st = await call("google_status"); } catch (e) { return message("Google Docs", e.message); }
-    const body = document.createElement("div");
-    body.className = "google-setup";
-    const paint = () => {
-      body.innerHTML = `<p>${st.signed_in ? `Signed in to Google${st.email ? ` as <b>${esc(st.email)}</b>` : ""}: File ▸ Send to Google Docs and Bring Back from Google Docs work.`
-        : st.client ? "Your Google Cloud key is in. Sign in once, in your browser." : "To send documents to Google Docs and bring them back without downloading by hand, prose needs a key of your own from Google, once:"}</p>
-        ${st.client ? "" : `<ol class="steps"><li>In <b>console.cloud.google.com</b>: a new project; <b>APIs &amp; Services ▸ Library</b> ▸ Google Drive API ▸ Enable.</li>
-        <li><b>OAuth consent screen</b>: External; add your own address as a test user.</li>
-        <li><b>Credentials ▸ Create credentials ▸ OAuth client ID ▸ Desktop app</b>; download its JSON.</li>
-        <li>Give prose that file (below), then Sign In.</li></ol>`}
-        <p class="note">prose asks only for the files it puts in your Drive (and your address, to show who's signed in). Without this, File ▸ Copy for Google Docs… does the same through files.</p>
-        <div class="google-buttons"><button type="button" class="g-key">${st.client ? "Replace the Key…" : "Choose the Key File…"}</button>
-        ${st.client && !st.signed_in ? '<button type="button" class="g-in">Sign In…</button>' : ""}${st.signed_in ? '<button type="button" class="g-out">Sign Out</button>' : ""}</div>`;
-      body.querySelector(".g-key").onclick = async () => { try { st = await call("google_set_client", null); paint(); } catch (e) { message("Google Docs", e.message); } };
-      const gin = body.querySelector(".g-in");
-      if (gin) gin.onclick = async () => { gin.disabled = true; gin.textContent = "Waiting for the browser…"; try { st = await call("google_sign_in"); } catch (e) { message("Couldn't sign in", e.message); } paint(); };
-      const gout = body.querySelector(".g-out");
-      if (gout) gout.onclick = async () => { st = await call("google_sign_out"); paint(); };
-    };
-    paint();
-    await openDialog({ title: "Google Docs Setup", body, width: 600, buttons: [{ label: "Done", value: true, primary: true }] });
-    return st;
-  }
+  // Google Docs, automatically (googledocs.js; gdrive.py, your own Google key): sent to your Drive as a
+  // Google Doc (its version kept, "Sent to Google Docs"), and brought back as a Word file into Combine
+  googleSetup() { return googleDocs.setup(this); }
 
   async sendToGoogle() {
-    let st;
-    try { st = await call("google_status"); } catch { st = {}; }
-    if (!st.signed_in) return this.googleSetup();
+    if (!(await googleDocs.ready(this))) return null;
+    const to = await googleDocs.whereTo(this);   // (a new Google Doc, or one sent before with its text replaced)
+    if (!to) return null;
+    if (to.fetch) return googleDocs.bringBack(this, to.fetch);
     const doc = withoutLeftOut(this.view.state.doc).doc;   // (what's left out isn't sent: leaveout.js)
     const supp = supplementOf(doc);
     const pandoc = docToPandoc(this.withSupplementList(doc), this.meta, this.pandocOpts(doc, { commentThread: (id) => this.comments.threadFor(id), detachedComments: this.comments.detachedAt(doc), part: supp ? "main" : null,
@@ -4520,32 +4499,10 @@ export class App {
     let vid = null;
     if (!(await this.historyCopySavedFirst())) return null;
     if (this.settings.id) { try { vid = await call("keep_version", this.docId, this.settings.id, this.sentPayload(), "Sent to Google Docs", this.path || null, this.name); } catch { vid = null; } }
-    this.setStatus("google", "Sending to Google Docs…");
-    let res;
-    try { res = await call("google_send", this.docId, pandoc, this.renderSettings(doc), this.exportReferences(doc), this.name, vid ? `${this.settings.id}/${vid}` : null); }
-    catch (e) { this.setStatus("google", ""); return message("Couldn't send it to Google Docs", e.message); }
-    this.settings.googleDoc = { id: res.id, link: res.link, version: vid, sent: new Date().toISOString() };
-    this.markDirty();
-    this.setStatus("google", "In Google Docs");
-    call("open_url", res.link).catch(() => {});
-    this.flash("Sent to Google Docs (it's open in your browser: share it with your co-authors). File ▸ Bring Back from Google Docs brings their comments and suggestions in.", 10000);
-    return res;
+    return googleDocs.send(this, [this.docId, pandoc, this.renderSettings(doc), this.exportReferences(doc), this.name, vid ? `${this.settings.id}/${vid}` : null], { update: to.update, version: vid });
   }
 
-  async fetchFromGoogle() {
-    const g = this.settings.googleDoc;
-    if (!g || !g.id) return message("Not in Google Docs yet", "Send it first (File ▸ Send to Google Docs), or use File ▸ Copy for Google Docs… and Review ▸ Combine… with the Word file you download from it.");
-    let got;
-    // (downloaded and read with progress past a second: addfigs.js; Cancel brings nothing in)
-    try {
-      const r = await slowWork(this, { label: "Bringing back from Google Docs", name: "Google Docs", step: "Downloading the document and its pictures" },
-        () => call("google_fetch", this.docId, g.id));
-      if (r.cancelled) return null;
-      got = r.value;
-      r.work.close();
-    } catch (e) { return message("Couldn't bring it back from Google Docs", e.message); }
-    return this.combineFiles([got.path], { baseVid: g.version, author: got.by || null });
-  }
+  fetchFromGoogle() { return googleDocs.bringBack(this); }
 
   // ---------------------------------------------------------------------------------------
   // Review ▸ Combine… (combine.js): co-authors' copies (Word files, or prose documents) folded into

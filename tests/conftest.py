@@ -7,6 +7,10 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 import pytest  # noqa: E402
 
+# Sign-ins and keys (GitHub, Google): in files of the tests' own settings folder, never the
+# person's Keychain or Windows' Credential Manager
+os.environ.setdefault("PROSE_KEYSTORE", "file")
+
 # Word export places its figures where prose's pages put them (not by compiling the journal's LaTeX
 # each time: slow); tests of the LaTeX way ask for it (exporting.WORD_FIGURES)
 os.environ.setdefault("PROSE_WORD_FIGURES", "pages")

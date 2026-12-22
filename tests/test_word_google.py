@@ -179,6 +179,6 @@ def test_send_to_google_docs_makes_that_file(ws, tmp_path, monkeypatch):
     a = api_module.Api.__new__(api_module.Api)
     monkeypatch.setattr(api_module.Api, "workspace", lambda self, doc_id: ws)
     sent = {}
-    monkeypatch.setattr(gdrive, "upload_docx", lambda path, name: sent.update(z=zipfile.ZipFile(path), name=name) or {"id": "1", "link": "x"})
+    monkeypatch.setattr(gdrive, "upload_docx", lambda path, name, **_: sent.update(z=zipfile.ZipFile(path), name=name) or {"id": "1", "link": "x"})
     a.google_send("d", sample(), {"journal": KEY}, [], "Trees", "doc/version")
     assert not hostile(sent["z"]) and os.path.basename(sent["z"].filename) == "for-google.docx"

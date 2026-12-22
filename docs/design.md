@@ -136,6 +136,13 @@
   comment in `commentsExtended.xml` and pandoc reads as separate comments, go back into threads.
   Each reply's own start marker would otherwise run to the end of the document. Empty headings
   are dropped.
+- **Send to and Bring Back from Google Docs** (`gdrive.py`; its windows, `editor/src/googledocs.js`):
+  Google's Drive API with the person's own OAuth client ("Desktop app") and only `drive.file`. The
+  client and the refresh token are in the system's credential store (labapp's `Keystore`); requests
+  go to Google's addresses only, redirects followed by hand. Uploads are Drive's resumable ones for
+  every size. A sent document's Google Docs are in its settings (`googleDocs`: `googledocslist.js`).
+  `tools/fake_google.py` stands in for Google in the tests and the self-test: it follows Google's
+  documentation and is no proof of what Google does.
 - **Paperpile's citations from Google Docs** (`paperpile.py`): text linked to
   `paperpile.com/c/<document>/<paper>+<paper>`, with one code per paper in the order the text
   names them. A code belongs to the Google document the citation was made in, so a paper can have
