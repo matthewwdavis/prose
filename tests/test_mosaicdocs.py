@@ -292,7 +292,14 @@ def test_a_figure_from_a_mosaic_document_through_pdf_word_and_latex(env, tmp_pat
     names = zipfile.ZipFile(pkg).namelist()
     assert "manuscript/figures/fig1.pdf" in names
     tex = zipfile.ZipFile(pkg).read("manuscript/manuscript.tex").decode()
-    assert "page=2" in tex and "main_figures.mff" not in tex
+    assert "page=1" in tex and "main_figures.mff" not in tex
+    # (its file is the second page alone)
+    from prose import pdfengine
+    with zipfile.ZipFile(pkg) as z:
+        alone = z.read("manuscript/figures/fig1.pdf")
+    whole = ws.asset_path(info["asset"])
+    assert pdfengine.page_count(alone) == 1 and pdfengine.page_count(whole) > 1
+    assert pdfengine.render_pil(alone, 1).tobytes() == pdfengine.render_pil(whole, 2).tobytes()
 
 
 def test_placing_through_prose_drawn_in_the_background_and_pasted_from_finder(env, monkeypatch):

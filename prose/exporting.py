@@ -1849,10 +1849,43 @@ def word_fonts(path: str, styles: dict) -> None:
     os.replace(path + ".fonts", path)
 
 
+# What a page can carry besides what it shows: notes and links (the pages and LaTeX draw neither),
+# another program's own working copy of the drawing, a thumbnail, and links into the rest of its PDF
+_PAGE_EXTRAS = ("/Annots", "/PieceInfo", "/Thumb", "/B", "/AA", "/StructParents", "/Tabs")
+
+
+def one_page_pdf(src: str, page: int, out: str) -> bool:
+    """Page `page` (1 = the first) of a PDF of several pages as a PDF of its own at out: the page as
+    it is (its vectors, fonts, pictures, size and boxes), with only what it uses, so figures that are
+    pages of one large PDF don't each carry all of it. False, and nothing written, when the PDF has
+    one page already or can't be taken apart: the file is used whole."""
+    import pikepdf
+    try:
+        with pikepdf.open(src) as whole, pikepdf.new() as one:
+            if len(whole.pages) < 2 or not 1 <= page <= len(whole.pages):
+                return False
+            one.pages.append(whole.pages[page - 1])
+            for k in _PAGE_EXTRAS:
+                if k in one.pages[0].obj:
+                    del one.pages[0].obj[k]
+            # (which layers are hidden, and the colours it was made for, are said once for the whole PDF)
+            for k in ("/OCProperties", "/OutputIntents"):
+                if k in whole.Root:
+                    one.Root[k] = one.copy_foreign(whole.make_indirect(whole.Root[k]))
+            # (pages often share one list of pictures and fonts: those this page doesn't use go)
+            one.remove_unreferenced_resources()
+            one.save(out, min_version=whole.pdf_version, deterministic_id=True)
+        return True
+    except (pikepdf.PdfError, pikepdf.PasswordError, pikepdf.ForeignObjectError, ValueError, RuntimeError, NotImplementedError):
+        if os.path.exists(out):
+            os.remove(out)
+        return False
+
+
 def export_latex(ws, pandoc_doc: dict, settings: dict, references: list, out_zip: str, build_pdf: bool = True,
                  progress: Progress | None = None) -> dict:
     """A zip the journal can take: manuscript.tex, the journal's class and bibliography style,
-    references.bib, figures/fig1.pdf... and, when Tectonic is available, manuscript.pdf as a check.
+    references.bib, figures/fig1.pdf... (each with only the page its figure shows) and, when Tectonic is available, manuscript.pdf as a check.
     {"pdf": bool, "log": str}."""
     key = current_key(settings.get("journal")) or "nature"
     from .journals import template_spec
@@ -1885,7 +1918,11 @@ def export_latex(ws, pandoc_doc: dict, settings: dict, references: list, out_zip
                 _shown_size(kv, crop)
                 img["c"][0][2] = [[k, v] for k, v in kv.items()]
             name = f"figures/fig{n}{ext}"
-            shutil.copyfile(ws.asset_path(asset), os.path.join(pkg, name))
+            if ext == ".pdf" and one_page_pdf(ws.asset_path(asset), int(kv.get("page", "1") or 1), os.path.join(pkg, name)):
+                kv["page"] = "1"   # (its file holds that page alone)
+                img["c"][0][2] = [[k, v] for k, v in kv.items()]
+            else:
+                shutil.copyfile(ws.asset_path(asset), os.path.join(pkg, name))
             img["c"][2][0] = name
         # 2. References as BibTeX, and the journal's own class and style. A template whose
         #    citations are "csl" has its references written out in the journal's style instead
@@ -2065,8 +2102,14 @@ def figure_file(ws, src: str, kv: dict, fmt: str, dpi: int, out: str) -> None:
             w_pt, h_pt = pdf.page_size(ws.asset_path(os.path.basename(src)), page)
             full_w, full_h = w_pt * 25.4 / 72, h_pt * 25.4 / 72
         w, h = max(0.1, full_w - left - right), max(0.1, full_h - top - bottom)
+        # (its page taken out first, with only what it uses: Typst would keep every picture and font on
+        # a list the PDF's pages share)
+        asset = ws.asset_path(os.path.basename(src))
+        alone = os.path.join(ws.dir, f"figure-file-{os.getpid()}.pdf")
+        if one_page_pdf(asset, page, alone):
+            asset, page = alone, 1
         # (with "/": Typst refuses a path with a backslash, Windows' own separator)
-        rel = os.path.relpath(ws.asset_path(os.path.basename(src)), ws.dir).replace(os.sep, "/")
+        rel = os.path.relpath(asset, ws.dir).replace(os.sep, "/")
         # (its height too: given only a width, Typst would centre it in the shorter box, the crop
         # landing (top + bottom) / 2 too far down it)
         source = (f'#set page(width: {w:.3f}mm, height: {h:.3f}mm, margin: 0pt)\n'
@@ -2079,6 +2122,8 @@ def figure_file(ws, src: str, kv: dict, fmt: str, dpi: int, out: str) -> None:
             data = typst.compile(main, root=ws.dir, format="pdf")
         finally:
             os.remove(main)
+            if asset == alone:
+                os.remove(alone)
         with open(out, "wb") as fh:
             fh.write(data)
         return
