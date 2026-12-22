@@ -7734,7 +7734,10 @@ export async function runSelfTest(app) {
     r.menu = items.length === 2 && /^✓?Compare \(Tracked Changes\)…$/.test(items[0].textContent) && items[0].textContent.startsWith("✓") && items[1].textContent === "Side by Side";
     items[1].click();
     r.ran = await told();
-    r.kept = name() === "Side by Side" && (await call("prefs_get")).compareButton === "sideBySide";
+    // (the setting is saved while Side by Side opens: a busy machine may take a moment)
+    let saved = null;
+    for (let i = 0; i < 60 && saved !== "sideBySide"; i++) { if (i) await wait(50); saved = (await call("prefs_get")).compareButton; }
+    r.kept = name() === "Side by Side" && saved === "sideBySide";
     button().click();
     r.repeats = await told();
     app.prefs = { ...app.prefs, ribbonCompact: false };
