@@ -5,7 +5,7 @@
 import { changedAbove } from "../src/holdplace.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EditorState, TextSelection } from "prosemirror-state";
+import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { schema } from "../src/schema.js";
 import { pagesPlugin, pagesKey, keptLean, withLean, carryStart, pageAt } from "../src/pages.js";
 import { bandSide, inBand, wordAround, multiClickRange } from "../src/breakcaret.js";
@@ -307,4 +307,9 @@ test("typing in the cursor's own paragraph isn't measured for keeping the text s
   assert.equal(changedAbove(state.tr.setSelection(TextSelection.create(doc, 1)), state.selection), false);
   assert.equal(changedAbove(state.tr.insertText("x", 2), state.selection), true);
   assert.equal(changedAbove(state.tr.insertText("x").insertText("y", 2), state.selection), true);
+  // (a figure selected whole: no line is being typed in, so any change to the text keeps the window's text still,
+  // as one dragged further down does)
+  const whole = NodeSelection.create(doc, doc.child(0).nodeSize);
+  assert.equal(changedAbove(state.tr.delete(whole.from, whole.to), whole), true);
+  assert.equal(changedAbove(state.tr.setSelection(TextSelection.create(doc, 1)), whole), false);
 });

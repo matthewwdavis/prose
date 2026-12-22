@@ -279,3 +279,39 @@ def test_a_supplements_figure_stays_in_the_supplement(pages, key):
     supp["c"][1][1] = fig(2, 80, place="top", place_page=start + 1)
     got, _ = pages(TWO_HEAD + [para(k) for k in range(1, 12)] + TWO_END + [supp], key)
     assert (got["fig-2"]["page"], got["fig-2"]["where"], got["fig-2"]["note"]) == (start + 1, "top", None)
+
+
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house"])
+def test_where_each_block_starts_is_said_for_a_figure_dropped_between_two(tmp_path, key):
+    """Between two paragraphs (figuredrag.js, Here): each block's start on its page, in its column, below the
+    words before it and above its own."""
+    import pypdfium2 as pdfium
+    ws = renderer(tmp_path)
+    try:
+        marked = lambda n: {"t": "RawBlock", "c": ["typst", f"#context [#metadata((id: {n}, page: here().page(), x: here().position().x.pt(), y: here().position().y.pt())) <blk>]"]}   # noqa: E731
+        body = [b for k in range(1, 20) for b in (marked(k), para(k))]
+        res = ws.renderer.render(in_assets(doc(TWO_HEAD + body + TWO_END + [head("Figures", "figures"), marked(99), para(98, 1)])), [], {"journal": key}, [])
+        assert "error" not in res, res
+        places = {p[0]: p for p in res["places"]}
+        assert set(places) == {*range(1, 20), 99}
+        half, two = res["sheet"]["half"], key == "biorxiv_house"
+        assert places[99][2] is None, "after the columns: across the page"
+        assert {p[2] for i, p in places.items() if i < 99} == ({0, 1} if two else {None})
+        pdf = pdfium.PdfDocument(ws.renderer.pdf)
+        for k in range(1, 20):
+            _id, page, col, y = places[k]
+            tp = pdf[page - 1].get_textpage()
+            h, found = pdf[page - 1].get_height(), tp.search(f"Paragraph {k}.").get_next()
+            assert found, f"paragraph {k} starts on the page said"
+            x0, _y0, _x1, y1 = tp.get_charbox(found[0])
+            assert -3 <= (h - y1) - y <= 20, f"paragraph {k}: its first line just under its place"
+            assert not two or col == (1 if x0 > half else 0)
+        # (one moved to a page's end leaves no place where it was)
+        assert renderer_places([{"id": 5, "page": 1, "x": 10, "y": 50}, {"id": 9, "page": 1, "x": 10, "y": 90}], {5}) == [[9, 1, None, 90.0]]
+    finally:
+        ws.close()
+
+
+def renderer_places(markers, moved):
+    from prose.render import block_places
+    return block_places(markers, moved)

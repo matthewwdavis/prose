@@ -126,6 +126,23 @@ def moved_figures(markers: list[dict], landed: list[dict], top: float, half: flo
     return out
 
 
+def block_places(markers: list[dict], moved: set, half: float | None = None, cols: dict | None = None) -> list[list]:
+    """Where the text of each block starts on the pages, for a figure to be dropped between two (figuredrag.js):
+    [[id, page, column (0, 1; None: across the page), y (points from its top)]]. Not the figures and tables
+    moved elsewhere (moved): their marks are where the text was. cols: where the columns start and end
+    ({"start": (page, y), "end": (page, y)}), on two-column pages."""
+    start, end = (cols or {}).get("start"), (cols or {}).get("end")
+    out = []
+    for m in markers:
+        if m["id"] in moved:
+            continue
+        at = (m["page"], float(m["y"]))
+        # (what follows the columns starts a page of its own: templates/screen.typ prose-columns)
+        inside = bool(half and start and at >= (start[0], start[1] - 2) and (not end or at[0] <= end[0]))
+        out.append([m["id"], m["page"], column(m, half) if inside else None, round(at[1], 1)])
+    return out
+
+
 def with_boxes(floats: list[dict], boxes: dict) -> list[dict]:
     """The moved figures with where each printed on its page: "top" and "bottom" (points from the
     page's top, legend included) and "wide" (across both columns), from its box (float_boxes, by id),
@@ -625,6 +642,7 @@ class Renderer:
                                 for b in boxes if not b["again"]],
                     "sheet": {"margins": [round(x, 1) for x in self.maps[self.rev]["margins"]], "half": half,
                               "sizes": [[round(w, 1), round(h, 1)] for w, h in self.sizes]},
+                    "places": block_places(markers, moved, half, cols),
                     "ms": {"pandoc": round((t1 - t0) * 1000), "typst": round((t2 - t1) * 1000),
                            "map": round((t3 - t2) * 1000)}}
 

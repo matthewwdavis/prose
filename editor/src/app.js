@@ -38,7 +38,8 @@ import * as cmd from "./commands.js";
 import * as track from "./track.js";
 import { Comments } from "./comments.js";
 import { commentAnchorsPlugin, undoMove, anchorsKey, restoreAnchors } from "./anchors.js";
-import { placeOf, withPlace, placeText, placeLimits, whereChoices, columnChoices, positionDialog } from "./figureplace.js";
+import { placeOf, withPlace, placeText, placeLimits, hereWhy, hereTr, whereChoices, columnChoices, positionDialog } from "./figureplace.js";
+import { SheetFigureDrag } from "./figuredrag.js";
 import { pagesPlugin, pagesKey, pageAt, equalizeSheets, awayNow, bandPageAt, startPos } from "./pages.js";
 import { holdPlace, changedAbove } from "./holdplace.js";
 import { keepPlace, paneWidth, PANE_GAP_PX } from "./awayfigs.js";
@@ -508,6 +509,7 @@ export class App {
         return false;
       },
     });
+    this.sheetDrag = new SheetFigureDrag(this, (a) => this.figurePicture(a));   // (Print Layout: a figure dragged to another place: figuredrag.js)
     // (a button's name, shortcut and what it does when the pointer rests on it: labapp's web/tips.js,
     // its look in tips.css; Settings ▸ Buttons)
     this.tips = installTips(document, { enabled: () => !this.prefs || this.prefs.buttonTips !== false, keys: keyLabel });
@@ -658,8 +660,8 @@ export class App {
         // (Print Layout: a figure printed on another page shown beside that page's sheet: awayfigs.js)
         pagesPlugin(() => this.layoutSoon(), {
           label: (id) => objectLabel(id, labels.nums || computeNumbers(this.view.state.doc), "fig").replace(/[\s|.:]+$/, ""),
-          thumb: (a) => (a.asset && this.docId ? assetUrl(this.docId, a.asset, a.page || 1, 2) : ""),
-          pick: (id) => this.pickAway(id), marks: () => this.breakMarks() }),
+          thumb: (a) => this.figurePicture(a),
+          pick: (id) => this.sheetDrag.clicked(() => this.pickAway(id)), marks: () => this.breakMarks() }),
         jumpFlashPlugin(),   // (a click on Typeset Pages: what it went to, lit up for a moment: pagejump.js)
         headingNumbersPlugin(() => this.numberedHeadings()),
         structurePlugin(),
@@ -2858,6 +2860,7 @@ export class App {
           this.padSheets();
         });
         this.preview.update(res, this.docId);
+        this.sheetDrag.relay();
         this.openClock.pages(true);
         this.setStatus("render", `Pages up to date (${((res.ms.pandoc + res.ms.typst + res.ms.map) / 1000).toFixed(2)} s)`);
         this.layoutSoon();
@@ -2925,6 +2928,9 @@ export class App {
     this.el.page.style.setProperty("--away-z", String(z));
     holder.style.paddingLeft = `${w + PANE_GAP_PX + 16}px`;
   }
+
+  // The address of a figure's picture
+  figurePicture(a) { return a.asset && this.docId ? assetUrl(this.docId, a.asset, a.page || 1, 2) : ""; }
 
   // A click on a moved figure's band on its printed page's sheet, or its picture beside it: the figure
   // selected where it's typed (it opens there) and scrolled to
@@ -5448,7 +5454,7 @@ export class App {
   }
 
   // Where a figure goes on the page (right-click ▸ Position on Page, the Picture tab, a drag on the
-  // typeset pages): change, as figureplace.js withPlace takes it. The figure selected, as it was
+  // pages): change, as figureplace.js withPlace takes it. The figure selected, as it was
   setPosition(pos, change) {
     const node = this.view.state.doc.nodeAt(pos);
     if (!node || node.type !== N.figure) return false;
@@ -5464,6 +5470,26 @@ export class App {
     const label = objectLabel(node.attrs.id, labels.nums, "fig").replace(/[\s|.:]+$/, "") || "The figure";
     const now = placeOf(attrs);
     this.flash(now.where === "auto" ? `${label} fills the page again (Automatic)` : `${label}: ${placeText(now)}`);
+    return true;
+  }
+
+  // A figure let go between two blocks (figuredrag.js; to: figureplace.js gapsOf): Here, typed there now. The
+  // window stays where it is: that's where the pointer is
+  placeHere(pos, to) {
+    const { state } = this.view, node = state.doc.nodeAt(pos);
+    if (!node || node.type !== N.figure) return false;
+    const why = placeLimits(state.doc, pos, this.journal()).off || hereWhy(state.doc, pos, to, this.journal());
+    if (why) { this.flash(why); return false; }
+    this.view.dispatch(hereTr(state, pos, to));
+    // (selected still where it is now; with Track Changes on, what's selected is lost with the move)
+    if (state.selection.node === node && !(this.view.state.selection instanceof NodeSelection)) {
+      let at = null;
+      this.view.state.doc.descendants((n, p) => { if (n.type === N.figure && n.attrs.id === node.attrs.id && !n.marks.some((m) => m.type.name === "deletion")) at = p; return at === null; });
+      if (at !== null) this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(this.view.state.doc, at)));
+    }
+    this.scheduleRender(0);
+    // (its number as it is now: moved past another figure, it has changed)
+    this.flash(`${objectLabel(node.attrs.id, computeNumbers(this.view.state.doc), "fig").replace(/[\s|.:]+$/, "") || "The figure"}: Here`);
     return true;
   }
 
