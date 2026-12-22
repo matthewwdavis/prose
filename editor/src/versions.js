@@ -517,7 +517,8 @@ export function versionDecorations(doc, name = shownVersion()) {
       const cv = versionsOf(c);
       if (!cv) return;
       for (const n of cv) if (!tags.includes(n)) tags.push(n);
-      if (name != null && !cv.includes(name)) decos.push(Decoration.inline(pos + 1 + off, pos + 1 + off + c.nodeSize, { class: "version-out" }));
+      // (a footnote as a node: ProseMirror gives an inline one only to its words, not to it)
+      if (name != null && !cv.includes(name)) decos.push(Decoration[c.isLeaf ? "inline" : "node"](pos + 1 + off, pos + 1 + off + c.nodeSize, { class: "version-out" }));
     });
     if (tags.length) decos.push(Decoration.widget(pos + 1, tagWidget(tags), { side: -2, key: `version-tag:${tags.join("|")}`, ignoreSelection: true, marks: [] }));
     return false;

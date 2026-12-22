@@ -203,6 +203,10 @@ test("how it looks: the names beside each paragraph with text in some versions; 
   assert.equal(greyed.length, 1);
   assert.ok(found.some((x) => x.type.attrs && x.type.attrs.class === "version-out-block"), "the thesis's figure faded");
   assert.equal(versionDecorations(doc(p("Nothing here.")), "Paper").find().length, 0);
+  // (a footnote is greyed itself, by a decoration on the node: one over a stretch reaches only its words)
+  const note = N.footnote.create(null, t("Twice."), [only("Thesis")]);
+  const over = versionDecorations(doc(p("Counted", note)), "Paper").find().filter((x) => x.type.attrs && x.type.attrs.class === "version-out");
+  assert.deepEqual(over.map((x) => [!!x.inline, x.to - x.from]), [[false, note.nodeSize]]);
 });
 
 test("with Track Changes on, putting words in a version is tracked as other formatting is", () => {

@@ -562,7 +562,7 @@ body.layout-beside .leftout-pct { left: calc(32px - 1.6em); }
 .ProseMirror .in-version { background-color: var(--accent-faint); border-radius: 2px; }
 .ProseMirror .version-out, .ProseMirror .version-out * { color: var(--ink-faint) !important; }
 .ProseMirror .version-out :is(.math-inline, img, mark.hl), .ProseMirror .version-out:is(.math-inline, img) { opacity: .55; }
-/* (a footnote, or an equation in a line, has the class itself: ProseMirror wraps only words) */
+/* (a footnote, or an equation in a line, has the class itself: ProseMirror wraps only words; versions.js) */
 .ProseMirror :is(.version-out, .version-out-block) .footnote::after, .ProseMirror .footnote.version-out::after { counter-increment: none; content: "*"; }
 .ProseMirror .version-out-block { opacity: .45; }
 .ProseMirror ol > li.version-out-item { list-style-type: none; }   /* (no number, as it prints: leaveout.js) */
