@@ -155,6 +155,8 @@ import { Updates } from "./updates.js";
 import { HIGHLIGHTS, FONT_COLORS, HIGHLIGHT_HEX } from "./colors.js";
 import { baseName, dirName, isAbsolute, joinPath, splitExt } from "./paths.js";
 import { CloseTimer, exportNotes, closesByItself } from "./exportdone.js";
+import { choicesFor, anyChoice, askChoices } from "./exportchoices.js";
+import { figureList } from "./replacemap.js";
 import { submissionPackage } from "./packagedialog.js";
 import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLegend, addMissingPanels, livenLabels, styleAndLiven, tidyLegend, panelsAttr, figurePanels, compareLegend, labelledPanels } from "./panels.js";
 
@@ -4347,7 +4349,7 @@ export class App {
   // Google Docs, through files (File ▸ Copy for Google Docs…): a Word file to upload, its version kept
   // as "Sent to Google Docs"; what comes back (downloaded as Word) goes in with Review ▸ Combine
   async copyForGoogleDocs() {
-    const done = await this.exportAs("docx", null, { label: "Sent to Google Docs" });
+    const done = await this.exportAs("docx", null, { label: "Sent to Google Docs", google: true });
     if (!done) return null;
     const body = document.createElement("div");
     body.innerHTML = `<ol class="steps"><li>In Google Drive: <b>New ▸ File upload</b>, the Word file you just made; open it with Google Docs and <b>File ▸ Save as Google Docs</b>.</li>
@@ -7808,22 +7810,27 @@ export class App {
     return true;
   }
 
-  // Word's choice before a Word copy, when Document Info has authors: the author details for co-authors
-  // to fill in (a table after the authors: Author | ORCID | E-mail), remembered for the document. A
-  // copy made without asking (a path given) takes the remembered choice. True, false, or null: cancelled
-  async wordChoices(path = null) {
-    const has = Array.isArray(this.meta.authors) && this.meta.authors.length;
-    if (!has || path || this.journal().thesis || this.journal().letter) return !!has && this.settings.coauthorDetails === true;
-    const blanks = this.meta.authors.filter((a) => !a.orcid || !a.email).length;
-    const body = document.createElement("div");
-    body.className = "word-choices";
-    body.innerHTML = `<label class="check"><input type="checkbox" class="wc-details" ${this.settings.coauthorDetails ? "checked" : ""}> Include the author details for co-authors to fill in</label>
-      <p class="hint">A small table after the authors: Author, ORCID, E-mail, blank where Document Info has none${blanks ? ` (${blanks} of ${this.meta.authors.length} authors have a blank)` : ""}, headed as for co-authors to complete. When their copy comes back (File ▸ Import Word, Review ▸ Combine), what they filled in goes into Document Info; the table isn’t taken in as text.</p>`;
-    const want = await openDialog({ title: "Export as Word", body, width: 520,
-      buttons: [{ label: "Cancel", value: null }, { label: "Export…", value: (dlg) => dlg.querySelector(".wc-details").checked, primary: true }] });
-    if (want === null || want === undefined) return null;
-    if (want !== !!this.settings.coauthorDetails) { this.settings.coauthorDetails = want; this.markDirty(); }
-    return want;
+  // What an export asks first (exportchoices.js): what to leave out of its figures (every format), and
+  // for Word whether it's for Google Docs and, when Document Info has authors, the author details for
+  // co-authors to fill in (a table after the authors: Author | ORCID | E-mail), which alone is
+  // remembered for the document. A copy made without asking (a path given) takes that and opts' own.
+  // {leavePictures, leaveLegends, google, details}, or null: cancelled
+  async exportChoices(kind, doc, path = null, opts = {}) {
+    const authors = Array.isArray(this.meta.authors) ? this.meta.authors : [];
+    const main = this.settings.role !== "supplement";
+    const given = { leavePictures: !!opts.leavePictures, leaveLegends: !!opts.leaveLegends, google: !!opts.google,
+      details: opts.coauthorDetails ?? (main && !!authors.length && this.settings.coauthorDetails === true) };
+    if (path) return given;
+    const plain = this.journal().thesis || this.journal().letter;
+    const supp = supplementOf(doc);
+    const c = choicesFor(kind, { figures: figureList(doc).length > 0 || !!(supp && supp.linked), google: given.google,
+      authors: main && !plain && opts.coauthorDetails === undefined ? authors.length : 0 });
+    if (!anyChoice(c)) return given;
+    const got = await askChoices(kind, c, { authors: authors.length, blanks: authors.filter((a) => !a.orcid || !a.email).length, details: !!this.settings.coauthorDetails },
+      given.google ? "Copy for Google Docs" : null);
+    if (!got) return null;
+    if (c.details && got.details !== !!this.settings.coauthorDetails) { this.settings.coauthorDetails = got.details; this.markDirty(); }
+    return { ...got, google: got.google || given.google, details: c.details ? got.details : given.details };
   }
 
   async exportAs(kind, path = null, opts = {}) {
@@ -7831,18 +7838,17 @@ export class App {
     if (opts.version === undefined && versions.hasVersions(this)) return versions.exportInVersion(this, kind, path, opts);
     // (what's left out isn't exported, nor numbered, cited or counted there: leaveout.js)
     const doc = withoutLeftOut(this.view.state.doc).doc;
-    // (a Word copy: the author details for co-authors, if asked for)
-    let coauthorDetails = false;
-    if (kind === "docx" && this.settings.role !== "supplement") {
-      coauthorDetails = opts.coauthorDetails ?? await this.wordChoices(path);
-      if (coauthorDetails === null) return null;
-    }
     if (kind === "latex" && !this.journal().latex) {
       return message("No LaTeX template yet", `prose doesn't have ${this.journal().name}'s LaTeX template yet. Export a Word document or a PDF instead, or choose another journal in Layout.`);
     }
+    // (what to leave out of the figures; a Word copy: for Google Docs, the author details for co-authors)
+    const choices = await this.exportChoices(kind, doc, path, opts);
+    if (!choices) return null;
+    const coauthorDetails = kind === "docx" && this.settings.role !== "supplement" && choices.details;
+    const partial = choices.leavePictures || choices.leaveLegends;
     if (kind === "latex" && !(await this.templateFilesReady())) return null;
     // (figures from mosaic without the journal's panel labels: relabelled first, if wanted: mosaicfigs.js)
-    if (!opts.labelsAsked && !(await labelsBeforeExport(this))) return null;
+    if (!opts.labelsAsked && !choices.leavePictures && !(await labelsBeforeExport(this))) return null;
     // (the Supplementary Information goes as a file of its own beside it, the manuscript listing it as
     // the journal asks: its own file's, when it has one)
     const supp = supplementOf(doc);
@@ -7865,16 +7871,18 @@ export class App {
     let job;
     try {
       // (a Word file: the version it's made from kept by name, its id stamped in the file, so what comes
-      // back from a co-author is compared with what they were sent: Review ▸ Combine)
+      // back from a co-author is compared with what they were sent: Review ▸ Combine; not one without its
+      // figures' pictures or legends, which isn't what the version has)
       let stamp = null;
-      if (kind === "docx" && this.settings.id) {
+      if (kind === "docx" && this.settings.id && !partial) {
         try {
           if (!(await this.historyCopySavedFirst())) return null;
           const vid = await call("keep_version", this.docId, this.settings.id, this.sentPayload(), opts.label || "Sent as Word", this.path || null, this.name);
           if (vid) stamp = `${this.settings.id}/${vid}`;
         } catch { stamp = null; }
       }
-      job = await call("export_start", this.docId, kind, pandoc, this.renderSettings(doc), this.exportReferences(doc), this.name, path, suppPandoc, stamp);
+      const settings = { ...this.renderSettings(doc), leavePictures: choices.leavePictures, leaveLegends: choices.leaveLegends, forGoogle: choices.google };
+      job = await call("export_start", this.docId, kind, pandoc, settings, this.exportReferences(doc), this.name, path, suppPandoc, stamp);
     } catch (e) {
       return message("Couldn't export", e.message);
     }

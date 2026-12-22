@@ -13,7 +13,7 @@ import { labels, objectLabel } from "./nodeviews.js";
 import { labelMenuItems } from "./legendlabels.js";
 import * as cmd from "./commands.js";
 import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
-import { docToPandoc } from "./pandoc.js";
+import { docToPandoc, pandocToDoc } from "./pandoc.js";
 import { writtenOut } from "./figrefs.js";
 import { WORD_HTML, GDOCS_HTML, WORD_FIGREF_HTML } from "./selftest-paste.js";
 import { tidyPastedHTML } from "./paste.js";
@@ -3103,6 +3103,36 @@ export async function runSelfTest(app) {
     d2?.querySelector(".dialog-buttons button.primary")?.click();
     r.failed = (await p2) === null && !document.querySelector("dialog.export-panel");
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, exportMs: doneAt - at, closedIn, step: d2 && d2.querySelector(".export-step").textContent });
+  });
+
+  await check("Every export asks what to leave out of the figures (pictures, legends: off each time), Word also whether it's for Google Docs; a Word file without its pictures has the legends and none of them", async () => {
+    const info = await call("selftest_figure", app.docId);
+    const s = (t) => t.split(" ").flatMap((w, i) => (i ? [{ t: "Space" }, { t: "Str", c: w }] : [{ t: "Str", c: w }]));
+    const fig = { t: "Figure", c: [["fig-leave", [], []], [null, [{ t: "Plain", c: s("Legend kept.") }]],
+      [{ t: "Plain", c: [{ t: "Image", c: [["", [], [["width", "60mm"], ["page", "1"]]], [], [`assets/${info.asset}`, ""]] }] }]] };
+    const pd = { "pandoc-api-version": [1, 23, 1], meta: {}, blocks: [{ t: "Para", c: s("Before the figure.") }, fig, { t: "Para", c: s("After the figure.") }] };
+    const withFigure = pandocToDoc(pd).doc;
+    const asked = async (kind, tick, button, opts = {}) => {
+      const p = app.exportChoices(kind, withFigure, null, { coauthorDetails: false, ...opts });
+      let body = null;
+      for (let i = 0; i < 100 && !body; i++) { body = document.querySelector("dialog .export-choices"); if (!body) await wait(20); }
+      const boxes = body ? [...body.querySelectorAll("input")].map((b) => `${b.className}${b.checked ? " on" : ""}`).join(",") : "no dialog";
+      if (body && tick) body.querySelector(`.${tick}`).click();
+      if (body) [...body.closest("dialog").querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === button).click();
+      return { boxes, got: await p };
+    };
+    const a = await asked("pdf", "ec-pictures", "Export…"), b = await asked("latex", "ec-legends", "Export…");
+    const c = await asked("docx", "ec-google", "Export…"), d = await asked("pdf", "ec-pictures", "Cancel");
+    const plain = await app.exportChoices("pdf", pandocToDoc({ ...pd, blocks: [pd.blocks[0]] }).doc);
+    const two = "ec-pictures,ec-legends";
+    const path = `${dir}/selftest-figureless.docx`;
+    await call("export", app.docId, "docx", pd, { ...app.renderSettings(v.state.doc), journal: "pnas", submission: false, leavePictures: true }, [], "selftest", path);
+    const xml = await call("selftest_word_part", path, "word/document.xml");
+    const got = { pdf: a.boxes === two && a.got.leavePictures && !a.got.leaveLegends, latex: b.boxes === two && b.got.leaveLegends && !b.got.leavePictures,
+      word: c.boxes === `${two},ec-google` && c.got.google && !c.got.leavePictures, cancelled: d.boxes === two && d.got === null,
+      notAsked: !!plain && !plain.leavePictures && !document.querySelector("dialog .export-choices"),
+      file: !xml.includes("<w:drawing") && xml.includes("kept") };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, boxes: [a, b, c, d].map((x) => x.boxes) });
   });
 
   // (17 Nov 2026: "the export window disappears, but prose is still working through temp files")

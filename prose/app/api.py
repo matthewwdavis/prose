@@ -1246,11 +1246,12 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         return gdrive.sign_out()
 
     def google_send(self, doc_id: str, pandoc: dict, settings: dict, references: list, name: str, stamp: str | None = None) -> dict:
-        """The document as a Word file (its version stamped), into your Drive as a Google Doc: {"id", "link"}."""
+        """The document as a Word file made for Google Docs (no floating figures: exporting.word_for_google;
+        its version stamped), into your Drive as a Google Doc: {"id", "link"}."""
         from .. import gdrive
         ws = self.workspace(doc_id)
         path = os.path.join(ws.dir, "for-google.docx")
-        exporting.export_docx(ws, pandoc, settings, references, path)
+        exporting.export_docx(ws, pandoc, {**settings, exporting.FOR_GOOGLE: True}, references, path)
         if stamp:
             exporting.word_stamp(path, stamp)
         return gdrive.upload_docx(path, name)

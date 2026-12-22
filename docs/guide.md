@@ -1999,6 +1999,21 @@ Track Changes on doesn't flip tabs.
     provisional journal template, figures made into pictures, a cover letter typeset without its
     own design), and after a Submission Package, which lists the files it made. Turn it off in
     Settings ("Close the export bar when an export finishes").
+  - **Leaving out the figures:** with figures in the document, an export (PDF, Word or LaTeX) first
+    asks two things, both off each time: **Leave out figure pictures** and **Leave out figure
+    legends**. They go for the main text's, Extended Data and supplementary figures alike, and the
+    text's references to figures stay as they are, with their numbers.
+    - **Pictures out:** a journal whose manuscripts list the legends at the end (Nature, Genetics,
+      Cell, Molecular Plant, The Plant Cell, Heredity, Horticulture Research) has them there, under
+      "Figure legends"; otherwise each legend is where its figure was (one typed straight after a
+      heading comes after the first paragraph under it), with no gap. Supplementary Information in
+      a file of its own keeps each legend in its place.
+    - **Legends out:** each picture keeps its label alone ("Figure 2"), so references to it can be
+      followed.
+    - **Both out:** a heading with nothing but figures under it goes too.
+    - A Word file made this way isn't kept as "Sent as Word" or stamped: it's for reading or
+      submitting. Review ▸ Combine would take what's missing as deleted, so send co-authors a whole
+      copy.
   - **as PDF:** the typeset pages.
   - **as Word:** for co-authors and journals that take Word. Comments and tracked changes stay
     Word's own. The Word file has Typeset Pages' page, and its text looks as much as Word allows
@@ -2056,7 +2071,15 @@ Track Changes on doesn't flip tabs.
       - **Editing in Word:** a co-author can type, delete and move text freely; each figure stays
         at the top (or bottom) of the page its anchor paragraph is on, and moves with that paragraph.
         Dragging the figure moves its anchor. Deleting its anchor paragraph keeps the figure with the
-        next one. Google Docs shows frames as ordinary paragraphs where they are anchored.
+        next one.
+      - **Google Docs has no frames:** opened there, this file's figures land in the middle of a
+        column, over the text beside them, with their legends centred down one column. Tick **For
+        Google Docs** when Export as Word asks (or use File ▸ Copy for Google Docs… or Send to Google
+        Docs, which do it themselves): each figure is then in the text where you typed it, its legend
+        under it as an ordinary paragraph kept on its page, one wider than a column in a one-column
+        section of its own, and none wider than the text. A figure typed straight after a heading
+        comes after the first paragraph under it (and goes back when the copy does). The file opens
+        in Word too; its figures don't float there, so a page may end early above one.
       - **Keep Here:** a figure with Keep Here stays in the text where you placed it, as before (in
         two columns, across both in a one-column section of its own).
       - **Opened again in prose** (Open, Review ▸ Combine, a Google Docs round trip): each figure
@@ -2119,7 +2142,7 @@ Track Changes on doesn't flip tabs.
       prose (or brought back from Google Docs), puts them back in Document Info instead of the text.
       Affiliations are numbered by first appearance here, in LaTeX and on the pages, whatever
       their order in Document Info.
-    - **Author details for co-authors:** Export as Word (and Copy for Google Docs) first asks
+    - **Author details for co-authors:** Export as Word (and Copy for Google Docs) also asks
       whether to **Include the author details for co-authors to fill in**; prose remembers the
       answer for the document, and Send to Google Docs uses it. Ticked, the Word file has a small
       table after the authors (Author, ORCID, E-mail, blank where Document Info has none), headed
