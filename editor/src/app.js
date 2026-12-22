@@ -4540,6 +4540,7 @@ export class App {
         got = r.value;
         r.work.close();
       } catch (e) { report.push({ name: fileName, error: e.message }); continue; }
+      if (got.journals) tookJournals(this, got.journals);   // (their copy brought its versions' journals to this computer)
       const theirs = pandocToDoc(got.pandoc).doc;
       // (the version they were sent: the Word file's stamp, else the one you choose)
       let base = null, baseName = "";

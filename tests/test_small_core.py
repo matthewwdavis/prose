@@ -54,7 +54,9 @@ def download(tmp_path_factory):
     """The folder a release's ZIP unpacks to."""
     tmp = tmp_path_factory.mktemp("download")
     release.setup("prose", ROOT, updater=None)
-    release.zip_tree(ROOT, "9.9.9", str(tmp / "prose.zip"))
+    with pytest.MonkeyPatch.context() as m:   # (the editor's packages, thousands of files git hasn't got: not in a real one)
+        m.setattr(release, "SKIP", {*release.SKIP, "node_modules"})
+        release.zip_tree(ROOT, "9.9.9", str(tmp / "prose.zip"))
     with zipfile.ZipFile(tmp / "prose.zip") as z:
         z.extractall(tmp)
     return str(tmp / "prose-9.9.9")
@@ -73,7 +75,7 @@ class Computer:
         env.update({"PROSE_HOME": os.path.join(self.home, "settings"), "PROSE_CACHE": os.path.join(self.home, "cache"), "PYTHONPATH": self.tree,
                     "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1", "LABAPP_GH": os.path.join(self.home, "no-gh"),
                     "LABAPP_JOURNALS": os.path.join(self.home, "settings", "journals.json"),
-                    "PROSE_WORD_FIGURES": "pages", **({"LABAPP_GITHUB_RAW": self.library} if self.library else {}), **more})
+                    "PROSE_WORD_FIGURES": "pages", "PROSE_KEYSTORE": "file", **({"LABAPP_GITHUB_RAW": self.library} if self.library else {}), **more})
         return env
 
     def run(self, code, **values):
@@ -223,6 +225,22 @@ from prose import docfile, journals
 got = docfile.load(path, os.path.dirname(path))
 out = [sorted(got["journals"]), [k in journals.JOURNALS for k in ("g3", "plant_cell", "genetics")]]
 """, path=path) == [["g3", "plant_cell"], [True, True, False]]
+
+
+def test_a_co_authors_copy_brings_its_versions_journals_to_combine(computer, tmp_path):
+    """Review ▸ Combine adds a co-author's Layout version, with its journal, to this document: a journal
+    this computer didn't have is listed for the editor at once, not after prose is started again."""
+    more = {"versions": {"all": "nature", "shown": None, "list": [{"name": "Paper", "journal": "plant_cell"}]}}
+    path = str(tmp_path / "nora.prose")
+    computer("writer", ROOT).run(SAVE, path=path, journal="nature", more=more)
+    read = """
+from prose.app import api
+a = api.Api()
+got = a.combine_read(a.new_document()["docId"], path, [])
+out = [got["versions"]["list"][0]["journal"], "plant_cell" in (got.get("journals") or {}), "journals" in got]
+"""
+    assert computer("reader").run(read, path=path) == ["plant_cell", True, True]
+    assert computer("other", ROOT).run(read, path=path) == ["plant_cell", False, False]   # (there already: nothing to say)
 
 
 def test_a_document_without_its_journal_keeps_it_and_gets_it_later(computer, tmp_path, github):

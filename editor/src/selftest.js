@@ -11706,6 +11706,47 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
+  await check("Combine with a co-author's prose copy whose Layout version is in a journal not on this computer: their copy brings it, so the version is shown in that journal at once", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const r = {};
+    const mine = `${dir}/combine-journal.prose`, theirs = `${dir}/combine-journal-nora.prose`;
+    const write = (...marks) => v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Combine journal")), N.paragraph.create(null, schema.text("Trees grow tall.")), N.paragraph.create(null, schema.text("Roots spread wide.", marks))]));
+    const took = (got) => { tookJournals(app, got.journals); app.info.journalsAway = got.away; app.refreshUI(); };
+    write();
+    app.path = mine;
+    await app.save(false);
+    write(schema.marks.version.create({ names: ["Paper"] }));
+    app.settings.versions = { list: [{ name: "Paper", journal: "plant_cell" }], shown: null, all: null };
+    app.path = theirs;
+    await app.save(false);
+    await app.openPath(mine);
+    took(await call("selftest_small_core", true));
+    try {
+      r.away = !app.info.journals.plant_cell;
+      const done = app.combineFiles([theirs], { author: "Nora" });
+      const ask = await settleDialog(done);
+      const now = ask && ask.querySelector('input[name="base"][value=""]');
+      if (now) now.checked = true;
+      ask?.querySelector(".dialog-buttons button.primary")?.click();
+      let dlg = null;
+      await untilTrue(() => (dlg = [...document.querySelectorAll("dialog[open]")].pop()) && dlg !== ask && /Nora/.test(dlg.textContent));
+      dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      await done;
+      r.here = !!app.info.journals.plant_cell;
+      versionsUI.showVersion(app, "Paper", { quiet: true });
+      r.shown = app.settings.journal === "plant_cell" && /Plant Cell/.test(app.journal().name);
+      versionsUI.showVersion(app, null, { quiet: true });
+      r.back = app.settings.journal === "nature";
+    } finally {
+      took(await call("selftest_small_core", false));
+      app.dirty = false;
+      await app.newDocument(true);   // (no Layout versions left for the checks after this one)
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
   await check("Combine with several co-authors' Word copies of one paragraph: edits to different words all come in, tracked under each one's name; the same words both tracked, with a note naming both", async () => {
     // (26 Nov 2026: asked how two co-authors' copies merge; a paragraph both changed used to
     // keep the first's and put the second's in a comment)

@@ -1337,7 +1337,9 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                "author": os.path.splitext(os.path.basename(path))[0], "stamp": (got.get("settings") or {}).get("sentFrom"),
                "name": os.path.basename(path),
                # (a prose copy: what's left out and every Layout version are in it, unlike a Word file)
-               "prose": True, "versions": (got.get("settings") or {}).get("versions")}
+               "prose": True, "versions": (got.get("settings") or {}).get("versions"),
+               # (and the journals of those versions this computer didn't have: listed from here on)
+               **self._journals_brought(got)}
         if references is not None:
             from ..archivelink import rename_cites
             from .._labapp.references import documents
