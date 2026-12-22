@@ -1546,10 +1546,14 @@ Track Changes on doesn't flip tabs.
   - Text in some versions only has a faint tint, with the versions' names in the margin beside it
     (shortened to their first letters, "P · T", where the margin is too narrow for them).
   - **Show a version** with the status bar's Version button or **View ▸ Version**: the text that
-    isn't in it turns light grey (as left-out text does), takes no number and isn't counted (a
-    numbered list counts only the version's items), the reference list under References has only
-    the version's references, and the pages beside switch to that version's journal. This is only a view: nothing in your text
-    changes and the document isn't marked as changed. **All Versions** shows everything again.
+    isn't in it turns light grey (as left-out text does), takes no number and isn't counted. What's
+    left counts as that version's pages count it: headings, figures, tables, equations, footnotes,
+    numbered lists, citations and Supplementary Notes. The reference list under References and the
+    References pane have only the version's references, the Contents and the other lists only what's
+    in it, and an abbreviation is spelled out at its first use there. The pages beside switch to that
+    version's journal. This is only a view: nothing in your text changes, the document isn't marked as
+    changed, and a save keeps the same text (and remembers which version is shown). **All Versions**
+    shows everything again.
   - With a version shown, **Format ▸ Journal…** changes that version's journal, with the usual list
     of changes to apply (house style, legends, panel labels). Just showing a version never makes
     those changes.

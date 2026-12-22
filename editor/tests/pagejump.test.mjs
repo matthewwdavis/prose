@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { EditorState } from "prosemirror-state";
 import { schema } from "../src/schema.js";
 import { docToPandoc } from "../src/pandoc.js";
-import { pagesPlugin, pagesKey, pageAt } from "../src/pages.js";
+import { pagesPlugin, pagesKey, pageAt, startPos } from "../src/pages.js";
 import { pageMap, addChange, placeNow, spotTarget, targetAt, nearTopDelta, jumpFlashPlugin, jumpKey } from "../src/pagejump.js";
 
 const N = schema.nodes;
@@ -104,4 +104,15 @@ test("for the pages, each table carries its place in the document, as figures do
   assert.equal(doc.nodeAt(pos).type, N.table_figure);
   const plain = docToPandoc(doc, {}).blocks.find((b) => b.t === "Div" && b.c[0][0] === "tbl-a");
   assert.equal(Object.fromEntries(plain.c[0][2])["float-pos"], undefined, "only for the pages");
+});
+
+// Where a render says a page or its second column starts, in the text (pages.js startPos)
+test("a second column on the first page starts where it was printed, not at the document's top", () => {
+  const positions = new Map([[40, Array.from({ length: 30 }, (_, i) => 41 + i)]]);
+  const at = (s) => startPos(s, positions, []);
+  assert.equal(at({ page: 1, id: null, offset: 0 }), 0, "the first page itself: the top");
+  assert.equal(at({ page: 1, id: 40, offset: 12 }), 53, "a line inside a paragraph");
+  assert.equal(at({ page: 1, id: 90, offset: 0 }), 90, "a block's start");
+  assert.equal(at({ page: 3, id: 40, offset: 99 }), 70, "past the text's end: its end");
+  assert.equal(at({ page: 2, id: null, offset: 0 }), null, "not known: no mark");
 });

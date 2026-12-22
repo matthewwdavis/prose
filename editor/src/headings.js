@@ -5,6 +5,8 @@
 
 import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
+import { leftOut, allLeftOut } from "./leaveout.js";
+import { viewOf } from "./versionmarks.js";
 
 export const BACK_MATTER = new Set([
   "references", "bibliography", "literature cited", "works cited", "acknowledgements", "acknowledgments",
@@ -19,13 +21,16 @@ export const BACK_MATTER = new Set([
 
 export const isBackMatter = (text) => BACK_MATTER.has(text.trim().toLowerCase().replace(/[.:]$/, ""));
 
-// Each heading's number by its position ("" for one not numbered)
-export function headingNumbers(doc) {
+// Each heading's number by its position ("" for one not numbered). As the pages number them: one left
+// out, or not in the version shown (versionmarks.js), takes none, and those after it count on without it
+export function headingNumbers(source) {
+  const doc = viewOf(source);
   const out = new Map();
   const counts = [0, 0, 0];
   doc.descendants((n, pos) => {
+    if (leftOut(n)) return false;
     if (n.type.name !== "heading") return !n.isTextblock;
-    if (n.attrs.unnumbered || isBackMatter(n.textContent)) { out.set(pos, ""); return false; }
+    if (allLeftOut(n) || n.attrs.unnumbered || isBackMatter(n.textContent)) { out.set(pos, ""); return false; }
     const l = Math.min(Math.max(n.attrs.level, 1), 3);
     counts[l - 1]++;
     for (let i = l; i < 3; i++) counts[i] = 0;

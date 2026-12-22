@@ -133,6 +133,13 @@ export function keptPieces(tb, cuts = cutsOf(tb)) {
   return out;
 }
 
+// A text block's words as they print, without those left out ("Results of the survey", its last three
+// words in another version only: "Results")
+export function printedText(tb) {
+  const pieces = keptPieces(tb);
+  return pieces ? pieces.map(([c]) => c.textContent).join("") : tb.textContent;
+}
+
 // 1. The document without what's left out (Check for Submission, the Submission Form, every export:
 // app.js), and back(pos): where a place in it is in the document itself. A document with nothing
 // left out is given back as it is

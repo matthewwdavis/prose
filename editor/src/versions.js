@@ -357,6 +357,9 @@ export function applyVersions(app, rows, before) {
   const cur = app.settings.versions;
   if (cur && cur.shown && deleted.includes(cur.shown)) showVersion(app, null, { quiet: true });
   const tr = renameVersions(app.view.state, renamed, deleted, rows.map((r) => r.name));
+  // (the one shown renamed: by its new name before its text is, or all of it would be out of it as the
+  // numbers are worked out)
+  if (shownVersion() && renamed[shownVersion()]) setShownVersion(renamed[shownVersion()]);
   if (tr) app.view.dispatch(tr);
   if (!rows.length) {
     app.settings.versions = null;   // (one text again, in the journal it has)

@@ -8,6 +8,7 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { schema } from "./schema.js";
 import { sectionsOf } from "./structure.js";
+import { outOfShown } from "./versionmarks.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 export const refsKey = new PluginKey("reference-list");
@@ -104,8 +105,14 @@ export class RefPane {
     if (this.visible) this.render();
   }
 
+  // Each reference's citations, in the version shown (versionmarks.js: as the entries are)
+  cited() {
+    const doc = this.app.view.state.doc;
+    return citedInOrder(doc, outOfShown(doc)).at;
+  }
+
   render() {
-    const { at } = citedInOrder(this.app.view.state.doc);
+    const at = this.cited();
     const n = this.entries.length;
     const missing = [...at.keys()].filter((k) => !this.entries.some((e) => e.id === k));
     this.el.innerHTML = `<header class="labapp-pane-head"><h2>References</h2><button class="rp-close" title="Close" aria-label="Close">×</button></header>
@@ -122,8 +129,7 @@ export class RefPane {
 
   // Go To: the reference's citations one after another
   goTo(id) {
-    const { at } = citedInOrder(this.app.view.state.doc);
-    const list = at.get(id) || [];
+    const list = this.cited().get(id) || [];
     if (!list.length) return;
     const i = (this.next.get(id) || 0) % list.length;
     this.next.set(id, i + 1);

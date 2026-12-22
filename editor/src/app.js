@@ -39,7 +39,7 @@ import * as track from "./track.js";
 import { Comments } from "./comments.js";
 import { commentAnchorsPlugin, undoMove, anchorsKey, restoreAnchors } from "./anchors.js";
 import { placeOf, withPlace, placeText, placeLimits, whereChoices, columnChoices, positionDialog } from "./figureplace.js";
-import { pagesPlugin, pagesKey, pageAt, equalizeSheets, awayNow, bandPageAt, carryStart } from "./pages.js";
+import { pagesPlugin, pagesKey, pageAt, equalizeSheets, awayNow, bandPageAt, startPos } from "./pages.js";
 import { holdPlace, changedAbove } from "./holdplace.js";
 import { keepPlace, paneWidth, PANE_GAP_PX } from "./awayfigs.js";
 import { jumpFlashPlugin, jumpKey, pageMap, addChange, placeNow, spotTarget, targetAt, nearTopDelta } from "./pagejump.js";
@@ -1753,8 +1753,9 @@ export class App {
   async refreshCitationTexts(force = false) {
     const mode = this.citeMode(), doc = this.view.state.doc;
     const list = [], ids = [];
-    // (each with its form: citeforms.js)
-    doc.descendants((n) => { if (n.type === N.citation) { list.push(citeDescribe(n.attrs)); ids.push(citeTextKey(n.attrs)); } return true; });
+    // (each with its form: citeforms.js; the version shown's only, so "2020a" and "2020b" are its pages')
+    const skip = outOfShown(doc);
+    doc.descendants((n, pos) => { if (skip && skip(n, pos)) return false; if (n.type === N.citation) { list.push(citeDescribe(n.attrs)); ids.push(citeTextKey(n.attrs)); } return true; });
     const key = JSON.stringify([mode, list, this.settings.journal, this.references.length]);
     if (!force && key === this.citeKey) return;
     this.citeKey = key;
@@ -2852,22 +2853,8 @@ export class App {
     for (const w of waiting) w();
   }
 
-  // A page's (or column's) start where it is now: s.id (a block's place when the render was sent; with
-  // s.after, past that block: pages of what isn't in the text, the references, the figures repeated
-  // at the end) and the offset in its text, through the changes made since (steps); doc: the
-  // document as it was sent
-  mapStart(s, positions, steps, doc = null) {
-    if (s.page === 1) return 0;
-    if (s.id == null) return null;
-    let pos = s.id;
-    const node = s.after && doc && s.id < doc.content.size ? doc.nodeAt(s.id) : null;
-    if (node) pos = s.id + node.nodeSize;
-    else if (s.offset && positions.has(s.id)) {
-      const arr = positions.get(s.id);
-      if (arr.length) pos = arr[Math.min(s.offset, arr.length - 1)];
-    }
-    return carryStart(pos, steps);
-  }
+  // A page's (or column's) start where it is now (pages.js startPos)
+  mapStart(s, positions, steps, doc = null) { return startPos(s, positions, steps, doc); }
 
   // The window being resized: Pages Beside's pane kept to its share each frame (beside.js), the rest
   // (the text column, sheets, comments, figures) at most every 150 ms meanwhile and once at the end
@@ -5633,6 +5620,7 @@ export class App {
     numberingStyle.headings = this.numberedHeadings();
     this.rawDispatch(this.view.state.tr.setMeta(numbersKey, true).setMeta(supplementKey, true).setMeta(abbrevKey, { redraw: true }).setMeta("addToHistory", false).setMeta("noDirty", true));
     labels.refresh(computeNumbers(this.view.state.doc));
+    tocs.refresh();
     this.navigation.update(this.view.state.doc);
   }
 

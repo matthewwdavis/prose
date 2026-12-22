@@ -167,6 +167,23 @@ export function carryStart(pos, steps) {
   return pos;
 }
 
+// Where a page or its second column starts now, as a render says it (render.py _layout): s.id, a block's
+// place when the render was sent (none: the first page's start, the document's top; else not known), and
+// the offset in its text (positions: each block's characters' places); with s.after, past that block:
+// pages of what isn't in the text (the references, the figures repeated at the end). Carried through the
+// changes made since (steps). doc: the document as it was sent
+export function startPos(s, positions, steps, doc = null) {
+  if (s.id == null) return s.page === 1 ? 0 : null;
+  let pos = s.id;
+  const node = s.after && doc && s.id < doc.content.size ? doc.nodeAt(s.id) : null;
+  if (node) pos = s.id + node.nodeSize;
+  else if (s.offset && positions.has(s.id)) {
+    const arr = positions.get(s.id);
+    if (arr.length) pos = arr[Math.min(s.offset, arr.length - 1)];
+  }
+  return carryStart(pos, steps);
+}
+
 // A transaction that says which place leans (null: none)
 export const withLean = (tr, pos) => tr.setMeta(pagesKey, { lean: pos });
 
