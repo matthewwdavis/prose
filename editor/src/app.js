@@ -8657,7 +8657,7 @@ export class App {
             active: (s) => !!(movableAt(s) && movableAt(s).node.attrs.pin), enabled: (s) => { const at = movableAt(s); return !!at && at.node.type !== N.math_display; } })] },
         // (where on a page it prints: figureplace.js)
         { name: "Position on Page", rows: [
-          [{ type: "select", width: "130px", title: "Where on a page the figure prints: Automatic (where it's typed if it fits there, else the top or bottom of a page), the top or bottom of a page, or Here, exactly where it's typed",
+          [{ type: "select", width: "130px", title: "Where on a page the figure prints: Automatic (where it's typed if it fits there, else the top or bottom of a page), the top or bottom of a page, or Here, exactly where it's typed. Or drag it on the typeset pages",
             options: (s) => this.positionOptions(s, "where"), value: (s) => (fig(s) ? placeOf(fig(s).attrs).where : "auto"),
             enabled: (s) => !this.positionLimits(s).off, disabledTitle: () => this.positionLimits(this.view.state).off,
             change: (v) => this.onFigure((p) => this.setPosition(p, { where: v })) },

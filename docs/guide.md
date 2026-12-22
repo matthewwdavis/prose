@@ -261,6 +261,14 @@ it and use **Picture ▸ Position on Page**, or Format ▸ Figure Position):
 - **On a Page…**: a page by its number, counted from the document's first page as the bottom of the
   window counts them, with its top or bottom (and column). **On Any Page** takes the number away.
 
+**Dragging a figure on the pages.** In the typeset pages (Pages Beside, or View ▸ Typeset Pages), press on a
+figure and drag it. The places it can go show as dashed outlines on every page: the top and bottom, and in each
+column for a figure no wider than one. The one under the pointer is filled and named ("Page 4, top
+right"); let go to put the figure there, the same as choosing it in the menu. The pages scroll when you hold it near
+the pane's top or bottom. A page that can't have the figure is grey, with the reason by the pointer. Press Escape, or
+let go off the pages or back on the figure, and nothing changes. Undo takes a drop back, and Automatic
+returns the figure to filling the page. A click without a drag still goes to the figure in the text.
+
 The line under the figure says what you chose ("position: Page 4, top right"), with **back to
 automatic** beside it. A figure given a position can print before or after the headings round its
 place in the text, and keeps its number whatever page it's on.

@@ -221,3 +221,61 @@ def test_latex_position(place, want):
 def test_the_records_are_json():
     f = json.loads(placing.FIGURE.search(source(one(place="top", place_page=3))).group(1))
     assert (f["id"], f["pos"], f["page"], f["where"]) == ("fig-1", 1000, 3, "top")
+
+
+def renderer(tmp_path):
+    from PIL import Image
+
+    from prose.render import Renderer
+    from prose.workspace import Workspace
+    ws = Workspace()
+    for i in range(1, 6):
+        Image.new("RGB", (900, 600), (20 * i, 120, 250 - 20 * i)).save(f"{ws.assets}/fig{i}.png")
+    ws.renderer = Renderer(ws)
+    return ws
+
+
+def in_assets(d):
+    return json.loads(json.dumps(d).replace('"fig', '"assets/fig').replace('"assets/fig-', '"fig-'))
+
+
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house"])
+def test_the_pdf_exported_is_the_pages(tmp_path, key):
+    """Rendered for the screen and exported: each figure in the same place, and the PDF as accessible as with no figure placed."""
+    from prose import exporting
+    ws = renderer(tmp_path)
+    try:
+        body = [para(1), cite(1), fig(1, 80, alt="Trees", place="top", place_page=3), para(2), cite(2), fig(2, 80, alt="Trees", place="bottom", place_page=2),
+                *[para(k) for k in range(3, 22)]]
+        d = in_assets(doc(TWO_HEAD + body + TWO_END))
+        res = ws.renderer.render(d, [], {"journal": key}, [])
+        assert "error" not in res, res
+        assert [(p["pos"], p["page"], p["where"], p["note"]) for p in res["placed"]] == [(1000, 3, "top", None), (2000, 2, "bottom", None)]
+        shown = {f["id"]: f for f in res["figures"]}
+        assert (shown[1000]["page"], shown[2000]["page"]) == (3, 2)
+        # (the same again: nothing typeset twice over, the places still known)
+        again = ws.renderer.render(d, [], {"journal": key}, [])
+        assert again["placed"] == res["placed"] and again["figures"] == res["figures"]
+        out = str(tmp_path / "out.pdf")
+        said = exporting.export_pdf(ws, d, {"journal": key}, [], out)
+        pics = {p[0]: p for p in pictures(open(out, "rb").read())}
+        for f in shown.values():
+            assert abs(pics[f["page"]][2] - f["top"]) < 12
+        plain = in_assets(doc(TWO_HEAD + [b if b["t"] != "Figure" else fig(b["c"][0][0][-1], 80, alt="Trees") for b in body] + TWO_END))
+        assert said["accessible"] == exporting.export_pdf(ws, plain, {"journal": key}, [], str(tmp_path / "plain.pdf"))["accessible"]
+        # (its place taken away: the pages as with none ever set)
+        res2 = ws.renderer.render(plain, [], {"journal": key}, [])
+        assert res2["placed"] == []
+    finally:
+        ws.close()
+
+
+@pytest.mark.parametrize("key", ["nature", "biorxiv_house"])
+def test_a_supplements_figure_stays_in_the_supplement(pages, key):
+    supp = {"t": "Div", "c": [["", ["supplement"], []], [para(50), fig(2, 80, place="top", place_page=1), *[para(k) for k in range(51, 66)]]]}
+    got, pdf = pages(TWO_HEAD + [para(k) for k in range(1, 12)] + TWO_END + [supp], key)
+    start = next(i + 1 for i, t in enumerate(text_of(pdf)) if "Paragraph 50." in t)
+    assert got["fig-2"]["page"] == start and got["fig-2"]["note"]["why"] == "part"
+    supp["c"][1][1] = fig(2, 80, place="top", place_page=start + 1)
+    got, _ = pages(TWO_HEAD + [para(k) for k in range(1, 12)] + TWO_END + [supp], key)
+    assert (got["fig-2"]["page"], got["fig-2"]["where"], got["fig-2"]["note"]) == (start + 1, "top", None)

@@ -619,6 +619,12 @@ class Renderer:
                     except Exception:   # noqa: BLE001 (not known: the mark goes at the page's top)
                         pass
             return {"rev": self.rev, "pages": pages, "starts": starts, "floats": floats, "columns": seconds, "placed": self.placed,
+                    # (each figure and table on its page, and the pages' margins, in points: dragging a figure
+                    # on the typeset pages, figuredrag.js)
+                    "figures": [{k: round(b[k], 1) if isinstance(b[k], float) else b[k] for k in ("id", "page", "x", "top", "bottom", "wide")}
+                                for b in boxes if not b["again"]],
+                    "sheet": {"margins": [round(x, 1) for x in self.maps[self.rev]["margins"]], "half": half,
+                              "sizes": [[round(w, 1), round(h, 1)] for w, h in self.sizes]},
                     "ms": {"pandoc": round((t1 - t0) * 1000), "typst": round((t2 - t1) * 1000),
                            "map": round((t3 - t2) * 1000)}}
 
