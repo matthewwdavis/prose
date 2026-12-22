@@ -50,6 +50,9 @@ def _from_elsewhere(api, paths: list[str]) -> None:
 
 def run_app(document: str | None = None) -> int:
     smoke = os.environ.get("PROSE_SMOKE", "")
+    if smoke:   # (self-tests on one computer wait their turn, before their time limit starts: _labapp/selftestqueue.py)
+        from .._labapp import selftestqueue
+        selftestqueue.wait_turn("prose", only=os.environ.get("PROSE_SELFTEST_ONLY", ""))
     if not smoke:   # opened again straight after quitting, while an update installs: it waits for it
         from ..updates import wait_for_install
         wait_for_install()

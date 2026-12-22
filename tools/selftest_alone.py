@@ -28,6 +28,8 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from prose._labapp import selftestqueue   # noqa: E402
 SELFTEST = os.path.join(ROOT, "editor", "src", "selftest.js")
 
 
@@ -46,7 +48,12 @@ def check_names(path: str = SELFTEST) -> list[str]:
 
 
 def run_one(name: str, limit: int = 300) -> dict:
-    """One check alone: {ok, detail, seconds}"""
+    """One check alone: {ok, detail, seconds}, once it's its turn among this computer's self-tests"""
+    with selftestqueue.wait_turn("prose", only="=" + name):
+        return _run_one(name, limit)
+
+
+def _run_one(name: str, limit: int) -> dict:
     started = time.monotonic()
     scratch = tempfile.mkdtemp(prefix="prose-alone-")
     try:

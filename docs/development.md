@@ -26,6 +26,14 @@ environment.yml` makes it on macOS, Windows or Linux (the file says what Linux n
     longer than its default limit of 120 s: add `PROSE_SMOKE_LIMIT=900`. `PROSE_SMOKE_SHOW=1`
     shows the window (a hidden one's timers are slowed off the Mac), and `PROSE_SMOKE_PROGRESS=1`
     prints each check as it starts.
+  - **Self-tests wait their turn.** Self-tests of prose, mosaic and archive started on one computer don't
+    run together (each takes most of it, and all then fail checks that pass on their own): a whole
+    run waits until no other is going, runs limited with `PROSE_SELFTEST_ONLY` go two together. A run
+    that waits says so in one line (`SELFTEST QUEUE waiting since …`), and `PROSE_SMOKE_LIMIT` starts
+    only after the wait (a `timeout` around the whole command doesn't know of it). `SELFTEST_QUEUE=0`
+    runs at once; `SELFTEST_QUEUE_WAIT=<minutes>` (120) is the longest wait, after which it runs anyway;
+    `SELFTEST_QUEUE_SHARE=<n>` (2) how many limited runs go together. No queue on GitHub (`CI=true`),
+    nor for a normal start (`prose/_labapp/selftestqueue.py`).
   - On Windows and Linux, GitHub Actions runs all three
     ([`.github/workflows/tests.yml`](../.github/workflows/tests.yml)): on Linux in Qt on a virtual
     screen, on Windows in WebView2.
