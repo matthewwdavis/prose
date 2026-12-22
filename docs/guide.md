@@ -2231,8 +2231,9 @@ Track Changes on doesn't flip tabs.
       copy"); a detail that differs from yours is listed and yours is kept. A co-author's prose
       copy brings in what they filled in its Document Info the same way.
   - **LaTeX for Journal:** a zip in the journal's own LaTeX template (the publisher's files and
-    reference style), with the figures and the references as BibTeX. It is made into a PDF once as
-    a check, and the PDF is included. A few publishers keep the rights to their files (Wiley: New
+    reference style), with the figures and the references as BibTeX. Each figure is a file of its
+    own (fig1.pdf, fig2.pdf…); one that is a page of a PDF of several pages has that page alone in
+    its file. It is made into a PDF once as a check, and the PDF is included. A few publishers keep the rights to their files (Wiley: New
     Phytologist, The Plant Journal; Cell Press: Cell, Molecular Plant), so prose doesn't include
     them. The first time you export LaTeX for one of those journals, prose offers to download
     Wiley's package for you, or asks for Cell Press's package, which you download in your browser
