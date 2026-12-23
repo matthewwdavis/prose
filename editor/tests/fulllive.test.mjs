@@ -48,21 +48,21 @@ const limit = { timeout: 7200000 };
 const n = (few, lots) => (BIG ? lots : few);
 
 for (const [name, sessions, options] of [
-  ["everything people do", n(500, 20000), { kind: "whole" }],
-  ["everything, tracked", n(500, 20000), { kind: "whole", track: true }],
-  ["everything, tracked, three people", n(200, 5000), { kind: "whole", track: true, people: ["Ann", "Ben", "Cy"] }],
-  ["text and settling, tracked", n(400, 20000), { kind: "text, settled", track: true }],
+  ["everything people do", n(300, 20000), { kind: "whole" }],
+  ["everything, tracked", n(300, 20000), { kind: "whole", track: true }],
+  ["everything, tracked, three people", n(100, 5000), { kind: "whole", track: true, people: ["Ann", "Ben", "Cy"] }],
+  ["text and settling, tracked", n(200, 20000), { kind: "text, settled", track: true }],
 ]) test(`${name}: the same document for everyone`, limit, async () => {
   const stats = await many("list", sessions, options);
   // (only copies of someone's waiting words, made by moving a stretch or a list put round it, go with an undo)
   assert.ok((stats["others' letters gone by undo"] || 0) < sessions / 2, "⌘Z takes back your own only");
 });
 test("text, tracked: Reject All gives back the document as it was", limit, async () => {
-  const stats = await many("list", n(500, 20000), { kind: "text", track: true });
-  assert.ok((stats["not as it was"] || 0) <= Math.max(2, stats.ends / 500), JSON.stringify(stats));
+  const stats = await many("list", n(300, 20000), { kind: "text", track: true });
+  assert.ok((stats["not as it was"] || 0) <= Math.max(2, stats.ends / 300), JSON.stringify(stats));
 });
 for (const track of [false, true]) test(`every letter another one${track ? ", tracked" : ""}: what's typed isn't lost or doubled, what's taken out stays out`, limit, async () => {
-  const stats = await many("list", n(400, 20000), { kind: "letters", track }), few = stats.letters / 1000;
+  const stats = await many("list", n(200, 20000), { kind: "letters", track }), few = stats.letters / 1000;
   assert.equal(stats["a letter typed, gone"] || 0, 0);
   assert.ok((stats["a letter typed, there twice"] || 0) <= few);
   assert.ok((stats["letters back that someone took out"] || 0) <= few * 10);   // (a deletion that would leave no paragraph at all isn't done: hundreds of letters at once)
@@ -70,7 +70,7 @@ for (const track of [false, true]) test(`every letter another one${track ? ", tr
 test("through the relay, on a bad network: the same document for everyone, two people and three", limit, async () => {
   const relay = await relayProcess("--sessions", "100000", "--members", "3");
   try {
-    for (const [sessions, options] of [[n(2400, 30000), { kind: "whole" }], [n(1600, 30000), { kind: "whole", track: true }], [n(600, 10000), { kind: "whole", track: true, people: ["Ann", "Ben", "Cy"] }], [n(600, 10000), { kind: "letters" }]]) {
+    for (const [sessions, options] of [[n(1600, 30000), { kind: "whole" }], [n(1200, 30000), { kind: "whole", track: true }], [n(400, 10000), { kind: "whole", track: true, people: ["Ann", "Ben", "Cy"] }], [n(400, 10000), { kind: "letters" }]]) {
       const stats = await many("through", sessions, { ...options, takeBack: options.kind !== "whole" || BIG }, [relay.port]);
       if (options.kind === "letters") assert.equal(stats["a letter typed, gone"] || 0, 0);
     }

@@ -153,6 +153,18 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
   try {
     apps = people.map((name, i) => (i ? fullApp(name) : fullApp(name, { doc: kind === "whole" ? fullDoc() : kind === "letters" ? lettersDoc() : textDoc(), comments: threads(), references: REFERENCES, settings: kind === "whole" ? SETTINGS : {}, meta: { title: "Leaf area in birch" } })));
     clock?.tick(2000);
+    // (each letter, as it's put in or taken out by someone's own doing: others' changes come in at any moment)
+    if (kind === "letters") for (const a of apps) {
+      const goes = a.baseDispatch.bind(a);
+      a.baseDispatch = (tr) => {
+        const had = tr.docChanged && !tr.getMeta("collab$") ? lettersIn(a.state.doc) : null, done = goes(tr);
+        if (!had) return done;
+        const now = lettersIn(a.state.doc);
+        for (const c of had.keys()) if (!now.has(c)) out.add(c);
+        for (const c of now.keys()) if (!had.has(c)) { out.delete(c); every.add(c); if (tr.getMeta("history$")) again.add(c); }
+        return done;
+      };
+    }
     const base = apps[0].state.doc;
     for (const c of lettersIn(base).keys()) every.add(c);
     if (track) apps[0].run("trackToggle");
@@ -177,9 +189,7 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
     const names = apps.map((a) => a.author());
     const act = async (i, name, run) => {
       const a = apps[i], before = track ? namesOn(a.state.doc).waiting : null;
-      const had = kind === "letters" ? lettersIn(a.state.doc) : null;
-      await run(a, r, () => { if (!had) return coin(++n); n += 4; return letters(300 + n, 4); });
-      if (had) { const now = lettersIn(a.state.doc); for (const c of had.keys()) if (!now.has(c)) out.add(c); for (const c of now.keys()) { if (!had.has(c)) { out.delete(c); if (name === "undo" || name === "redo") again.add(c); } every.add(c); } }
+      await run(a, r, () => { if (kind !== "letters") return coin(++n); n += 4; return letters(300 + n, 4); });
       await flush();
       if (before && name === "undo") for (const [who, had] of before) if (who !== names[i]) { const lost = had - (namesOn(a.state.doc).waiting.get(who) || 0); if (lost > 0) count("others' letters gone by undo", lost); }
       count("things done");
