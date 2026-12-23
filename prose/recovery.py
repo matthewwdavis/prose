@@ -85,7 +85,10 @@ def save_copy(session: str, payload: dict, path: str | None, name: str, assets_d
     seen = payload.get("shared") if track is not None else None
     if seen:   # (the version first, then the copy that names it: a crash between the two leaves the copy before)
         seen = {**seen, "line": track.line}
-        track.copy_to(os.path.join(d, "shared"), seen.get("base"))
+        try:
+            track.copy_to(os.path.join(d, "shared"), seen.get("base"))
+        except OSError as exc:   # (your words are kept all the same: a co-author's save is then asked about)
+            _log(f"{session}: the version its changes were made on not kept ({type(exc).__name__})")
     _write_json(os.path.join(d, "copy.json"), {**{k: payload.get(k) for k in ("pandoc", "review", "references", "settings", "assets")},
                                                **({"shared": seen} if seen else {})})
     if seen and os.path.isdir(os.path.join(d, "shared")):

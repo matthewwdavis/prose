@@ -1160,7 +1160,7 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
             recovery._log(f"{doc_id}: no copy kept, its working folder isn't open")
             return False
         try:
-            recovery.save_copy(doc_id, payload, path, name, ws.assets, track=self._track(ws))
+            recovery.save_copy(doc_id, payload, path, name, ws.assets, **({"track": self._track(ws)} if payload.get("shared") else {}))
         except Exception as exc:
             recovery._log(f"{doc_id}: no copy kept ({type(exc).__name__}: {exc})")
             raise

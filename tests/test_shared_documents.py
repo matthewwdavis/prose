@@ -295,6 +295,22 @@ def test_a_crash_keeps_the_version_the_changes_were_made_on(paper):
     assert text_of(both["base"]["pandoc"]) == "Leaves grow." and text_of(both["theirs"]["pandoc"]) == "Leaves grow fast."
 
 
+def test_a_recovery_copy_is_kept_though_the_version_behind_it_cant_be(paper, monkeypatch):
+    from prose import recovery, shared
+    me, dana = Person("Robin", paper), Person("Dana", paper)
+
+    def full(*_):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(shared.Track, "copy_to", full)
+    assert me.api.recovery_save(me.doc, {**payload("Green leaves grow.", me.settings), "shared": {"stamp": me.stamp, "base": me.base}}, me.path, "paper")
+    dana.save("Leaves grow fast.")
+    recovery._unlock(me.doc)
+    back = api_("Robin")
+    got = back.recovery_restore([e for e in back.recovery_left() if e["path"] == me.path][0]["session"])
+    assert text_of(got["pandoc"]) == "Green leaves grow."
+    assert back.save_document(got["docId"], payload("Green leaves grow.", got["settings"]), me.path, expected=got["stamp"], base=got["base"])["conflict"], "asked about, not written over"
+
+
 def test_a_crash_between_the_combine_and_the_save_leaves_both_sides(paper):
     """Combined in the editor, a recovery copy of it kept, and prose stops before the file is written."""
     me, dana = Person("Robin", paper), Person("Dana", paper)
