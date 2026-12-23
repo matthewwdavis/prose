@@ -1,0 +1,174 @@
+{
+ "_about": "Names that only say a list is cut short (marker) and people whose names look like it (person): labapp's format.is_et_al decides; prose's copies (editor/src/citeforms.js isOthers, prose/filters/citeforms.lua is_others) must agree (tests/test_citeforms.py, editor/tests/citeforms.test.mjs).",
+ "marker": [
+  {
+   "literal": "others"
+  },
+  {
+   "literal": "Others"
+  },
+  {
+   "literal": "OTHERS"
+  },
+  {
+   "family": "others"
+  },
+  {
+   "family": "Others"
+  },
+  {
+   "literal": "and others"
+  },
+  {
+   "literal": "And Others"
+  },
+  {
+   "given": "and",
+   "family": "Others"
+  },
+  {
+   "literal": "et al."
+  },
+  {
+   "literal": "et al"
+  },
+  {
+   "literal": "Et Al."
+  },
+  {
+   "given": "et",
+   "family": "al."
+  },
+  {
+   "given": "et",
+   "family": "al"
+  },
+  {
+   "literal": "et. al."
+  },
+  {
+   "literal": "et.al."
+  },
+  {
+   "literal": "et al.,"
+  },
+  {
+   "literal": "et al…"
+  },
+  {
+   "literal": "et al,"
+  },
+  {
+   "given": "et al.",
+   "family": "Others"
+  },
+  {
+   "literal": "et al. others"
+  },
+  {
+   "literal": "u. a."
+  },
+  {
+   "literal": "u.a."
+  },
+  {
+   "literal": "et coll."
+  },
+  {
+   "literal": "y col."
+  },
+  {
+   "literal": "y cols."
+  },
+  {
+   "literal": "  et  al.  "
+  },
+  {
+   "literal": "et al."
+  },
+  {
+   "literal": "et al."
+  },
+  {
+   "literal": "et al."
+  },
+  {
+   "literal": "et　al."
+  },
+  {
+   "literal": "etal."
+  },
+  {
+   "literal": "otherſ"
+  },
+  {
+   "literal": " et al. "
+  },
+  {
+   "literal": "u. a."
+  },
+  {
+   "literal": "et\u001cal."
+  },
+  {
+   "literal": "and others"
+  },
+  {
+   "given": "et ",
+   "family": "al."
+  }
+ ],
+ "person": [
+  {
+   "literal": "Other"
+  },
+  {
+   "family": "Other",
+   "given": "Al"
+  },
+  {
+   "family": "Al",
+   "given": "Et"
+  },
+  {
+   "family": "Others",
+   "given": "Ann"
+  },
+  {
+   "family": "Others",
+   "given": "Jane"
+  },
+  {
+   "literal": "etc."
+  },
+  {
+   "literal": "et alii"
+  },
+  {
+   "literal": "Etal"
+  },
+  {
+   "literal": "et al. Smith"
+  },
+  {
+   "family": "Quill"
+  },
+  {
+   "literal": "and"
+  },
+  {
+   "literal": "al."
+  },
+  {
+   "given": "Et",
+   "family": "al."
+  },
+  {
+   "literal": "u. a. b."
+  },
+  {},
+  {
+   "literal": "﻿et al."
+  }
+ ]
+}

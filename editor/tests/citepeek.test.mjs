@@ -11,14 +11,14 @@ const { bareDoi, plainEntry, peekItems, peekHTML, peekPlace } = await import("..
 
 const REFS = [
   { id: "watson1953", type: "article-journal", title: "Molecular structure of nucleic acids", author: [{ family: "Watson", given: "J. D." }, { family: "Crick", given: "F. H. C." }],
-    "container-title": "Nature", volume: "171", issue: "4356", page: "737-738", issued: { "date-parts": [[1953]] }, DOI: "https://doi.org/10.1038/171737a0", PMID: "13054692" },
+    "container-title": "Nature", volume: "171", issue: "4356", page: "737-738", issued: { "date-parts": [[1953]] }, DOI: "https://doi.org/10.5555/nature.171737", PMID: "13000017" },
   { id: "darwin1859", type: "book", title: "On the Origin of Species", author: [{ family: "Darwin", given: "Charles" }], issued: { "date-parts": [[1859]] }, publisher: "John Murray" },
   { id: "web2020", type: "webpage", title: "A <page> & more", URL: "https://example.org/a?b=1", issued: { "date-parts": [[2020]] } },
 ];
 const ENTRIES = [{ id: "watson1953", html: '<div class="csl-left-margin">1.</div><div class="csl-right-inline">Watson, J. D. &amp; Crick, F. H. C. <i>Nature</i> <b>171</b>, 737–738 (1953).</div>' }];
 
 test("a DOI as written anywhere is just the DOI", () => {
-  assert.equal(bareDoi("https://doi.org/10.1038/171737a0"), "10.1038/171737a0");
+  assert.equal(bareDoi("https://doi.org/10.5555/nature.171737"), "10.5555/nature.171737");
   assert.equal(bareDoi("doi:10.1101/2024.01.01.123."), "10.1101/2024.01.01.123");
   assert.equal(bareDoi("10.1/abc_1"), "10.1/abc_1");
   assert.equal(bareDoi(""), "");
@@ -30,8 +30,8 @@ test("each key of a citation, in its order: the reference list's own entry, its 
   const items = peekItems(["watson1953", "missing2001", "darwin1859"], REFS, ENTRIES);
   assert.deepEqual(items.map((i) => i.key), ["watson1953", "missing2001", "darwin1859"]);
   assert.equal(items[0].html, ENTRIES[0].html);
-  assert.deepEqual(items[0].links, [{ label: "doi.org/10.1038/171737a0", url: "https://doi.org/10.1038/171737a0" },
-    { label: "PubMed", url: "https://pubmed.ncbi.nlm.nih.gov/13054692/" }]);
+  assert.deepEqual(items[0].links, [{ label: "doi.org/10.5555/nature.171737", url: "https://doi.org/10.5555/nature.171737" },
+    { label: "PubMed", url: "https://pubmed.ncbi.nlm.nih.gov/13000017/" }]);
   assert.equal(items[1].missing, true);
   // (no entry yet, as while the list is being formatted: author, year, title, where, as plain words)
   assert.match(items[2].html, /Darwin, Charles \(1859\)\. On the Origin of Species\. John Murray\./);
@@ -39,12 +39,12 @@ test("each key of a citation, in its order: the reference list's own entry, its 
 });
 
 test("a DOI the style prints in the entry (APA's) isn't given again; PubMed still is", () => {
-  const apa = [{ id: "watson1953", html: "Watson, J. D., &amp; Crick, F. H. C. (1953). <i>Nature</i>, <i>171</i>, 737–738. <a href=\"https://doi.org/10.1038/171737a0\">https://doi.org/10.1038/171737a0</a>" }];
+  const apa = [{ id: "watson1953", html: "Watson, J. D., &amp; Crick, F. H. C. (1953). <i>Nature</i>, <i>171</i>, 737–738. <a href=\"https://doi.org/10.5555/nature.171737\">https://doi.org/10.5555/nature.171737</a>" }];
   const [it] = peekItems(["watson1953"], REFS, apa);
-  assert.deepEqual(it.links, [{ label: "PubMed", url: "https://pubmed.ncbi.nlm.nih.gov/13054692/" }]);
+  assert.deepEqual(it.links, [{ label: "PubMed", url: "https://pubmed.ncbi.nlm.nih.gov/13000017/" }]);
   // (Nature's links its title to the DOI without printing it: the DOI given)
-  const nature = [{ id: "watson1953", html: "Watson, J. D. <a href=\"https://doi.org/10.1038/171737a0\">Molecular structure</a>. <i>Nature</i> (1953)." }];
-  assert.equal(peekItems(["watson1953"], REFS, nature)[0].links[0].url, "https://doi.org/10.1038/171737a0");
+  const nature = [{ id: "watson1953", html: "Watson, J. D. <a href=\"https://doi.org/10.5555/nature.171737\">Molecular structure</a>. <i>Nature</i> (1953)." }];
+  assert.equal(peekItems(["watson1953"], REFS, nature)[0].links[0].url, "https://doi.org/10.5555/nature.171737");
 });
 
 test("a reference with no DOI links to its web address; text is escaped", () => {
@@ -64,6 +64,13 @@ test("a plain entry: many authors cut to six, et al.; a journal's volume, issue 
   assert.match(s, /^F0, G; F1, G; F2, G; F3, G; F4, G; F5, G; et al\. \(2001\)\. T\. <i>J, 3\(2\), 1-9<\/i>\.$/);
   assert.equal(plainEntry({ literal: "x", author: [{ literal: "Sunflower Genome Consortium" }] }), "Sunflower Genome Consortium.");
   assert.equal(plainEntry({}), "");
+});
+
+test("a plain entry for a list cut short: its names, then et al., never an author called others", () => {
+  const cut = { author: [{ family: "Quill", given: "A." }, { family: "Others" }], issued: { "date-parts": [[2019]] }, title: "T" };
+  assert.equal(plainEntry(cut), "Quill, A.; et al. (2019). T.");
+  assert.equal(plainEntry({ ...cut, author: [{ family: "Quill", given: "A." }, { literal: "others" }] }), "Quill, A.; et al. (2019). T.");
+  assert.equal(plainEntry({ ...cut, author: [{ literal: "others" }] }), "2019. T.");
 });
 
 test("the card goes under the citation, kept in the window; above it when there's no room under it", () => {

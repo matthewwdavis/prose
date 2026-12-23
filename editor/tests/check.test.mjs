@@ -140,3 +140,40 @@ test("a journal whose file asks each supplementary figure's legend to name its m
   assert.match(notes({ legend_link: "supports" })[0], /supports \(“Supports Figure 1”\)/);
   assert.deepEqual(notes({}), [], "a journal that doesn't ask: nothing");
 });
+
+test("Check for Submission counts the cited references not verified against their source, naming them (refaudit.js), and says nothing before the audit has read them", () => {
+  const doc = N.doc.create(null, [N.title.create(null, t("Leaves")), h("Introduction"),
+    p("Cited ", N.citation.create({ keys: ["Quill2021"] }), " and ", N.citation.create({ keys: ["Alder2020", "Board2018"] }), ".")]);
+  const references = ["Quill2021", "Alder2020", "Board2018", "Uncited2000"].map((id) => ({ id, title: "A paper", issued: { "date-parts": [[2020]] } }));
+  const marks = { Quill2021: "verified", Alder2020: "changed", Board2018: "unverified", Uncited2000: "unverified" };
+  const found = issues(doc, { references, refStatus: (k) => marks[k] }).filter((i) => /verified against/.test(i.text));
+  assert.equal(found.length, 1);
+  assert.equal(found[0].severity, "error");
+  assert.match(found[0].text, /^2 of the 3 cited references aren’t verified against their source \(1 changed since it was verified\): Alder2020, Board2018\./);
+  assert.equal(found[0].fix.key, "checkReferences");
+  // (all verified: nothing; the audit not yet read: nothing either, rather than every one unverified)
+  assert.equal(issues(doc, { references, refStatus: () => "verified" }).filter((i) => /verified against/.test(i.text)).length, 0);
+  assert.equal(issues(doc, { references, refStatus: null }).filter((i) => /verified against/.test(i.text)).length, 0);
+});
+
+test("Check for Submission says marks of the first format and verified references resting on a person", () => {
+  const doc = N.doc.create(null, [N.title.create(null, schema.text("T")),
+    p("Cited ", N.citation.create({ keys: ["Quill2021", "Alder2020", "Board2018", "Elm2019"] }), ".")]);
+  const references = ["Quill2021", "Alder2020", "Board2018", "Elm2019"].map((id) => ({ id, title: "A paper", issued: { "date-parts": [[2020]] } }));
+  const marks = { Quill2021: { status: "verified", how: "audit" }, Alder2020: { status: "verified", how: "audit+hand" },
+    Board2018: { status: "verified", how: "hand" }, Elm2019: { status: "unverified", old: true } };
+  const got = issues(doc, { references, refStatus: (k) => marks[k].status, refMark: (k) => marks[k] });
+  const err = got.find((i) => /verified against/.test(i.text));
+  assert.match(err.text, /^1 of the 4 cited references isn’t verified against its source \(1 with a mark made before every printed detail had to be confirmed\): Elm2019\./);
+  const note = got.find((i) => /rest on a person/.test(i.text));
+  assert.equal(note.severity, "note");
+  assert.match(note.text, /^2 of the verified references rest on a person’s check against the source \(1 for details the registry doesn’t give, 1 by hand\): Alder2020, Board2018\./);
+});
+
+test("Check for Submission says a DOI an app found that nobody has confirmed, and where it is confirmed", () => {
+  const doc = N.doc.create(null, [N.title.create(null, schema.text("T")), p("Cited ", N.citation.create({ keys: ["Quill2021", "Alder2020"] }), ".")]);
+  const references = ["Quill2021", "Alder2020"].map((id) => ({ id, title: "A paper", issued: { "date-parts": [[2020]] } }));
+  const marks = { Quill2021: { status: "verified", how: "audit" }, Alder2020: { status: "doi-unconfirmed", foundUnconfirmed: true } };
+  const err = issues(doc, { references, refStatus: (k) => marks[k].status, refMark: (k) => marks[k] }).find((i) => /verified against/.test(i.text));
+  assert.match(err.text, /^1 of the 2 cited references isn’t verified against its source \(1 with a DOI an app found that nobody has confirmed: confirm it in your library app \(archive ▸ Review DOIs Found by Title\)\): Alder2020\./);
+});

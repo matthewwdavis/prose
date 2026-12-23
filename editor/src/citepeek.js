@@ -7,6 +7,10 @@
 // which was slow to come, one line, and couldn't be clicked.
 
 import { call } from "./rpc.js";
+import { namedPeople } from "./citeforms.js";
+import { asciiLower, bareDoi, sameDoi } from "./citesearch.js";
+
+export { asciiLower, bareDoi, sameDoi };   // (the DOI rules live in citesearch.js, which loads nothing)
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -14,16 +18,13 @@ export const SHOW_AFTER = 350;    // ms the pointer rests on a citation before i
 export const SWITCH_AFTER = 120;  // ...when another citation's card is showing already
 export const HIDE_AFTER = 250;    // ms after it leaves (time to move onto the card, to click a link)
 
-// A DOI as written anywhere (a link, "doi:10…", "https://dx.doi.org/10…"): just the DOI, or ""
-export function bareDoi(doi) {
-  const m = /10\.\d+(?:\.\d+)*\/\S+/.exec(String(doi || "").trim());
-  return m ? m[0].replace(/[.,;]+$/, "") : "";
-}
 
 // Author and year, title, journal: a reference before (or without) its style's own entry
 export function plainEntry(r) {
-  const names = (r.author || r.editor || []).map((a) => [a.family || a.literal || "", a.given || ""].filter(Boolean).join(", "));
-  const who = names.length > 6 ? `${names.slice(0, 6).join("; ")}; et al.` : names.join("; ");
+  // (a list cut short, however its "others" is written: its names, then "et al.")
+  const { named, cut } = namedPeople(r.author || r.editor);
+  const names = named.map((a) => [a.family || a.literal || "", a.given || ""].filter(Boolean).join(", "));
+  const who = names.length > 6 || (cut && names.length) ? `${names.slice(0, 6).join("; ")}; et al.` : names.join("; ");
   const year = r.issued?.["date-parts"]?.[0]?.[0] ?? r.issued?.literal ?? "";
   const where = [r["container-title"], r.volume && `${r.volume}${r.issue ? `(${r.issue})` : ""}`, r.page].filter(Boolean).join(", ");
   return [who && `${esc(who)}${year ? ` (${esc(year)})` : ""}.`, !who && year ? `${esc(year)}.` : "", r.title ? `${esc(r.title)}.` : "",
@@ -42,7 +43,7 @@ export function peekItems(keys, references = [], entries = []) {
     const links = [];
     const doi = bareDoi(r.DOI);
     // (its DOI to click, unless the style prints it in the entry already, as APA does)
-    const printed = doi && html.replace(/<[^>]+>/g, "").toLowerCase().includes(doi.toLowerCase());
+    const printed = doi && asciiLower(html.replace(/<[^>]+>/g, "")).includes(asciiLower(doi));
     if (doi && !printed) links.push({ label: `doi.org/${doi}`, url: `https://doi.org/${doi}` });
     if (r.PMID) links.push({ label: "PubMed", url: `https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(String(r.PMID).trim())}/` });
     if (!doi && r.URL && /^https?:\/\//i.test(r.URL)) links.push({ label: String(r.URL).replace(/^https?:\/\//i, "").slice(0, 60), url: r.URL });

@@ -117,16 +117,58 @@ local function family(p)
   return particle and (particle .. " " .. f) or f
 end
 
+-- A name that only says the list is cut short: labapp's format.ET_AL_PATTERN ("others", "and others",
+-- "et al.", "et al", "et. al.", "et al. Others", "u. a.", "et coll.", "y col."), any capitals, whole in
+-- one part or split across given and family with the given part in lower case; "Other" or {"given":
+-- "Ann", "family": "Others"} are people (labapp format.is_et_al; citeforms.js isOthers)
+local NAME_PARTS = { "literal", "given", "dropping-particle", "non-dropping-particle", "family", "suffix" }
+-- Python's spaces (labapp's \s and strip()), which Lua's %s doesn't know: the no-break, thin and
+-- narrow no-break spaces and the rest, each made a plain space first; and "ſ" (long s), which
+-- Python's re.IGNORECASE reads as "s"
+local SPACES = { "\194\133", "\194\160", "\225\154\128", "\226\128\168", "\226\128\169", "\226\128\175",
+  "\226\129\159", "\227\128\128", "\28", "\29", "\30", "\31" }
+for c = 128, 138 do SPACES[#SPACES + 1] = "\226\128" .. string.char(c) end   -- (U+2000 to U+200A)
+local function plain(x)
+  for _, sp in ipairs(SPACES) do x = x:gsub(sp, " ") end
+  return x
+end
+local function trim(x) x = plain(x); return (x:gsub("^%s+", ""):gsub("%s+$", "")) end
+local function et_al_words(s)
+  s = plain(s):gsub("\197\191", "s"):lower()
+  if s:match("^others$") or s:match("^et%s+al%.?%s+others$") or s:match("^and%s+others$")
+    or s:match("^u%.%s?a%.$") or s:match("^et%s+coll%.$") or s:match("^y%s+cols?%.$") then
+    return true
+  end
+  local rest = s:match("^et%.%s*al(.*)$") or s:match("^et%s+al(.*)$")
+  return rest == "" or rest == "." or rest == "\226\128\166" or rest == "," or rest == ".," or rest == "\226\128\166,"
+end
+local function is_others(p)
+  if type(p) ~= "table" then return false end
+  local parts = {}
+  for _, k in ipairs(NAME_PARTS) do
+    local v = p[k] and trim(pandoc.utils.stringify(p[k])) or ""
+    if v ~= "" then parts[#parts + 1] = v end
+  end
+  if #parts == 0 then return false end
+  local given = p.given and trim(pandoc.utils.stringify(p.given)) or ""
+  if #parts > 1 and given ~= given:lower() then return false end
+  return et_al_words(table.concat(parts, " "))
+end
+
+-- "Smith et al." for a list cut short, however many names it keeps
 function M.names(ref, key)
   if not ref then return key end
-  local a = ref.author or ref.editor or {}
+  local a, cut = {}, false
+  for _, p in ipairs(ref.author or ref.editor or {}) do
+    if is_others(p) then cut = true else a[#a + 1] = p end
+  end
   if #a == 0 then
     local t = tostring(ref.title or key)
     return t:match("^(%S+%s+%S+)") or t
   end
+  if cut or #a > 2 then return family(a[1]) .. " et al." end
   if #a == 1 then return family(a[1]) end
-  if #a == 2 then return family(a[1]) .. " and " .. family(a[2]) end
-  return family(a[1]) .. " et al."
+  return family(a[1]) .. " and " .. family(a[2])
 end
 
 local function year(ref)
@@ -392,4 +434,4 @@ function M.after(doc)
   return doc
 end
 
-return { { Pandoc = M.before }, before = M.before, after = M.after, names = M.names }
+return { { Pandoc = M.before }, before = M.before, after = M.after, names = M.names, is_others = is_others }

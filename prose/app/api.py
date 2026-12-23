@@ -49,6 +49,20 @@ DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent"
                  **agentchat.PREFS}
 
 
+def _archive_ask_moved(prefs: dict, saved: dict) -> bool:
+    """Settings ▸ Citation Sources' "add a document's papers to my library without asking"
+    (archive_add_auto) was on by default before 21 Dec 2026, and Settings wrote it with every other
+    setting, so a saved true alone isn't a choice: read once as off (a notice asks first), with
+    archiveAskMoved for the window to say so once. One set since (archiveAddAutoChosen: prefs_set)
+    is kept. Whether the settings file needs writing back (so the next start reads it the same)."""
+    if isinstance(saved, dict) and saved.get("archive_add_auto") is True and saved.get("archiveAddAutoChosen") is not True:
+        prefs["archive_add_auto"] = False
+        prefs["archiveAskMoved"] = True
+        prefs["archiveAddAutoChosen"] = False
+        return True
+    return False
+
+
 def _view_moved(view: dict, saved: dict) -> dict:
     """The view from prefs saved before Pages Beside came (no layoutVersion): moved to Pages Beside
     once, the view it had kept as layoutBefore (the first-time hint names it); Print Layout chosen
@@ -337,12 +351,13 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
                     # (AI agents: on unless the person turned it off. prose saved "agents": false with every
                     # other setting while off was the default, so that alone isn't a choice: _labapp/agentchat.py)
                     agentchat.settle(prefs, saved, SETTINGS_DIR)
+                    ask_moved = _archive_ask_moved(prefs, saved)
                     _theme_moved(prefs)
                     # (the journal last chosen, saved under an id it had before: its id now, journals.current_key)
                     if isinstance(prefs.get("last_journal"), str):
                         prefs["last_journal"] = journals.current_key(prefs["last_journal"])
                     self._prefs = prefs
-                    if agentchat.settled(prefs, saved):
+                    if agentchat.settled(prefs, saved) or ask_moved:
                         # (that old false read once: written back as settled, so the tab used from now on
                         # can't make it a choice at a later start)
                         self._write_prefs_file(prefs)
@@ -366,6 +381,8 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         # (one change at a time: each window's requests come on threads of their own; and a temporary
         # file of its own, so another prose running at once can't write over it half-way)
         changes = agentchat.chosen(changes)   # (Settings ▸ AI agents' switch: the person's own, kept at every start)
+        if isinstance(changes, dict) and "archive_add_auto" in changes and "archiveAddAutoChosen" not in changes:
+            changes = {**changes, "archiveAddAutoChosen": True}   # (likewise archive's "add without asking": _archive_ask_moved)
         with self._prefs_lock:
             prefs = self.prefs_get()
             for k, v in changes.items():
@@ -1416,7 +1433,8 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
             out["allReferences"] = [{**e, "id": merged["renames"].get(e.get("id"), e.get("id"))} for e in out["allReferences"] if isinstance(e, dict)]
             pd = rename_cites(pd, merged["renames"])
             added = set(merged["added"])
-            out.update(references=[e for e in merged["entries"] if e.get("id") in added], renamed=merged["renamed"])
+            out.update(references=[e for e in merged["entries"] if e.get("id") in added], renamed=merged["renamed"],
+                       differs=merged.get("differs") or [])   # (the same paper with other details: offered, never dropped)
         return {"pandoc": pd, **out}
 
     # History (prose/history.py): File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History. The
@@ -2071,19 +2089,25 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         languagetool.SERVER.stop()
         return True
 
-    def bibliography(self, keys: list, references: list, journal_key: str, author_year: bool = False) -> list:
+    def bibliography(self, keys: list, references: list, journal_key: str, author_year: bool = False,
+                     journal_names: str | None = None) -> list:
         """The reference list as the journal formats it, for the editor (under References, and the
         References pane): [{"id", "html"}] in its order (keys: as they're cited). author_year: as the
-        text reads while writing (View ▸ Citations While Writing), APA's for a journal that numbers."""
-        csl = journals.journal(journal_key).get("csl")
+        text reads while writing (View ▸ Citations While Writing), APA's for a journal that numbers.
+        journal_names: the document's choice ("full" / "abbreviated"; None: its style's default,
+        refprep.journal_names)."""
+        from ..refprep import journal_names as names_for
+        j = journals.journal(journal_key)
+        csl = j.get("csl")
         if author_year and journals.citation_format(csl) != "author-date":
             csl = journals.APA_CSL
-        key = json.dumps([keys, references, csl], sort_keys=True)
+        names = names_for({"journalNames": journal_names}, j)
+        key = json.dumps([keys, references, csl, names], sort_keys=True)
         cache = self.__dict__.setdefault("_bib_cache", {})
         if key not in cache:
             if len(cache) > 20:
                 cache.clear()
-            cache[key] = pandoc_io.bibliography_html(keys, references, csl)
+            cache[key] = pandoc_io.bibliography_html(keys, references, csl, names)
         return cache[key]
 
     # The Supplementary Information's data files (editor/src/supplement.js)
@@ -2216,15 +2240,18 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         """References into Zotero (open on this computer), as Zotero's own import takes them."""
         if libsync.zotero_target() is None:
             return {"error": "Zotero isn't open: open it, then try again."}
-        bib = pandoc_io.csljson_to_bibtex(items)
+        from ..refexport import to_bibtex
+        bib = to_bibtex(items)   # (titles as stored: pandoc's writer puts them into title case)
         entries = list(libsync.bibtex_entries(bib).values())
         return libsync.add_to_zotero(entries)
 
-    def export_references(self, items: list, fmt: str = "bib", name: str = "References") -> dict | None:
+    def export_references(self, items: list, fmt: str = "bib", name: str = "References", settings: dict | None = None) -> dict | None:
         """References ▸ Export References: the references cited (CSL JSON, the document's own copies)
         as a BibTeX, RIS or CSL JSON file for anyone's reference manager, where the save box says:
-        {"path", "count"}, or None if it was cancelled (refexport.py)."""
+        {"path", "count"}, or None if it was cancelled (refexport.py). settings: the document's, for
+        its journal names as it prints them (BibTeX's journal the chosen one, the other beside it)."""
         from .. import refexport
+        csl, names = self._journal_names_of(settings)
         label, ext = refexport.FORMATS.get(fmt, refexport.FORMATS["bib"])
         fmt = fmt if fmt in refexport.FORMATS else "bib"
         stem = re.sub(r'[/:\\*?"<>|]+', "-", str(name or "References")).strip(" .-") or "References"
@@ -2233,7 +2260,83 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
             return None
         if not path.lower().endswith(f".{ext}"):
             path += f".{ext}"
-        return {"path": path, "count": refexport.write(items or [], fmt, path)}
+        return {"path": path, "count": refexport.write(items or [], fmt, path, csl, names)}
+
+    @staticmethod
+    def _journal_names_of(settings: dict | None) -> tuple:
+        """(the document's reference style file, its journal names: "full" or "abbreviated")."""
+        from ..refprep import journal_names
+        if not isinstance(settings, dict):
+            return None, None
+        try:
+            j = journals.journal(journals.current_key(settings.get("journal") or "biorxiv_house"))
+        except Exception:   # noqa: BLE001 (a journal no longer known: the house style's way)
+            j = journals.journal("biorxiv_house")
+        return j.get("csl"), journal_names(settings, j)
+
+    # References ▸ Check References' details pass, the References pane's count, the export check and
+    # Archive's comparisons (refaudit.py, on labapp's citation audit)
+    def refaudit_start(self, records: list, online: bool = True, settings: dict | None = None) -> str:
+        """A details pass on the document's references (the rules, and each DOI's registry record when
+        online): its job id, for refaudit_poll and refaudit_stop. settings: the document's, for how its
+        list prints (a journal with no abbreviation known: refaudit.print_notes)."""
+        from .. import refaudit
+        from ..archivelink import http
+        notes = refaudit.print_notes(records, *self._journal_names_of(settings)) if settings else []
+        # (Settings ▸ References: the second index asked too, on to start with; off, nothing is marked
+        # verified from the indexes alone: labapp audit rules 8)
+        second = self.prefs_get().get("secondIndex", True) is not False
+        return refaudit.start(records, online, http() if online else None, notes, second=second)
+
+    def refaudit_settle(self, started: list, current: list, reports: list, by: str, online: bool = True) -> dict:
+        """A finished pass written as the document's references are now (refaudit.settle)."""
+        from .. import refaudit
+        return refaudit.settle(started, current, reports, by, online)
+
+    def refaudit_poll(self, job: str) -> dict:
+        from .. import refaudit
+        return refaudit.poll(job)
+
+    def refaudit_stop(self, job: str) -> bool:
+        from .. import refaudit
+        return refaudit.stop(job)
+
+    def refaudit_quick(self, records: list) -> dict:
+        """The rules only (no network): references as they arrive (import, paste)."""
+        from .. import refaudit
+        return refaudit.quick(records)
+
+    def refaudit_state(self, records: list) -> dict:
+        from .. import refaudit
+        return refaudit.state(records)
+
+    def refaudit_mark(self, records: list, reports: list, by: str) -> list:
+        from .. import refaudit
+        return refaudit.mark_clean(records, reports, by)
+
+    def refaudit_rows(self, record: dict, report: dict) -> list:
+        from .. import refaudit
+        return refaudit.rows(record, report)
+
+    def refaudit_apply(self, record: dict, report: dict, fields: dict, by: str) -> dict:
+        from .. import refaudit
+        return refaudit.apply(record, report, fields, by)
+
+    def refaudit_dismiss(self, record: dict, report: dict, sig: str, by: str, note: str = "") -> dict:
+        from .. import refaudit
+        return refaudit.dismiss(record, report, sig, by, note)
+
+    def refaudit_confirm(self, record: dict, report: dict, fields: list, by: str, note: str = "") -> dict:
+        from .. import refaudit
+        return refaudit.confirm(record, report, fields, by, note)
+
+    def refaudit_approve(self, record: dict, report: dict, by: str, note: str = "") -> dict:
+        from .. import refaudit
+        return refaudit.approve(record, report, by, note)
+
+    def refaudit_compare(self, before: dict | None, after: dict | None) -> dict:
+        from .. import refaudit
+        return refaudit.compare(before, after)
 
     def check_references_start(self, items: list, online: bool = True) -> bool:
         """References ▸ Check References, in the background: see check_references_poll."""
@@ -2935,6 +3038,35 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         from . import macwriting
         return macwriting.state(self.window)
 
+    def selftest_refaudit_setup(self) -> dict:
+        """The citation audit's self-test (editor/src/selftest.js, "citation audit: …"): made-up papers,
+        one with a wrong volume and pages, one right but for a short journal name its registry record
+        doesn't give (a person confirms it), one report no registry knows, and their registry records as
+        recorded answers (archivelink.LOOKUP_STANDIN: never the network). {"records"}"""
+        from .. import archivelink as al
+        from .._labapp.references import lookup
+        au = lambda f, g: {"family": f, "given": g}   # noqa: E731
+
+        def crossref(doi, title, authors, volume, page, year, short=True):
+            return {"json": {"message": {"type": "journal-article", "DOI": doi, "title": [title], "author": authors,
+                                         "container-title": ["Journal of Imaginary Botany"], **({"short-container-title": ["J. Imag. Bot."]} if short else {}),
+                                         "volume": volume, "issue": "3", "page": page, "issued": {"date-parts": [[year, 5, 1]]},
+                                         "published-print": {"date-parts": [[year, 5, 1]]}}}}
+        quill = {"id": "Quill2021", "type": "article-journal", "title": "Branching in an imaginary orchard",
+                 "author": [au("Quill", "Amara"), au("Ferrow", "Bastian")], "container-title": "Journal of Imaginary Botany",
+                 "container-title-short": "J. Imag. Bot.", "volume": "21", "issue": "3", "page": "110-119",
+                 "issued": {"date-parts": [[2021]]}, "DOI": "10.5555/selftest.quill"}
+        alder = {"id": "Alder2020", "type": "article-journal", "title": "Leaves of an imaginary alder",
+                 "author": [au("Alder", "Ines")], "container-title": "Journal of Imaginary Botany", "container-title-short": "J. Imag. Bot.",
+                 "volume": "11", "issue": "3", "page": "5-9", "issued": {"date-parts": [[2020]]}, "DOI": "10.5555/selftest.alder"}
+        board = {"id": "Board2018", "type": "report", "title": "Notes for growers on imaginary blight",
+                 "author": [{"literal": "Imaginary Growers Board"}], "issued": {"date-parts": [[2018]]},
+                 "publisher": "Imaginary Growers Board", "URL": "https://example.org/blight-notes.pdf"}
+        al.LOOKUP_STANDIN = {**(al.LOOKUP_STANDIN or {}),
+                             f"{lookup.CROSSREF}/works/{quill['DOI']}": crossref(quill["DOI"], quill["title"], quill["author"], "12", "101-109", 2021),
+                             f"{lookup.CROSSREF}/works/{alder['DOI']}": crossref(alder["DOI"], alder["title"], alder["author"], "11", "5-9", 2020, short=False)}
+        return {"records": [quill, alder, board]}
+
     def selftest_dir(self) -> str:
         from ..constants import CACHE_DIR
         path = os.path.join(CACHE_DIR, f"selftest-{os.getpid()}")
@@ -3588,8 +3720,8 @@ docfile.save(doc, out)
                 + '<w:r><w:commentReference w:id="1"/></w:r>' + run(" ") + link("L1", "(Lindqvist et al. 2015)") + run(" and widely ")
                 + link("L2", "(Lindqvist et al. 2015; Lindqvist et al. 2015; Okafor et al. 2020)") + run(".") + "</w:p>"
                 + "<w:p>" + run("Evolution ") + link("L3", "(Darwin, 1859)") + run(" and tissue culture ")
-                + link("L4", "(Klein 2019; Larkin and Scowcroft 1981)") + run(".") + "</w:p>"
-                + heading("References") + "<w:p>" + link("B1", "Klein, A. (2019). Growing sunflowers. Tree Journal.") + "</w:p>")
+                + link("L4", "(Brandt 2019; Marsh and Ibarra 1984)") + run(".") + "</w:p>"
+                + heading("References") + "<w:p>" + link("B1", "Brandt, A. (2019). Growing sunflowers. Tree Journal.") + "</w:p>")
         hyper = {"L1": "https://paperpile.com/c/DocA/AAAA", "L2": "https://paperpile.com/c/DocA/AAAA+BBBB+CCCC",
                  "L3": "https://paperpile.com/c/DocA/DDDD", "L4": "https://paperpile.com/c/DocA/EEEE+FFFF",
                  "B1": "http://paperpile.com/b/DocA/EEEE"}
@@ -3625,8 +3757,8 @@ docfile.save(doc, out)
             fh.write("@article{lindqvistA, author={Lindqvist, R. and Other, B. and Third, C.}, title={Leaf area in sunflower orchards}, journal={Plant Disease}, year={2015}}\n"
                      "@article{lindqvistB, author={Lindqvist, R. and Fourth, D. and Fifth, E.}, title={Light quality and sunflower seedlings}, journal={Phytopathology}, year={2015}}\n"
                      "@article{okafor2020, author={Okafor, D. and Other, B. and Third, C.}, title={Light and plant growth}, journal={Microbes}, year={2020}}\n"
-                     "@article{klein2019, author={Klein, A.}, title={Growing sunflowers}, journal={Tree Journal}, year={2019}}\n"
-                     "@article{larkin1981, author={Larkin, P. and Scowcroft, W.}, title={Somaclonal variation}, journal={Theor Appl Genet}, year={1981}}\n")
+                     "@article{brandt2019, author={Brandt, A.}, title={Growing sunflowers}, journal={Tree Journal}, year={2019}}\n"
+                     "@article{marsh1984, author={Marsh, P. and Ibarra, W.}, title={Variation in shoot cultures}, journal={Theor Appl Genet}, year={1984}}\n")
         return {"docx": docx, "bib": bib}
 
     def selftest_docx(self) -> str:

@@ -144,9 +144,9 @@ def test_checks_every_minute_downloads_only_changes(tmp_path, monkeypatch, chang
 def test_zotero_local_api(monkeypatch):
     """Zotero 7's local API, as it answers: each item's CSL JSON as JSON text holding a list of
     one; the same paper entered twice is listed once, with a key that stays the same."""
-    item = {"type": "article-journal", "title": "Somatic mutations substantially increase the per-generation mutation rate",
-            "author": [{"family": "Hanlon", "given": "Vincent"}, {"family": "Otto", "given": "Sarah"}, {"family": "Aitken", "given": "Sally"}],
-            "issued": {"date-parts": [[2019]]}, "container-title": "Evolution Letters", "DOI": "10.1002/evl3.121"}
+    item = {"type": "article-journal", "title": "Leaf curl spreads through birch seedlings",
+            "author": [{"family": "Hallett", "given": "Vera"}, {"family": "Ostrow", "given": "Mira"}, {"family": "Aldous", "given": "Sally"}],
+            "issued": {"date-parts": [[2019]]}, "container-title": "Evolution Letters", "DOI": "10.5555/evl.2019.121"}
 
     def entry(key, csl, kind="journalArticle"):
         return {"key": key, "data": {"itemType": kind}, "csljson": json.dumps([{**csl, "id": f"http://zotero.org/users/1/items/{key}"}])}
@@ -169,10 +169,10 @@ def test_zotero_local_api(monkeypatch):
         monkeypatch.setattr(citations, "ZOTERO", f"http://127.0.0.1:{srv.server_address[1]}/api")
         c = citations.Citations(lambda: {})
         assert c.zotero_status() == "connected"
-        found = c.zotero_search("Hanlon 2019")
-        assert len(found) == 1 and found[0]["source"] == "Zotero" and found[0]["csl"]["DOI"] == "10.1002/evl3.121"
-        assert found[0]["key"] == citations.zotero_key(item) and found[0]["key"].startswith("hanlon2019somatic-")
-        assert found[0]["authors"] == "Hanlon et al." and found[0]["year"] == "2019"
+        found = c.zotero_search("Hallett 2019")
+        assert len(found) == 1 and found[0]["source"] == "Zotero" and found[0]["csl"]["DOI"] == "10.5555/evl.2019.121"
+        assert found[0]["key"] == citations.zotero_key(item) and found[0]["key"].startswith("hallett2019leaf-")
+        assert found[0]["authors"] == "Hallett et al." and found[0]["year"] == "2019"
     finally:
         srv.shutdown()
     # The web API's shape (the item itself) reads the same
@@ -185,10 +185,10 @@ def test_zotero_local_api(monkeypatch):
 ENTRIES = [
     {"id": "Bradai2019-yf", "title": "Somatic embryogenesis in olive", "container-title": "Sci. Hortic. (Amsterdam)",
      "author": [{"family": "Bradaï", "given": "Fatiha"}, {"family": "Sánchez-Romero", "given": "Carolina"}], "issued": {"date-parts": [[2019]]}},
-    {"id": "DAmico2022", "title": "Genetic diversity of almond", "author": [{"family": "D’Amico-Willman", "given": "Katherine"}],
-     "issued": {"date-parts": [[2022]]}, "DOI": "10.1093/hr/uhac001"},
-    {"id": "Nik2012", "title": "Mutational processes molding the genomes of 21 breast cancers", "container-title": "Cell",
-     "author": [{"family": "Nik-Zainal"}, {"family": "Langerød"}, {"family": "Børresen-Dale"}], "issued": {"date-parts": [[2012]]}},
+    {"id": "DAmico2022", "title": "Genetic diversity of hazel", "author": [{"family": "D’Amico-Ferrante", "given": "Lucia"}],
+     "issued": {"date-parts": [[2022]]}, "DOI": "10.5555/hr.2022.001"},
+    {"id": "Nik2012", "title": "Mutational processes in 21 birch genomes", "container-title": "Cell",
+     "author": [{"family": "Nik-Hassan"}, {"family": "Langerød"}, {"family": "Børresen-Dale"}], "issued": {"date-parts": [[2012]]}},
     {"id": "Wang2019", "title": "Climate and lipid profiles", "author": [{"family": "Wang"}], "issued": {"date-parts": [[2019]]}},
     {"id": "Li2020", "title": "Leaf development", "author": [{"family": "Li", "given": "Wei"}, {"family": "Zhu"}],
      "issued": {"date-parts": [[2020]]}, "container-title": "Ann. Bot."},
@@ -211,8 +211,8 @@ def test_search_finds_what_it_missed(monkeypatch):
     for q in ("Bradai", "Sanchez-Romero", "sanchez", "Carolina Sanchez", "Bradaï, 2019", "Bradai et al. 2019",
               "olive embryo", "Sci Hortic", "2019 bradai"):
         assert keys(q) == ["Bradai2019-yf"], q
-    assert keys("Langerod") == keys("Borresen") == keys("cell breast") == ["Nik2012"]
-    assert keys("D'Amico") == keys("damico") == keys("https://doi.org/10.1093/hr/uhac001") == ["DAmico2022"]
+    assert keys("Langerod") == keys("Borresen") == keys("cell birch") == ["Nik2012"]
+    assert keys("D'Amico") == keys("damico") == keys("https://doi.org/10.5555/hr.2022.001") == ["DAmico2022"]
     assert keys("(Li and Zhu, 2020)") == ["Li2020"]
     # (the paper by Li before those with "li" inside a word)
     assert keys("li")[0] == "Li2020" and "Wang2019" in keys("li")
@@ -223,14 +223,14 @@ def test_search_looks_in_zoteros_whole_library(monkeypatch):
     """Zotero's own search looks only in titles, names and years, word for word; prose searches
     its copy of the library the same way as the others, keyed as Zotero's papers are."""
     from prose import citations
-    item = {"type": "article-journal", "title": "Somatic mutations in trees", "author": [{"family": "Hanlon"}],
-            "issued": {"date-parts": [[2019]]}, "container-title": "Evolution Letters", "DOI": "10.1002/evl3.121"}
+    item = {"type": "article-journal", "title": "Leaf curl in birches", "author": [{"family": "Hallett"}],
+            "issued": {"date-parts": [[2019]]}, "container-title": "Evolution Letters", "DOI": "10.5555/evl.2019.121"}
     c = _searcher(monkeypatch, paperpile=[], zotero=[{**item, "id": citations.zotero_key(item)}])
     got = c.search("evolution letters")
     assert [r["source"] for r in got] == ["Zotero"] and got[0]["key"] == citations.zotero_key(item)
     # (Zotero's own answer and prose's copy: the paper once)
     monkeypatch.setattr(c, "zotero_search", lambda q, limit=25: [citations.summary({**item, "id": citations.zotero_key(item)}, "Zotero")])
-    assert len(c.search("hanlon")) == 1
+    assert len(c.search("hallett")) == 1
 
 
 def test_zotero_library_read_in_the_background_when_it_changes(monkeypatch):
@@ -252,3 +252,22 @@ def test_zotero_library_read_in_the_background_when_it_changes(monkeypatch):
     c.zotero["checked"] = 0
     version["v"] = "6"
     assert c._zotero_library()[0]["title"] == "read 2"
+
+
+def test_prose_and_labapp_make_the_same_zotero_key_for_every_item():
+    """Final review S1: archive finds a document's references by the keys prose would have given them
+    (labapp keys.prose_zotero_key, "must stay equal to prose's"). The same key for every item here,
+    capitals, prefixes, characters outside ASCII and no DOI included; and the keys of 0.1.0 kept."""
+    from prose._labapp.references import keys
+    from prose.citations import zotero_key
+    base = {"type": "article-journal", "title": "Leaf shape in coastal grasses", "author": [{"family": "Smith", "given": "Jane"}],
+            "issued": {"date-parts": [[2019]]}}
+    dois = ["10.5555/jcb.2019.101", "10.5555/JCB.2019.101", "https://doi.org/10.5555/jcb.2019.101", " 10.5555/jcb.2019.101 ",
+            "10.5555/\u212acb.2019.101", "10.5555/kcb.2019.101", "10.5555/\u00c9cb", "10.5555/\u00e9cb", "10.5555/j\u0441b", "   ", "", None]
+    items = [{**base, "DOI": d} for d in dois] + [
+        {**base, "title": "\u00dcber Bl\u00e4tter"}, {**base, "title": "\u00dcBER BL\u00c4TTER"}, {**base, "issued": None},
+        {**base, "title": "  Leaf  "}, {"type": "book"}, {"title": "Only a title"}]
+    assert [zotero_key(it) for it in items] == [keys.prose_zotero_key(it) for it in items]
+    # (0.1.0's key for an ASCII DOI, unchanged: capitals and spaces folded as ever)
+    assert zotero_key(items[0]) == zotero_key(items[1]) == zotero_key(items[3])
+

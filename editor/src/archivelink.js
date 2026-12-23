@@ -22,6 +22,11 @@
 //   say which citation it stands in for ("replaces": its own Cite the Preprint Instead): that one is
 //   swapped, not a second added.
 //
+// - A DOI an app found (labapp doifound): how it came, as your own library keeps it (confirmed there,
+//   or not yet), is set on the document's copies on opening, before Check References and before every
+//   export check (syncFound; archivelink.py found_records). Only that note changes, outside Undo, and the
+//   document isn't marked changed: nothing that prints changes.
+//
 // The pure parts (archiveUrls, keysOfCitationText, quoteOf, freeKey, sameArchive, noticeText, swapKeys,
 // publishedText, swappedText) are tested in tests/archivelink.test.mjs without a browser.
 
@@ -29,8 +34,11 @@ import { call } from "./rpc.js";
 import { openDialog, message, ask, esc } from "./dialogs.js";
 import { schema } from "./schema.js";
 import { eachRenamed } from "./citeforms.js";
+import { markWords } from "./refaudit.js";
+import { sameDoi } from "./citesearch.js";
 import { closeHistory, undo as historyUndo } from "prosemirror-history";
-import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
+import { isSuggestChangesEnabled, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { refsChange } from "./refsstep.js";
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -97,11 +105,20 @@ export function noticeText(r) {
     const where = t.folderName ? ` (in “${t.folderName}”${t.libraryName ? `, ${t.libraryName}` : ""})` : t.libraryName ? ` (${t.libraryName})` : "";
     return `${plural(n, "reference")}${r.who ? ` from ${r.who}` : ""} ${n === 1 ? "was" : "were"} added to your library${where}.`;
   }
+  const out = [];
   if (r.missing && r.missing.length) {
     const n = r.missing.length;
-    return `${n === 1 ? "One reference" : `${n} references`} this document cites ${n === 1 ? "isn't" : "aren't"} in your library.`;
+    out.push(`${n === 1 ? "One reference" : `${n} references`} this document cites ${n === 1 ? "isn't" : "aren't"} in your library.`);
   }
-  return "";
+  if (r.trashed && r.trashed.length) {   // (never added again unasked: archivelink.py in_trash)
+    const n = r.trashed.length;
+    out.push(`${n === 1 ? "One paper" : `${n} papers`} this document cites ${n === 1 ? "is" : "are"} in your library's Trash.`);
+  }
+  if (r.aliases && r.aliases.length && !(r.missing && r.missing.length)) {   // (asked first: archivelink.py document_opened)
+    const n = r.aliases.length;
+    out.push(`${n === 1 ? "One paper" : `${n} papers`} you have ${n === 1 ? "is" : "are"} cited here by ${n === 1 ? "a key" : "keys"} your library doesn't know.`);
+  }
+  return out.join(" ");
 }
 
 // A citation's keys with some swapped ({old: new}): each new key where its old one was, none twice
@@ -199,7 +216,7 @@ export class ArchiveLink {
     }
   }
 
-  static empty() { return { libraries: 0, known: {}, differs: [], close: [], missing: [], added: [] }; }
+  static empty() { return { libraries: 0, known: {}, differs: [], close: [], missing: [], added: [], trashed: [], aliases: [] }; }
 
   // archive's libraries looked for again: the menus and ribbon follow when that changed
   async look() {
@@ -219,8 +236,51 @@ export class ArchiveLink {
     this.hidePublished();
     if (!(await this.look())) return null;
     const r = await this.openedRefs();
+    if (this.app.prefs?.archiveAskMoved) this.sayAskMoved();
     if (r && this.app.docId === this.openedDoc) await this.checkPublished(true);
     return r;
+  }
+
+  // Once, for someone whose settings had "add without asking" on as the old default (api.py
+  // _archive_ask_moved): it's off now, and said, with the notice this document brought if any
+  sayAskMoved() {
+    const app = this.app;
+    const said = "prose now asks before adding a document's references to your library (Settings ▸ Citation Sources adds without asking again).";
+    const text = this.noticeEl?.querySelector(".an-text");
+    if (text) text.textContent = `${said} ${text.textContent}`;
+    else this.notice(said, [{ label: "Settings…", run: () => app.citationSources() }], 30000);
+    app.prefs.archiveAskMoved = false;
+    call("prefs_set", { archiveAskMoved: false }).catch(() => {});
+  }
+
+  // How each found DOI came, as your own library keeps it (archivelink.py found_records), set on this
+  // document's copies: a confirmation you made in the library app counts from now; one the document
+  // holds otherwise (a file's, a co-author's) doesn't. The number of copies changed
+  async syncFound() {
+    const app = this.app, docId = app.docId;
+    if (!(app.references || []).length) return 0;
+    let got;
+    try { got = await call("archive_found", app.references); } catch { return 0; }
+    if (app.docId !== docId) return 0;
+    return this.applyFound(got);
+  }
+
+  // found_records' answer ({key: record | null}) on the copies: one step outside Undo, the document not
+  // marked changed (a note that never prints)
+  applyFound(got) {
+    const app = this.app, changes = {};
+    for (const [key, rec] of Object.entries(got || {})) {
+      const r = (app.references || []).find((x) => x.id === key);
+      if (!r) continue;
+      const next = { ...r };
+      if (rec == null) delete next._archive_doi_found;
+      else next._archive_doi_found = rec;
+      changes[key] = next;
+    }
+    const tr = Object.keys(changes).length && app.view ? refsChange(app.view.state, app.references, changes) : null;
+    if (!tr) return 0;
+    app.rawDispatch(tr.setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
+    return Object.keys(changes).length;
   }
 
   // A new document (no file): nothing said of the one before
@@ -239,17 +299,28 @@ export class ArchiveLink {
     try { r = await call("archive_document_opened", app.references, app.settings, app.name); } catch (e) { console.warn("archive:", e.message); return null; }
     if (app.docId !== docId) return null;
     this.state = { ...ArchiveLink.empty(), ...r };
+    if (r.found && this.applyFound(r.found)) app.refAudit?.refreshSoon?.();   // (how found DOIs came, as your library keeps it)
     app.refPane?.render?.();
     const extra = [];
+    // (each field that would change shown first, a verified reference never replaced unasked: refaudit.js)
+    if (r.differs.length > 1) extra.push({ label: "Use Mine for All…", run: () => this.useMineAll() });
     if (r.differs.length || r.close.length) extra.push({ label: "References Pane", run: () => app.refPane.open() });
+    const trash = (r.trashed || []).length ? [{ label: "Restore from Trash", run: () => this.addMissing((r.trashed || []).map((t) => t.key), "restore") },
+      { label: "Add as New", run: () => this.addMissing((r.trashed || []).map((t) => t.key), "new") }] : [];
     const more = [r.differs.length ? `${plural(r.differs.length, "reference")} ${r.differs.length === 1 ? "differs" : "differ"} from your library` : "",
       r.close.length ? `${plural(r.close.length, "reference")} may be ${r.close.length === 1 ? "a paper" : "papers"} you have` : ""].filter(Boolean).join("; ");
     if (r.added.length) {
       this.notice(noticeText(r) + (more ? ` ${more[0].toUpperCase()}${more.slice(1)}.` : ""), [
         { label: "Undo", run: () => this.undo(r.undo) }, ...extra, { label: "Settings…", run: () => app.citationSources() }]);
-    } else if (r.missing.length && r.libraries) {
+    } else if ((r.missing.length || (r.trashed || []).length) && r.libraries) {
+      // (Add Them writes the keys this document cites your papers by too: nothing goes into your
+      // library before you say so, unless Settings ▸ Citation Sources says add without asking)
       this.notice(noticeText(r) + (more ? ` ${more[0].toUpperCase()}${more.slice(1)}.` : ""), [
-        { label: "Add Them", run: () => this.addMissing(r.missing) }, ...extra]);
+        ...(r.missing.length ? [{ label: "Add Them", run: () => this.addMissing(r.missing) }]
+          : (r.aliases || []).length ? [{ label: "Add Their Keys", run: () => this.addAliases() }] : []), ...trash, ...extra], 30000);
+    } else if ((r.aliases || []).length && r.libraries) {
+      this.notice(noticeText(r) + (more ? ` ${more[0].toUpperCase()}${more.slice(1)}.` : ""), [
+        { label: "Add Their Keys", run: () => this.addAliases() }, ...extra], 30000);
     } else if (more) {
       this.notice(`${more[0].toUpperCase()}${more.slice(1)}.`, extra);
     }
@@ -267,16 +338,62 @@ export class ArchiveLink {
     this.notice("Taken out of your library again.", [], 5000);
   }
 
-  async addMissing(keys) {
+  // trashed: "restore" (papers in the library's Trash put back) or "new" (added again as new
+  // references); otherwise they stay in the Trash, and that is said
+  async addMissing(keys, trashed = null) {
     const app = this.app;
-    const r = await call("archive_add_missing", app.references, keys, app.settings, app.name).catch((e) => ({ error: e.message }));
+    const r = await call("archive_add_missing", app.references, keys, app.settings, app.name, trashed, this.state.aliases || []).catch((e) => ({ error: e.message }));
     if (r.error) return this.notice(`Couldn't add them: ${r.error}`, []);
+    this.state.aliases = [];
+    this.state.aliased = (this.state.aliased || 0) + (r.aliased || 0);
     for (const a of r.added) this.state.known[a.key] = { library: a.library, id: a.id, how: "added", libraryName: a.libraryName, refKey: a.refKey };
-    this.state.missing = (this.state.missing || []).filter((k) => !r.added.some((a) => a.key === k));
+    this.state.missing = (this.state.missing || []).filter((k) => !r.added.some((a) => a.key === k) && !(r.trashed || []).some((t) => t.key === k));
+    this.state.trashed = [...(this.state.trashed || []).filter((t) => !r.added.some((a) => a.key === t.key) && !(r.trashed || []).some((x) => x.key === t.key)), ...(r.trashed || [])];
     this.state.added = [...(this.state.added || []), ...r.added];
     app.refPane?.render?.();
-    if (r.added.length) this.notice(noticeText(r), [{ label: "Undo", run: () => this.undo(r.undo) }]);
+    if (r.added.length) this.notice(noticeText({ ...r, trashed: [] }) + ((r.trashed || []).length ? ` ${noticeText({ trashed: r.trashed })}` : ""), [{ label: "Undo", run: () => this.undo(r.undo) }]);
+    else if ((r.trashed || []).length) this.notice(`${noticeText({ trashed: r.trashed })} Nothing was added again.`, [
+      { label: "Restore from Trash", run: () => this.addMissing(r.trashed.map((t) => t.key), "restore") },
+      { label: "Add as New", run: () => this.addMissing(r.trashed.map((t) => t.key), "new") }], 30000);
     return r;
+  }
+
+  // Add Their Keys: the keys this document cites papers you have by, made those references' keys too
+  // (so the document finds them when it comes back): one checkpoint in each library
+  async addAliases() {
+    const app = this.app, pending = this.state.aliases || [];
+    if (!pending.length) return 0;
+    const n = await call("archive_add_aliases", pending, app.name).catch((e) => ({ error: e.message }));
+    if (n && n.error) return this.notice(`Couldn't add their keys: ${n.error}`, []);
+    this.state.aliases = [];
+    this.state.aliased = (this.state.aliased || 0) + n;
+    this.notice(n ? `${plural(n, "reference")} in your library ${n === 1 ? "has" : "have"} this document's key${n === 1 ? "" : "s"} for ${n === 1 ? "it" : "them"} now.` : "Nothing to add: your library has those keys already.", [], 5000);
+    return n;
+  }
+
+  // Use Mine for All: your library's details for every reference that differs, each field that would
+  // change shown first; a verified reference giving way to an unverified one isn't ticked. One Undo
+  async useMineAll() {
+    const app = this.app, s = this.state;
+    const pairs = [];
+    for (const d of s.differs) {
+      const got = await call("archive_use_mine", d.key, d.library, d.id, d.preprint || null).catch(() => ({ error: "no answer" }));
+      if (!got.error && got.entry) pairs.push({ key: d.key, after: got.entry, why: `differs in: ${d.fields.join(", ")}` });
+    }
+    if (!pairs.length) return [];
+    const keys = await app.refAudit.preview("Use your library's details", "Each reference below differs from your library. Tick the ones to take your library's details for; the rest keep this document's.", pairs, { apply: "Use Mine" });
+    if (!keys.length) return [];
+    const old = Object.fromEntries(keys.map((k) => [k, app.references.find((r) => r.id === k)]));
+    app.refAudit.commit(Object.fromEntries(pairs.filter((p) => keys.includes(p.key)).map((p) => [p.key, p.after])));
+    const taken = s.differs.filter((d) => keys.includes(d.key));
+    s.differs = s.differs.filter((d) => !keys.includes(d.key));
+    app.refPane?.render?.();
+    this.notice(`${keys.length === 1 ? "One reference now has" : `${keys.length} references now have`} your library's details in this document (⌘Z takes them back).`, [{ label: "Put Back", run: () => {
+      app.refAudit.commit(old);
+      s.differs = [...s.differs, ...taken];
+      app.refPane?.render?.();
+    } }]);
+    return keys;
   }
 
   // The notice at the bottom of the window: text and buttons; it goes after a while (pointing at it keeps it)
@@ -356,15 +473,18 @@ export class ArchiveLink {
       if (act === "mine" && d) {
         const got = await call("archive_use_mine", key, d.library, d.id, d.preprint || null);
         if (got.error) return message("Couldn't use your library's details", got.error);
+        // (each field that would change shown first; a verified copy giving way to an unverified one,
+        // said and not ticked: refaudit.js)
+        const keys = await app.refAudit.preview("Use your library's details", `“${key}” in this document, and the details your library has.`, [{ key, after: got.entry }], { apply: "Use Mine" });
+        if (!keys.includes(key)) return done("");
         const old = entry;
-        app.references = app.references.map((r) => (r.id === key ? got.entry : r));
+        app.refAudit.commit({ [key]: got.entry });
         s.differs = s.differs.filter((x) => x !== d);
-        app.markDirty(); app.refreshBibliography(true); app.refreshCitationTexts?.(true);
         done("");
-        return this.notice(`“${key}” now has your library's details in this document.`, [{ label: "Undo", run: () => {
-          app.references = app.references.map((r) => (r.id === key ? old : r));
+        return this.notice(`“${key}” now has your library's details in this document (⌘Z takes it back).`, [{ label: "Put Back", run: () => {
+          app.refAudit.commit({ [key]: old });
           s.differs = [...s.differs, d];
-          app.markDirty(); app.refreshBibliography(true); app.refreshCitationTexts?.(true); app.refPane?.render?.();
+          app.refPane?.render?.();
         } }]);
       }
       if (act === "theirs" && d) {
@@ -373,6 +493,17 @@ export class ArchiveLink {
         return done(`“${key}” keeps this document's details`);
       }
       if (act === "update" && d) {
+        // (what it would change in your library, asked first; a verified reference there said so)
+        const cmp = await call("archive_update_preview", entry, d.library, d.id).catch((e) => ({ error: e.message }));
+        if (cmp.error) return message("Couldn't update your library", cmp.error);
+        const body = `<div class="refaudit"><p>Your library's reference would take this document's details for “${esc(key)}”${cmp.fields.length ? ":" : " (nothing it prints would change)."}</p>
+          ${cmp.downgrade ? `<p class="ra-warn">Your library's reference is verified; this document's details aren't. Updating it means checking it again in archive.</p>` : ""}
+          ${cmp.after === "verified" && cmp.afterMark ? `<p class="note">This document's mark goes with its details: ${esc(markWords(cmp.afterMark).words)}.</p>` : ""}
+          ${cmp.markLeftBy ? `<p class="note">This document's mark rests on ${esc(cmp.markLeftBy)}'s confirmation by hand, so it stays with the document: your library's reference is checked again in archive.</p>` : ""}
+          ${cmp.fields.length ? `<table class="ra-table"><thead><tr><th>Detail</th><th>Your library now</th><th>Would be</th></tr></thead><tbody>${cmp.fields.map((f) => `<tr><td>${esc(f.label)}</td><td class="ra-old">${f.before || "<i>none</i>"}</td><td class="ra-new">${f.after || "<i>none</i>"}</td></tr>`).join("")}</tbody></table>` : ""}
+          <p class="note">Its notes and PDFs stay. Undo on the notice afterwards takes it back.</p></div>`;
+        const ok = await openDialog({ title: "Update My Library", body, width: 720, buttons: [{ label: "Cancel", value: null }, { label: "Update My Library", value: true, primary: !cmp.downgrade }] });
+        if (!ok) return done("");
         const got = await call("archive_update_library", entry, d.library, d.id, app.name);
         if (got.error) return message("Couldn't update your library", got.error);
         s.differs = s.differs.filter((x) => x !== d);
@@ -426,7 +557,7 @@ export class ArchiveLink {
     const before = tr.steps.length;
     app.joinCitationsAround?.(tr, at);
     if (tr.steps.length > before) at = tr.mapping.slice(before).map(at, -1);
-    view.dispatch(tr.scrollIntoView());
+    view.dispatch(app.withAddedRefs?.(tr.scrollIntoView()) || tr.scrollIntoView());   // (with the references it added: one Undo)
     view.focus();
     this.lastInsert = { keys, pos: at };
     return keys;
@@ -446,7 +577,7 @@ export class ArchiveLink {
         const keys = app.addReferences(ArchiveLink.items(items));
         const map = Object.fromEntries(mine.map((k, i) => [k, i === 0 ? keys : []]));
         const tr = app.view.state.tr.setNodeMarkup(hit.pos, null, swapAttrs(hit.node.attrs, map));
-        app.view.dispatch(closeHistory(tr));
+        app.view.dispatch(app.withAddedRefs ? app.withAddedRefs(tr, true) : closeHistory(tr));
         this.lastSent = { incoming: items.map((it) => it.id), keys, pos: hit.pos };
         app.markDirty?.();
         app.flash(`Cited ${keys.map((k) => `@${k}`).join("; ")} from archive in place of ${mine.map((k) => `@${k}`).join("; ")}`, 6000);
@@ -504,7 +635,8 @@ export class ArchiveLink {
     if (!hit) { app.flash("That citation isn't in the document any more", 5000); return null; }
     const keys = app.addReferences(pairs.map((p) => ({ key: p.preprint.key, csl: { ...p.preprint.entry, id: p.preprint.key } })));
     const map = Object.fromEntries(pairs.map((p, i) => [p.paper, keys[i]]));
-    app.view.dispatch(closeHistory(app.view.state.tr.setNodeMarkup(hit.pos, null, swapAttrs(hit.node.attrs, map))));
+    const tr = app.view.state.tr.setNodeMarkup(hit.pos, null, swapAttrs(hit.node.attrs, map));
+    app.view.dispatch(app.withAddedRefs ? app.withAddedRefs(tr, true) : closeHistory(tr));
     app.markDirty?.();
     app.flash(pairs.length === 1 ? "Cited the preprint instead" : "Cited the preprints instead", 5000);
     return keys;
@@ -521,6 +653,7 @@ export class ArchiveLink {
     try { got = await call("archive_published", app.citedReferences(app.view.state.doc), app.settings); } catch (e) { console.warn("archive:", e.message); return []; }
     if (app.docId !== docId) return [];
     this.published = got.items || [];
+    this.publishedHeld = { items: got.held || [], text: got.heldText || "" };   // (not offered: their DOIs unconfirmed, N1)
     app.refPane?.render?.();
     const now = this.published.filter((p) => !p.notNow);
     if (onOpen && got.notice && now.length) this.showPublished(now);
@@ -568,11 +701,14 @@ export class ArchiveLink {
   // References ▸ Published Versions…: every cited preprint now published, Not Now ones too
   async publishedDialog() {
     const items = await this.checkPublished(false);
+    const held = this.publishedHeld || { items: [], text: "" };
+    // (a preprint whose DOI an app found and nobody confirmed: not offered, and why: cross-app re-check N1)
+    const heldLine = held.items.length ? `${held.items.map((h) => h.label).join(", ")}: ${held.text}` : "";
     if (!items.length) {
-      return message("Published Versions", "None of the preprints this document cites has a published version your archive libraries know of.");
+      return message("Published Versions", heldLine || "None of the preprints this document cites has a published version your archive libraries know of.");
     }
     const body = document.createElement("div");
-    body.innerHTML = `<p>${esc(publishedText(items))}. Replace cites the published paper wherever each ticked preprint is cited${isSuggestChangesEnabled(this.app.view.state) ? ", as tracked changes" : ""}; Undo takes it back.</p>${this.listHTML(items)}`;
+    body.innerHTML = `<p>${esc(publishedText(items))}. Replace cites the published paper wherever each ticked preprint is cited${isSuggestChangesEnabled(this.app.view.state) ? ", as tracked changes" : ""}; Undo takes it back.</p>${this.listHTML(items)}${heldLine ? `<p class="hint ap-held">${esc(heldLine)}</p>` : ""}`;
     const keys = await openDialog({ title: "Published Versions", body, width: 520,
       buttons: [{ label: "Cancel", value: null }, { label: "Replace", value: () => ArchiveLink.ticked(body), primary: true }] });
     if (!keys || !keys.length) return null;
@@ -591,25 +727,30 @@ export class ArchiveLink {
       return message("Couldn't replace them", got.failed.map((f) => `${f.key}: ${f.error}`).join("\n"));
     }
     // (the paper's key in this document: the one it's cited by already, else its own, kept apart from another paper's)
-    const map = {};
+    const map = {}, fresh = [];
     for (const sw of swaps) {
       const e = sw.entry;
-      const same = app.references.find((r) => r.id !== sw.from && (sameArchive(r, e) || (e.DOI && r.DOI && r.DOI.toLowerCase() === e.DOI.toLowerCase())));
-      const key = same ? same.id : freeKey(e.id, app.references.map((r) => r.id));
-      if (!same) app.references.push({ ...e, id: key });
+      const same = [...app.references, ...fresh].find((r) => r.id !== sw.from && (sameArchive(r, e) || sameDoi(r.DOI, e.DOI)));
+      const key = same ? same.id : freeKey(e.id, [...app.references, ...fresh].map((r) => r.id));
+      if (!same) fresh.push({ ...e, id: key });
       map[sw.from] = key;
     }
     const view = app.view;
-    let tr = view.state.tr, n = 0;
+    const swapped = (node) => node.type === schema.nodes.citation && (node.attrs.keys || []).some((k) => k in map) && !node.marks.some((m) => m.type.name === "deletion");
+    let n = 0;
+    view.state.doc.descendants((node) => { if (swapped(node)) n++; return true; });
+    // (the published papers as a step of the editor's history, with the citations swapped to them: one
+    // Undo takes back both, never leaving a reference that nothing cites: app.addReferenceRecords; no
+    // citation left to swap, none added (last check n4))
+    app.refsAdded = n ? app.addReferenceRecords(fresh) : null;
+    let tr = view.state.tr;
     view.state.doc.descendants((node, pos) => {
-      if (node.type === schema.nodes.citation && (node.attrs.keys || []).some((k) => k in map) && !node.marks.some((m) => m.type.name === "deletion")) {
-        tr = tr.setNodeMarkup(tr.mapping.map(pos), null, swapAttrs(node.attrs, map));
-        n++;
-      }
+      if (swapped(node)) tr = tr.setNodeMarkup(tr.mapping.map(pos), null, swapAttrs(node.attrs, map));
       return true;
     });
     const tracked = isSuggestChangesEnabled(view.state);
-    if (n) view.dispatch(closeHistory(tr));
+    if (n) view.dispatch(app.withAddedRefs(tr, true));
+    app.refsAdded = null;
     const after = view.state.doc;
     this.published = (this.published || []).filter((p) => !(p.key in map));
     app.markDirty?.();
@@ -780,7 +921,7 @@ export class ArchiveLink {
     const chosen = prefs.archive_library || "";
     return `<h3>archive</h3><p>${libs.length ? `Your libraries: ${list}. Searched first when you cite, whether archive is open or not.` : "No archive library on this computer. Once there is one, prose searches it first when you cite."}</p>
       <label class="check"><input type="checkbox" class="ar-source" ${prefs.archive_source === false ? "" : "checked"}> Search my archive libraries when citing (before Zotero, Paperpile and .bib files)</label>
-      <label class="check"><input type="checkbox" class="ar-auto" ${prefs.archive_add_auto === false ? "" : "checked"}> When a document I open cites papers I don't have, add them to my library (a notice says so, with Undo). Off: ask me first.</label>
+      <label class="check"><input type="checkbox" class="ar-auto" data-was="${prefs.archive_add_auto === true ? 1 : 0}" ${prefs.archive_add_auto === true ? "checked" : ""}> When a document I open cites papers I don't have, add them to my library without asking (a notice says so, with Undo), and the keys it cites my papers by. Off, as it starts: a notice asks first, with Add Them. A paper in the library's Trash is never added again without asking.</label>
       <label class="check"><input type="checkbox" class="ar-cite-published" ${prefs.archive_cite_published === false ? "" : "checked"}> Cite the published paper when a preprint has one (when you cite, a notice says so, with Cite the Preprint Instead). Off: what you pick is cited as it is.</label>
       <label class="check"><input type="checkbox" class="ar-published-notice" ${prefs.archive_published_notice === false ? "" : "checked"}> When I open a document, tell me which preprints it cites have since been published, so I can replace them</label>
       ${libs.length > 1 ? `<label class="field">Add references from documents to <select class="ar-lib"><option value="">${esc(libs[0].name)} (the first)</option>${libs.map((l) => `<option value="${esc(l.id)}" ${l.id === chosen ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></label>` : ""}`;
@@ -790,7 +931,8 @@ export class ArchiveLink {
     const out = {};
     const src = body.querySelector(".ar-source"), auto = body.querySelector(".ar-auto"), lib = body.querySelector(".ar-lib");
     if (src) out.archive_source = src.checked;
-    if (auto) out.archive_add_auto = auto.checked;
+    // (written only when changed here: a choice the person made, kept from then on: api.py prefs_set)
+    if (auto && auto.checked !== (auto.dataset.was === "1")) out.archive_add_auto = auto.checked;
     const pub = body.querySelector(".ar-cite-published"), note = body.querySelector(".ar-published-notice");
     if (pub) out.archive_cite_published = pub.checked;
     if (note) out.archive_published_notice = note.checked;

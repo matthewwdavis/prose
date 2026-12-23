@@ -40,12 +40,15 @@ def _year(item: dict) -> str:
 def doi(item: dict) -> str:
     """A paper's DOI, lower case: its DOI field, else one in its link, note or publisher (an entry
     that's only a publisher's link, onlinelibrary.wiley.com/doi/epdf/10.1046/..., which pandoc
-    reads from howpublished into publisher)."""
-    d = (item.get("DOI") or "").strip().lower()
+    reads from howpublished into publisher). Only its ASCII letters are folded (labapp's
+    ids.ascii_lower): a character outside ASCII that looks like one ("K", the Kelvin sign) is
+    another DOI, never the same paper."""
+    from .refprep import doi_key   # (prose's one rule for "the same DOI")
+    d = doi_key(item.get("DOI"))
     if not d:
         m = re.search(r"\b(10\.\d{4,9}/[^\s\"<>{}]+)", " ".join(str(item.get(k) or "") for k in ("URL", "note", "publisher")))
-        d = m.group(1).rstrip(".,;)").lower() if m else ""
-    return re.sub(r"^(https?://(dx\.)?doi\.org/|doi:)", "", d)
+        d = doi_key(m.group(1)) if m else ""
+    return d
 
 
 def title_key(item: dict) -> tuple:

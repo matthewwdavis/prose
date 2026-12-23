@@ -196,6 +196,19 @@ def test_cross_references_and_documents_without_citations_are_left_alone(api, tm
     assert exporting.word_carrier(str(tmp_path / "none.docx"), None) == 0
 
 
+def test_a_found_dois_record_goes_into_the_carrier_never_who_confirmed_it(api, tmp_path):
+    """Merge check M2 (labapp doifound): a cited reference whose DOI an app found takes the record of how
+    it came into the Word file's carrier (labapp carrier.found_outside), a confirmation only as true."""
+    from prose import exporting, pandoc_io
+    found = {"doi": "10.5555/smith.2020", "by": "title", "when": "2026-12-01T09:00:00Z", "filled": {},
+             "confirmed": {"by": "Ben", "when": "2026-12-02T10:00:00Z"}}
+    refs = [{**REFS[0], "_archive_doi_found": found}, REFS[1]]
+    _pd, data = exporting.carrier_links(pandoc_io.md_to_json(MD), refs)
+    item = data["items"]["smith2020"]
+    assert item["_archive_doi_found"] == {**{k: v for k, v in found.items() if k != "confirmed"}, "confirmed": True}
+    assert "Ben" not in json.dumps(data) and "_archive_doi_found" not in data["items"]["jones2019"]
+
+
 def through_the_editor(pd, tmp_path):
     """pandoc's document as the editor takes it in and gives it out again (editor/src/pandoc.js
     pandocToDoc, docToPandoc): what a Word file's citations are once opened, then exported."""

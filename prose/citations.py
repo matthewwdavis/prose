@@ -24,7 +24,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import pandoc_io
+from . import bibtexin
 from .constants import CACHE_DIR
 
 ZOTERO = "http://127.0.0.1:23119/api"
@@ -63,6 +63,9 @@ def zotero_key(item: dict) -> str:
     from its DOI (else its title and year), so the same paper entered twice gets the same key and
     two papers that would read alike (same first author, year and first word) don't."""
     issued = item.get("issued", {}).get("date-parts") if isinstance(item.get("issued"), dict) else None
+    # (exactly as since 0.1.0, so no document's keys change: labapp's keys.prose_zotero_key makes the same
+    # key for every item, test_citations. A DOI with a lookalike character outside ASCII can share a
+    # plain DOI's tag here; the audit never confirms such a DOI, labapp's doi-form)
     ident = (item.get("DOI") or f"{item.get('title', '')}|{issued[0][0] if issued and issued[0] else ''}").strip().lower()
     return f"{make_key(item)}-{hashlib.sha1(ident.encode('utf-8')).hexdigest()[:4]}"
 
@@ -330,7 +333,11 @@ class Citations:
                     try:
                         saved = json.load(open(cache, encoding="utf-8"))
                         if saved.get("url") == url:
-                            p.update(items=saved.get("items", []), fetched=saved.get("fetched", 0.0),
+                            items = saved.get("items", [])
+                            if saved.get("reader") != bibtexin.READER and saved.get("text"):
+                                # (read by an older reader, pandoc's, which lower-cased titles: read again)
+                                items = bibtexin.read(saved["text"])
+                            p.update(items=items, fetched=saved.get("fetched", 0.0),
                                      etag=saved.get("etag"), modified=saved.get("modified"), changed=saved.get("changed"),
                                      text=saved.get("text", ""))
                     except (OSError, ValueError):
@@ -340,8 +347,8 @@ class Citations:
                 self._download(p, url, conditional=not force and bool(p["items"]))
                 if p["error"] is None:
                     os.makedirs(CACHE_DIR, exist_ok=True)
-                    json.dump({k: p.get(k) for k in ("url", "items", "fetched", "etag", "modified", "changed", "text")},
-                              open(cache, "w", encoding="utf-8"))
+                    json.dump({**{k: p.get(k) for k in ("url", "items", "fetched", "etag", "modified", "changed", "text")},
+                               "reader": bibtexin.READER}, open(cache, "w", encoding="utf-8"))
             return p["items"]
 
     def _download(self, p: dict, url: str, conditional: bool) -> None:
@@ -360,7 +367,7 @@ class Citations:
             if text.lstrip().startswith("<") or not looks_like_bibtex:
                 raise ValueError("That address gives a web page, not a BibTeX file."
                                  + (" For GitHub, use the file's page or its Raw link." if "github" in url else ""))
-            p["items"] = pandoc_io.bibtex_to_csljson(text) if text.strip() else []
+            p["items"] = bibtexin.read(text) if text.strip() else []
             p.update(etag=etag, modified=modified, changed=time.time(), error=None, text=text)
         except urllib.error.HTTPError as exc:
             if exc.code == 304:   # (not changed since the last download)
@@ -390,7 +397,7 @@ class Citations:
             cached = self.bibs.get(path)
             if not cached or cached[0] != mtime:
                 try:
-                    items = pandoc_io.bibtex_to_csljson(open(path, encoding="utf-8", errors="replace").read())
+                    items = bibtexin.read(open(path, encoding="utf-8", errors="replace").read())
                 except Exception:   # noqa: BLE001 (an unreadable file is skipped)
                     items = []
                 self.bibs[path] = cached = (mtime, items)
@@ -399,9 +406,10 @@ class Citations:
 
     # 4. Every reference in Paperpile's link and the .bib files, each once (by DOI, else key)
     def library(self, force: bool = False) -> list[dict]:
+        from .refprep import doi_key
         out, seen = [], set()
         for it in self._paperpile_items(force) + [it for _, it in self._bib_items()]:
-            k = (it.get("DOI") or "").lower() or it.get("id")
+            k = doi_key(it.get("DOI")) or it.get("id")   # (prose's one rule for the same DOI: refprep.doi_key)
             if k and k not in seen:
                 seen.add(k)
                 out.append(it)

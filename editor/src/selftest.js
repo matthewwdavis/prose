@@ -20,7 +20,7 @@ import { WORD_HTML, GDOCS_HTML, WORD_FIGREF_HTML } from "./selftest-paste.js";
 import { tidyPastedHTML } from "./paste.js";
 import { insertDataFile, supplementOf } from "./supplement.js";
 import { Slice, Fragment } from "prosemirror-model";
-import { undo, redo, undoDepth } from "prosemirror-history";
+import { undo, redo, undoDepth, closeHistory } from "prosemirror-history";
 import { searchKey } from "./search.js";
 import { rgba } from "./glass.js";
 import { paperChapters } from "./chapters.js";
@@ -327,6 +327,28 @@ async function figurePositionScene(app, which) {
   row?.click();
 }
 
+// A new document citing the citation audit's made-up papers (api.selftest_refaudit_setup: one with a wrong
+// volume and pages, one right but for a short journal name its registry doesn't give, a report no
+// registry knows; their registry records recorded, never the
+// network), the References pane open. The records, as set up
+export async function refauditDocument(app) {
+  const v = app.view;
+  const t = (x) => schema.text(x);
+  const { records } = await call("selftest_refaudit_setup");
+  app.dirty = false;
+  app.prefs.last_journal = "nature";
+  await app.newDocument(true);
+  app.references = JSON.parse(JSON.stringify(records));
+  app.refAudit.reset(null);
+  for (const r of records) app.refAudit.seen.add(r.id);   // (set up here: not arrivals)
+  v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Branching in an imaginary orchard")), N.heading.create({ level: 1 }, t("Introduction")),
+    N.paragraph.create(null, [t("Shoots branch again and again "), N.citation.create({ keys: ["Quill2021", "Alder2020"] }), t(", as growers saw "), N.citation.create({ keys: ["Board2018"] }), t(".")])]));
+  await app.refreshBibliography(true);
+  await app.refAudit.refresh();
+  app.refPane.open();
+  return records;
+}
+
 export async function scene(app, which) {
   const v = app.view, N = schema.nodes;
   app.dirty = false;
@@ -601,6 +623,23 @@ export async function scene(app, which) {
     let dlg = null;
     for (let i = 0; i < 600 && !dlg; i++) { await wait(100); dlg = [...document.querySelectorAll("dialog[open]")].find((d) => /Annotated PDF/.test(d.textContent)); }
     await wait(400);
+  } else if (which === "refaudit-count" || which === "refaudit-check" || which === "refaudit-gate") {
+    // The citation audit (refaudit.js): the References pane's count and marks after the details pass;
+    // Check References' details; the export check's list
+    app.refAudit.quiet = false;
+    await refauditDocument(app);
+    const waitFor = async (f, n = 400) => { let x = null; for (let i = 0; i < n && !(x = f()); i++) await new Promise((r) => setTimeout(r, 25)); return x; };
+    const checking = app.checkReferences(true);
+    await waitFor(() => document.querySelector("dialog[open] .ra-summary"));
+    if (which === "refaudit-check") return;
+    document.querySelector("dialog[open] .dialog-buttons button.primary")?.click();
+    await checking;
+    await app.refAudit.refresh();
+    if (which === "refaudit-gate") {
+      const dir = await call("selftest_dir");
+      app.exportAs("pdf", `${dir}/scene-gate.pdf`);
+      await waitFor(() => document.querySelector("dialog[open] .ra-gate"));
+    }
   } else if (which === "refcheck") {
     // Check References' results (sample ones: the services are stand-ins in the tests), over a
     // document whose species went into italics as typed
@@ -874,7 +913,7 @@ export async function scene(app, which) {
     const t = (x) => schema.text(x);
     app.references = [
       { id: "ling2024", type: "article-journal", title: "Growth slows in the shoot apical meristem of long-lived trees", author: [{ family: "Ling", given: "Wei" }, { family: "Okafor", given: "Grace" }, { family: "Park", given: "Dana" }],
-        "container-title": "The Plant Cell", volume: "36", issue: "4", page: "1120-1135", issued: { "date-parts": [[2024]] }, DOI: "10.1093/plcell/koae001", PMID: "38000001" },
+        "container-title": "The Plant Cell", volume: "36", issue: "4", page: "1120-1135", issued: { "date-parts": [[2024]] }, DOI: "10.5555/plcell.koae001", PMID: "38000001" },
       { id: "darwin1859", type: "book", title: "On the Origin of Species", author: [{ family: "Darwin", given: "Charles" }], issued: { "date-parts": [[1859]] }, publisher: "John Murray", "publisher-place": "London" },
     ];
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower")),
@@ -1226,6 +1265,9 @@ export async function scene(app, which) {
 
 export async function runSelfTest(app) {
   app.singleWindow = true;   // (everything opens in this window; the windows are checked from Python)
+  // (the export check and the arrival notes stay out of the way of the checks that aren't about them:
+  // the "citation audit" checks turn them on: refaudit.js)
+  if (app.refAudit) app.refAudit.quiet = true;
   const results = [];
   slowAnswers(new URLSearchParams(location.search).get("slow"));   // (PROSE_SELFTEST_SLOW: as on a slow machine)
   // (PROSE_SELFTEST_ONLY=<words>: only the checks with those words in their names, for a quick run;
@@ -1989,6 +2031,37 @@ export async function runSelfTest(app) {
     return keys[0] === "doe2021test" && el && el.textContent === "1";
   });
 
+  await check("references added with what cites them are one Undo with it (Insert Citation, Add by DOI, Combine, a supplement brought back: refsstep.js)", async () => {
+    const start = v.state.doc.content.size;
+    v.dispatch(v.state.tr.insert(start, N.paragraph.create(null, schema.text("Undo me"))));
+    v.dispatch(closeHistory(v.state.tr.setSelection(TextSelection.create(v.state.doc, v.state.doc.content.size - 1))));
+    const has = (k) => app.references.some((r) => r.id === k);
+    const cites = (k) => { let n = 0; v.state.doc.descendants((x) => { if (x.type === N.citation && x.attrs.keys.includes(k)) n++; return true; }); return n; };
+    const keys = app.addReferences([{ key: "undo2024test", csl: { id: "undo2024test", type: "article-journal", title: "Undone together",
+      author: [{ family: "Undo", given: "U." }], issued: { "date-parts": [[2024]] } } }]);
+    cmd.insertInline(N.citation.create({ keys }))(v.state, (tr) => v.dispatch(app.withAddedRefs(tr)));
+    await wait(60);
+    const r = { added: has("undo2024test") && cites("undo2024test") === 1 };
+    undo(v.state, v.dispatch);
+    await wait(60);
+    r.undone = !has("undo2024test") && cites("undo2024test") === 0;
+    redo(v.state, v.dispatch);
+    await wait(60);
+    r.redone = has("undo2024test") && cites("undo2024test") === 1;
+    // (joined to the change just made, as Combine and a supplement brought back add theirs)
+    v.dispatch(closeHistory(v.state.tr.insertText(" zqjoin", v.state.doc.content.size - 1)));
+    app.addReferenceRecords([{ id: "undo2025join", type: "article-journal", title: "Joined", issued: { "date-parts": [[2025]] } }], true);
+    r.joined = has("undo2025join") && v.state.doc.textContent.includes("zqjoin");
+    undo(v.state, v.dispatch);
+    await wait(60);
+    r.joinUndone = !has("undo2025join") && !v.state.doc.textContent.includes("zqjoin") && has("undo2024test");
+    undo(v.state, v.dispatch);
+    await wait(60);
+    r.clean = !has("undo2024test") && cites("undo2024test") === 0;
+    if (v.state.doc.content.size > start) v.dispatch(v.state.tr.delete(start, v.state.doc.content.size));
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
   await check("Insert Citation finds a paper by a surname typed without its accent, \"Name, year\", its journal or part of a title word; its list keeps its size as the search changes; a real double-click on a paper cites it", async () => {
     // (22 Nov 2026: searches missed papers, and citing sometimes took two clicks: cite.js, citesearch.js)
     app.addReferences([{ key: "muller2018accent", csl: { id: "muller2018accent", type: "article-journal", title: "Branching in grafted sunflower",
@@ -2172,7 +2245,7 @@ export async function runSelfTest(app) {
   await check("pointing at a citation shows its references in full, as the reference list has them, with the DOI and PubMed to open; a key the document has no details for says so; a key pressed puts it away", async () => {
     // (18 Nov 2026: reviewers see what's cited without it being in their own library: citepeek.js)
     const keys = app.addReferences([{ key: "peek2022test", csl: { id: "peek2022test", type: "article-journal", title: "Shade responses in sunflower shoots",
-      author: [{ family: "Peek", given: "Ann" }], issued: { "date-parts": [[2022]] }, "container-title": "Plant Cell", DOI: "10.1093/plcell/koab001", PMID: "33000001" } }]);
+      author: [{ family: "Peek", given: "Ann" }], issued: { "date-parts": [[2022]] }, "container-title": "Plant Cell", DOI: "10.5555/plcell.koab001", PMID: "33000001" } }]);
     const start = v.state.doc.content.size;
     v.dispatch(v.state.tr.insert(start, N.paragraph.create(null, [schema.text("Shoots vary "), N.citation.create({ keys: [...keys, "nowhere1999"] }), schema.text(".")])));
     await app.refreshBibliography(true);
@@ -2193,7 +2266,7 @@ export async function runSelfTest(app) {
     const card = document.querySelector(".cite-peek"), c = card?.getBoundingClientRect(), text = card ? card.textContent : "";
     const got = { shown: card?.style.display === "block", title: text.includes("Shade responses in sunflower shoots"),
       // (the DOI as a link: the card's own, or in the entry where the style prints it, as APA's does)
-      doi: !!card?.querySelector('a[data-url="https://doi.org/10.1093/plcell/koab001"], a[href="https://doi.org/10.1093/plcell/koab001"]'), pubmed: !!card?.querySelector('a[data-url="https://pubmed.ncbi.nlm.nih.gov/33000001/"]'),
+      doi: !!card?.querySelector('a[data-url="https://doi.org/10.5555/plcell.koab001"], a[href="https://doi.org/10.5555/plcell.koab001"]'), pubmed: !!card?.querySelector('a[data-url="https://pubmed.ncbi.nlm.nih.gov/33000001/"]'),
       missing: text.includes("nowhere1999") && text.includes("no details"), noTooltip: !el.hasAttribute("title"),
       beside: c ? (c.top >= r.bottom && c.top - r.bottom <= 12) || (c.bottom <= r.top && r.top - c.bottom <= 12) : false,
       inWindow: c ? c.left >= 0 && c.right <= innerWidth && c.top >= 0 && c.bottom <= innerHeight : false };
@@ -2205,7 +2278,7 @@ export async function runSelfTest(app) {
 
   await check("References ▸ Export References: the references cited as a file for anyone's reference manager (RIS chosen here, and remembered); a citation with no details named and left out", async () => {
     const keys = app.addReferences([{ key: "exp2023test", csl: { id: "exp2023test", type: "article-journal", title: "Export me, with <i>Helianthus annuus</i>",
-      author: [{ family: "Out", given: "Ann" }], issued: { "date-parts": [[2023]] }, "container-title": "Plant Cell", DOI: "10.1093/plcell/koab002" } }]);
+      author: [{ family: "Out", given: "Ann" }], issued: { "date-parts": [[2023]] }, "container-title": "Plant Cell", DOI: "10.5555/plcell.koab002" } }]);
     const start = v.state.doc.content.size;
     v.dispatch(v.state.tr.insert(start, N.paragraph.create(null, [schema.text("Exported "), N.citation.create({ keys: [...keys, "nowhere1999"] }), schema.text(".")])));
     const was = app.prefs.refExportFormat ?? null;
@@ -2223,7 +2296,7 @@ export async function runSelfTest(app) {
     press(done, "OK");
     const res = await p;
     const file = res ? await call("selftest_text", res.path) : "";
-    got.file = !!res && res.path.endsWith(" references.ris") && /TI {2}- Export me, with Helianthus annuus\r\n/.test(file) && file.includes("DO  - 10.1093/plcell/koab002") && !file.includes("nowhere1999");
+    got.file = !!res && res.path.endsWith(" references.ris") && /TI {2}- Export me, with Helianthus annuus\r\n/.test(file) && file.includes("DO  - 10.5555/plcell.koab002") && !file.includes("nowhere1999");
     got.remembered = app.prefs.refExportFormat === "ris";
     // (tidied away: the paragraph, the format as it was)
     v.dispatch(v.state.tr.delete(start, v.state.doc.content.size));
@@ -4449,8 +4522,8 @@ export async function runSelfTest(app) {
     [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Link These")?.click();
     await p;
     const keysNow = () => { const k = []; v.state.doc.descendants((n) => { if (n.type === N.citation) k.push(n.attrs.keys.join("+")); return true; }); return k; };
-    const linked = JSON.stringify(keysNow()) === JSON.stringify(["lindqvistA", "lindqvistA+lindqvistB+okafor2020", "klein2019+larkin1981"]);
-    const refs = ["lindqvistA", "lindqvistB", "okafor2020", "klein2019", "larkin1981"].every((id) => app.references.some((r) => r.id === id));
+    const linked = JSON.stringify(keysNow()) === JSON.stringify(["lindqvistA", "lindqvistA+lindqvistB+okafor2020", "brandt2019+marsh1984"]);
+    const refs = ["lindqvistA", "lindqvistB", "okafor2020", "brandt2019", "marsh1984"].every((id) => app.references.some((r) => r.id === id));
     const thread = app.comments.threads["0"];
     const threaded = !!thread && thread.thread.length === 2 && thread.thread[1].author === "Ben";
     let emptyHeading = false;
@@ -4878,7 +4951,7 @@ export async function runSelfTest(app) {
     return ok || JSON.stringify({ before, after });
   });
 
-  await check("archive: Insert Citation lists an archive library's papers first, saying which library; a co-author's document adds the paper you lack (a notice, Undo) and finds the one you have under another key; the References pane offers Show in archive; a reference dropped from archive's list and Cite in prose become citations", async () => {
+  await check("archive: Insert Citation lists an archive library's papers first, saying which library; a co-author's document asks before adding the paper you lack or the key it cites yours by (a notice with Add Them, then Undo) and finds the one you have under another key; the References pane offers Show in archive; a reference dropped from archive's list and Cite in prose become citations", async () => {
     const s = await call("selftest_archive_setup");
     await app.archive.look();   // (archive has a library now: its menu items and buttons come)
     app.dirty = false;
@@ -4899,12 +4972,19 @@ export async function runSelfTest(app) {
     await p;
     const cited = app.references.find((r) => r.id === s.rootsKey);
     const carried = !!cited && !!cited._archive && cited._archive.library === s.library && cited._archive.id === s.rootsId;
-    // 2. A co-author's document: the paper you lack added (the notice, with Undo), the one you have found by its DOI
+    // 2. A co-author's document: asked first (the setting starts off: 21 Dec 2026), nothing added until
+    // Add Them; then the paper you lack added (the notice, with Undo), the one you have found by its DOI
     app.dirty = false;
     await app.openPath(s.doc);
     let note = null;
     for (let i = 0; i < 200 && !(note = document.querySelector(".archive-notice")); i++) await wait(25);
-    const said = !!note && /1 reference from Livia was added to your library/.test(note.textContent);
+    // (nothing written before Add Them: neither the paper nor the key Livia cites yours by)
+    const unasked = await call("selftest_archive_refs", s.library);
+    const asked = !!note && /One reference this document cites isn't in your library/.test(note.textContent)
+      && unasked.length === 2 && !unasked.some((r) => r.title.startsWith("A chromosome") && (r.aliases || []).includes(s.genomeKey));
+    [...(note?.querySelectorAll("button") || [])].find((b) => b.textContent === "Add Them")?.click();
+    for (let i = 0; i < 200 && !/was added/.test((note = document.querySelector(".archive-notice"))?.textContent || ""); i++) await wait(25);
+    const said = asked && !!note && /1 reference from Livia was added to your library/.test(note.textContent);
     let refs = await call("selftest_archive_refs", s.library);
     const gained = refs.length === 3 && refs.some((r) => r.title.startsWith("Leaf curl"));
     const aliased = refs.some((r) => r.title.startsWith("A chromosome") && r.aliases.includes(s.genomeKey));
@@ -12202,6 +12282,12 @@ export async function runSelfTest(app) {
     const keys = [];
     v.state.doc.descendants((n) => { if (n.type === N.citation) keys.push(...n.attrs.keys); return true; });
     r.merged = !!merge && keys.length === 2 && keys.every((k) => k === "dup2020a") && !app.references.some((x) => x.id === "dup2020b");
+    // (one Undo puts the citations and the reference back together; Redo merges them again)
+    const citedKeys = () => { const out = []; v.state.doc.descendants((n) => { if (n.type === N.citation) out.push(...n.attrs.keys); return true; }); return out.join(","); };
+    undo(v.state, v.dispatch);
+    r.mergeUndo = citedKeys() === "dup2020a,dup2020b" && app.references.some((x) => x.id === "dup2020b");
+    redo(v.state, v.dispatch);
+    r.mergeRedo = citedKeys() === "dup2020a,dup2020a" && !app.references.some((x) => x.id === "dup2020b");
     dlg?.querySelector(".dialog-buttons button.primary")?.click();
     await checking;
     // Add by DOI: what it can't read, said in the box (its box waits for the question whether Zotero
@@ -12218,6 +12304,447 @@ export async function runSelfTest(app) {
     }
     await adding;
     app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  // The citation audit (refaudit.js, prose/refaudit.py): no reference reaches a reader unverified
+  await check("citation audit: Check References checks each reference's details against its registry (recorded answers): a detail the registry doesn't give is confirmed by a person, each one ticked (none for them), then marked as the registry's and the person's; a wrong one's ticked fields replaced as one Undo, a report no registry knows approved by hand; the References pane counts them and says how each was verified; Journal Names switches full and abbreviated as one Undo", async () => {
+    const r = {};
+    // (time, not tries: a window in the background gets its timers late)
+    const waitFor = async (f, n = 400) => { let x = null; const t0 = Date.now(); while (!(x = f()) && Date.now() - t0 < n * 25) await wait(25); return x; };
+    const ref = (k) => app.references.find((x) => x.id === k);
+    const count = () => document.querySelector("#refpane .rp-count")?.textContent || "";
+    // (a step that didn't come: said at once, with what the dialog shows, rather than every later wait
+    // running out in turn)
+    const must = (x, what) => {
+      if (x) return x;
+      throw new Error(`${what}: ${JSON.stringify(r)} | reports: ${Object.keys(app.refAudit.reports).join(", ")} | said: ${app.refAudit.said || ""} | ${(document.querySelector("dialog[open] .ra-details")?.textContent || "").replace(/\s+/g, " ").slice(0, 400)}`);
+    };
+    app.refAudit.quiet = false;
+    try {
+      document.body.dataset.selftestAt = "citation audit details: setting up";
+      await refauditDocument(app);
+      document.body.dataset.selftestAt = "citation audit details: set up";
+      r.countBefore = /3 need checking/.test(await waitFor(() => /need/.test(count()) && count())) && /0 of 3 verified/.test(count());
+      // 1. The details pass: Alder agrees with its registry but its record gives no short journal name (a
+      // person confirms it); Quill's volume and pages don't agree
+      document.body.dataset.selftestAt = "citation audit details: step 1 (1. The details pass: Alder agrees wit)";
+      const checking = app.checkReferences(true);
+      const dlg = await settleDialog(checking);
+      await waitFor(() => dlg?.querySelector(".ra-summary"), 1200);
+      if (!dlg?.querySelector(".ra-summary")) return `the details pass didn't finish: ${(dlg?.querySelector(".ra-details")?.textContent || "no dialog").trim().slice(0, 300)}`;
+      r.marked = app.refAudit.status("Alder2020") === "unverified" && app.refAudit.status("Quill2021") === "unverified";
+      const quillRow = must(dlg?.querySelector('.ra-ref[data-key="Quill2021"]'), "Quill2021 isn't listed");
+      r.findings = !!quillRow && /The volume is “21”; the registry says “12”/.test(quillRow.textContent) && /The pages are “110-119”/.test(quillRow.textContent);
+      r.listed = !!dlg?.querySelector('.ra-ref[data-key="Board2018"]') && !!dlg?.querySelector('.ra-ref[data-key="Alder2020"]');
+      // 1b. Confirm These Details: the short journal name with the value it prints, not ticked; Confirm
+      // without a tick stays open; ticked, with what it was checked against, it's marked (one step)
+      const alderRow = must(dlg?.querySelector('.ra-ref[data-key="Alder2020"]'), "Alder2020 isn't listed");
+      r.needsPerson = /don't both confirm 1 printed detail/.test(alderRow.textContent) && /Short journal name/.test(alderRow.textContent)
+        && !!alderRow.querySelector('button[data-act="confirm"]') && !alderRow.querySelector('button[data-act="approve"]');
+      alderRow.querySelector('button[data-act="confirm"]')?.click();
+      const cf = must(await waitFor(() => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-table") && d.querySelector(".ra-note"))), "no Confirm dialog");
+      const boxes = [...cf.querySelectorAll("input[data-i]")];
+      r.confirmRows = boxes.length === 1 && boxes.every((i) => !i.checked) && /J\. Imag\. Bot\./.test(cf.textContent);
+      cf.querySelector(".ra-note").value = "the journal's cover";
+      [...cf.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Confirm")?.click();
+      await wait(300);
+      r.untickedRefused = cf.open && app.refAudit.status("Alder2020") !== "verified";
+      boxes[0].checked = true;
+      [...cf.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Confirm")?.click();
+      await waitFor(() => app.refAudit.status("Alder2020") === "verified");
+      const am = app.refAudit.state.by_key.Alder2020 || {};
+      r.confirmed = app.refAudit.status("Alder2020") === "verified" && am.how === "audit+hand" && (am.personFields || []).join() === "Short journal name"
+        && (am.registryFields || []).includes("Title");
+      // (one step: Undo takes the confirmation and the mark back, Redo puts them back)
+      undo(v.state, v.dispatch);
+      await app.refAudit.refresh();
+      r.confirmUndo = app.refAudit.status("Alder2020") !== "verified" && !(ref("Alder2020")._verify || {}).dismissed;
+      redo(v.state, v.dispatch);
+      await app.refAudit.refresh();
+      r.confirmRedo = app.refAudit.status("Alder2020") === "verified";
+      // 2. Replace with the Registry's Record: both rows ticked; only the volume taken first
+      document.body.dataset.selftestAt = "citation audit details: step 2 (2. Replace with the Registry's Record)";
+      quillRow?.querySelector('button[data-act="replace"]')?.click();
+      let rep = must(await waitFor(() => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-table"))), "no Replace dialog");
+      // (a registry's value differing from the stored one isn't ticked for you: which is right is yours to say)
+      const ticks = [...(rep?.querySelectorAll("input[data-i]") || [])];
+      r.rows = ticks.length === 2 && ticks.every((i) => !i.checked) && /110-119/.test(rep.textContent) && /101-109/.test(rep.textContent);
+      ticks[0] && (ticks[0].checked = true);
+      [...(rep?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Replace Ticked")?.click();
+      await waitFor(() => ref("Quill2021")?.volume === "12");
+      r.onlyTicked = ref("Quill2021").volume === "12" && ref("Quill2021").page === "110-119" && app.refAudit.status("Quill2021") === "unverified";
+      // (then the pages: nothing left open, marked)
+      document.body.dataset.selftestAt = "citation audit details: step 3 ((then the pages: nothing left open, m)";
+      must(await waitFor(() => dlg.querySelector('.ra-ref[data-key="Quill2021"] button[data-act="replace"]')), "no second Replace button");
+      dlg.querySelector('.ra-ref[data-key="Quill2021"] button[data-act="replace"]')?.click();
+      rep = must(await waitFor(() => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-table"))), "no second Replace dialog");
+      for (const i of rep.querySelectorAll("input[data-i]")) i.checked = true;
+      [...(rep?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Replace Ticked")?.click();
+      await waitFor(() => ref("Quill2021")?.page === "101-109");
+      await waitFor(() => app.refAudit.status("Quill2021") === "verified");
+      r.replaced = ref("Quill2021").page === "101-109" && app.refAudit.status("Quill2021") === "verified";
+      // 3. Approve by Hand: a report no registry knows, with what it was checked against
+      document.body.dataset.selftestAt = "citation audit details: step 4 (3. Approve by Hand: a report no regis)";
+      must(await waitFor(() => dlg.querySelector('.ra-ref[data-key="Board2018"] button[data-act="approve"]')), "no Approve by Hand button");
+      dlg.querySelector('.ra-ref[data-key="Board2018"] button[data-act="approve"]')?.click();
+      const ap = must(await waitFor(() => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-note"))), "no Approve dialog");
+      if (ap) ap.querySelector(".ra-note").value = "the board's PDF, read in full";
+      [...(ap?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Approve")?.click();
+      await waitFor(() => app.refAudit.status("Board2018") === "verified");
+      r.approved = app.refAudit.status("Board2018") === "verified" && (app.refAudit.state.by_key.Board2018 || {}).how === "hand";
+      dlg.querySelector(".dialog-buttons button.primary")?.click();
+      r.closed = await Promise.race([checking.then(() => true), wait(10000).then(() => false)]);
+      await app.refAudit.refresh();
+      r.countAfter = /3 of 3 verified/.test(await waitFor(() => /3 of 3/.test(count()) && count()));
+      // (each mark says how it was earned: the two indexes alone, the two indexes and a person, by hand)
+      const markText = [...document.querySelectorAll("#refpane .rp-verify.verified")].map((x) => x.textContent).join(" | ");
+      r.paneMarks = document.querySelectorAll("#refpane .rp-verify.verified").length === 3 && /Verified: the two indexes agree \(\w+'s record and Europe PMC/.test(markText)
+        && /confirmed 1 \(Short journal name\)/.test(markText) && /Verified by hand/.test(markText);
+      if (!r.paneMarks) r.paneMarksSaid = markText;
+      // 4. One Undo takes the approval back, the next the pages (the volume stays); Redo puts them back
+      document.body.dataset.selftestAt = "citation audit details: step 5 (4. One Undo takes the approval back, )";
+      undo(v.state, v.dispatch);
+      await app.refAudit.refresh();
+      r.undoApprove = app.refAudit.status("Board2018") !== "verified" && ref("Quill2021").page === "101-109";
+      undo(v.state, v.dispatch);
+      r.undoPages = ref("Quill2021").page === "110-119" && ref("Quill2021").volume === "12";
+      redo(v.state, v.dispatch);
+      redo(v.state, v.dispatch);
+      await app.refAudit.refresh();
+      r.redo = ref("Quill2021").page === "101-109" && app.refAudit.status("Board2018") === "verified";
+      // 5. Journal Names: the pane's reference list in full, then abbreviated, then back with Undo
+      document.body.dataset.selftestAt = "citation audit details: step 6 (5. Journal Names: the pane's referenc)";
+      const flat = () => app.refPane.entries.map((e) => e.html.replace(/\s+/g, " ")).join(" ");
+      app.setJournalNames("full");
+      await waitFor(() => /Journal of Imaginary Botany/.test(flat()));
+      r.full = /Journal of Imaginary Botany/.test(flat());
+      app.setJournalNames("abbreviated");
+      await waitFor(() => /J\. Imag\. Bot\./.test(flat()));
+      r.abbreviated = /J\. Imag\. Bot\./.test(flat()) && !/Journal of Imaginary Botany/.test(flat()) && app.settings.journalNames === "abbreviated";
+      undo(v.state, v.dispatch);
+      await waitFor(() => /Journal of Imaginary Botany/.test(flat()));
+      r.namesUndo = app.settings.journalNames === "full" && /Journal of Imaginary Botany/.test(flat());
+    } finally {
+      app.refAudit.quiet = true;
+      app.refPane.close();
+      closeDialogs();
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("citation audit: a file holding two different records under one key (edited outside prose) asks which to keep when it opens; until then every export stops, naming the key, and nothing is made; kept, one record is left and exports go ahead", async () => {
+    const r = {};
+    const waitFor = async (f, n = 400) => { let x = null; const t0 = Date.now(); while (!(x = f()) && Date.now() - t0 < n * 25) await wait(25); return x; };
+    const chooser = () => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".dup-records"));
+    try {
+      const t = (x) => schema.text(x);
+      const d = await call("selftest_dir");
+      const quillOld = { id: "Quill2021", type: "article-journal", title: "Branching in an imaginary orchrad", volume: "9", issued: { "date-parts": [[2021]] } };
+      const quillNew = { id: "Quill2021", type: "article-journal", title: "Branching in an imaginary orchard", volume: "10", issued: { "date-parts": [[2021]] } };
+      const pd = docToPandoc(N.doc.create(null, [N.title.create(null, t("Two of one")), N.paragraph.create(null, [t("Shoots branch "), N.citation.create({ keys: ["Quill2021"] }), t(".")])]), app.meta);
+      const made = await call("write_linked_document", app.docId, d, "two-of-one", { pandoc: pd, review: { comments: {} }, references: [quillOld, quillNew], assets: [], settings: { journal: "nature" } }, `${d}/two-of-one.prose`);
+      app.dirty = false;
+      await app.openPath(made.path);
+      // 1. Asked on opening; Decide Later keeps both
+      let dlg = await waitFor(chooser);
+      r.asked = !!dlg && /“Quill2021”/.test(dlg.textContent) && /orchrad/.test(dlg.textContent) && /orchard/.test(dlg.textContent);
+      [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Decide Later")?.click();
+      await wait(200);
+      r.both = app.references.filter((x) => x.id === "Quill2021").length === 2;
+      // 2. An export stops, naming the key, nothing made
+      const q = app.exportAs("pdf", `${d}/two-of-one.pdf`);
+      dlg = await waitFor(chooser);
+      r.stopped = !!dlg && /two different records under the key “Quill2021”/.test(dlg.textContent) && !document.querySelector("dialog[open] .ra-gate");
+      // 3. Kept: the corrected one; one record left, the export goes ahead next time
+      dlg?.querySelectorAll('input[type=radio]')[1]?.click();
+      [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Keep These")?.click();
+      r.nothingMade = (await q) === null && !(await call("selftest_exists", `${d}/two-of-one.pdf`));
+      await wait(200);
+      const left = app.references.filter((x) => x.id === "Quill2021");
+      r.kept = left.length === 1 && left[0].title === quillNew.title && app.dirty === true;
+      const parts = await app.printedParts();
+      r.goesAhead = !parts.error && parts.references.length === 1 && parts.references[0].title === quillNew.title;
+    } finally {
+      closeDialogs();
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("citation audit: a DOI an app found that nobody has confirmed (archive's record, carried in a file) is never verified: a confirmation the file holds reads as made elsewhere; Check References says so and where to confirm it (the library app), with no Dismiss, no Approve by Hand and no registry value; the References pane and the export check say it too, and the export stops", async () => {
+    const r = {};
+    const waitFor = async (f, n = 400) => { let x = null; const t0 = Date.now(); while (!(x = f()) && Date.now() - t0 < n * 25) await wait(25); return x; };
+    const gateOpen = () => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-gate"));
+    app.refAudit.quiet = false;
+    try {
+      const t = (x) => schema.text(x);
+      const { records } = await call("selftest_refaudit_setup");
+      const alder = records.find((x) => x.id === "Alder2020");
+      // (found by its title; a co-author's confirmation, as their library app wrote it, in the file)
+      const found = { doi: alder.DOI, by: "title", when: "2026-12-01T09:00:00Z", filled: { volume: alder.volume }, confirmed: { by: "Ben", when: "2026-12-02T10:00:00Z" } };
+      const d = await call("selftest_dir");
+      const pd = docToPandoc(N.doc.create(null, [N.title.create(null, t("Found by title")), N.paragraph.create(null, [t("Leaves fell "), N.citation.create({ keys: ["Alder2020"] }), t(".")])]), app.meta);
+      const made = await call("write_linked_document", app.docId, d, "found-doi", { pandoc: pd, review: { comments: {} }, references: [{ ...alder, _archive_doi_found: found }], assets: [], settings: { journal: "nature" } }, `${d}/found-doi.prose`);
+      app.dirty = false;
+      await app.openPath(made.path);
+      const ref = () => app.references.find((x) => x.id === "Alder2020");
+      // 1. Read as made elsewhere: who and when never kept in the file, the DOI not confirmed here
+      r.readAsElsewhere = !!ref() && ref()._archive_doi_found && ref()._archive_doi_found.confirmed === true && ref()._archive_doi_found.doi === alder.DOI;
+      await app.refAudit.refresh();
+      app.refPane.open();
+      const pane = await waitFor(() => document.querySelector("#refpane .rp-verify")?.textContent);
+      r.pane = /DOI was found by the paper's title and nobody has confirmed it/.test(pane || "");
+      // 2. Check References: the finding, where to confirm it, no Dismiss, no Approve by Hand, no Replace
+      const checking = app.checkReferences(true);
+      const dlg = await settleDialog(checking);
+      await waitFor(() => dlg?.querySelector(".ra-summary"), 1200);
+      const row = dlg?.querySelector('.ra-ref[data-key="Alder2020"]');
+      const li = row ? [...row.querySelectorAll("li")].find((x) => /was found by an app/.test(x.textContent)) : null;
+      r.finding = !!li && /found by the paper's title/.test(li.textContent) && /Volume came with it/.test(li.textContent)
+        && !!li.querySelector(".ra-found-where") && /archive ▸ Review DOIs Found by Title/.test(li.textContent);
+      r.noDismiss = !!li && !li.querySelector('button[data-act="dismiss"]') && !!row && !row.querySelector('button[data-act="approve"]') && !row.querySelector('button[data-act="replace"]');
+      r.notVerified = app.refAudit.status("Alder2020") !== "verified" && !(ref()._verify && ref()._verify.mark);
+      r.summary = /a DOI an app found that nobody has confirmed/.test(dlg?.querySelector(".ra-summary")?.textContent || "");
+      dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      await Promise.race([checking, wait(10000)]);
+      // 3. The export check lists it, saying where it's confirmed; cancelled, nothing made
+      const q = app.exportAs("pdf", `${d}/found-doi.pdf`);
+      const g = await waitFor(gateOpen);
+      const items = g ? [...g.querySelectorAll(".ra-gate li")].map((x) => x.textContent) : [];
+      g?.dispatchEvent(new Event("cancel"));
+      r.gate = items.length === 1 && /Alder2020/.test(items[0]) && /confirm it in your library app/.test(items[0]) && !(await q)
+        && !(await call("selftest_exists", `${d}/found-doi.pdf`));
+      if (!r.gate) r.gateSaid = items;
+    } finally {
+      app.refAudit.quiet = true;
+      app.refPane.close();
+      closeDialogs();
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("citation audit: the export check lists a linked supplement's own references too, under its name, on every route that prints them (PDF, Word, LaTeX, Copy for Google Docs, the submission package; not Send to Google Docs or Export References, which print this document's only), and only those its text cites; the export is handed exactly what was checked (a record the supplement's file holds but doesn't print is in no references.bib); a supplement that can't be read stops the export, also when it went while the package's dialog was open; switched off, an export says how many aren't verified", async () => {
+    const r = {}, seenAt = {};
+    const waitFor = async (f, n = 400) => { let x = null; const t0 = Date.now(); while (!(x = f()) && Date.now() - t0 < n * 25) await wait(25); return x; };
+    const gateOpen = () => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-gate"));
+    const was = app.prefs.referenceGate;
+    app.refAudit.quiet = false;
+    try {
+      // This document cites Quill2021; its supplement, in a file of its own, cites Alder2020 and holds
+      // Board2018's record for a citation left out (not printed: leaveout.js)
+      await refauditDocument(app);
+      const t = (x) => schema.text(x);
+      const leftOut = N.citation.create({ keys: ["Board2018"] }, null, [schema.marks.leftout.create()]);
+      v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Branching in an imaginary orchard")),
+        N.paragraph.create(null, [t("Shoots branch "), N.citation.create({ keys: ["Quill2021"] }), t(".")]),
+        N.supplement.create(null, [N.heading.create({ level: 1 }, t("Methods in full")), N.paragraph.create(null, [t("Leaves were counted "), N.citation.create({ keys: ["Alder2020"] }), t(". "), leftOut])])]));
+      const d = await call("selftest_dir");
+      app.path = `${d}/gate-supp.prose`;
+      app.name = "gate-supp";
+      await app.save(false);
+      r.linked = !!(await app.supplementToOwnFile(`${d}/gate-supp \u2013 Supporting information.prose`)) && !!supplementOf(v.state.doc)?.linked;
+      await app.refAudit.refresh();
+      // Each route: stopped, Alder2020 listed under the supplement's own file, nothing made
+      const listed = (g) => ({ heads: [...g.querySelectorAll(".ra-gate-doc")].map((h) => h.textContent),
+        items: [...g.querySelectorAll(".ra-gate li")].map((li) => li.textContent) });
+      const route = async (name, start, before = null) => {
+        const q = start();
+        if (before) await before();
+        const g = await waitFor(gateOpen);
+        const seen = g ? listed(g) : null;
+        g?.dispatchEvent(new Event("cancel"));
+        const got = await q;
+        r[name] = !!seen && seen.items.some((x) => x.includes("Alder2020")) && seen.items.some((x) => x.includes("Quill2021"))
+          && !seen.items.some((x) => x.includes("Board2018")) && seen.heads.length === 2 && /Supporting information/.test(seen.heads[1]) && !got;
+        if (!r[name]) seenAt[name] = seen;
+      };
+      await route("pdf", () => app.exportAs("pdf", `${d}/gate-supp.pdf`));
+      await route("word", () => app.exportAs("docx", `${d}/gate-supp.docx`, { coauthorDetails: false }));
+      await route("latex", () => app.exportAs("latex", `${d}/gate-supp-latex`));
+      await route("googleCopy", () => app.copyForGoogleDocs());
+      // (Send to Google Docs sends this document's text alone: its references only)
+      {
+        const q = app.sendToGoogle();
+        const g = await waitFor(gateOpen);
+        const seen = g ? listed(g) : null;
+        g?.dispatchEvent(new Event("cancel"));
+        const got = await q;
+        r.googleSend = !!seen && seen.items.some((x) => x.includes("Quill2021")) && !seen.items.some((x) => x.includes("Alder2020")) && seen.heads.length === 0 && !got;
+        if (!r.googleSend) seenAt.googleSend = seen;
+      }
+      app.packageFolder = `${d}/gate-supp-package`;
+      await route("package", () => app.submissionPackage(), async () => {
+        const dlg = await settleDialog();
+        dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      });
+      app.packageFolder = null;
+      r.nothingMade = !(await call("selftest_exists", `${d}/gate-supp.pdf`)) && !(await call("selftest_exists", `${d}/gate-supp.docx`));
+      // Export References writes this document's references only: the supplement's aren't listed
+      const q = app.exportReferenceFile();
+      const g = await waitFor(gateOpen);
+      const seen = g ? listed(g) : null;
+      g?.dispatchEvent(new Event("cancel"));
+      await q;
+      r.refFile = !!seen && seen.items.some((x) => x.includes("Quill2021")) && !seen.items.some((x) => x.includes("Alder2020")) && seen.heads.length === 0;
+      if (!r.refFile) seenAt.refFile = seen;
+      // Switched off: the export goes on, and its panel says how many aren't verified; the LaTeX
+      // package's references.bib holds what was checked: this document's and the supplement's printed ones
+      app.prefs = await call("prefs_set", { referenceGate: false });
+      const p = app.exportAs("latex", `${d}/gate-supp-off.zip`);
+      let panel = null;
+      for (let i = 0; i < 2400 && !(panel && (panel.classList.contains("done") || panel.classList.contains("failed"))); i++) { await wait(50); panel = document.querySelector("dialog.export-panel"); }
+      const notes = panel ? panel.querySelector(".export-notes").textContent : "";
+      panel?.querySelector(".export-ok")?.click();
+      await p;
+      r.offSaid = !gateOpen() && notes.includes("Reference check is off: 2 references are not verified.");
+      if (!r.offSaid) seenAt.notes = notes;
+      const bib = await call("selftest_word_part", `${d}/gate-supp-off.zip`, "manuscript/references.bib");
+      r.bib = /\{Quill2021,/.test(bib) && /\{Alder2020,/.test(bib) && !bib.includes("Board2018");
+      if (!r.bib) seenAt.bib = bib.slice(0, 600);
+      app.prefs = await call("prefs_set", { referenceGate: true });
+      // A supplement that can't be read (moved away): the export stops and says so, nothing made
+      const link = supplementOf(v.state.doc);
+      const moveAway = () => { const s = supplementOf(v.state.doc); v.dispatch(v.state.tr.setNodeMarkup(s.pos, null, { ...s.node.attrs, file: "gate-supp (moved).prose" }).setMeta("addToHistory", false)); };
+      const putBack = () => { const s = supplementOf(v.state.doc); v.dispatch(v.state.tr.setNodeMarkup(s.pos, null, { ...link.node.attrs }).setMeta("addToHistory", false)); };
+      const stopped = async (start, before = null) => {
+        const q = start();
+        if (before) await before();
+        const dlg = await waitFor(() => [...document.querySelectorAll("dialog[open]")].find((x) => /couldn't read the supplement's own file/.test(x.textContent)));
+        const said = !!dlg && /gate-supp \(moved\)\.prose/.test(dlg.textContent) && !gateOpen();
+        dlg?.querySelector(".dialog-buttons button")?.click();
+        const got = await q;
+        return said && !got;
+      };
+      moveAway();
+      r.unreadablePdf = await stopped(() => app.exportAs("pdf", `${d}/gate-supp-gone.pdf`)) && !(await call("selftest_exists", `${d}/gate-supp-gone.pdf`));
+      putBack();
+      // (the package's dialog opened with the supplement there; it went before Make: gathered again, stopped)
+      app.packageFolder = `${d}/gate-supp-package-2`;
+      r.unreadablePackage = await stopped(() => app.submissionPackage(), async () => {
+        const dlg = await settleDialog();
+        moveAway();
+        dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      }) && (await call("selftest_list", `${d}/gate-supp-package-2`)).length === 0;
+      putBack();
+      app.packageFolder = null;
+    } finally {
+      app.prefs = await call("prefs_set", { referenceGate: was !== false });
+      app.packageFolder = null;
+      app.refAudit.quiet = true;
+      app.refPane.close();
+      closeDialogs();
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, seenAt });
+  });
+
+  await check("citation audit: an export with a cited reference not verified stops with the list (Return checks them, Escape cancels, a click on Export Anyway goes on and says so); Settings ▸ References' switch turns the check off; saving never waits for it", async () => {
+    const r = {};
+    // (time, not tries: a window in the background gets its timers late)
+    const waitFor = async (f, n = 400) => { let x = null; const t0 = Date.now(); while (!(x = f()) && Date.now() - t0 < n * 25) await wait(25); return x; };
+    const gateOpen = () => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-gate"));
+    const finishExport = async (p) => {
+      for (let i = 0; i < 900; i++) { const pnl = document.querySelector("dialog.export-panel"); if (pnl && (pnl.classList.contains("done") || pnl.classList.contains("failed"))) { pnl.querySelector(".export-ok")?.click(); break; } await wait(50); }
+      return p;
+    };
+    const was = app.prefs.referenceGate;
+    app.refAudit.quiet = false;
+    try {
+      await refauditDocument(app);
+      const d = await call("selftest_dir");
+      // 1. Stopped, with the three references listed; Escape cancels: no file
+      let p = app.exportAs("pdf", `${d}/gate-cancel.pdf`);
+      let g = await waitFor(gateOpen);
+      r.listed = !!g && g.querySelectorAll(".ra-gate li").length === 3 && /Quill/.test(g.textContent) && /Export Anyway/.test(g.textContent);
+      // (Return is the safe choice: the default button checks the references, and has the focus; Export
+      // Anyway takes a click)
+      const primary = g?.querySelector(".dialog-buttons button.primary");
+      r.safeDefault = primary?.textContent === "Check References…" && document.activeElement === primary
+        && [...g.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Export Anyway")?.className !== "primary";
+      g?.dispatchEvent(new Event("cancel"));
+      r.cancelled = (await p) === null && !(await call("selftest_exists", `${d}/gate-cancel.pdf`));
+      // 2. Saving doesn't ask
+      app.path = `${d}/gate-save.prose`;
+      app.name = "gate-save";
+      await app.save(false);
+      r.saved = !gateOpen() && await call("selftest_exists", `${d}/gate-save.prose`);
+      // 3. Export Anyway: the PDF made, and said
+      p = app.exportAs("pdf", `${d}/gate-anyway.pdf`);
+      g = await waitFor(gateOpen);
+      [...(g?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Export Anyway")?.click();
+      await finishExport(p);
+      r.anyway = await call("selftest_exists", `${d}/gate-anyway.pdf`) && !!app.refAudit.overridden && app.refAudit.overridden.n === 3;
+      // 4. The other routes ask too: Export References, the submission package's, Word's
+      const asks = async (start) => {
+        const q = start();
+        const gg = await waitFor(gateOpen);
+        gg?.dispatchEvent(new Event("cancel"));
+        await q;
+        return !!gg;
+      };
+      r.routes = await asks(() => app.exportReferenceFile()) && await asks(() => app.exportAs("docx", `${d}/gate.docx`, { coauthorDetails: false }));
+      // 5. Settings ▸ References' switch off: no list, the export goes straight on
+      app.prefs = await call("prefs_set", { referenceGate: false });
+      p = app.exportAs("pdf", `${d}/gate-off.pdf`);
+      await wait(300);
+      r.off = !gateOpen();
+      await finishExport(p);
+      r.offMade = await call("selftest_exists", `${d}/gate-off.pdf`);
+    } finally {
+      app.prefs = await call("prefs_set", { referenceGate: was !== false });
+      app.refAudit.quiet = true;
+      app.refPane.close();
+      closeDialogs();
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("citation audit: archive's Use Mine shows each field that would change before taking your library's details, as one Undo; Cancel keeps the document's", async () => {
+    const r = {};
+    // (time, not tries: a window in the background gets its timers late)
+    const waitFor = async (f, n = 400) => { let x = null; const t0 = Date.now(); while (!(x = f()) && Date.now() - t0 < n * 25) await wait(25); return x; };
+    const s = await call("selftest_archive_setup");
+    await app.archive.look();
+    const doc = await call("selftest_archive_differs", s.library, s.rootsId);
+    app.refAudit.quiet = false;
+    try {
+      app.dirty = false;
+      await app.openPath(doc.doc);
+      app.refPane.open();
+      const ref = () => app.references.find((x) => x.id === doc.key);
+      let btn = await waitFor(() => document.querySelector(`#refpane .rp-archive button[data-arch=mine][data-key="${doc.key}"]`));
+      r.differs = !!btn;
+      // 1. Cancel: nothing taken
+      btn?.click();
+      let pv = await waitFor(() => [...document.querySelectorAll("dialog[open]")].find((x) => x.querySelector(".ra-table")));
+      const rows = [...(pv?.querySelectorAll(".ra-table tbody tr") || [])].map((tr) => tr.firstElementChild.textContent);
+      r.preview = rows.includes("Title") && rows.includes("Volume") && /Betula/.test(pv?.textContent || "");
+      [...(pv?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Cancel")?.click();
+      await wait(300);
+      r.kept = /Betula/.test(ref().title) && ref().volume === "41";
+      // 2. Use Mine: a title and volume another copy changes start unticked (final review M2: no registry
+      // behind either copy); ticked by hand, taken, one Undo puts the document's back
+      btn = await waitFor(() => document.querySelector(`#refpane .rp-archive button[data-arch=mine][data-key="${doc.key}"]`));
+      btn?.click();
+      pv = await waitFor(() => [...document.querySelectorAll("dialog[open]")].find((x) => x.querySelector(".ra-table")));
+      const box = pv?.querySelector(".ra-ref input[type=checkbox]");
+      r.unticked = !!box && !box.checked;
+      if (box) box.checked = true;
+      [...(pv?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Use Mine")?.click();
+      await waitFor(() => !/Betula/.test(ref().title));
+      r.taken = !/Betula/.test(ref().title) && ref().volume !== "41";
+      undo(v.state, v.dispatch);
+      r.undone = /Betula/.test(ref().title) && ref().volume === "41";
+    } finally {
+      app.refAudit.quiet = true;
+      app.refPane.close();
+      closeDialogs();
+      app.dirty = false;
+    }
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 

@@ -93,6 +93,11 @@
   out in a journal, prose says so as the document opens, and **Replace** cites the published paper
   everywhere in one step (Undo takes it back). **Check References** also finds retracted papers,
   missing DOIs and the same paper cited twice, from Crossref and PubMed.
+- **References checked before a reader sees them.** Check References compares each reference's
+  details with its registry's record (Crossref, DataCite, bioRxiv) and shows each difference beside
+  the proposed fix; only the details you tick are taken, as one Undo. The References pane counts
+  the verified ones ("127 of 127 verified"), and an export or a send lists any that aren't, with
+  Export Anyway for that once.
 - **Citations that read the way your sentence needs.** Right-click a citation to put the author in
   the sentence ("Smith et al. (2020) showed"), keep it in brackets, or show the year or the author
   alone; Edit Citation adds words before and after it, such as "see" or "Fig. 3". Each citation

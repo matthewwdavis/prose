@@ -14,8 +14,9 @@ import re
 LONG = 22   # (characters: as filters/longwords.lua; no ordinary word is that long)
 BREAK = r"\allowbreak{}"
 RUN = 10
-# (fields that aren't printed as text, or that the style prints as a URL, which breaks of itself)
-SKIP = {"url", "doi", "eprint", "file", "urldate", "isbn", "issn", "pmid", "pmcid", "keywords", "abstract"}
+# (fields that aren't printed as text, or that the style prints as a URL, which breaks of itself;
+# archive-doi-found: how a DOI an app found came, encoded, read back by a library, never printed)
+SKIP = {"url", "doi", "eprint", "file", "urldate", "isbn", "issn", "pmid", "pmcid", "keywords", "abstract", "archive-doi-found"}
 _FIELD = re.compile(r"(^|\n)(\s*)([A-Za-z_-]+)(\s*=\s*)\{", re.S)
 
 

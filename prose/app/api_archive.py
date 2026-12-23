@@ -40,8 +40,53 @@ class ArchiveApi:
     def archive_document_opened(self, references: list, settings: dict, name: str = "") -> dict:
         return self.archive.document_opened(references or [], settings or {}, name)
 
-    def archive_add_missing(self, references: list, keys: list, settings: dict, name: str = "") -> dict:
-        return self.archive.add_missing(references or [], keys or [], settings or {}, name)
+    def archive_add_missing(self, references: list, keys: list, settings: dict, name: str = "", trashed: str | None = None,
+                            aliases: list | None = None) -> dict:
+        """The notice's Add Them: the papers missing added, and the keys the document cites papers you
+        have by (document_opened's "aliases") written with them: {..., "aliased": n}."""
+        got = self.archive.add_missing(references or [], keys or [], settings or {}, name, trashed)
+        got["aliased"] = self.archive.write_aliases(aliases or [], name) if aliases else 0
+        return got
+
+    def archive_found(self, references: list) -> dict:
+        """How each found DOI came, as your own library keeps it ({key: record or None}, the references
+        whose note changes: archivelink.found_records). Asked before Check References and every export
+        check, and of a linked supplement's own references; with no library, a document's confirmation
+        is read as made elsewhere. Only your confirmation on this same reference clears one; another
+        reference holding the same DOI without a record never does."""
+        return self.archive.found_records(references or [])
+
+    def archive_found_add(self, entry: dict, settings: dict, name: str = "") -> dict:
+        """Check References' Add to My Library for a DOI an app found that your library can't confirm yet:
+        the record of how it came put on this reference in your library (or the reference added with it),
+        where archive's Review DOIs Found by Title lists it for you to confirm (archivelink.found_add)."""
+        return self.archive.found_add(entry or {}, settings or {}, name)
+
+    def archive_add_aliases(self, aliases: list, name: str = "") -> int:
+        """The notice's Add Their Keys (nothing missing, only keys): the number written."""
+        return self.archive.write_aliases(aliases or [], name)
+
+    def archive_update_preview(self, entry: dict, library: str, ref_id: str) -> dict:
+        """Update My Library, before it's done: every printed field of the library's reference it would
+        change, and whether a verified reference would give way to details no one has verified
+        (refaudit.compare)."""
+        from .. import refaudit
+        lib = self.archive.library(library)
+        ref = lib.get(ref_id) if lib is not None else None
+        if ref is None:
+            return {"error": "That reference isn't in your library any more."}
+        from .._labapp.references import verify
+        before = self.archive.entry(lib, ref)
+        csl, mark = self.archive.updated(ref.get("csl") or {}, entry, self.archive.user(), archivelink.legacy(ref))
+        after = verify.with_csl(before, csl)
+        if mark:   # (the document's mark carried across with its details: archivelink.updated)
+            after = verify.with_state(after, mark)
+        out = refaudit.compare(before, after)
+        # (verified in the document by someone else's confirmation: the mark stays with the document)
+        doc_mark = verify.state_of(entry)["mark"] or {}
+        if not mark and refaudit.status(entry) == "verified" and not self.archive.carried_mark(entry, self.archive.user()):
+            out["markLeftBy"] = (doc_mark.get("by") or "a co-author").strip()
+        return out
 
     def archive_undo(self, token: str) -> dict:
         return self.archive.undo(token)
@@ -242,6 +287,25 @@ class ArchiveApi:
         docfile.save(doc, md, {"comments": {}}, refs, {"id": _uuid.uuid4().hex, "journal": "nature"}, os.path.dirname(doc), [], pd)
         return {"library": lib_id, "doc": doc, "a": ka, "b": kb, "d": kd, "p": lib.get(p["id"])["key"], "c": lib.get(c["id"])["key"],
                 "eDoi": e_doi, "titles": {"a": pre_a["title"], "p": paper_p["title"]}}
+
+    def selftest_archive_differs(self, library: str, ref_id: str) -> dict:
+        """A document citing the self-test library's paper with other details (a co-author's italics in
+        its title, a volume), for Use Mine's preview (the "citation audit" checks). {"doc", "key"}"""
+        import os
+        import uuid as _uuid
+
+        from .. import docfile, pandoc_io
+        from .._labapp.references import documents
+        lib = self.archive.library(library)
+        ref = lib.get(ref_id)
+        entry = documents.carried(ref, lib.id)
+        entry["title"] = entry["title"].replace("birch", "<i>Betula</i>")
+        entry["volume"] = "41"
+        md = f"Roots [@{entry['id']}].\n"
+        doc = os.path.join(self.selftest_dir(), f"differs {library[:6]}.pwf")
+        docfile.save(doc, md, {"comments": {}}, [entry], {"id": _uuid.uuid4().hex, "journal": "nature"}, os.path.dirname(doc), [],
+                     pandoc_io.md_to_json(md))
+        return {"doc": doc, "key": entry["id"]}
 
     def selftest_archive_refs(self, library: str) -> list:
         lib = self.archive.library(library)

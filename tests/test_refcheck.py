@@ -24,6 +24,14 @@ RW_CSV = (
 )
 
 
+# Crossref's record of a made-up paper: online in December 2023, in the May 2024 print issue
+SHADE = {"type": "journal-article", "DOI": "10.1038/S41586-024-00001-1", "title": ["Shade responses in <i>Helianthus</i>"],
+         "author": [{"family": "Lee", "given": "Ann"}], "container-title": ["Nature"], "short-container-title": ["Nature"],
+         "volume": "629", "issue": "8010", "page": "101-109", "published-online": {"date-parts": [[2023, 12, 6]]},
+         "published-print": {"date-parts": [[2024, 5, 2]]}, "issued": {"date-parts": [[2023, 12, 6]]},
+         "reference": [{"key": "r1"}] * 50, "license": [{"URL": "x"}], "abstract": "<jats:p>Leaves.</jats:p>"}
+
+
 class Fake(http.server.BaseHTTPRequestHandler):
     hits = []
 
@@ -39,14 +47,6 @@ class Fake(http.server.BaseHTTPRequestHandler):
         Fake.hits.append(self.path)
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
-        if u.path.startswith("/doi/"):
-            assert "citationstyles.csl+json" in self.headers.get("Accept", "")
-            doi = urllib.parse.unquote(u.path[len("/doi/"):]).lower()
-            if doi == "10.1038/s41586-024-00001-1":
-                return self._send({"type": "article-journal", "title": "Shade responses in <i>Helianthus</i>", "DOI": "10.1038/S41586-024-00001-1",
-                                   "author": [{"family": "Lee", "given": "Ann"}], "issued": {"date-parts": [[2024, 5]]},
-                                   "container-title": "Nature", "reference": [{"key": "r1"}] * 50, "license": [{"URL": "x"}]})
-            return self._send({}, code=404)
         if u.path.startswith("/ncbi/pubmed/"):
             assert q["format"] == ["csl"]
             return self._send({"type": "article-journal", "title": "Leaf area in nurseries", "PMID": q["id"][0], "DOI": "10.1/shade",
@@ -72,9 +72,10 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self._send({"message": {}})
         if u.path == "/crossref/works":
             title = q["query.bibliographic"][0]
-            assert "author" not in self.path, "the title alone"
+            assert "query.author" not in self.path, "the title alone"
             if title.lower().startswith("leaves of sunflower"):
-                return self._send({"message": {"items": [{"DOI": "10.5/Leaves", "title": ["Leaves of sunflower trees in summer"], "issued": {"date-parts": [[2020]]}},
+                return self._send({"message": {"items": [{"DOI": "10.5/Leaves", "title": ["Leaves of sunflower trees in summer"], "issued": {"date-parts": [[2020]]},
+                                                          "author": [{"family": "Smith", "given": "Ivo"}, {"family": "Quill", "given": "Ada"}], "container-title": ["Journal of Invented Botany"]},
                                                          {"DOI": "10.5/other", "title": ["Something else entirely"]}]}})
             return self._send({"message": {"items": []}})
         self._send({}, code=404)
@@ -96,7 +97,10 @@ def rc(tmp_path, monkeypatch):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}"
     m = prose.refcheck
-    monkeypatch.setattr(m, "DOI_ORG", base + "/doi")
+    # (Add by DOI: labapp's lookup.registry_record through archivelink.http(), recorded answers only)
+    import prose.archivelink
+    from prose._labapp.references import lookup
+    monkeypatch.setattr(prose.archivelink, "LOOKUP_STANDIN", {f"{lookup.CROSSREF}/works/10.1038/s41586-024-00001-1": {"json": {"message": SHADE}}})
     monkeypatch.setattr(m, "NCBI", base + "/ncbi")
     monkeypatch.setattr(m, "CROSSREF", base + "/crossref")
     monkeypatch.setattr(m, "BIORXIV", base + "/biorxiv")
@@ -107,7 +111,7 @@ def rc(tmp_path, monkeypatch):
 
 
 def test_parse_ids(rc):
-    assert rc.parse_id("https://doi.org/10.1093/plcell/KOAB123.") == ("doi", "10.1093/plcell/koab123")
+    assert rc.parse_id("https://doi.org/10.5555/plcell.KOAB123.") == ("doi", "10.5555/plcell.koab123")
     assert rc.parse_id("doi: 10.1101/2023.01.01.000001") == ("doi", "10.1101/2023.01.01.000001")
     assert rc.parse_id("PMID: 34567890") == ("pmid", "34567890")
     assert rc.parse_id("https://pubmed.ncbi.nlm.nih.gov/34567890/") == ("pmid", "34567890")
@@ -115,10 +119,23 @@ def test_parse_ids(rc):
     assert rc.parse_id("sunflower") is None
 
 
+def test_a_doi_with_a_character_outside_ascii_is_never_the_plain_doi(rc):
+    """labapp 5d8a18e (review S3): a DOI's ASCII letters are one in any case, but a character outside ASCII
+    that looks like one (the Kelvin sign for "K") is never folded into it; Add by DOI refuses such a DOI,
+    naming the character, rather than look up the plain DOI it resembles (which may be another paper)."""
+    kelvin = "10.5555/plcell.\u212aOAB123"
+    assert rc.norm_doi(kelvin) == "10.5555/plcell.\u212aoab123"
+    assert rc.norm_doi(kelvin) != rc.norm_doi("10.5555/plcell.KOAB123") == "10.5555/plcell.koab123"
+    with pytest.raises(rc.LookupError_, match=r"U\+212A"):
+        rc.lookup(kelvin)
+    with pytest.raises(rc.LookupError_, match=r"U\+200B"):
+        rc.lookup("10.5555/plcell.\u200bKOAB123")   # (an invisible character too)
+
+
 def test_lookup(rc):
     got = rc.lookup("10.1038/s41586-024-00001-1")
     assert got["title"] == "Shade responses in <i>Helianthus</i>" and got["DOI"] == "10.1038/s41586-024-00001-1"
-    assert "reference" not in got and "license" not in got, "only what a citation style uses"
+    assert "reference" not in got and "license" not in got and "abstract" not in got, "only what a citation style uses"
     got = rc.lookup("PMID 34567890")
     assert got["PMID"] == "34567890" and got["author"][0]["family"] == "Jones"
     with pytest.raises(rc.LookupError_):
@@ -159,10 +176,38 @@ def test_health(rc):
     assert any(i["kind"] == "published" and i["key"] == "rs2022" and i["doi"] == "10.1/published" for i in res["issues"]), "Crossref's is-preprint-of"
     found = [i for i in res["issues"] if i["kind"] == "doi"]
     assert {i["key"] for i in found} == {"smith2020", "smith2020a"} and found[0]["doi"] == "10.5/leaves"
+    # (the record Crossref has for the title, for Check References to show beside the reference and ask
+    # whether it is this paper: only the person's yes adds the DOI, as theirs; cross-app check S5)
+    assert {k: found[0][k] for k in ("title", "authors", "journal", "year")} == {
+        "title": "Leaves of sunflower trees in summer", "authors": "Smith, Quill", "journal": "Journal of Invented Botany", "year": "2020"}
     assert res["checked"] == len(items) and res["retractions"] == "fresh"
     # Offline: only what's kept here
     off = rc.health(items[:1], online=False)
     assert [i["kind"] for i in off["issues"]] == ["retracted"]
+
+
+def test_add_by_doi_reads_the_registry_as_the_audit_does(rc, monkeypatch):
+    """Add by DOI goes through labapp's lookup.registry_record, the path archive's Add by DOI and the
+    citation audit take (review: capture and the audit read the registry one way): Crossref's record
+    with the year a style cites (the print issue's, not the online date), DataCite asked first for a
+    DataCite prefix, nobody's record "Not found". So a reference added here meets the audit agreed."""
+    from prose._labapp.references import lookup, verify
+    got = rc.by_doi("https://doi.org/10.1038/S41586-024-00001-1")
+    assert got["issued"]["date-parts"][0][0] == 2024, got["issued"]
+    assert got["container-title"] == "Nature" and got["volume"] == "629" and got["page"] == "101-109"
+    rep = verify.audit({**got, "id": "Lee2024"}, SHADE)
+    assert rep["registry"]["status"] == "agreed" and not [f for f in rep["findings"] if f["id"] == "year-online-not-print"], rep["findings"]
+    # (a Zenodo DOI: DataCite first, one request)
+    sent = []
+    zen = {f"{lookup.DATACITE}/dois/10.5281/zenodo.example7100009": {"json": {"data": {"attributes": {
+        "doi": "10.5281/zenodo.example7100009", "titles": [{"title": "orchardtools"}], "creators": [{"nameType": "Personal", "familyName": "Quill", "givenName": "Amara"}],
+        "publisher": "Zenodo", "publicationYear": 2025, "types": {"resourceTypeGeneral": "Software"}, "version": "1.2.0"}}}}}
+    http = lookup.Http("prose-test (writing app)", standin=lambda url: sent.append(url) or zen.get(url))
+    sw = rc.by_doi("10.5281/zenodo.example7100009", http)
+    assert sent[0].startswith(lookup.DATACITE) and len(sent) == 1
+    assert sw["type"] == "software" and sw["version"] == "1.2.0" and sw["author"][0]["family"] == "Quill"
+    with pytest.raises(rc.LookupError_, match="Not found"):
+        rc.by_doi("10.5555/nobody.knows", lookup.Http("prose-test (writing app)", standin={}))
 
 
 def test_api_key_for_a_paper(rc, monkeypatch):
@@ -179,8 +224,8 @@ def test_only_preprints_are_checked_for_a_published_version(rc):
     typed "article": neither is a preprint (labapp preprintrule, the rule archive uses), so neither is
     looked up for a published version. bioRxiv's API naming none, Crossref is asked."""
     items = [
-        {"id": "gr2017", "DOI": "10.1101/gr.209601.116", "type": "article-journal", "container-title": "Genome Research", "title": "Somatic variants"},
-        {"id": "agat", "type": "article", "publisher": "Zenodo", "DOI": "10.5281/zenodo.3552717", "title": "AGAT: another GTF/GFF analysis toolkit"},
+        {"id": "gr2017", "DOI": "10.1101/gr.000002.116", "type": "article-journal", "container-title": "Genome Research", "title": "Somatic variants"},
+        {"id": "leaft", "type": "article", "publisher": "Zenodo", "DOI": "10.5281/zenodo.example3552717", "title": "LEAFT: a leaf trait toolkit"},
         {"id": "pre2023b", "DOI": "10.1101/2023.02.02.000002", "type": "posted-content", "title": "Shoot counts (preprint)"},
         {"id": "srv2025", "DOI": "10.64898/2025.01.01.000003", "type": "posted-content", "title": "A new server's preprint"},
     ]
@@ -188,4 +233,36 @@ def test_only_preprints_are_checked_for_a_published_version(rc):
     res = rc.health(items)
     pub = {i["key"]: i["doi"] for i in res["issues"] if i["kind"] == "published"}
     assert pub == {"pre2023b": "10.2/later"}
-    assert not any("gr.209601" in h or "zenodo" in h for h in Fake.hits), "neither looked up as a preprint"
+    assert not any("gr.000002" in h or "zenodo" in h for h in Fake.hits), "neither looked up as a preprint"
+
+
+def test_a_preprint_whose_doi_an_app_found_is_not_offered_its_published_version(rc):
+    """Cross-app re-check of 22 Dec 2026, N1: a cited preprint whose own DOI an app found and nobody has
+    confirmed gets no "published" issue (so no Use the Published Version, and Update All leaves it), but a
+    "published-held" one saying why and what to do; confirmed by a person, offered as before."""
+    found = {"doi": "10.1101/2023.02.02.000002", "by": "title", "when": "2026-12-01T09:00:00Z", "filled": {}}
+    item = {"id": "pre2023b", "DOI": "10.1101/2023.02.02.000002", "type": "posted-content", "title": "Shoot counts (preprint)",
+            "_archive_doi_found": found}
+    res = rc.health([item])
+    kinds = {(i["kind"], i["key"]) for i in res["issues"]}
+    assert ("published", "pre2023b") not in kinds and ("published-held", "pre2023b") in kinds
+    held = next(i for i in res["issues"] if i["kind"] == "published-held")
+    assert "Review DOIs Found by Title" in held["held"] and "doi" not in held
+    ok = {**item, "_archive_doi_found": {**found, "confirmed": {"by": "Ana", "when": "2026-12-03T08:00:00Z"}}}
+    assert any(i["kind"] == "published" for i in rc.health([ok])["issues"])
+    # (a file's "confirmed": true confirms nothing)
+    assert not any(i["kind"] == "published" for i in rc.health([{**item, "_archive_doi_found": {**found, "confirmed": True}}])["issues"])
+
+
+def test_add_by_doi_reads_percent_codes_only_in_a_doi_org_address():
+    """Last check n2: a DOI typed bare (or after "doi:") keeps its "%" as typed; only a doi.org address's
+    path is read with its %-codes (refprep.doi_key, the editor's doiKey alike: doi_cases.json)."""
+    from prose import refcheck as rc
+    assert rc.parse_id("10.5555/abc%2Fdef") == ("doi", "10.5555/abc%2fdef")
+    assert rc.parse_id("doi: 10.5555/abc%2Fdef") == ("doi", "10.5555/abc%2fdef")
+    assert rc.parse_id("10.5555/a%20b") == ("doi", "10.5555/a%20b")
+    assert rc.parse_id("see 10.5555/abc%2Fdef here") == ("doi", "10.5555/abc%2fdef")
+    assert rc.parse_id("https://doi.org/10.5555/abc%2Fdef") == ("doi", "10.5555/abc/def")
+    assert rc.parse_id("Link: https://dx.doi.org/10.5555/a%20b") == ("doi", "10.5555/a b")
+    assert rc.parse_id("https://doi.org/10.5555/abc%252Fdef") == ("doi", "10.5555/abc%2fdef")   # (read once)
+

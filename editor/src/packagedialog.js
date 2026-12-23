@@ -25,8 +25,13 @@ import {
 } from "./package.js";
 
 // 1. The document's parts for a package: its clean copy, and its supplement (its own, or its file's,
-// read with the manuscript's numbers) with what can go as files of their own; Nature's Extended Data
+// read with the manuscript's numbers) with what can go as files of their own; Nature's Extended Data.
+// parts: what the package prints, read once (refaudit.js printedParts: the export check checks exactly
+// its references, and the package is handed exactly those); gathered again when Make is clicked. null
+// when a linked supplement can't be read (said: nothing is made)
 async function gather(app, j) {
+  const parts = await app.printedParts({ withAssets: true });
+  if (parts.error) return app.exportStopped(parts, "Couldn't make the package");
   const doc = withoutLeftOut(app.view.state.doc).doc;   // (what's left out goes in no file: leaveout.js)
   const cleanDoc = cleanCopy(doc);
   const nums = computeNumbers(cleanDoc);
@@ -35,20 +40,16 @@ async function gather(app, j) {
   let s = null;
   if (supp && !supp.linked) {
     s = { doc: cleanDoc, nums, linked: false, scope: (fn) => fn(), opts: () => app.pandocOpts(cleanDoc, { part: "supplement" }) };
-  } else if (supp) {
-    const got = await app.readLinkedSupplement(true);
-    if (!got) app.flash("The supplement's own file wasn't found beside this document: the package is made without it", 8000);
-    else {
-      const main = app.mainIndex(doc);
-      const scope = (fn) => { const saved = numberingStyle.linked; numberingStyle.linked = main; try { return fn(); } finally { numberingStyle.linked = saved; } };
-      const sdoc = cleanCopy(withoutLeftOut(got.doc).doc);
-      const mainCites = citeLists(doc).main;
-      const own = citeLists(sdoc).supp.filter((k) => !mainCites.includes(k));
-      app.linkedReferences = got.references;
-      app.linkedSupplementCites = own;
-      s = { doc: sdoc, linked: true, scope, nums: scope(() => computeNumbers(sdoc)),
-        opts: () => ({ ...app.pandocOpts(sdoc), part: "supplement", cites: { main: mainCites, supp: own } }) };
-    }
+  } else if (supp && parts.linked) {
+    const got = parts.linked.got;
+    const main = app.mainIndex(doc);
+    const scope = (fn) => { const saved = numberingStyle.linked; numberingStyle.linked = main; try { return fn(); } finally { numberingStyle.linked = saved; } };
+    const sdoc = cleanCopy(withoutLeftOut(got.doc).doc);
+    const mainCites = citeLists(doc).main;
+    const own = citeLists(sdoc).supp.filter((k) => !mainCites.includes(k));
+    app.linkedSupplementCites = own;
+    s = { doc: sdoc, linked: true, scope, nums: scope(() => computeNumbers(sdoc)),
+      opts: () => ({ ...app.pandocOpts(sdoc), part: "supplement", cites: { main: mainCites, supp: own } }) };
   }
   let ed = null;
   if (s) {
@@ -67,7 +68,7 @@ async function gather(app, j) {
       ed = numberingStyle.extended ? extendedParts(s.doc, s.nums, labelStyle.bar) : null;
     });
   }
-  return { cleanDoc, nums, s, ed };
+  return { cleanDoc, nums, s, ed, parts };
 }
 
 // The context the choices are made in (package.js)
@@ -247,6 +248,7 @@ export async function submissionPackage(app) {
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const todos = app.openTodos ? app.openTodos().length : 0;   // (warned of, never blocking: todos.js)
   let g = await gather(app, j);
+  if (!g) return null;
   const ctx = contextOf(app, j, g);
   // (the choices kept with the document for this journal, the stage it was last made for)
   const keptStage = ((app.settings.package || {})[j.key] || {}).stage;
@@ -418,18 +420,24 @@ export async function submissionPackage(app) {
       const go = await openDialog({ title: "The Figures’ Panel Labels", body: `<p>prose couldn’t give the figures ${esc(j.name)}’s panel labels: ${esc(got.error)}</p><p>Make the package with the figures as they are?</p>`,
         buttons: [{ label: "Cancel", value: false }, { label: "Make the Package", value: true, primary: true }] });
       if (!go) return null;
-    } else g = await gather(app, j);   // (the figures now the journal's copies)
+    }
   }
+  // (gathered again now, whatever changed while the dialog was open: the figures now the journal's
+  // copies, the supplement's file saved since; the check below and the package read this one gathering)
+  g = await gather(app, j);
+  if (!g) return null;
   // (what Check for Submission still finds goes in the package's Read me, with what was changed)
   const left = app.checkIssues().filter((i) => i.severity === "error" || i.severity === "warning")
     .map((i) => `${i.severity === "error" ? "Error" : "Warning"}: ${i.text}`);
   const plan = planOf(opts, j, stage, g.s ? g.s.info : {}, { ...extra(), checks: left, changed: changedLines(defaults, opts, j, stage, ctx) });
   if (opts.formats.includes("latex") && j.latex && !(await app.templateFilesReady())) return null;
   const variants = await variantsFor(app, j, stage, opts, ctx, g);
+  // (a cited reference not verified: said first, with Check References and Export Anyway: refaudit.js)
+  if (!(await app.refAudit.gate("the submission package", { parts: g.parts }))) return null;
   const doc = withoutLeftOut(app.view.state.doc).doc;
   let job;
   try {
-    job = await call("submission_package_start", app.docId, variants, app.renderSettings(doc), app.exportReferences(doc), app.name, app.path || null, plan, app.packageFolder || null);
+    job = await call("submission_package_start", app.docId, variants, app.renderSettings(doc), g.parts.references, app.name, app.path || null, plan, app.packageFolder || null);
   } catch (e) {
     return message("Couldn't make the package", e.message);
   }

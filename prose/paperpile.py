@@ -99,7 +99,7 @@ def split_labels(text: str) -> list[str]:
 
 def parse_label(label: str) -> dict:
     """'Lindqvist et al. 2015' -> {"names": ["Lindqvist"], "et_al": True, "year": "2015", "letter": ""};
-    'Larkin and Scowcroft 1981' -> two names; a title ('Sunflower Leaf Area Approved for USDA...')
+    'Marsh and Ibarra 1984' -> two names; a title ('Sunflower Leaf Area Approved for USDA...')
     -> {"title": ...}."""
     m = LABEL.match(label.strip())
     if not m:
@@ -192,8 +192,11 @@ def from_entry(entry: str, items: list[dict]) -> list[dict]:
     then to the published paper when the entry doesn't name a preprint server."""
     lower = entry.lower()
     words = f" {_norm(entry)} "
-    pool = [it for it in items if it.get("DOI")
-            and re.search(re.escape(it["DOI"].lower()) + r"(?![0-9a-z])(?!\.[0-9a-z])", lower)]
+    from ._labapp.references import ids
+    from .refprep import doi_key
+    folded = ids.ascii_lower(entry)   # (a DOI's ASCII letters only: a lookalike character is never matched)
+    pool = [it for it in items if doi_key(it.get("DOI"))
+            and re.search(re.escape(doi_key(it["DOI"])) + r"(?![0-9a-z])(?!\.[0-9a-z])", folded)]
     if not pool:
         hits = []
         for it in items:
