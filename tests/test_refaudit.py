@@ -196,8 +196,10 @@ def test_compare_shows_every_printed_field_and_a_verified_record_giving_way():
 # labapp 67d9ad9 (second review N2-N7): authors one by one, the DOI on its own, the year only ------
 
 def test_authors_are_shown_one_by_one_and_only_a_kept_person_starts_ticked():
-    """A name's missing full stop starts ticked, for that name only; another proposal (every name as the
-    registry gives it) is a row of its own, never ticked; the names that differ are marked."""
+    """A name's missing full stop is proposed for that name only, and (labapp audit rules 11, fix c) it
+    is the person's own tick: only the stops of initials are a house style's ("house-style"), never
+    ticked for them; another proposal (every name as the registry gives it) is a row of its own, never
+    ticked; the names that differ are marked."""
     from prose._labapp.references import verify
     r = record(author=[{"family": "Quill", "given": "Amara J"}, {"family": "Ferrow", "given": "bastian"}])
     reg = {**REG, "author": [{"family": "Quill", "given": "Amara J."}, {"family": "Ferrow", "given": "Bastian"}]}
@@ -205,7 +207,8 @@ def test_authors_are_shown_one_by_one_and_only_a_kept_person_starts_ticked():
     texts = [f["text"] for f in rep["findings"] + rep["suggestions"] if f["id"].startswith("author")]
     assert any("Author 1" in t and "Quill, Amara J." in t for t in texts) and any("Author 2" in t for t in texts)
     rows = [x for x in refaudit.rows(r, rep) if x["field"] == "author"]
-    assert [x["ticked"] for x in rows] == [True, False] and rows[1]["alt"]
+    assert [x["ticked"] for x in rows] == [False, False] and rows[1]["alt"]
+    assert rows[0]["tick"] == "person" and rows[0]["why"] == "house-style" and "house style" in rows[0]["whyText"]
     assert rows[0]["proposed"] == [{"family": "Quill", "given": "Amara J."}, {"family": "Ferrow", "given": "bastian"}]
     assert rows[0]["proposedShown"] == '<b class="ra-diff">Quill, Amara J.</b>; Ferrow, bastian'
     assert rows[1]["proposedShown"].count("ra-diff") == 2 and "every name" in rows[1]["label"]
@@ -438,27 +441,28 @@ def test_a_mark_made_under_older_rules_never_reads_as_verified(monkeypatch):
 
 
 def test_a_mark_made_under_earlier_rules_reads_earlier_rules_and_is_said():
-    """labapp RULES 10 (the final re-check, 23 Dec 2026: an index's author list cut short never confirms
+    """labapp RULES 11 (more sources of evidence, 23 Dec 2026: a hold from the PDF or the publisher's page,
+    Retraction Watch, the pre-ticked rows' fixes); 10 (the final re-check, 23 Dec 2026: an index's author list cut short never confirms
     the authors; a preprint's own PubMed record or a PubMed citation NLM hasn't reviewed is no second index;
     9, the same day: the second index must be independent of the registry;
     8, 22 Dec 2026: a second index; 7 the same day: what the indexes alone settle; 6, cross-app re-check
     2: a paper reached through a held preprint; 5 at 8833510, 4 at f5ad94a, 3 at 9499a55): a mark prose
-    made under any earlier rules (2 to 9 here) reads "earlier-rules" in the pane's words, never
+    made under any earlier rules (2 to 10 here) reads "earlier-rules" in the pane's words, never
     "verified", and Check References marks it again under today's rules or takes it off. A mark of
     format 2 (made before the second index) or 3 (when a copy of the registry's record could count as
     one) reads the same, never as the first format's."""
     from prose._labapp.references import verify
-    assert verify.RULES == 10 and verify.TOOL == "labapp verify 10" and verify.MARK_FORMAT == 4
+    assert verify.RULES == 11 and verify.TOOL == "labapp verify 11" and verify.MARK_FORMAT == 4
     r = record()
     marked = refaudit.settle([r], [r], run([r])["reports"], "Ana")["marks"][0]["record"]
     st = verify.state_of(marked)
-    for n in (2, 3, 4, 5, 6, 7, 8, 9, "v2", "v3"):
+    for n in (2, 3, 4, 5, 6, 7, 8, 9, 10, "v2", "v3"):
         mark = {**st["mark"], "v": int(n[1])} if str(n).startswith("v") else {**st["mark"], "tool": f"labapp verify {n}"}
         older = verify.with_state(marked, {**st, "mark": mark})
         view = refaudit.mark_view(older)
         assert (view["status"], view["olderRules"], view["old"]) == ("earlier-rules", True, False), n
         again = refaudit.settle([older], [older], run([older])["reports"], "Ana")["marks"][0]["record"]
-        assert refaudit.status(again) == "verified" and verify.state_of(again)["mark"]["tool"] == "labapp verify 10"
+        assert refaudit.status(again) == "verified" and verify.state_of(again)["mark"]["tool"] == "labapp verify 11"
         gone = refaudit.settle([older], [older], run([older], {**REG, "volume": "13"})["reports"], "Ana")["marks"][0]["record"]
         assert refaudit.status(gone) == "unverified" and verify.state_of(gone)["mark"] is None
 

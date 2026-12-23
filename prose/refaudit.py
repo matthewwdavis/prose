@@ -30,6 +30,23 @@ doesn't confirm one: a confirmation counts only where the person's own library k
 Confirm), and archivelink.found_records gives each reference that record before every check. Its
 status, until then, is "doi-unconfirmed" (a mark it holds doesn't count) or "unverified".
 
+A hold a check of the paper's PDF or the publisher's page found (labapp evidencehold, audit rules 11;
+"_archive_evidence_held" on the reference) travels with the reference from archive, a co-author's copy
+or a file, as the found DOI's record does. prose has neither the PDF nor the page, so it never clears
+one by itself: every audit here reads it as its finding again ("carried"), a marked reference holding
+one is "evidence-held" (never verified), and after every audit the entry keeps what the audit says it
+should carry (verify.held_changes), joined with any hold the entry gained since (_with_held). Only a
+person setting the finding aside, as any finding is set aside, takes it off here.
+
+Retraction Watch (audit rules 11, Q10): the list Check References' health check keeps (refcheck.py)
+gives each audit the entry for its reference's DOI (verify.audit's retraction=), so a paper it lists as
+retracted, or with an expression of concern, holds the mark (retracted-watch, concern-watch).
+
+A pass that a registry or index refused mid-run (HTTP 401, 403 or 429: labapp's Http leaves that
+service alone for a while) says how many references couldn't be asked and which service refused
+(start's "unasked"): they are never presented as checked, and Check References offers to check them
+again later.
+
 The engine's messages are English templates (labapp i18n); prose ships in English, so they are
 formatted here as they are. Nothing here needs AI, and nothing is sent anywhere but a registry
 (Crossref, DataCite) asked for a DOI's record, a preprint's server (bioRxiv, medRxiv) for its
@@ -43,15 +60,17 @@ from __future__ import annotations
 import collections
 import copy
 import html
+import os
 import re
 import sys
 import threading
+import time
 import uuid
 
 from ._labapp import i18n
-from ._labapp.references import doifound
+from ._labapp.references import doifound, evidencehold
 from ._labapp.references import ids as idmod
-from ._labapp.references import verify
+from ._labapp.references import lookup, verify
 
 _jobs: dict = {}
 _lock = threading.Lock()
@@ -85,6 +104,11 @@ def text(f: dict) -> str:
     if f.get("id") in LISTS_DETAILS and f.get("fields"):
         named = f.get("names") if isinstance(f.get("names"), dict) else {}
         out += f" ({', '.join(LABELS.get(x, x) + _names_text(named.get(x)) for x in f['fields'])})"
+    signs = [d for d in f.get("detail") or [] if d in _SIGN_WORDS]
+    if signs:   # (the signs a finding lists in its detail (labapp verify.SIGNS): a span the sources set otherwise, a formula twice…)
+        out += f" ({'; '.join(_detail_text(d) for d in signs)})"
+    if f.get("carried"):   # (a hold archive found from the PDF or the page: where it is settled)
+        out += f". {CARRIED_WHERE.get(str(f.get('evidence') or ''), CARRIED_WHERE[''])}"
     if f.get("id") == verify.FOUND_UNCONFIRMED:
         by = FOUND_BY.get(str(f.get("found_by") or ""), "")
         came = [LABELS.get(x, x) for x in f.get("came_with") or []]
@@ -92,6 +116,28 @@ def text(f: dict) -> str:
             (f"; {', '.join(came)} came with it from that DOI's record, so the registry agreeing with "
              f"{'it' if len(came) == 1 else 'them'} proves nothing" if came else "")
     return out
+
+
+_SIGN_WORDS = set(verify.SIGNS.values())
+
+
+def _detail_text(d) -> str:
+    try:
+        return i18n.format(str(d), {})
+    except Exception:   # noqa: BLE001 (a detail that won't format: as it is)
+        return str(d)
+
+
+# Where a hold carried with the reference is settled (labapp evidencehold): archive has the PDF and asks the
+# publisher's page; prose has neither, so it shows the hold and never clears it by itself
+CARRIED_WHERE = {
+    "pdf": ("archive found this in the paper's PDF, which prose doesn't have: settle it in archive, where the PDF is, "
+            "or set it aside here once you have checked the source yourself"),
+    "page": ("archive found this on the publisher's page for its DOI: settle it in archive, or set it aside here once "
+             "you have checked the source yourself"),
+    "": ("it came with the reference from archive or a file: check the reference against its source, in archive or "
+         "here, before you set it aside"),
+}
 
 
 # How an app found a DOI (labapp doifound's "by"), said in a finding
@@ -295,6 +341,72 @@ def summary_words(s: dict) -> dict:
     return out
 
 
+# Retraction Watch (audit rules 11, Q10) -----------------------------------------------------------------
+
+# (tests and the self-test: {doi: entry} stands in for the kept list; None reads it)
+WATCH_INDEX: dict | None = None
+
+
+def watch_index(download: bool = False) -> tuple[dict, str]:
+    """The Retraction Watch list Check References' health check keeps (refcheck.retractions): ({DOI:
+    {"nature", "date", "notice"}}, "fresh" | "kept" | "unavailable"). download: fetched again first when
+    it is a week old or missing (only at the start of an online pass with the real network); otherwise
+    only what's kept here, waiting for a download under way."""
+    if WATCH_INDEX is not None:
+        return WATCH_INDEX, "fresh"
+    from . import refcheck
+    if download:
+        try:
+            got = refcheck.retractions(download=True)
+            if got:
+                return got, "fresh"
+        except refcheck.LookupError_:
+            pass
+    got, _when = refcheck.retractions_kept()
+    return got, ("kept" if got else "unavailable")
+
+
+def watch_of(record, index: dict | None = None):
+    """Retraction Watch's entry for a reference's DOI (verify.audit's retraction=), or None."""
+    from . import refcheck
+    try:
+        doi = refcheck.norm_doi(verify.csl_of(record).get("DOI")) if isinstance(record, dict) else ""
+    except Exception:   # noqa: BLE001 (a record that can't be read: its own audit says so)
+        return None
+    if not doi:
+        return None
+    idx = watch_index()[0] if index is None else index
+    got = idx.get(doi)
+    return copy.deepcopy(got) if isinstance(got, dict) else None
+
+
+# A pass a service refused --------------------------------------------------------------------------
+
+# The services a details pass asks (labapp lookup's names), as a person reads them
+SERVICES = {"crossref": "Crossref", "datacite": "DataCite", "biorxiv": "bioRxiv", "europepmc": "Europe PMC", "ncbi": "PubMed"}
+
+
+def unasked(reports: list, http=None, second: bool = True) -> dict:
+    """What a finished pass couldn't ask: {"registry": [keys whose registry couldn't be asked],
+    "second": [keys whose registry answered but the second index couldn't be asked], "refused": [the
+    services that refused further requests (labapp's Http: 401, 403 or 429), as named], "pause": minutes
+    a refused service is left alone (labapp lookup.REFUSAL_PAUSE)}. None of these is marked verified from
+    the indexes alone; Check References says so and offers to check them again later."""
+    reg_keys, second_keys = [], []
+    for rep in reports or []:
+        if not isinstance(rep, dict) or not rep.get("key"):
+            continue
+        st = (rep.get("registry") or {}).get("status")
+        if st == "unreachable":
+            reg_keys.append(rep["key"])
+        elif second and st in verify.REGISTRY_ASKED and (rep.get("second") or {}).get("status") == "unreachable":
+            second_keys.append(rep["key"])
+    refused = []
+    if http is not None and callable(getattr(http, "refused", None)):
+        refused = [name for svc, name in SERVICES.items() if http.refused(svc)]
+    return {"registry": reg_keys, "second": second_keys, "refused": refused, "pause": int(lookup.REFUSAL_PAUSE // 60)}
+
+
 # The details pass --------------------------------------------------------------------------------
 
 def start(records: list, online: bool = True, http=None, notes: list | None = None, second: bool = True) -> str:
@@ -310,13 +422,21 @@ def start(records: list, online: bool = True, http=None, notes: list | None = No
     def run():
         try:
             fetch = verify.registry_fetcher(http, second=second) if online else None
+            # (the Retraction Watch list: fetched again when old only with the real network, never in a
+            # test or the self-test (a stand-in Http, PROSE_SMOKE); otherwise as kept)
+            real = online and http is not None and getattr(http, "standin", None) is None and not os.environ.get("PROSE_SMOKE")
+            index, watch = watch_index(download=bool(real))
 
             def progress(done, total):
                 job["done"] = done
                 return not job["stop"]
-            got = verify.audit_many(records, fetch, progress=progress)
+            got = verify.audit_many(records, fetch, progress=progress, retraction_of=lambda r: watch_of(r, index))
             got["list_findings"] = list(got.get("list_findings") or []) + list(notes or [])
-            job["result"] = _render_all(got)
+            out = _render_all(got)
+            out["watch"] = watch
+            if online:   # (refused or unreachable mid-run: said, never presented as checked)
+                out["unasked"] = unasked(got.get("reports") or [], getattr(fetch, "http", None), second)
+            job["result"] = out
         except Exception as exc:   # noqa: BLE001 (said in the dialog, not lost)
             job["error"] = str(exc) or exc.__class__.__name__
         finally:
@@ -408,7 +528,7 @@ def settle(started: list, current: list, reports: list, by: str, online: bool = 
             if known is None:
                 known = verify.learn_italic([r for r in current or [] if isinstance(r, dict)])
             registry = answers.get(doi) if (doi and online) else None
-            fresh = verify.audit(cur, registry, known_italic=known)
+            fresh = verify.audit(cur, registry, known_italic=known, retraction=watch_of(cur))
             out["reports"][key] = _render(fresh)
             new = _apply(cur, fresh, by)
         if new != cur:
@@ -436,7 +556,8 @@ def print_notes(records: list, csl: str | None, names: str | None) -> list:
 def quick(records: list) -> dict:
     """The rules only (no network), at once: references as they arrive."""
     records = [r for r in records or [] if isinstance(r, dict) and r.get("id")]
-    return _render_all(verify.audit_many(records, None))
+    index = watch_index()[0]
+    return _render_all(verify.audit_many(records, None, retraction_of=lambda r: watch_of(r, index)))
 
 
 # Marks -------------------------------------------------------------------------------------------
@@ -467,8 +588,39 @@ def _apply(record: dict, report: dict, by: str) -> dict:
     """labapp's verify.apply_audit: marked when the audit can mark it; a mark taken off when the audit
     read these very details and found something open (a mark made under earlier rules or holding a
     fingerprint of another version too); a hand approval stays while only what a person settles is
-    open. (Every apply goes through here.)"""
-    return verify.apply_audit(record, report, by)
+    open. Then the holds the audit says the reference carries written into it (_with_held). (Every apply
+    goes through here.)"""
+    return _with_held(verify.apply_audit(record, report, by), report)
+
+
+def _holds_of(rec) -> list:
+    return evidencehold.holds({evidencehold.KEY: rec}) if rec else []
+
+
+def _with_held(record: dict, report: dict | None) -> dict:
+    """The record carrying the holds its audit says it should (labapp verify.held_changes: the open ones,
+    fresh and carried; one a person set aside goes), joined with every hold the record holds now that
+    nobody set aside (one that came after the audit read it: a library's, a co-author's), so a write here
+    never drops a hold prose couldn't check. A report without "held" (a failed audit's) changes nothing."""
+    if not isinstance(record, dict) or not isinstance(report, dict) or "held" not in report:
+        return record
+    try:
+        now = verify.audit(record, None)   # (the rules only: which holds the record carries that nobody set aside)
+    except Exception:   # noqa: BLE001 (it can't be read: every hold it carries stays)
+        now = None
+    open_now = _holds_of(now.get("held")) if isinstance(now, dict) and "held" in now else evidencehold.holds(record)
+    want = evidencehold.record_of(evidencehold.union(_holds_of(report.get("held")), open_now))
+    change = verify.held_changes(record, {"held": want})
+    if not change:
+        return record
+    out = copy.deepcopy(record)
+    details = doifound.details(out)
+    for k, v in change.items():
+        if v is None:
+            details.pop(k, None)
+        else:
+            details[k] = v
+    return out
 
 
 def mark_view(record: dict) -> dict:
@@ -489,7 +641,7 @@ def mark_view(record: dict) -> dict:
         part = parts.get(x)
         return f"{LABELS.get(x, x)} (only the {' and '.join(part)}: the month or day held isn't confirmed)" if part else LABELS.get(x, x)
     found = doifound.unconfirmed(record) if isinstance(record, dict) else None
-    return {"status": status(record), "how": mark.get("how"), "by": mark.get("by"), "when": mark.get("when"),
+    return {"status": status(record), "evidenceHeld": held_view(record), "how": mark.get("how"), "by": mark.get("by"), "when": mark.get("when"),
             "note": mark.get("note"), "dismissed": len(st["dismissed"]),
             "registry": mark.get("registry") if isinstance(mark.get("registry"), dict) else None,
             "second": mark.get("second") if isinstance(mark.get("second"), dict) else None,
@@ -499,6 +651,28 @@ def mark_view(record: dict) -> dict:
             # (a DOI an app found that nobody has confirmed: never verified, whatever it holds)
             "foundUnconfirmed": bool(found), "foundBy": FOUND_BY.get(str((found or {}).get("by") or ""), "") if found else "",
             "foundVia": preprint_label(found)}
+
+
+def held_view(record) -> list:
+    """The holds a reference carries that nobody set aside (labapp evidencehold, audit rules 11), each as
+    the audit says it again: [{"id", "field", "label", "kind": "pdf" | "page" | "", "text"}] ([] for
+    none). A marked reference holding one is "evidence-held"; one that isn't marked needs checking all
+    the same. Each is settled in archive, where the PDF is, or set aside in Check References."""
+    if not isinstance(record, dict):
+        return []
+    try:
+        if not evidencehold.holds(record):
+            return []
+        rep = verify.audit(record, None)   # (the rules only: the holds read as their findings again)
+    except Exception:   # noqa: BLE001 (it can't be read: one hold, said so)
+        return [{"id": "evidence-hold-unreadable", "field": "DOI", "label": "", "kind": "",
+                 "text": text({"id": "evidence-hold-unreadable", "message": verify.MESSAGES["evidence-hold-unreadable"][1]})}]
+    out = []
+    for f in rep.get("findings") or []:
+        if f.get("carried") and not f.get("dismissed"):
+            out.append({"id": f["id"], "field": f.get("field") or "", "label": LABELS.get(f.get("field"), f.get("field") or ""),
+                        "kind": str(f.get("evidence") or ""), "text": text(f)})
+    return out
 
 
 def _ways_text(ways: dict, verified: int) -> str:
@@ -533,6 +707,8 @@ def state(records: list) -> dict:
     summary["old"] = sum(1 for v in by_key.values() if v["old"])
     summary["olderRules"] = sum(1 for v in by_key.values() if v["olderRules"])
     summary["foundUnconfirmed"] = sum(1 for v in by_key.values() if v["foundUnconfirmed"])
+    # (references holding a hold archive found from the PDF or the page: never verified, needing a person)
+    summary["evidenceHeld"] = sum(1 for v in by_key.values() if v["evidenceHeld"])
     return {"by_key": by_key, "summary": summary}
 
 
@@ -565,6 +741,10 @@ TICK_WHY = {
     "text": "A change of wording the indexes can't settle: only you can tick it.",
     "journal": "Another journal name, not the same name written out: only you can tick it.",
     "pages": "A page range becoming one page or an article number: only you can tick it.",
+    "evidence": ("The paper's PDF or the publisher's page (checked in archive) prints this detail otherwise, or the "
+                 "proposal comes from them: only you can tick it, after checking the source."),
+    "house-style": ("A change of form only a house style asks for (a preprint's number taken out of the pages, the full "
+                    "stops or spaces of initials): only you can tick it, if your style wants it."),
 }
 
 
@@ -642,7 +822,7 @@ def rows(record: dict, report: dict) -> list:
         row["whyText"] = TICK_WHY.get(row["why"], "")
         alts = row.pop("alternatives", None) or []
         options = [row] + [{**{k: v for k, v in row.items() if k not in ("proposed", "findings", "source", "suggestion", "safe")},
-                            **copy.deepcopy(alt), "alt": True, "safe": False, "ticked": False,
+                            **copy.deepcopy(alt), "alt": True, "safe": False, "ticked": False, "tick": "person", "bulk": False,
                             "label": f"{row['label']}: {'every name as the registry gives it' if field in NAME_FIELDS else 'another proposal'}"}
                            for alt in alts]
         for o in options:
@@ -677,7 +857,7 @@ def apply(record: dict, report: dict, fields: dict, by: str, known_italic=None) 
     reg = report.get("registry_record")
     status_ = (report.get("registry") or {}).get("status")
     registry = reg if reg is not None else ("not-found" if status_ == "not-found" else None)
-    rep = verify.audit(new, registry, known_italic=known_italic)
+    rep = verify.audit(new, registry, known_italic=known_italic, retraction=watch_of(new))
     new = _apply(new, rep, by)
     return {"record": new, "report": _render(rep)}
 
@@ -688,7 +868,7 @@ def reaudit(record: dict, report: dict | None = None, known_italic=None) -> dict
     reg = (report or {}).get("registry_record")
     status_ = ((report or {}).get("registry") or {}).get("status")
     registry = reg if reg is not None else ("not-found" if status_ == "not-found" else None)
-    return verify.audit(record, registry, known_italic=known_italic)
+    return verify.audit(record, registry, known_italic=known_italic, retraction=watch_of(record))
 
 
 def dismiss(record: dict, report: dict, sig: str, by: str, note: str = "") -> dict:
@@ -760,7 +940,7 @@ def approve(record: dict, report: dict, by: str, note: str = "") -> dict:
         new = verify.approve_by_hand(new, rep, by, note)
     except verify.NotVerifiable as exc:
         return {"error": str(exc), "report": _render(rep)}
-    return {"record": new, "report": _render(rep)}
+    return {"record": _with_held(new, rep), "report": _render(rep)}
 
 
 # Comparing two copies ------------------------------------------------------------------------------

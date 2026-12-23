@@ -3064,7 +3064,9 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
                  "publisher": "Imaginary Growers Board", "URL": "https://example.org/blight-notes.pdf"}
         al.LOOKUP_STANDIN = {**(al.LOOKUP_STANDIN or {}),
                              f"{lookup.CROSSREF}/works/{quill['DOI']}": crossref(quill["DOI"], quill["title"], quill["author"], "12", "101-109", 2021),
-                             f"{lookup.CROSSREF}/works/{alder['DOI']}": crossref(alder["DOI"], alder["title"], alder["author"], "11", "5-9", 2020, short=False)}
+                             f"{lookup.CROSSREF}/works/{alder['DOI']}": crossref(alder["DOI"], alder["title"], alder["author"], "11", "5-9", 2020, short=False),
+                             # (a DOI Crossref refuses to answer for, "too many requests": the refused-pass step)
+                             f"{lookup.CROSSREF}/works/10.5555/selftest.refused": {"status": 429}}
         return {"records": [quill, alder, board]}
 
     def selftest_dir(self) -> str:

@@ -539,7 +539,9 @@ Track Changes on doesn't flip tabs.
       (Add Them adds both; a document with only such keys asks with **Add Their Keys**). Settings ▸
       Citation Sources has "add them without asking". A paper that is in your library's Trash is said
       to be there and is never added again unasked: **Restore from Trash** puts the same reference
-      back, **Add as New** adds a fresh one.
+      back, **Add as New** adds a fresh one. A paper your library may already have (cited by a key
+      one of your references has, or with nearly the same title) is never added as a second copy:
+      the References pane asks **Same Paper** or **Different Paper**, and only Different Paper adds it.
     - **Details that differ from your library:** the References pane marks a reference whose details
       in the document differ from your library's, italics and capitals included, with **Use Mine**,
       **Use Theirs** and **Update My Library**. Use Mine (and **Use Mine for All** on the notice)
@@ -547,7 +549,9 @@ Track Changes on doesn't flip tabs.
       only what you tick, as one step Undo takes back. Update My Library shows what your library's
       reference would become and asks first; the document's verified mark goes with its details.
       Where a verified reference would give way to details no one has verified, it is said and left
-      unticked. Citing a paper the document already has, from
+      unticked. Use Mine for All also lists the papers your library may have under another key or
+      title, never ticked; ticking one says it is the same paper, and its key is added to your
+      library's reference. Citing a paper the document already has, from
       a library whose details have changed since, offers the new details with **Compare…**; Combine
       lists the references a co-author's copy gives other details for, and takes theirs only where
       you tick.
@@ -646,7 +650,10 @@ Track Changes on doesn't flip tabs.
   the papers cited, each with its fix:
   - **Retracted** (or with an expression of concern), from the Retraction Watch database that
     Crossref publishes. prose downloads it once a week and keeps only a small index of retracted DOIs
-    (about 0.9 MB for 64,000 papers), never the 68 MB file.
+    (about 0.9 MB for 64,000 papers), never the 68 MB file. A paper it lists is never marked verified:
+    the details check says so for that reference too, as it does for a registry's own retraction
+    notice. When the list can't be downloaded or read, the check says so and goes on with each
+    registry's own notices.
   - **Published since:** a preprint that has come out in a journal (bioRxiv's and medRxiv's own
     record, else Crossref's): Use the Published Version swaps in the paper's details, its key and
     citations kept, as one step Undo takes back. For a preprint whose own DOI an app found and nobody
@@ -676,10 +683,16 @@ Track Changes on doesn't flip tabs.
     that differ marked, and nothing in it starts ticked; **Dismiss** then keeps your whole list.
     **Replace with the Registry's Record** shows this document's value beside the proposed one,
     detail by detail (authors name by name, the names that differ marked); only the ticked ones are
-    taken, as one step Undo takes back. Only a repair that keeps every detail right starts ticked: a
-    full stop after an initial, an initial the registry gives, a DOI written with its address or a
-    full stop taken back to the DOI alone; another DOI, another year, or a change to who an author
-    is, never does.
+    taken, as one step Undo takes back. Only a repair that keeps every detail right starts ticked: an
+    initial the registry gives, a missing detail both indexes give, a DOI written with its address or
+    a full stop taken back to the DOI alone; another DOI, another year, or a change to who an author
+    is, never does. A change only a house style asks for (the full stops or spaces of initials, a
+    preprint's number taken out of the pages) and one the paper's PDF or the publisher's page bears on
+    are yours to tick: each says why under it. A second proposal beside one (every name as the
+    registry gives it) is never ticked for you.
+    Some findings are notes, never errors: pages the registry gives doubled ("101-101"), and words of
+    a title that one source sets in italics and another doesn't (the finding names which source set
+    which words; you decide).
     **Dismiss** keeps a detail as it is (an author's name: that one name). A few findings can't be
     set aside (an author entry that isn't a name, a reference or a registry record the check
     couldn't read): correct the reference where it comes from, or take the registry's details; until
@@ -719,6 +732,18 @@ Track Changes on doesn't flip tabs.
     wherever it goes, nothing done to the preprint (the Trash, another DOI typed on it) clears it, and
     citing the preprint never puts the paper in its place while it holds. Only your confirmation in
     your library clears it.
+  - **Held by archive's check of the PDF or the publisher's page:** archive can read a paper's PDF
+    and its publisher's page and compare them with the reference. When one prints a detail otherwise
+    (another volume, other pages, a title in other capitals), archive holds the reference, and the
+    hold goes with it everywhere a reference goes: cited from your library, a saved document and
+    History, Use Mine, Update My Library, Add to Library, Combine and a co-author's save, Merge,
+    Export References, a .bib or RIS file, a Word file. prose has no PDFs and doesn't read the page,
+    so it never clears a hold itself: the reference is not verified, counts as needing checking in
+    the References pane, Check References, Check for Submission and before an export, and the finding
+    names the detail and which source printed what. Settle it in archive, where the PDF is (correct
+    the reference, or set the finding aside there); prose reads your library's holds before each
+    check and each export. You can also set it aside in Check References, once you have checked the
+    source yourself.
   - **Two indexes:** a registry is sometimes wrong or short (an author left out, the first page
     only), so a detail counts as confirmed by the indexes only when the DOI's registry and the second
     index both agree with the reference. Where they disagree, the finding names the detail and both
@@ -739,7 +764,9 @@ Track Changes on doesn't flip tabs.
     year only. The mark stays with the reference, in the
     file and in archive. Any later change to what prints (a volume, a page, an italic) undoes it,
     and the reference needs checking again; so does a mark made before every printed detail had to
-    be confirmed (before December 2026: it no longer counts, and the pane says why). The
+    be confirmed (before December 2026: it no longer counts, and the pane says why), and one made
+    under earlier checking rules (it reads "Verified under earlier rules" until Check References
+    checks it again under today's; the count at the top opens Check References). The
     References pane shows each reference's mark (point at it for the details each confirmed) and
     the count at the top ("127 of 127 verified", or "3 need checking", which opens Check
     References); Check References and Check for Submission also say how many rest on a person.
@@ -749,11 +776,18 @@ Track Changes on doesn't flip tabs.
     cancels). A supplement kept in a file of its own prints its own references in every export but
     Send to Google Docs, so the ones its text cites are listed too, under its name, read from its file
     as the export reads it. If that file can't be read (moved or renamed), the export stops and says
-    so. A reference whose DOI an app found and nobody has confirmed is listed with where to confirm it.
+    so. A reference whose DOI an app found and nobody has confirmed is listed with where to confirm it,
+    and one held by archive's check of the PDF or the page with where it is settled.
     Settings ▸ References turns this off; each export then says
     how many references aren't verified ("Reference check is off: 2 references are not verified"),
     without stopping. Check for Submission counts them too. Saving never waits for it. References that arrive in an import, a paste or a
     BibTeX file are checked at once without a connection, and what's found is said.
+  - **A check a service refused part-way:** a registry or index sometimes asks to be left alone for
+    a while in the middle of a check (too many requests in a short time). prose then leaves that
+    service alone for 30 minutes and says how many references couldn't be asked and which service
+    refused; none of them is shown as checked or marked verified. **Check These Again** asks for
+    just those, once the pause is over. archive keeps its own pause: a check run in both at once may
+    be refused sooner.
   Only DOIs, PMIDs and titles leave your computer: to Crossref, DataCite, bioRxiv and NCBI.
   prose's own words for these checks are in English (prose is in English throughout).
 - **In-house templates.** *bioRxiv (house style)* is a preprint layout of prose's own, for papers

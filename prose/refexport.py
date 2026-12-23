@@ -36,16 +36,22 @@ def clean(items: list, found: bool = False) -> list[dict]:
     when), so a library that imports the file knows the DOI wasn't given with the paper (merge check M2
     of 22 Dec 2026): Export References, Add to Zotero and the LaTeX package's references.bib (a
     co-author may import that into their library: cross-app check of 22 Dec 2026, S4; BibTeX and biber
-    ignore a field they don't know, and longwords leaves it whole)."""
-    from ._labapp.references import doifound
+    ignore a field they don't know, and longwords leaves it whole). A hold a check of the paper's PDF or
+    the publisher's page found (labapp evidencehold, audit rules 11) goes out with it the same way, as it
+    is (evidencehold.outside: only the hold's own keys, never who or when), so the library or document
+    that takes the file in holds the mark too."""
+    from ._labapp.references import doifound, evidencehold
     out = []
     for r in items or []:
         if not isinstance(r, dict):
             continue
         rec = doifound.outside(r).get(doifound.DOI_FOUND) if found and doifound.DOI_FOUND in r else None
+        held = evidencehold.outside(r).get(evidencehold.KEY) if found and evidencehold.KEY in r else None
         c = {k: v for k, v in r.items() if not str(k).startswith("_")}
         if rec:
             c[doifound.DOI_FOUND] = rec
+        if held:
+            c[evidencehold.KEY] = held
         out.append(c)
     return out
 
@@ -55,6 +61,15 @@ def found_field(r: dict) -> str:
     BibTeX's "archive-doi-found", RIS's C8 line, CSL JSON's custom "archive-doi-found"), or ""."""
     from ._labapp.references import doifound
     rec = r.get(doifound.DOI_FOUND)
+    return doifound.encode(rec) if isinstance(rec, dict) and rec else ""
+
+
+def held_field(r: dict) -> str:
+    """The holds a check of the PDF or the page found, encoded as an export carries them (labapp
+    evidencehold: BibTeX's "archive-evidence-held", RIS's C8 line, CSL JSON's custom
+    "archive-evidence-held"), or ""."""
+    from ._labapp.references import doifound, evidencehold
+    rec = r.get(evidencehold.KEY)
     return doifound.encode(rec) if isinstance(rec, dict) and rec else ""
 
 
@@ -263,6 +278,7 @@ def bibtex_entry(r: dict, n: int = 1, latex: bool = False, names: str | None = N
     add("language", r.get("language"))
     add("note", r.get("note"))
     add("archive-doi-found", found_field(r), raw=True)   # (how a DOI an app found came: clean(found=True))
+    add("archive-evidence-held", held_field(r), raw=True)   # (a hold from the PDF or the page: clean(found=True))
     body = ",\n".join(f"  {k} = {v}" if k == "month" else f"  {k} = {{{v}}}" for k, v in fields)
     return f"@{kind}{{{_bib_key(r, n)},\n{body}\n}}\n"
 
@@ -385,6 +401,8 @@ def ris_entry(r: dict) -> str:
         add("N1", exchange.RIS_CUT_SHORT[role])
     if found_field(r):   # (how a DOI an app found came, as labapp's RIS writes it)
         lines.append(("C8", f"archive-doi-found {found_field(r)}"))
+    if held_field(r):   # (a hold from the PDF or the page, as labapp's RIS writes it)
+        lines.append(("C8", f"archive-evidence-held {held_field(r)}"))
     lines.append(("ER", ""))
     return "".join(f"{tag}  - {value}\r\n" for tag, value in lines)
 
@@ -399,14 +417,14 @@ def to_csljson(items: list) -> str:
     """The records as stored, each DOI as the DOI itself (refprep 8: "https://doi.org/…" or "doi:…"
     in the field would be printed twice by whatever reads the file)."""
     from . import refprep
-    from ._labapp.references import doifound
+    from ._labapp.references import doifound, evidencehold
     out = clean(items, found=True)
     for r in out:
         if isinstance(r.get("DOI"), str) and refprep.bare_doi(r["DOI"]) != r["DOI"]:
             r["DOI"] = refprep.bare_doi(r["DOI"])
     # (how a DOI an app found came, as labapp's CSL JSON writes it: under the item's "custom", the one
     # place the CSL schema allows it; cross-app check of 22 Dec 2026, minor b)
-    out = [doifound.json_out(r) for r in out]
+    out = [evidencehold.json_out(doifound.json_out(r)) for r in out]   # (and a hold from the PDF or the page, beside it)
     return json.dumps(out, indent=2, ensure_ascii=False) + "\n"
 
 

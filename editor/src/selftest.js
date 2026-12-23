@@ -12542,6 +12542,78 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
+  await check("citation audit: a hold archive found from the paper's PDF (carried in a file) is never verified: the References pane, Check References (which detail, which source, settled in archive; Set Aside) and the export check say so, and set aside it goes; a check Crossref refused part-way says how many references couldn't be asked, with Check These Again, and marks none of them", async () => {
+    const r = {};
+    const waitFor = async (f, n = 400) => { let x = null; const t0 = Date.now(); while (!(x = f()) && Date.now() - t0 < n * 25) await wait(25); return x; };
+    const gateOpen = () => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-gate"));
+    app.refAudit.quiet = false;
+    try {
+      const t = (x) => schema.text(x);
+      const { records } = await call("selftest_refaudit_setup");
+      const alder = records.find((x) => x.id === "Alder2020");
+      // (the PDF printing volume 12 where the reference and Crossref say 11, as archive's audit writes the hold)
+      const hold = { v: 1, holds: [{ id: "pdf-differs", field: "volume", kind: "pdf", values: { label: "Volume", source: "12", stored: alder.volume, registry: alder.volume },
+        stored: alder.volume, registry: { registry: alder.volume, source: "12", from: "a".repeat(64) } }] };
+      // (and a paper whose DOI Crossref refuses to answer for: "too many requests")
+      const rowan = { id: "Rowan2019", type: "article-journal", title: "Roots of an imaginary rowan", author: [{ family: "Rowan", given: "Ola" }],
+        "container-title": "Journal of Imaginary Botany", volume: "8", issue: "1", page: "1-9", issued: { "date-parts": [[2019]] }, DOI: "10.5555/selftest.refused" };
+      const d = await call("selftest_dir");
+      const pd = docToPandoc(N.doc.create(null, [N.title.create(null, t("Held by the PDF")), N.paragraph.create(null, [t("Leaves fell "), N.citation.create({ keys: ["Alder2020", "Rowan2019"] }), t(".")])]), app.meta);
+      const made = await call("write_linked_document", app.docId, d, "evidence-held", { pandoc: pd, review: { comments: {} }, references: [{ ...alder, _archive_evidence_held: hold }, rowan], assets: [], settings: { journal: "nature" } }, `${d}/evidence-held.prose`);
+      app.dirty = false;
+      await app.openPath(made.path);
+      const ref = () => app.references.find((x) => x.id === "Alder2020");
+      // 1. The file's hold read and kept; the References pane counts it and says where it's settled
+      r.kept = !!ref() && JSON.stringify(ref()._archive_evidence_held) === JSON.stringify(hold);
+      await app.refAudit.refresh();
+      app.refPane.open();
+      const mark = await waitFor(() => [...document.querySelectorAll("#refpane .rp-verify")].find((x) => /archive's check found/.test(x.textContent)));
+      r.pane = !!mark && /^Not verified: archive's check found the volume \(its PDF\) printed otherwise/.test(mark.textContent)
+        && /Settle it in archive, where the PDF is/.test(mark.title || "")
+        && /held by a check of the paper's PDF or the publisher's page in archive/.test(document.querySelector("#refpane .rp-count")?.title || "");
+      if (!r.pane) r.paneSaid = [...document.querySelectorAll("#refpane .rp-verify, #refpane .rp-count")].map((x) => `${x.textContent} | ${x.title}`);
+      // 2. Check References: the finding names the volume and the PDF, says archive settles it; Set Aside;
+      // Crossref's refusal said, the reference it couldn't ask not shown as checked, Check These Again
+      const checking = app.checkReferences(true);
+      const dlg = await settleDialog(checking);
+      await waitFor(() => dlg?.querySelector(".ra-summary"), 1200);
+      const row = dlg?.querySelector('.ra-ref[data-key="Alder2020"]');
+      const li = row ? [...row.querySelectorAll("li")].find((x) => /paper's PDF, which prose doesn't have/.test(x.textContent)) : null;
+      r.finding = !!li && /Volume/.test(li.textContent) && /12/.test(li.textContent) && /settle it in archive/.test(li.textContent)
+        && /^Set Aside$/.test(li.querySelector('button[data-act="dismiss"]')?.textContent || "");
+      r.notVerified = app.refAudit.status("Alder2020") !== "verified";
+      r.summary = /held by a check of the paper's PDF/.test(dlg?.querySelector(".ra-summary")?.textContent || "");
+      const ua = dlg?.querySelector(".ra-unasked");
+      r.refused = !!ua && /^One reference couldn't be asked: Crossref refused further requests part-way/.test(ua.textContent) && !!ua.querySelector("button.ra-retry")
+        && app.refAudit.status("Rowan2019") !== "verified";
+      if (!r.refused) r.refusedSaid = ua?.textContent || dlg?.querySelector(".ra-details")?.textContent?.slice(0, 400) || null;
+      // 3. Set Aside (after checking the source): the hold goes from the reference
+      li?.querySelector('button[data-act="dismiss"]')?.click();
+      await waitFor(() => !ref()._archive_evidence_held, 200);
+      r.setAside = !ref()._archive_evidence_held;
+      dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      await Promise.race([checking, wait(10000)]);
+      // 4. Undo puts the hold back; the export check then lists it, saying where it's settled; cancelled, nothing made
+      undo(app.view.state, app.view.dispatch);
+      await waitFor(() => ref()._archive_evidence_held, 200);
+      r.undo = JSON.stringify(ref()._archive_evidence_held) === JSON.stringify(hold);
+      await app.refAudit.refresh();
+      const q = app.exportAs("pdf", `${d}/evidence-held.pdf`);
+      const g = await waitFor(gateOpen);
+      const items = g ? [...g.querySelectorAll(".ra-gate li")].map((x) => x.textContent) : [];
+      g?.dispatchEvent(new Event("cancel"));
+      r.gate = items.some((x) => /Alder2020/.test(x) && /settle it in archive, where the PDF is/.test(x)) && !(await q)
+        && !(await call("selftest_exists", `${d}/evidence-held.pdf`));
+      if (!r.gate) r.gateSaid = items;
+    } finally {
+      app.refAudit.quiet = true;
+      app.refPane.close();
+      closeDialogs();
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
   await check("citation audit: the export check lists a linked supplement's own references too, under its name, on every route that prints them (PDF, Word, LaTeX, Copy for Google Docs, the submission package; not Send to Google Docs or Export References, which print this document's only), and only those its text cites; the export is handed exactly what was checked (a record the supplement's file holds but doesn't print is in no references.bib); a supplement that can't be read stops the export, also when it went while the package's dialog was open; switched off, an export says how many aren't verified", async () => {
     const r = {}, seenAt = {};
     const waitFor = async (f, n = 400) => { let x = null; const t0 = Date.now(); while (!(x = f()) && Date.now() - t0 < n * 25) await wait(25); return x; };

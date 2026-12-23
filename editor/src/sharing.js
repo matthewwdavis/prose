@@ -431,6 +431,7 @@ export class Sharing {
       const { rest, kept } = sharedRest({ told, base: { meta: base.meta, settings: like(base.settings, app.settings) }, ours: mine,
         theirs: { meta: theirs.meta, settings: like(got.theirs.settings, app.settings), references: got.theirs.references } });
       app.applyCombinedRest(rest);
+      app.joinHeld(got.theirs.allReferences || got.theirs.references || []);   // (their holds from the PDF or the page joined into yours: after this step)
       const versions = app.addVersionsUsed(got.theirs.settings && got.theirs.settings.versions);
       if ((got.theirs.references || []).length) app.refreshBibliography(true);
       m.settings = kept.filter((x) => x.key !== "versions" || json((x.theirs.versions || {}).list) !== json((app.settings.versions || {}).list));

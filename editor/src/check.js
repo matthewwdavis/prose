@@ -399,7 +399,7 @@ export function checkDocument(c) {
   // 7c. The references' details (Check References' details pass, refaudit.js): each cited reference not
   // verified against its source, counted and named, as the export check lists them. c.refStatus: the
   // audit's word for a key ("verified", "changed", "unverified"), once it has read the references;
-  // c.refMark (optional): how its mark was earned (refaudit.mark_view: "how", "old", "olderRules", "foundUnconfirmed"), so the
+  // c.refMark (optional): how its mark was earned (refaudit.mark_view: "how", "old", "olderRules", "foundUnconfirmed", "evidenceHeld"), so the
   // count says which marks are of the first format or older rules and which verified ones rest on a person's check
   if (typeof c.refStatus === "function") {
     const cited = new Set();
@@ -412,11 +412,14 @@ export function checkDocument(c) {
       const old = not.filter((k) => mark(k).old).length;
       const older = not.filter((k) => mark(k).olderRules).length;
       const found = not.filter((k) => mark(k).foundUnconfirmed).length;
+      const held = not.filter((k) => (mark(k).evidenceHeld || []).length || c.refStatus(k) === "evidence-held").length;
       const why = [changed ? `${changed} changed since ${changed === 1 ? "it was" : "they were"} verified` : "",
         old ? `${old} with a mark made before every printed detail had to be confirmed` : "",
         older ? `${older} with a mark made under older checking rules` : "",
         // (a DOI an app found: confirmed in the library app, never here: refaudit.js)
-        found ? `${found} with a DOI an app found that nobody has confirmed: confirm ${found === 1 ? "it" : "each"} in your library app (archive ▸ Review DOIs Found by Title)` : ""].filter(Boolean).join("; ");
+        found ? `${found} with a DOI an app found that nobody has confirmed: confirm ${found === 1 ? "it" : "each"} in your library app (archive ▸ Review DOIs Found by Title)` : "",
+        // (a hold from the paper's PDF or the publisher's page: settled in archive, where the PDF is: refaudit.js)
+        held ? `${held} held by a check of the paper’s PDF or the publisher’s page in archive: settle ${held === 1 ? "it" : "each"} there, or set ${held === 1 ? "it" : "each"} aside in Check References after checking the source` : ""].filter(Boolean).join("; ");
       add("error", `${not.length} of the ${keys.length} cited references ${not.length === 1 ? "isn’t" : "aren’t"} verified against ${not.length === 1 ? "its" : "their"} source${why ? ` (${why})` : ""}: ${not.slice(0, 8).join(", ")}${not.length > 8 ? "…" : ""}. A reader would see ${not.length === 1 ? "it" : "them"} as ${not.length === 1 ? "it is" : "they are"}.`,
         { fix: { key: "checkReferences", label: "Check References" } });
     }
