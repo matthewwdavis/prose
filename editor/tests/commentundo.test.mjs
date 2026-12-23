@@ -12,6 +12,7 @@ import { CommentStep } from "../src/commentsteps.js";
 import { threadsOf } from "../src/threads.js";
 import { detachedOf } from "../src/anchors.js";
 import { clearComments } from "../src/commentclear.js";
+import { acceptAll, rejectAll } from "../src/settle.js";
 
 const one = (options) => new Room({ people: ["Ann"], ...options }).people[0];
 const at = (p, word) => { let pos = -1; p.state.doc.descendants((n, x) => { if (pos < 0 && n.isText && n.text.includes(word)) pos = x + n.text.indexOf(word); }); return [pos, pos + word.length]; };
@@ -97,6 +98,23 @@ test("a comment action in one transaction with a change to the text, Track Chang
   assert.equal(struck, "crown");
   assert.ok(p.undo());
   assert.equal(all(p), before);
+});
+
+test("…a deletion across a paragraph break beside an earlier one, with a comment's change before it, after it or not at all: Accept All joins the paragraphs", () => {
+  const paragraphs = (doc) => { const out = []; doc.descendants((n) => { if (n.isTextblock) out.push(n.textContent); return !n.isTextblock; }); return out; };
+  for (const when of ["none", "before", "after"]) {
+    const p = one({ track: true }), was = paragraphs(p.state.doc), from = at(p, "crown")[0], to = at(p, "measured")[0];
+    p.dispatch(p.state.tr.delete(from, to));
+    const tr = when === "before" ? clearComments(p.state, ["c1"]).setMeta(suggestChangesKey, undefined) : p.state.tr;
+    tr.delete(from, at(p, "wide.")[1]);
+    p.dispatch(when === "after" ? clearComments(p.state, ["c1"], { tr }).setMeta(suggestChangesKey, undefined) : tr);
+    assert.equal(p.comments.threads.c1 === undefined, when !== "none", when);
+    let doc;
+    rejectAll(p.state, (t) => { doc = t.doc; });
+    assert.deepEqual(paragraphs(doc), was, when);
+    acceptAll(p.state, (t) => { doc = t.doc; });
+    assert.deepEqual(paragraphs(doc).slice(2), ["Roots reach deeper than the measured each tree twice."], when);
+  }
 });
 
 test("each step: to JSON and back, small, taking itself back, mapped with the text", () => {

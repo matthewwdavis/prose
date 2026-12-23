@@ -14,6 +14,9 @@ export function authorPlugin(getAuthor) {
   return new Plugin({
     appendTransaction(trs, oldState, state) {
       if (!trs.some((t) => t.docChanged || t.steps.length)) return null;
+      // (⌘Z and ⇧⌘Z bring back marks as they were, names and all, and nothing may be added after them: the history
+      // would count it with what's undone, and miss it when others' changes come in. As in anchors.js)
+      if (trs.some((t) => t.getMeta("history$"))) return null;
       // The parts of the document these transactions touched
       let ranges = [];
       for (const tr of trs) {

@@ -20,6 +20,7 @@ import { Selection } from "prosemirror-state";
 import { ReplaceStep, AddMarkStep, RemoveMarkStep } from "prosemirror-transform";
 import { schema } from "./schema.js";
 import { acrossBreaks, joinable, MARKER } from "./settle.js";
+import { CommentStep } from "./commentsteps.js";
 
 const M = schema.marks;
 const tracks = (n) => n.marks.find((m) => m.type === M.insertion || m.type === M.deletion) || null;
@@ -63,7 +64,8 @@ const backTo = (tr, i) => (pos, side) => { for (let k = i - 1; k >= 0; k--) pos 
 function asked(tr) {
   const out = [];
   for (const [i, step] of tr.steps.entries()) {
-    if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) continue;
+    // (marks delete nothing, nor does a comment changed in the same transaction: commentsteps.js)
+    if (step instanceof AddMarkStep || step instanceof RemoveMarkStep || step instanceof CommentStep) continue;
     if (!(step instanceof ReplaceStep)) return null;
     const back = backTo(tr, i), from = back(step.from, 1), to = back(step.to, -1);
     out.push({ from, to: Math.max(from, to) });   // (from = to: only typed there)

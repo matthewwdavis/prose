@@ -3,6 +3,7 @@
 // and what happens when two people change the same comment at once, rule by rule (commentsteps.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Plugin } from "prosemirror-state";
 import { Room, randomSession, commentActions, textActions, historyActions } from "./together.mjs";
 import { detachedOf } from "../src/anchors.js";
 
@@ -15,8 +16,24 @@ function sessions(from, to, options) {
 
 test("3,000 random sessions of two people: the same text and comments on both sides, nothing lost or doubled", () => sessions(1, 3000));
 test("…with Track Changes on", () => sessions(1, 500, { track: true }));
+// (⌘Z failed at the end of this one, on a place past the end of the text: a name had been added after an earlier ⌘Z)
+test("…with Track Changes on, a long one with many ⌘Z", () => sessions(11889, 11889, { track: true, turns: 100 }));
 test("…three people", () => sessions(1, 300, { people: ["Ann", "Ben", "Cy"] }));
 test("…mostly comments, sent seldom", () => sessions(1, 300, { turns: 80, actions: { ...commentActions, ...historyActions, type: textActions.type } }));
+
+test("Track Changes adds nothing after ⌘Z or ⇧⌘Z: the history would lose count when others' changes come in", () => {
+  let undone = 0;
+  const added = [];
+  const watch = () => [new Plugin({ appendTransaction(trs) {
+    if (!trs[0].getMeta("history$")) return null;
+    undone++;
+    if (trs.some((tr) => tr.docChanged && !tr.getMeta("history$"))) added.push(trs);
+    return null;
+  } })];
+  sessions(501, 540, { track: true, turns: 100, plugins: watch });
+  assert.ok(undone > 500, String(undone));
+  assert.equal(added.length, 0);
+});
 
 test("the sessions would notice: a reply lost on one side, a mark on other words", () => {
   const room = new Room(), [ann, ben] = room.people;

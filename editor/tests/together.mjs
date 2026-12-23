@@ -18,9 +18,10 @@ import { Step } from "prosemirror-transform";
 import { toggleMark, splitBlock, joinBackward } from "prosemirror-commands";
 import { history, undo, redo } from "prosemirror-history";
 import { collab, sendableSteps, receiveTransaction, getVersion } from "prosemirror-collab";
-import { suggestChanges, withSuggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "../src/schema.js";
 import { authorPlugin } from "../src/track.js";
+import { recordChanges } from "../src/trackrecord.js";
 import { commentAnchorsPlugin, anchorsKey, detachedOf, commentSpans, undoMove } from "../src/anchors.js";
 import { threadsOf } from "../src/threads.js";
 
@@ -65,7 +66,7 @@ export class Person {
     this.told = [];   // (what the status bar said)
     this.asked = new Set();   // (the comments a change of your own was to take something from, whether or not it could yet)
     const raw = (tr) => { for (const { op } of tr.getMeta("rebased") === undefined ? tr.steps : []) if (op && ["unsay", "remove", "put"].includes(op.do)) me.asked.add(op.id); me.state = me.state.apply(tr); me.comments?.follow(tr); };
-    const dispatch = withSuggestChanges(raw);
+    const dispatch = recordChanges(raw, () => name);
     this.view = { get state() { return me.state; }, dom: { isConnected: false }, focus() {}, coordsAtPos: () => ({ top: 0, bottom: 0 }), dispatch(tr) { dispatch.call(me.view, tr); } };
     this.comments = new Comments({ view: this.view, docId: "x", author: () => name, me: () => ({ name, id: `id-${name}` }), markDirty() {}, rawDispatch: raw, flash: (line) => me.told.push(line) }, element());
     if (track) enableSuggestChanges(this.state, raw);
