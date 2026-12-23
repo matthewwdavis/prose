@@ -242,6 +242,10 @@ def run_app(document: str | None = None) -> int:
             # a slow machine: selftest-wait.js slowAnswers)
             if os.environ.get("PROSE_SELFTEST_SLOW"):
                 query["slow"] = os.environ["PROSE_SELFTEST_SLOW"]
+            # (PROSE_SELFTEST_KEYS=page: on a Mac too, two windows writing together get their keys as on the
+            # other systems, as the page's events: selftest-live.js)
+            if os.environ.get("PROSE_SELFTEST_KEYS"):
+                query["keys"] = os.environ["PROSE_SELFTEST_KEYS"]
         url = base + "?" + urlencode(query, quote_via=quote)
         w = webview.create_window(APP_NAME, url, width=1480, height=940, min_size=(980, 640),
                                   background_color="#E9E9EB", text_select=True, hidden=api.hidden_windows)

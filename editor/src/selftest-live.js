@@ -8,6 +8,8 @@ import { call } from "./rpc.js";
 import { knock, openDoor, readLink } from "./livedoor.js";
 import { join, missing, newKey, start } from "./liverelay.js";
 import { startSession, joinSession } from "./livesession.js";
+import { stepReceived } from "./livesteps.js";
+import { inStages, whatDiffers, whereTheyStand } from "./selftest-livesays.js";
 import { TextSelection } from "prosemirror-state";
 import { undoDepth } from "prosemirror-history";
 import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
@@ -26,7 +28,8 @@ export async function liveChecks({ check, app }) {
   await check("Writing together: this window can seal, open and carry messages through a relay, two people have one log, and a link lets someone in", async () => {
     const lacks = missing();
     if (lacks) return `this window has no ${lacks}`;
-    const { relay } = await call("selftest_live_relay");
+    const { relay, why } = await call("selftest_live_relay");
+    if (why) return why;
     if (!relay) return true;   // (not a checkout: no relay here to talk to)
     const all = [];
     try {
@@ -73,8 +76,6 @@ export async function liveChecks({ check, app }) {
 
   await check("Writing together, two windows of prose through a relay: both type at the same moments, in one paragraph and at one place, cross out, press Return, comment and take back; both end with the same document, every letter once and under its writer's name, and Reject All gives the text as it was", async () => {
     if (missing()) return true;   // (said by the check before)
-    const { relay } = await call("selftest_live_relay");
-    if (!relay) return true;
     const N = schema.nodes, para = (s) => N.paragraph.create(null, s ? schema.text(s) : null), was = app.prefs;
     const BASE = ["Leaves fell early in the autumn.", "Roots grew deep in wet soil.", "Shoots were counted twice.", "Trees stood alone."];
     // (something done in the other window, and what it says)
@@ -85,100 +86,137 @@ export async function liveChecks({ check, app }) {
         if (got) { if (got.e) throw new Error(`the other window: ${got.e}`); return got.v; }
         await wait(60);
       }
-      throw new Error(`the other window didn't answer: ${expr.slice(0, 80)}`);
+      throw new Error(`the other window didn't answer in ${ms / 1000} s: ${expr.slice(0, 80)}`);
     };
+    const ben = (what, given) => there(`window.__proseSelfTest.secondPerson(${JSON.stringify(what)}, ${JSON.stringify(given ?? null)})`);
     let session = null;
     try {
-      app.dirty = false;
-      await app.newDocument(true);
-      app.prefs = { ...was, user_name: "Ann", user_id: "id-ann" };
-      const v = app.view, ann = person(app);
-      ann.track(false);
-      const cell = (s) => N.table_cell.create(null, para(s)), row = (...c) => N.table_row.create(null, c.map(cell));
-      v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Leaves")), ...BASE.map(para),
-        N.table_figure.create({ id: "tbl-live" }, [N.table_caption.create(null, schema.text("Leaf sizes.")), N.table.create(null, [row("Leaf", "4"), row("Root", "9")]), N.table_notes.create()])]));
-      await ann.select("counted", 0, 7);
-      app.comments.add();
-      app.comments.post(app.comments.active, "By whom?");
-      const base = v.state.doc;
-      ann.track(true);
-      if (!(await call("selftest_second", "open")).window) return "no second window";
-      if (!await until2(async () => await call("selftest_second", "run", "!!(window.PR && PR.app && PR.app.view && PR.app.docId && window.__proseSelfTest)"), 60000)) return "the second window didn't start";
-      session = startSession(app, { relay });
-      if (!await until(() => session.live.status.state === "live")) return `not live: ${JSON.stringify(session.live.status)}`;
-      const given = JSON.stringify({ relay, key: session.key });
-      const joined = await there(`window.__proseSelfTest.secondPerson("join", ${given})`);
-      if (joined !== true) return `not joined: ${joined}`;
-      const times = [], now = v.props.dispatchTransaction;
-      v.setProps({ dispatchTransaction(tr) { const t = performance.now(); now.call(v, tr); if (tr.getMeta("collab$")) times.push(performance.now() - t); } });
-      // (each at the same time as the other: in one paragraph, at one place, in one word)
-      const both = async (mine, theirs) => { const other = there(`window.__proseSelfTest.secondPerson("do", ${JSON.stringify(theirs)})`); const [, b] = await Promise.all([ann.all(mine), other]); if (b !== true) throw new Error(`the other: ${b}`); };
-      await both([["type", "Leaves", 6, " slowly turned and"], ["type", "wet", 0, "very "]], [["type", "autumn", 0, "long warm "], ["type", "deep", 4, " and wide"]]);
-      await both([["type", "Trees", 0, "Tall "], ["keys", "twice", 5, ["Enter"]], ["type", "9", 1, "00"]], [["type", "Trees", 0, "Old "], ["over", "stood", "grew"], ["type", "4", 1, "44"]]);
-      if (!await together(session, there)) return `not everything arrived: ${await where(session, there)}`;
-      // (the other's waiting words crossed out stay, under both names; ⌘Z takes back your own only)
-      await both([["over", "warm", ""], ["type", "alone", 5, " mostly"]], [["type", "soil", 4, " again"], ["comment", "slowly", "How slowly?"], ["type", "early", 0, "rather "]]);
-      if (!await together(session, there)) return `not everything arrived: ${await where(session, there)}`;
-      const said = saysTracked(v.state.doc);
-      const typed = [" slowly turned and](+Ann)", "[very ](+Ann)", "long ](+Ben)", "[warm](+Ben-Ann)", "[ and wide](+Ben)", "Tall ", "Old ", "[grew](+Ben)", "[00](+Ann)", "[44](+Ben)", "[ mostly](+Ann)", "[ again](+Ben)", "[rather ](+Ben)"];
-      const lost = typed.filter((x) => said.split(x).length !== 2);
-      if (lost.length) return `not there once: ${lost.join(", ")} in ${said}`;
-      const a = summary(app), b = await there('window.__proseSelfTest.secondPerson("summary")');
-      if (a !== b) { let i = 0; while (a[i] === b[i]) i++; return `two documents: …${a.slice(Math.max(0, i - 80), i + 120)} and …${b.slice(Math.max(0, i - 80), i + 120)}`; }
-      if (Object.keys(app.comments.threads).length !== 2) return "the comments aren't there";
-      let back = v.state;
-      back = back.apply((() => { let t = null; rejectAll(back, (x) => { t = x; }); return t || back.tr; })());
-      const lines = (d) => { const out = []; d.descendants((n) => { if (n.isTextblock) out.push(n.textContent); return !n.isTextblock; }); return out.join(" / "); };
-      if (lines(back.doc) !== lines(base)) return `Reject All leaves ${lines(back.doc)}, not ${lines(base)}`;
-      for (let i = 0; i < 300 && undoDepth(v.state) > 0 && saysTracked(v.state.doc).includes("(+Ann)"); i++) app.run("undo");
-      if (!await together(session, there)) return `not everything arrived after undoing: ${await where(session, there)}`;
-      const left = saysTracked(v.state.doc), theirs = ["[long warm ](+Ben)", "[ and wide](+Ben)", "Old ", "[ again](+Ben)", "[rather ](+Ben)", "[44](+Ben)"].filter((x) => !left.includes(x));
-      if (theirs.length || left.includes("(+Ann)")) return `⌘Z took the other's, or left your own: ${theirs.join(", ")} in ${left}`;
-      if (summary(app) !== await there('window.__proseSelfTest.secondPerson("summary")')) return "two documents after undoing";
-      times.sort((x, y) => x - y);
-      console.log(`writing together: ${times.length} changes from the other window, taken in within ${times[times.length >> 1]?.toFixed(1)} ms (half), ${times.at(-1)?.toFixed(1)} ms (all)`);
-      if (window.__proseErrors.length) return `errors: ${window.__proseErrors.slice(0, 3).join("; ")}`;
-      return true;
+      return await inStages(async (at) => {
+        at("the relay started on this computer");
+        const { relay, why } = await call("selftest_live_relay");
+        if (why) return why;
+        if (!relay) return true;   // (not a checkout: no relay here)
+        at("this window's document");
+        app.dirty = false;
+        await app.newDocument(true);
+        app.prefs = { ...was, user_name: "Ann", user_id: "id-ann" };
+        const v = app.view, ann = person(app, PAGE_KEYS);
+        ann.track(false);
+        const cell = (s) => N.table_cell.create(null, para(s)), row = (...c) => N.table_row.create(null, c.map(cell));
+        v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Leaves")), ...BASE.map(para),
+          N.table_figure.create({ id: "tbl-live" }, [N.table_caption.create(null, schema.text("Leaf sizes.")), N.table.create(null, [row("Leaf", "4"), row("Root", "9")]), N.table_notes.create()])]));
+        await ann.select("counted", 0, 7);
+        app.comments.add();
+        app.comments.post(app.comments.active, "By whom?");
+        const base = v.state.doc;
+        ann.track(true);
+        at("the second window opened");
+        if (!(await call("selftest_second", "open")).window) return "no second window came in 30 s";
+        at("prose started in the second window");
+        if (!await until2(async () => await call("selftest_second", "run", "!!(window.PR && PR.app && PR.app.view && PR.app.docId && window.__proseSelfTest)"), 60000)) {
+          return `not in 60 s: ${await call("selftest_second", "run", "JSON.stringify([document.readyState, !!window.PR, !!(window.PR && PR.app && PR.app.view), !!window.__proseSelfTest, (window.__proseErrors || []).slice(0, 3)])")}`;
+        }
+        at("this window reached the relay");
+        // (what the relay's changes, in its order, make of the document both begin with: which of two that differ is wrong)
+        let inOrder = v.state.doc;
+        session = startSession(app, { relay });
+        session.live.onSteps(({ steps }) => { for (const s of steps) inOrder = inOrder && stepReceived(s).apply(inOrder).doc; });
+        if (!await until(() => session.live.status.state === "live")) return `not in 30 s: ${JSON.stringify(session.live.status)}`;
+        at("the second window joined");
+        const joined = await ben("join", { relay, key: session.key, pageKeys: PAGE_KEYS });
+        if (joined !== true) return joined;
+        const times = [], now = v.props.dispatchTransaction;
+        v.setProps({ dispatchTransaction(tr) { const t = performance.now(); now.call(v, tr); if (tr.getMeta("collab$")) times.push(performance.now() - t); } });
+        // (each at the same time as the other: in one paragraph, at one place, in one word)
+        const both = async (mine, theirs) => {
+          const other = ben("do", theirs).catch((e) => e.message), here = ann.all(mine).then(() => true, (e) => e.message), [a, b] = await Promise.all([here, other]);
+          if (a !== true || b !== true) throw new Error([a === true ? null : `this window: ${a}`, b === true ? null : `the other: ${b}`].filter(Boolean).join("; "));
+        };
+        const arrived = async () => (await together(session, there) ? null : whereTheyStand(stand(session), await ben("stand")));
+        const alike = async () => {
+          const relays = inOrder ? parts(inOrder) : [];
+          return whatDiffers(summary(app), await ben("summary"), relays) || (relays[0] !== undefined && whatDiffers(summary(app).slice(0, 3), relays) ? "both windows have the same document, and it isn't what the relay's changes make" : null);
+        };
+        at("both typing in one paragraph");
+        await both([["type", "Leaves", 6, " slowly turned and"], ["type", "wet", 0, "very "]], [["type", "autumn", 0, "long warm "], ["type", "deep", 4, " and wide"]]);
+        at("both typing at one place, Return, a table's cells");
+        await both([["type", "Trees", 0, "Tall "], ["keys", "twice", 5, ["Enter"]], ["type", "9", 1, "00"]], [["type", "Trees", 0, "Old "], ["over", "stood", "grew"], ["type", "4", 1, "44"]]);
+        at("that arrived in both windows");
+        let wrong = await arrived() || await alike();
+        if (wrong) return wrong;
+        // (the other's waiting words crossed out stay, under both names; ⌘Z takes back your own only)
+        at("one crossing out the other's words, a comment");
+        await both([["over", "warm", ""], ["type", "alone", 5, " mostly"]], [["type", "soil", 4, " again"], ["comment", "slowly", "How slowly?"], ["type", "early", 0, "rather "]]);
+        at("that arrived in both windows too");
+        wrong = await arrived() || await alike();
+        if (wrong) return wrong;
+        at("every word there once, under its writer's name (both windows alike)");
+        const said = saysTracked(v.state.doc);
+        const typed = [" slowly turned and](+Ann)", "[very ](+Ann)", "long ](+Ben)", "[warm](+Ben-Ann)", "[ and wide](+Ben)", "Tall ", "Old ", "[grew](+Ben)", "[00](+Ann)", "[44](+Ben)", "[ mostly](+Ann)", "[ again](+Ben)", "[rather ](+Ben)"];
+        const lost = typed.filter((x) => said.split(x).length !== 2);
+        if (lost.length) return `not there once: ${lost.join(", ")} in ${said}`;
+        if (Object.keys(app.comments.threads).length !== 2) return `${Object.keys(app.comments.threads).length} comments, not 2`;
+        at("Reject All giving the text as it was");
+        let back = v.state;
+        back = back.apply((() => { let t = null; rejectAll(back, (x) => { t = x; }); return t || back.tr; })());
+        const lines = (d) => { const out = []; d.descendants((n) => { if (n.isTextblock) out.push(n.textContent); return !n.isTextblock; }); return out.join(" / "); };
+        if (lines(back.doc) !== lines(base)) return `it leaves ${lines(back.doc)}, not ${lines(base)}`;
+        at("this window's Undo, of its own changes only");
+        for (let i = 0; i < 300 && undoDepth(v.state) > 0 && saysTracked(v.state.doc).includes("(+Ann)"); i++) app.run("undo");
+        wrong = await arrived() || await alike();
+        if (wrong) return wrong;
+        const left = saysTracked(v.state.doc), theirs = ["[long warm ](+Ben)", "[ and wide](+Ben)", "Old ", "[ again](+Ben)", "[rather ](+Ben)", "[44](+Ben)"].filter((x) => !left.includes(x));
+        if (theirs.length || left.includes("(+Ann)")) return `it took the other's, or left your own: ${theirs.join(", ")} in ${left}`;
+        times.sort((x, y) => x - y);
+        console.log(`writing together: ${times.length} changes from the other window, taken in within ${times[times.length >> 1]?.toFixed(1)} ms (half), ${times.at(-1)?.toFixed(1)} ms (all)`);
+        at("no errors in this window");
+        return window.__proseErrors.length ? window.__proseErrors.slice(0, 3).join("; ") : true;
+      }, 225000);
     } finally {
       await session?.leave({ end: true }).catch(() => {});
       await call("selftest_second", "close").catch(() => {});
-      await call("selftest_live_relay", false);
-      person(app).track(false);
+      await call("selftest_live_relay", false).catch(() => {});
+      person(app, true).track(false);
       app.prefs = was;
       app.dirty = false;
       await app.newDocument(true);
     }
-  });
+  }, { limit: 270000 });
 }
 
-// Everything the two must have alike
-function summary(app) {
-  const { attrs, ...text } = app.view.state.doc.toJSON();
-  return JSON.stringify([text, { ...attrs, comments: null }, threadsOf(app.view.state.doc), [...detachedOf(app.view.state)], app.comments.data(), app.references, app.settings.journal, app.settings.styles],
-    // (what's in an object in one order, whoever made it)
-    (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1))) : x));
+// Everything the two must have alike (selftest-livesays.js PARTS: the first three are the document's own, which
+// the relay's changes make). What's in an object in one order, whoever made it
+const inOneOrder = (y) => JSON.stringify(y ?? null, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1))) : x));
+function parts(doc) {
+  const { attrs, ...text } = doc.toJSON();
+  return [text, { ...attrs, comments: null }, threadsOf(doc)].map(inOneOrder);
 }
+const summary = (app) => [...parts(app.view.state.doc), ...[[...detachedOf(app.view.state)], app.comments.data(), app.references, app.settings.journal, app.settings.styles].map(inOneOrder)];
 const settled = (s) => !s.waiting && s.live.status.state === "live";
+const stand = (s) => ({ state: s.over ? "out of the session" : s.live.status.state, why: s.why || s.live.status.why || s.live.status.detail || "", at: s.version, relay: s.live.version, waiting: s.waiting });
 // Everything sent and heard, on both sides
 const together = (session, there) => until2(async () => { const other = await there('window.__proseSelfTest.secondPerson("version")'); return settled(session) && other === session.live.version; }, 40000);
-const where = async (session, there) => JSON.stringify([session.live.status, session.live.version, session.waiting, await there('window.__proseSelfTest.secondPerson("version")')]);
 
 // Someone at the keyboard. On a Mac the keys are real ones, given to this window as AppKit gives them (api
-// selftest_keys); elsewhere each is the page's key event, and where nothing took that, the browser's own edit
-function person(app) {
+// selftest_keys); elsewhere, and there with PROSE_SELFTEST_KEYS=page, each is the page's key event, and where
+// nothing took that, the browser's own edit
+const PAGE_KEYS = !IS_MAC || new URLSearchParams(location.search).get("keys") === "page";
+function person(app, pageKeys) {
   const v = app.view, KEYS = { Backspace: ["backspace", 8, "delete"], Enter: ["return", 13, "insertParagraph"] };
   const track = (on) => { if (isSuggestChangesEnabled(v.state) !== on) app.run("trackToggle"); };
   const key = async (name) => {
     const [mac, code, edit] = KEYS[name] || [name, name.toUpperCase().charCodeAt(0), null], had = mine;
     if (!v.hasFocus()) v.focus();
-    if (IS_MAC) await call("selftest_keys", [["key", mac]]);
+    if (!pageKeys) await call("selftest_keys", [["key", mac]]);
     else if (v.dom.dispatchEvent(new KeyboardEvent("keydown", { key: name, keyCode: code, which: code, bubbles: true, cancelable: true }))) document.execCommand(edit || "insertText", false, edit ? undefined : name);
-    if (!await until(() => mine > had, 8000)) throw new Error(`the key ${name} did nothing: ${saysTracked(v.state.doc)}`);
+    if (mine === had) await Promise.race([new Promise((done) => { did = done; }), wait(8000)]);
+    if (mine === had) throw new Error(`the key ${name} did nothing: ${saysTracked(v.state.doc)}`);
   };
-  // (your own changes, counted: the other's come in between)
-  let mine = 0;
+  // (your own changes, counted: the other's come in between. Waited for by the change itself: a hidden window's
+  // timers come once a second)
+  let mine = 0, did = () => {};
   const goes = v.props.dispatchTransaction;
-  v.setProps({ dispatchTransaction(tr) { goes.call(v, tr); if (tr.docChanged && !tr.getMeta("collab$")) mine++; } });
+  v.setProps({ dispatchTransaction(tr) { goes.call(v, tr); if (tr.docChanged && !tr.getMeta("collab$")) { mine++; did(); } } });
   const find = (words) => { let got = null; v.state.doc.descendants((n, pos) => { if (n.isTextblock && got === null) { const i = n.textBetween(0, n.content.size, "", "#").indexOf(words); if (i >= 0) got = pos + 1 + i; } return got === null; }); if (got === null) throw new Error(`“${words}” isn't in ${saysTracked(v.state.doc)}`); return got; };
   const select = async (words, from, to = from) => {
     v.focus();
@@ -211,12 +249,13 @@ export async function secondPerson(what, given) {
     app.dirty = false;
     app.prefs = { ...app.prefs, user_name: "Ben", user_id: "id-ben" };
     const session = joinSession(app, given);
-    if (!await Promise.race([session.ready, wait(40000)])) return `${session.why} ${JSON.stringify(session.live.status)}`;
-    ben = { ...person(app), session };
+    if (!await Promise.race([session.ready, wait(40000)])) return `not in 40 s, or refused: ${session.why} ${JSON.stringify(session.live.status)}`;
+    ben = { ...person(app, given.pageKeys), session };
     ben.track(true);
     return true;
   }
   if (what === "do") { await ben.all(given); return window.__proseErrors.slice(0, 3).join("; ") || true; }
+  if (what === "stand") return stand(ben.session);
   if (what === "version") return settled(ben.session) ? ben.session.live.version : -1;
   return summary(app);
 }

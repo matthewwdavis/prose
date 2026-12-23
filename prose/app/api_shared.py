@@ -238,7 +238,10 @@ class SharedApi:
         p = subprocess.Popen([sys.executable, script, "--port", "0", "--data", folder.name, "--with-parent"], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self._selftest_relay = (p, folder)
-        return {"relay": f"ws://127.0.0.1:{json.loads(p.stdout.readline())['port']}"}
+        said = p.stdout.readline()
+        if not said:   # (it stopped before it said where it listens)
+            return {"relay": None, "why": f"the relay on this computer stopped as it started (exit code {p.wait(timeout=30)})"}
+        return {"relay": f"ws://127.0.0.1:{json.loads(said)['port']}"}
 
     # The self-test's second window (editor/src/selftest-live.js: two people writing together, each in a window of
     # their own): "open" opens a blank document in one, "run" runs a script in it and gives back what it says,

@@ -391,6 +391,26 @@ test("one reference added by two people: once; one changed while someone else ta
   await together();
   for (const a of [ann, ben]) assert.equal(ref(a, "birch2020").volume, "9");
 }));
+// (how a reference prints is worked out from its record, never written into it: refprep.py. So a registry's own
+// markup, and a name's true/false and numbers, go to the others as they are)
+test("a reference as a registry gives it, tags in its title and a name's switches: the same record for both, whoever changes what", () => pair({}, async ({ ann, ben, together }) => {
+  const id = ann.references[0].id, as = (app) => app.references.find((r) => r.id === id);
+  const kept = { title: "Leaf curl in <jats:italic>Betula</jats:italic> &amp; <mml:math alttext=\"x\"><mml:mi>x</mml:mi></mml:math>",
+    author: [{ family: "Alder", given: "J.", suffix: "Jr.", "comma-suffix": true, "static-ordering": false }, { family: "Quill", given: "R.", "parse-names": 1 }] };
+  ann.view.dispatch(refsChange(ann.state, ann.references, { [id]: { ...as(ann), ...kept } }));
+  await together();
+  assert.deepEqual(as(ben), as(ann));
+  assert.deepEqual({ title: as(ben).title, author: as(ben).author }, kept);
+  // (at once: a name put right by one, the title by the other)
+  const author = [{ ...kept.author[0], "comma-suffix": false }, kept.author[1]], title = "Leaf curl in <i>Betula</i>";
+  ann.view.dispatch(refsChange(ann.state, ann.references, { [id]: { ...as(ann), author } }));
+  ben.view.dispatch(refsChange(ben.state, ben.references, { [id]: { ...as(ben), title } }));
+  await together();
+  for (const app of [ann, ben]) assert.deepEqual({ title: as(app).title, author: as(app).author }, { title, author });
+  ann.run("undo");
+  await together();
+  for (const app of [ann, ben]) assert.deepEqual({ title: as(app).title, author: as(app).author }, { title, author: kept.author });
+}));
 test("a change to the references is the same after it's been sent, and taken back", () => {
   const tr = refsChange({ tr: { step(s) { return s; } } }, REFERENCES, { elm2011: { ...REFERENCES[2], volume: "4" }, birch2020: null, oak: { id: "oak", title: "Oaks" } });
   const back = stepReceived(JSON.parse(JSON.stringify(stepToSend(tr))));

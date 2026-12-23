@@ -27,7 +27,8 @@ environment.yml` makes it on macOS, Windows or Linux (the file says what Linux n
     shows the window (a hidden one's timers are slowed off the Mac), and `PROSE_SMOKE_PROGRESS=1`
     prints each check as it starts. `PROSE_SELFTEST_SLOW=render=1500,figure_place=400` answers those
     calls into Python that many milliseconds later, as a slow machine does: for a check that fails now
-    and then on GitHub and never here.
+    and then on GitHub and never here. `PROSE_SELFTEST_KEYS=page` has the check with two windows
+    writing together press its keys on a Mac as it does on Windows and Linux.
   - **Self-tests wait their turn.** Self-tests of prose, mosaic and archive started on one computer don't
     run together (each takes most of it, and all then fail checks that pass on their own): a whole
     run waits until no other is going, runs limited with `PROSE_SELFTEST_ONLY` go two together. A run
