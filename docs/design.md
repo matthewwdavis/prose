@@ -165,7 +165,7 @@
     `settingchoice.js`, shared with Review ▸ Combine's report and History's: each choice is a `ChoiceStep`
     in the editor's history. `becomes` changes only what differs, so the cursor
     stays. It is one undo step, with a `SharedStep` in it that takes
-    the settings, comments and the file's version back and forth too.
+    the settings and the file's version back and forth too (the comments are steps already).
   - *Who has it open:* a file per person beside the document, `.<name>.<8 hex>.prose-open`, written
     again every 2 minutes and removed on closing. One file per person, so no two computers ever write the same
     one. It counts as quiet 10 minutes after it was last *seen to change* by this computer's own
