@@ -20,8 +20,12 @@ test("2,000 with Track Changes on: each word under its writer's name and no chan
   const stats = {};
   sessions(1, 2000, { track: true, stats });
   assert.ok(stats["words looked at"] > 300000, JSON.stringify(stats));
-  // (every change rejected, it's as it was but where two people changed one paragraph break at the same moment)
-  assert.ok(stats["not as it was"] < stats.ends / 100, JSON.stringify(stats));
+  // (every change rejected, it's as it was, but where someone crosses out a paragraph break at the very moment whoever
+  // put it in takes it out and back: about 1 end in 10,000, a paragraph left in two, no word gone)
+  assert.ok((stats["not as it was"] || 0) <= stats.ends / 1000, JSON.stringify(stats));
+});
+test("a paragraph divided among someone else's new words says who divided it, whatever's typed over there and whoever takes their words back", () => {
+  sessions(879, 879, { track: true, asItWas: true });
 });
 test("…with it on, three people", () => sessions(1, 300, { track: true, people: ["Ann", "Ben", "Cy"] }));
 test("…with it on, one person, any mix of changes and ⌘Z: every change rejected, it's as it was", () => sessions(1, 1000, { track: true, asItWas: true, people: ["Ann"] }));

@@ -3,6 +3,8 @@
 // what ⌘Z takes back; the references; what waits. (All of it at random, and through the relay: fulllive.test.mjs.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { TextSelection } from "prosemirror-state";
+import { joinForward, splitBlock } from "prosemirror-commands";
 import { redoDepth, undoDepth } from "prosemirror-history";
 import { schema, N } from "./fullapp.mjs";
 import { pair, at, differences, fullDoc, REFERENCES, p, t } from "./fulllive.mjs";
@@ -18,6 +20,8 @@ import { KINDS_THAT_WAIT, COMMANDS_THAT_WAIT, commandWaits, inSession } from "..
 import { stepReceived, stepToSend } from "../src/livesteps.js";
 import { SharedStep } from "../src/sharedmerge.js";
 import { orderSections } from "../src/structure.js";
+import { rejectAll } from "../src/settle.js";
+import { settled } from "./together.mjs";
 import { saysTracked } from "../src/selftest-tracked.js";
 
 const text = (app) => { const out = []; app.state.doc.descendants((n) => { if (n.isTextblock) out.push(n.textContent); return !n.isTextblock; }); return out.join("|"); };
@@ -394,6 +398,24 @@ test("a change to the references is the same after it's been sent, and taken bac
   assert.deepEqual(back.invert().invert().toJSON(), tr.toJSON());
   assert.equal(back.map(null), back);
 });
+
+test("a break put in among someone else's waiting words, then typed over and deleted: gone, and nothing of it left when they take theirs back", () => pair({ doc: doc(p("We measured each tree twice.")), comments: {}, settings: {}, track: true }, async ({ ann, ben, together }) => {
+  ann.select(at(ann, "We measur").to);
+  await ann.type("wide.");
+  await together();
+  ben.select(at(ben, "We measurw").to);
+  splitBlock(ben.state, (tr) => ben.view.dispatch(tr));
+  const words = at(ben, "measurw"), end = ben.state.doc.resolve(words.to).end();
+  ben.view.dispatch(ben.state.tr.setSelection(TextSelection.create(ben.state.doc, words.from, end)));
+  ben.view.dispatch(ben.state.tr.replaceSelectionWith(schema.text("counted"), true));
+  ben.view.dispatch(ben.state.tr.setSelection(TextSelection.create(ben.state.doc, ben.state.doc.resolve(at(ben, "counted").to).end())));
+  joinForward(ben.state, (tr) => ben.view.dispatch(tr));
+  await together();
+  assert.equal(ann.state.doc.childCount, 2, "the title, and one paragraph again");
+  ann.run("undo");
+  await together();
+  assert.equal(text({ state: { doc: settled(ann.state.doc, rejectAll) } }), "Leaves|We measured each tree twice.");
+}));
 
 // 5. What replaces much of the document says no more than what's different
 test("what a save brings from the file goes in while others write: a paragraph and a word, their typing kept, one ⌘Z", () => pair({ comments: {} }, async ({ ann, ben, together }) => {

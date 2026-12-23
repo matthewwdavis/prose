@@ -643,7 +643,10 @@ function mendBreaks(rec, doc, cuts) {
       if (w.join) continue;
       const b = at.get(now(w.left, -1));
       if (!b || b.right !== now(w.right, 1)) continue;
-      const kind = ["del", "ins"].find((k) => !!over(has[k], b) !== w[k]);
+      // (said by whoever did it: someone else's words on both sides of a break you put in among them say it's new
+      // too, but only until they take those back)
+      const said = (k) => { const got = over(has[k], b), own = w.by[k]; return !!got && !(w[k] && own && got.mark.attrs.author !== own.attrs.author); };
+      const kind = ["del", "ins"].find((k) => said(k) !== w[k]);
       if (!kind) continue;
       const type = kind === "del" ? M.deletion : M.insertion, nodes = [edge(tr.doc, b, -1), edge(tr.doc, b, 1)], sides = nodes.map((n) => (n && markOf(n, type)) || null);
       if (w[kind]) {
