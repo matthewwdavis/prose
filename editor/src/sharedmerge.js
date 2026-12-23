@@ -117,7 +117,7 @@ export function combineShared(base, mine, theirs, { author, said = author, first
   }
   const res = combineOne(from, yours, theirs, { author: said, firstId, threads: hers, ours, me, ...(noteId ? { noteId } : {}) });
   const out = new Transform(res.doc);
-  if (said !== author) relabel(out, said, author, (m) => ids(m) || Number(m.attrs.id) >= firstId);
+  if (said !== author) relabel(out, said, author, (m) => ids(m) || (m.attrs.id >= res.ids[0] && m.attrs.id < res.ids[1]));
   return { ...res, doc: out.doc, resolved, dropped: missing(from, mine, to, out.doc, [...res.notes.map((n) => n.text), ...res.gone]) };
 }
 

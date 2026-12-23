@@ -9,8 +9,8 @@
 //   - both did, the same way: nothing to choose;
 //   - both did, differently (yours only in Paper, theirs only in Thesis): both, side by side, noted;
 //   - words of yours new in the middle of a passage they left out go with it (yours: tracked too; a
-//     co-author's tracked words, combined before: with it, and a note says so, as a word can carry
-//     only one tracked change);
+//     co-author's tracked words, combined before: with it, and a note says so, as they wait as one
+//     change of that co-author's);
 //   - words of theirs new in the middle of a passage you left out are left out with it.
 // (22 Dec 2026: Combine used to keep yours and say nothing of these. Browser-free: the tests import it.)
 
@@ -187,7 +187,7 @@ export function placeUnits(out, { tb, tm, tt, pairsM, pairsT, ch, me, names, not
     if (u.j !== undefined) return { u: { ...u, marks: withPlace(u.marks, placeTheirs(u.j)) }, what: "theirs" };
     const own = tm[u.k], d = doing.get(u.k);
     if (own.track && own.track.kind === "del") return { u, what: "stay" };
-    if (!own.track && u.marks.some((m) => m.type === M.deletion)) return { u, what: "deleted" };
+    if (u.marks.some((m) => m.type === M.deletion)) return { u, what: own.track ? "stay" : "deleted" };
     const mine = at(own);
     if (!d || d.to === null || d.to === mine) return { u, what: "stay" };
     const both = mine !== d.was;

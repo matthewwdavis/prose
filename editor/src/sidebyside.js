@@ -15,6 +15,8 @@ import { keyOf, similarity, lcs } from "./compare.js";
 
 const KINDS = ["deletion", "insertion"];
 const changeOf = (node) => node.marks.find((m) => KINDS.includes(m.type.name)) || null;
+// (someone's new words that someone else struck out are in neither version)
+const inNeither = (node) => KINDS.every((k) => node.marks.some((m) => m.type.name === k));
 const norm = (s) => s.replace(/\s+/g, " ").trim();
 const textOf = (n) => n.textBetween(0, n.content.size, " ", " ");
 const wordCount = (n) => { const t = norm(textOf(n)); return t ? t.split(" ").length : 0; };
@@ -78,6 +80,7 @@ export function differences(doc) {
   const blocks = [], changed = [], runs = [];
   doc.descendants((node, pos) => {
     if (node.isInline) return false;
+    if (inNeither(node)) return false;
     const mark = changeOf(node);
     if (mark) { blocks.push({ pos, size: node.nodeSize, node, kind: mark.type.name, paired: null, moved: null }); return false; }
     if (!node.isTextblock) return true;
@@ -85,6 +88,7 @@ export function differences(doc) {
     node.forEach((child, offset) => {
       const m = changeOf(child);
       const at = pos + 1 + offset;
+      if (inNeither(child)) { if (run && run.to === at) run.to += child.nodeSize; return; }
       if (!m) { run = null; return; }
       any = true;
       if (run && run.to === at) run.to = at + child.nodeSize;

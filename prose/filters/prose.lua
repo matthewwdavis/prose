@@ -616,6 +616,27 @@ end
 
 -- 3. Tracked changes, comments and numbered equations
 local eq_n = 0
+-- Someone's inserted words that someone else deleted, waiting under both names (Span.insertion in a
+-- Span.deletion): for Word, the deletion inside the insertion, which is how Word has them
+local function struck_insertions(span)
+  local out, run, found = pandoc.Inlines({}), pandoc.Inlines({}), false
+  local function flush()
+    if #run > 0 then out:insert(pandoc.Span(run, span.attr)) end
+    run = pandoc.Inlines({})
+  end
+  for _, el in ipairs(span.content) do
+    if el.t == "Span" and el.classes:includes("insertion") then
+      found = true
+      flush()
+      out:insert(pandoc.Span(pandoc.Inlines({ pandoc.Span(el.content, span.attr) }), el.attr))
+    else
+      run:insert(el)
+    end
+  end
+  flush()
+  if found then return out end
+end
+
 local function Span(span)
   -- A passage a response refers to by its line numbers: markers Typst fills with where they landed
   if span.classes:includes("lineref-start") or span.classes:includes("lineref-end") then
@@ -642,7 +663,7 @@ local function Span(span)
     return span.content
   end
   if span.classes:includes("deletion") then
-    if is_word then return nil end
+    if is_word then return struck_insertions(span) end
     if markup and is_typst then
       local out = pandoc.Inlines({ pandoc.RawInline("typst", '#text(fill: rgb("#c8352c"))[#strike[') })
       out:extend(span.content)
@@ -1340,6 +1361,8 @@ local function drop_deleted_items(list)
   local kept = {}
   for _, item in ipairs(list.content) do
     local only = #item == 1 and item[1]
+    if only and only.t == "Div" and only.classes:includes("insertion") and only.classes:includes("prose-item") and #only.content == 1
+      and only.content[1].t == "Div" then only = only.content[1] end   -- (someone's new item, deleted by someone else)
     if not (only and only.t == "Div" and only.classes:includes("deletion") and only.classes:includes("prose-item")) then
       kept[#kept + 1] = item
     end

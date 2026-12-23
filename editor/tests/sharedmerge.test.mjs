@@ -83,10 +83,14 @@ test("a word waiting for you that its writer then changes, or takes back", () =>
   const back = go(waiting, waiting, doc(p("Leaves grow in spring.")));
   assert.equal(back.doc.textContent, "LeavesLeaves grow in spring.", "nothing left to decide");
   const ben = go(doc(p("Leaves grow ", ins("fast ", "Ben", 3), "in spring.")), doc(p("Leaves grow ", ins("fast ", "Ben", 3), "in spring.")), doc(p("Leaves grow in spring.")));
-  // (someone else's, still waiting: a word carries one tracked change, so it waits still, and a note says she took it out)
-  assert.ok(accept(ben.doc).textContent.includes("fast"));
-  assert.deepEqual([by(ben.doc, "insertion").join("").replaceAll("Ben:", ""), by(ben.doc, "deletion")], ["fast ", []]);
-  assert.match(ben.notes[0].text, /^Ben and Dana both changed these words: keep one\. Ben: “fast”\. Dana: nothing \(deleted them\)/);
+  // (someone else's, still waiting: it waits still, struck out under her name)
+  assert.ok(!accept(ben.doc).textContent.includes("fast"));
+  assert.deepEqual([by(ben.doc, "insertion"), by(ben.doc, "deletion"), ben.notes.length, ben.changes], [["Ben:fast "], ["Dana:fast "], 0, 1]);
+  // (such words are in neither version: they stay where they are while the rest is merged)
+  const on = go(ben.doc, ben.doc, doc(p("Leaves grow tall in late spring.")), { firstId: 300 });
+  assert.deepEqual([by(on.doc, "insertion"), by(on.doc, "deletion"), on.notes.length], [["Ben:fast ", "Dana:tall ", "Dana:late "], ["Dana:fast "], 0]);
+  assert.equal(accept(on.doc).textContent, "LeavesLeaves grow tall in late spring.");
+  assert.ok(go(ben.doc, ben.doc, accept(ben.doc)).doc.eq(ben.doc));
 });
 
 test("her own words she then changes, before you've saved: only the last of them is left to decide", () => {
@@ -135,8 +139,8 @@ test("a paragraph, heading or table of hers still waiting that she then changes:
   // (taken back; and someone else's, that she took out)
   assert.equal(go(doc(A, wait(cases[0][0])), doc(A, wait(cases[0][0])), doc(A)).doc.childCount, 2);
   const ben = doc(A, wait(cases[0][0], "Ben")), kept = go(ben, ben, doc(A));
-  assert.deepEqual([by(kept.doc, "deletion"), kept.notes.length], [[], 1]);
-  assert.match(kept.notes[0].text, /^Dana deleted this paragraph, which Ben added and is still waiting: keep it, or reject it\.$/);
+  assert.deepEqual([by(kept.doc, "deletion"), by(kept.doc, "insertion"), kept.notes.length], [["Dana:Roots drink at night."], ["Ben:Roots drink at night."], 0]);
+  assert.ok(go(kept.doc, kept.doc, doc(A)).doc.eq(kept.doc));
 });
 
 test("a paragraph she deletes with only her own words waiting in it: deleted whole, not noted as yours", () => {

@@ -76,8 +76,8 @@ export function updatedTable(tf, rows, { track = false, author = "R", date = new
           cell.forEach((p) => p.forEach((ch) => {
             if (!ch.isText) return;
             if (isDeleted(ch)) runs.push(ch);   // (deleted earlier, still waiting: kept)
-            else if (!ch.marks.some((m) => m.type === M.insertion)) runs.push(ch.mark(del.addToSet(ch.marks)));
-            // (an insertion still waiting goes: the new value takes its place)
+            else if (!ch.marks.some((m) => m.type === M.insertion && m.attrs.author === author)) runs.push(ch.mark(del.addToSet(ch.marks)));
+            // (the file's own value still waiting goes: the new one takes its place. A person's waiting words stay, struck out)
           }));
         }
         if (want) runs.push(schema.text(want, track ? [mark("insertion")] : []));

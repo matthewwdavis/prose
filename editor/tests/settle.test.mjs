@@ -9,7 +9,7 @@ import { suggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirro
 import { schema } from "../src/schema.js";
 import { acceptAll, rejectAll, acceptChange, rejectChange } from "../src/settle.js";
 import { acceptAllBy, rejectAllBy, acceptAt, listSuggestions, authorPlugin } from "../src/track.js";
-import { recorded } from "../src/trackrecord.js";
+import { record } from "../src/trackrecord.js";
 import { combineOne } from "../src/combine.js";
 import { combineShared } from "../src/sharedmerge.js";
 
@@ -92,7 +92,7 @@ function typing(d) {
   let who = "", ids = null;
   let s = EditorState.create({ doc: d, schema, plugins: [suggestChanges(), authorPlugin(() => who)] });
   enableSuggestChanges(s, (tr) => { s = s.apply(tr); });
-  return { get state() { return s; }, get mapping() { return ids; }, edit(author, f) { who = author; f(s, (tr) => { const r = recorded(tr, s, who); ids = r.mapping; s = s.apply(r); }); } };
+  return { get state() { return s; }, get mapping() { return ids; }, edit(author, f) { who = author; f(s, (tr) => { const r = record(tr, s, who); ids = r.mapping; s = s.apply(r); }); } };
 }
 const cursor = (s, at) => s.tr.setSelection(TextSelection.create(s.doc, at));
 
@@ -120,6 +120,14 @@ test("paragraphs split, joined and pasted with Track Changes on: rejected as the
   ed.edit("Ben", (s, go) => go(s.tr.delete(4, 6)));
   assert.equal(text(after(ed.state.doc, rejectAll)), "abc|def");
   assert.equal(text(after(ed.state.doc, acceptAll)), "abcdef");
+});
+
+test("a break's marker left alone in a paragraph (someone else took the break out at the same moment) goes with its change", () => {
+  const d = doc(p("eac", t("\u200b", del("Ben", 1)), "h ", t("tree", del("Ann", 2)), "."));
+  for (const how of [rejectAll, rejectChange(1)]) assert.equal(text(after(d, how)), "each tree.");
+  assert.equal(text(after(d, acceptAll)), "each .");
+  // (a character of no width that was in the text, deleted with the words around it, comes back with them)
+  assert.equal(text(after(doc(p("a", t("b\u200bc", del("Ben", 1)), "d")), rejectAll)), "ab\u200bcd");
 });
 
 test("a paragraph made a heading is put back with Reject All, and left alone when another change is rejected", () => {
@@ -244,14 +252,14 @@ test("10,000 documents typed in with Track Changes on, by two people, also acros
         const olds = breaks(ed.state.doc);
         ed.edit(who, (s, go) => splitBlock(s.apply(cursor(s, x.pos)), go));
         const at = olds.map((q) => ed.mapping.map(q, -1));
-        ends = breaks(ed.state.doc).map((q) => ends[at.indexOf(q)] || { at: x.n, dead: false, put: true });
+        ends = breaks(ed.state.doc).map((q) => ends[at.indexOf(q)] || { at: x.n, dead: false, put: who });
         continue;
       }
       const words = what === 1 ? null : t(["x", " y", "z ", " "][rnd(4)], ...LOOKS[rnd(4)]), more = (words ? words.text.length : 0) - (y.n - x.n);
       if (x.block !== y.block) across++;
       chars.splice(x.n, y.n - x.n, ...(words ? words.text : ""));
-      ends.forEach((v, i) => { if (i >= y.block) v.at += more; else if (i >= x.block) { v.dead = true; v.at = x.n; } });
-      ends = ends.filter((v) => !(v.dead && v.put));   // (a break put in and deleted was never there)
+      ends.forEach((v, i) => { if (i >= y.block) v.at += more; else if (i >= x.block) { v.dead = true; v.gone = v.put === who; v.at = x.n; } });
+      ends = ends.filter((v) => !v.gone);   // (a break you put in and deleted was never there; someone else's stays, crossed out)
       ed.edit(who, (s, go) => go(words ? s.tr.replaceWith(x.pos, y.pos, words) : s.tr.delete(x.pos, y.pos)));
     }
     const cuts = [0, ...ends.filter((v) => !v.dead).map((v) => v.at), chars.length], d = ed.state.doc, say = `${k}: ${base} -> ${d}`;
@@ -383,7 +391,7 @@ test("a word that's there twice, struck out and put in again, or beside words pu
   }
 });
 
-test("12,000 documents with someone else's words waiting, that a co-author takes out or changes: theirs wait still, noted, and Reject All is right", () => {
+test("12,000 documents with someone else's words waiting, that a co-author takes out or changes: theirs wait still, struck out, and Reject All is right", () => {
   const { rnd, edit, some, line, typed, fresh } = shapes(11);
   let noted = 0, out = 0;
   for (let k = 0; k < 12000; k++) {
@@ -399,7 +407,12 @@ test("12,000 documents with someone else's words waiting, that a co-author takes
     holdsFor(got, mine, theirs, say);
     noneTwice(got, file, mine, theirs, say);
     const taken = own(text(after(file, acceptAll))).filter((w) => w.startsWith("ben") && !own(text(theirs)).includes(w));
-    if (taken.length) { out++; assert.ok(got.notes.length, `no note ${say}`); }
+    // (struck out under Ana's name, and waiting again once that's rejected)
+    if (taken.length) {
+      out++;
+      const without = after(got.doc, rejectAllBy("Ana"));
+      for (const w of taken) assert.ok(own(text(without)).includes(w) && !own(text(after(got.doc, acceptAll))).includes(w), `${w} ${say}`);
+    }
     if (got.notes.length) noted++;
     else if (!yours) assert.deepEqual(text(after(got.doc, acceptAll)).match(/\w+/g), text(theirs).match(/\w+/g), say);
   }

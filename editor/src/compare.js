@@ -99,6 +99,8 @@ class Changes {
   }
   id() { this.count++; return this.next++; }
   mark(kind, id) { return M[kind].create({ id, author: this.author, date: this.date }); }
+  // (the comparison's own, in place of a tracked change that was there: what's compared is the text as each has it)
+  on(marks, kind, id = this.id()) { return this.mark(kind, id).addToSet(marks.filter((m) => m.type !== M.insertion && m.type !== M.deletion)); }
 }
 
 // A paragraph's (or heading's) inline content as words, numbers, spaces and punctuation, and
@@ -144,7 +146,7 @@ function compareText(a, b, ch) {
   const spellWord = ch.spell && ch.wordSide ? ch.spell : null;
   const ta = tokens(a, spellWord), tb = tokens(b, spellWord);
   const pairs = lcs(ta, tb, (x, y) => x.key === y.key);
-  if (!pairs) return [a.mark(ch.mark("deletion", ch.id()).addToSet(a.marks)), b.mark(ch.mark("insertion", ch.id()).addToSet(b.marks))];
+  if (!pairs) return [a.mark(ch.on(a.marks, "deletion")), b.mark(ch.on(b.marks, "insertion"))];
   // Spelled-out objects whose every word matched
   const whole = new Set();
   const seen = new Map();
@@ -156,7 +158,7 @@ function compareText(a, b, ch) {
   const asNode = (t, marks) => ({ node: t.atom, marks });
   const change = (t, kind) => {
     if (!run) run = ch.id();
-    const marks = ch.mark(kind, run).addToSet(t.marks);
+    const marks = ch.on(t.marks, kind, run);
     if (t.atom) { if (!emitted.has(t.atom)) { emitted.add(t.atom); out.push(asNode(t, marks)); } return; }
     out.push({ ...t, marks });
   };
@@ -216,8 +218,8 @@ function compareRun(as, bs, ch) {
   let x = 0, y = 0;
   // (with a Word file, prose's page breaks and contents lists, which Word's copy hasn't, stay as they are)
   const keep = (node, side) => ch.wordSide && ch.wordSide !== side && ["page_break", "toc", "credit_block"].includes(node.type.name);
-  const deleted = (node) => out.push(keep(node, "original") ? node : node.mark(ch.mark("deletion", ch.id()).addToSet(node.marks)));
-  const inserted = (node) => out.push(keep(node, "revised") ? node : node.mark(ch.mark("insertion", ch.id()).addToSet(node.marks)));
+  const deleted = (node) => out.push(keep(node, "original") ? node : node.mark(ch.on(node.marks, "deletion")));
+  const inserted = (node) => out.push(keep(node, "revised") ? node : node.mark(ch.on(node.marks, "insertion")));
   while (x < n && y < m) {
     const pair = alike(as[x], bs[y]) ? similarity(as[x], bs[y]) + score[x + 1][y + 1] : -1;
     if (pair >= 0 && pair >= score[x + 1][y] && pair >= score[x][y + 1]) { out.push(...compareNode(as[x], bs[y], ch)); x++; y++; }
@@ -337,7 +339,7 @@ function compareNode(a, b, ch) {
 const n0 = (n) => ["table_figure", "table", "table_row", "table_cell", "table_header"].includes(n.type.name);
 
 function replaced(a, b, ch) {
-  return [a.mark(ch.mark("deletion", ch.id()).addToSet(a.marks)), b.mark(ch.mark("insertion", ch.id()).addToSet(b.marks))];
+  return [a.mark(ch.on(a.marks, "deletion")), b.mark(ch.on(b.marks, "insertion"))];
 }
 
 // The comparison: the revised document with the differences from the original tracked, by author.

@@ -531,6 +531,7 @@ for (const name of ["insertion", "deletion"]) {
   const tag = name === "insertion" ? "ins" : "del";
   withSuggestions[name] = {
     ...spec,
+    excludes: name,   // (someone's new words crossed out by someone else are both: trackrecord.js)
     attrs: { ...spec.attrs, author: { default: null }, date: { default: null } },
     toDOM: (mark, inline) => [tag, {
       "data-id": JSON.stringify(mark.attrs.id),
@@ -549,13 +550,18 @@ for (const name of ["insertion", "deletion"]) {
   };
 }
 
+// (a block's change of kind keeps who and when too, and stays with the block when that's crossed out)
+withSuggestions.modification = { ...withSuggestions.modification, excludes: "",
+  attrs: { ...withSuggestions.modification.attrs, author: { default: null }, date: { default: null } } };
+
 // Suggestion marks first, so they wrap the text they change; then the rest in order
 // (Leave Out outermost: a left-out stretch is one span, whatever is inside it)
 const ordered = {};
 for (const name of ["leftout", "link", "insertion", "deletion", "modification"]) ordered[name] = withSuggestions[name];
 for (const [name, spec] of Object.entries(withSuggestions)) if (!(name in ordered)) ordered[name] = spec;
-// (inline code takes no other mark, but can be left out, or be in some versions only)
-ordered.code = { ...ordered.code, excludes: Object.keys(ordered).filter((n) => n !== "leftout" && n !== "version").join(" ") };
+// (inline code takes no other mark, but can be left out, be in some versions only, or be a tracked change)
+const WITH_CODE = new Set(["leftout", "version", ...SUGGESTIONS.split(" ")]);
+ordered.code = { ...ordered.code, excludes: Object.keys(ordered).filter((n) => !WITH_CODE.has(n)).join(" ") };
 
 export const schema = new Schema({ nodes, marks: ordered });
 

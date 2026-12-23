@@ -21,7 +21,7 @@ import { schema } from "./schema.js";
 const M = schema.marks;
 export const MARKER = "\u200B";
 
-// Two pieces of one change (someone's typing has no name on it until authorPlugin gives it one)
+// Two pieces of one change
 const sameChange = (a, b) => a.attrs.id === b.attrs.id && (a.attrs.author === b.attrs.author || !a.attrs.author || !b.attrs.author);
 
 // Nothing between two places but where blocks end and start (empty paragraphs too)
@@ -51,17 +51,20 @@ function removals(doc, pieces, same = sameChange) {
   let k = 0;
   while (k < pieces.length) {
     const first = pieces[k];
-    let end = k;   // (the last piece that goes in one removal with the first)
+    let end = k, over = [];   // (the last piece that goes in one removal with the first, and the breaks it goes over)
     if (first.inline) {
+      const passed = [];
       let words = first;   // (the last words so far: whole blocks that go between them, whoever's, go with the break)
       for (let j = k + 1; j < pieces.length; j++) {
         const a = pieces[j - 1], b = pieces[j];
         if (a.inline && b.inline && a.block === b.block) { if (a.to !== b.from) break; } else if ((b.inline && !same(words.mark, b.mark)) || !onlyBlockEnds(doc, a.to, b.from)) break;
-        if (b.inline) words = b;
-        if (b.inline && (b.block === first.block || joinable(doc, first.from, b.to))) end = j;
+        if (!b.inline) continue;
+        if (b.block !== words.block) passed.push({ from: words.to, to: b.from, mark: words.mark });
+        words = b;
+        if (b.block === first.block || joinable(doc, first.from, b.to)) { end = j; over = passed.slice(); }
       }
     }
-    out.push({ from: first.from, to: pieces[end].to, within: first.inline && pieces[end].block === first.block, mark: first.mark, inline: first.inline });
+    out.push({ from: first.from, to: pieces[end].to, within: first.inline && pieces[end].block === first.block, over });
     k = end + 1;
   }
   return out;
@@ -95,8 +98,9 @@ function piecesOf(doc, goes, which, rest = null, part = { from: 0, to: doc.conte
 }
 
 // Where accepting deletions (goes: deletion), or rejecting insertions, takes paragraph breaks out:
-// [{from, to, mark}]. same(a, b): whether two pieces are one change (trackrecord.js)
-export const acrossBreaks = (doc, goes, same, part) => removals(doc, piecesOf(doc, goes, () => true, null, part), same).filter((r) => r.inline && !r.within);
+// [{from, to (the end of the words before, the start of those after), mark (whose)}]. same(a, b): whether two
+// pieces are one change (trackrecord.js)
+export const acrossBreaks = (doc, goes, same, part) => removals(doc, piecesOf(doc, goes, () => true, null, part), same).flatMap((r) => r.over);
 
 // The changes settled on a transaction: accept (else reject) those which(mark) says
 export function settle(tr, accept, which = () => true) {
@@ -105,11 +109,14 @@ export function settle(tr, accept, which = () => true) {
   const markers = [], kept = [], pieces = piecesOf(doc, goes, which, (node, pos, parent) => {
     const mark = node.marks.find((m) => m.type === stays && which(m));
     if (mark) kept.push({ node, pos, mark });
-    // (a deletion's markers are only at its paragraph's start or end: any other was there before)
+    // (a break's marker that's someone else's change too: theirs still says what it says)
+    if (mark && node.marks.some((m) => m.type === goes)) return;
+    // (a deletion's markers are at its paragraph's start or end, or alone, where someone else took the break itself
+    // out at the same moment: any other was there before)
     if (mark && node.isText) {
-      const at = accept ? null : ends(parent, pos - doc.resolve(pos).start());
+      const at = accept ? null : ends(parent, pos - doc.resolve(pos).start(), mark);
       for (let i = node.text.indexOf(MARKER); i >= 0; i = node.text.indexOf(MARKER, i + 1)) {
-        if (accept || (at.first && !node.text.slice(0, i).replaceAll(MARKER, "")) || (at.last && !node.text.slice(i).replaceAll(MARKER, ""))) markers.push({ from: pos + i, to: pos + i + 1, within: true });
+        if (accept || at.alone || (at.first && !node.text.slice(0, i).replaceAll(MARKER, "")) || (at.last && !node.text.slice(i).replaceAll(MARKER, ""))) markers.push({ from: pos + i, to: pos + i + 1, within: true });
       }
     }
   });
@@ -123,43 +130,51 @@ export function settle(tr, accept, which = () => true) {
 }
 
 // Whether a stretch of a paragraph (at an offset in it) is its first or its last, what's inserted and
-// other changes' markers aside
-function ends(parent, offset) {
+// other changes' markers aside; and whether it's a marker with nothing of its change (mark) beside it
+function ends(parent, offset, mark) {
   let first = true, last = true;
+  const at = parent.childAfter(offset), beside = [at.index - 1, at.index + 1].map((i) => parent.maybeChild(i));
+  const alone = !at.node.text.replaceAll(MARKER, "") && !beside.some((n) => n && n.marks.some((m) => m.type === mark.type && sameChange(m, mark)));
   parent.forEach((c, at) => {
     if (c.marks.some((m) => m.type === M.insertion || (m.type === M.deletion && c.isText && !c.text.replaceAll(MARKER, "")))) return;
     if (at < offset) first = false;
     if (at > offset) last = false;
   });
-  return { first, last };
+  return { first, last, alone };
 }
 
 // A block's kind or settings changed with Track Changes on (a paragraph made a heading, a list's
-// start): the library marks the block with what each was
+// start): the block is marked with what each was, the later changes after the earlier
+const sameThing = (a, b) => a.attrs.type === b.attrs.type && (a.attrs.attrName || null) === (b.attrs.attrName || null);
 function settleKinds(tr, accept, which) {
   const found = [];
   tr.doc.descendants((node, pos) => {
-    const mods = node.marks.filter((m) => m.type === M.modification && which(m));
-    if (mods.length) found.push({ node, pos, mods });
+    if (node.marks.some((m) => m.type === M.modification && which(m))) found.push({ node, pos });
     return true;
   });
-  for (const { node, pos, mods } of found) {
-    if (!accept) {
-      let type = node.type, marks = node.marks.filter((m) => !mods.includes(m));
-      const attrs = { ...node.attrs };
-      for (const { attrs: was } of mods) {
-        if (was.type === "nodeType" && schema.nodes[was.previousValue]) type = schema.nodes[was.previousValue];
-        else if (was.type === "attr" && was.attrName) attrs[was.attrName] = was.previousValue;
-        else if (was.type === "mark") {
-          if (was.newValue) marks = schema.markFromJSON(was.newValue).removeFromSet(marks);
-          if (was.previousValue) marks = schema.markFromJSON(was.previousValue).addToSet(marks);
-        }
+  for (const { node, pos } of found) {
+    let type = node.type, marks = node.marks.filter((m) => m.type !== M.modification), mods = node.marks.filter((m) => m.type === M.modification);
+    const attrs = { ...node.attrs };
+    if (accept) mods = mods.filter((m) => !which(m));
+    // (from the last to the first; one changed again since by someone else: theirs now starts from what this one did)
+    else for (let k = mods.length - 1; k >= 0; k--) {
+      const m = mods[k], was = m.attrs;
+      if (!which(m)) continue;
+      const later = mods.findIndex((x, i) => i > k && x && sameThing(x, m));
+      if (later >= 0) mods[later] = M.modification.create({ ...mods[later].attrs, previousValue: was.previousValue });
+      else if (was.type === "nodeType" && schema.nodes[was.previousValue]) type = schema.nodes[was.previousValue];
+      else if (was.type === "attr" && was.attrName) attrs[was.attrName] = was.previousValue;
+      else if (was.type === "mark") {
+        if (was.newValue) marks = schema.markFromJSON(was.newValue).removeFromSet(marks);
+        if (was.previousValue) marks = schema.markFromJSON(was.previousValue).addToSet(marks);
       }
-      // (only the settings the kind has)
-      const own = Object.fromEntries(Object.entries(attrs).filter(([k, v]) => type.spec.attrs && k in type.spec.attrs && v !== undefined));
-      try { tr.setNodeMarkup(pos, type, own, marks); continue; } catch { /* (it can't be that kind any more: as it is) */ }
+      mods.splice(k, 1);
     }
-    for (const m of mods) tr.removeNodeMark(pos, m);
+    // (only the settings the kind has)
+    const own = Object.fromEntries(Object.entries(attrs).filter(([k, v]) => type.spec.attrs && k in type.spec.attrs && v !== undefined));
+    try { tr.setNodeMarkup(pos, type, own, mods.reduce((set, m) => m.addToSet(set), marks)); } catch {   // (it can't be that kind any more: as it is)
+      for (const m of node.marks) if (m.type === M.modification && which(m)) tr.removeNodeMark(pos, m);
+    }
   }
 }
 
@@ -174,5 +189,7 @@ function command(accept, which, always = false) {
 }
 export const acceptAll = command(true, () => true, true);
 export const rejectAll = command(false, () => true, true);
-export const acceptChange = (id) => command(true, (m) => m.attrs.id === id);
-export const rejectChange = (id) => command(false, (m) => m.attrs.id === id);
+// (by: whose, as two people's changes from before could have one number)
+const isOne = (id, by) => (m) => m.attrs.id === id && (by === undefined || !m.attrs.author || m.attrs.author === by);
+export const acceptChange = (id, by) => command(true, isOne(id, by));
+export const rejectChange = (id, by) => command(false, isOne(id, by));

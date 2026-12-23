@@ -21,7 +21,7 @@ import { symbolPicks } from "./symbolbox.js";
 import { galleryLooks, GALLERY_STYLES } from "./stylegallery.js";
 import { CASES, changeCase, cycleCase, captureFormat, applyFormat } from "./formatting.js";
 import {
-  tableEditing, goToNextCell, addRowAfter, addColumnAfter, addRowBefore, addColumnBefore, deleteRow, deleteColumn, mergeCells,
+  goToNextCell, addRowAfter, addColumnAfter, addRowBefore, addColumnBefore, deleteRow, deleteColumn, mergeCells,
   splitCell, toggleHeaderRow, isInTable,
 } from "prosemirror-tables";
 import { suggestChanges, toggleSuggestChanges, isSuggestChangesEnabled, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
@@ -87,6 +87,8 @@ import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
 import { recordChanges } from "./trackrecord.js";
+import { newChangeId } from "./changeids.js";
+import { tablesPlugin } from "./turns.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
 import { Sharing } from "./sharing.js";   // (a document co-authors save too)
@@ -496,7 +498,8 @@ export class App {
     this.view = new EditorView(this.el.editor, {
       state: this.createState(emptyDoc()),
       nodeViews: nodeViews(this.ctx),
-      dispatchTransaction: recordChanges((tr) => this.baseDispatch(tr), () => this.author()),
+      dispatchTransaction: recordChanges((tr) => this.baseDispatch(tr), () => this.author(),
+        () => this.flash("That change couldn't be tracked, so it was made without Track Changes", 9000)),
       // (the Mac's spelling underlines; Windows and Linux use Harper's instead: grammar.js)
       // (writingsuggestions off: macOS's inline predictions ask its spelling service for
       // candidates at every key, and wait for it when it's slow; a manuscript has no use for them.
@@ -670,7 +673,7 @@ export class App {
         history(),
         dropCursor({ color: "#2f6fd6" }),
         gapCursor(),
-        tableEditing(),
+        tablesPlugin(),
         suggestChanges(),
         track.authorPlugin(() => this.author()),
         // (a comment typed over moves onto the new words; its words deleted, it's detached: anchors.js)
@@ -2381,7 +2384,7 @@ export class App {
       baseMeta = this.meta;
     }
     const oursThreads = structuredClone(this.comments.threads);
-    const res = combineOne(base, ours, them.doc, { author: who, firstId: this.nextSuggestionId(), threads: (got.theirs.review && got.theirs.review.comments) || {}, ours: this.comments.threads, me: this.author() });
+    const res = combineOne(base, ours, them.doc, { author: who, firstId: newChangeId(), threads: (got.theirs.review && got.theirs.review.comments) || {}, ours: this.comments.threads, me: this.author() });
     this.applyCombined(res, who);
     // (its settings stay as they are here, and the report offers each: sharedrest.js, settingchoice.js)
     const { rest, kept } = sharedRest({ offer: true, base: got.base ? { meta: baseMeta, settings: like(got.base.settings, this.settings) } : { meta: this.meta, settings: like(this.settings, this.settings) },
@@ -2610,7 +2613,7 @@ export class App {
     this.setStatus("flash", "");
     if (got.error) return message("Couldn't read its notes", got.error);
     if (!got.notes.length) { this.flash("That PDF has no notes on it", 5000); return null; }
-    const res = applyNotes(this.view.state, got.notes, { firstId: this.nextSuggestionId() });
+    const res = applyNotes(this.view.state, got.notes, { firstId: newChangeId() });
     // (one it couldn't place: a comment on the title, saying where it was)
     const unplacedThreads = {};
     if (res.unplaced.length) {
@@ -4626,7 +4629,7 @@ export class App {
           refTitles: this.references.map((r) => ({ title: r.title, family: ((r.author || [])[0] || {}).family })) };
       }
       const threads = (got.review && got.review.comments) || {}, ours = structuredClone(this.comments.threads), references = [...this.references];
-      const res = combineOne(base, this.view.state.doc, theirs, { author: who, firstId: this.nextSuggestionId(), threads, ours: this.comments.threads, me: this.author(), word, part });
+      const res = combineOne(base, this.view.state.doc, theirs, { author: who, firstId: newChangeId(), threads, ours: this.comments.threads, me: this.author(), word, part });
       this.applyCombined(res, who);
       // (their references merged with these by paper, not by key: archivelink.py, 4.7 rule 7)
       for (const r of got.references || []) if (!this.references.some((x) => x.id === r.id)) this.references.push(r);
@@ -4677,12 +4680,6 @@ export class App {
     });
     const best = [...counts].sort((a, b) => b[1] - a[1])[0];
     return best ? best[0] : (fallback || "Co-author");
-  }
-
-  nextSuggestionId() {
-    let max = 0;
-    this.view.state.doc.descendants((n) => { for (const m of n.marks) if ((m.type.name === "insertion" || m.type.name === "deletion") && Number(m.attrs.id) > max) max = Number(m.attrs.id); return true; });
-    return max + 1;
   }
 
   // The version a copy was made from, when its Word file doesn't say (Google Docs' doesn't): the
@@ -4950,7 +4947,7 @@ export class App {
     const nums = computeNumbers(job.wordSide === "original" ? revised.doc : original.doc);
     const spell = (n) => (n.type.name === "xref" ? xrefLabel(n.attrs.target, nums) : n.type.name === "citation" ? citeLabel(n.attrs.keys, nums) : null);
     const refTitles = (job.references || []).map((r) => ({ title: r.title, family: ((r.author || [])[0] || {}).family }));
-    const { doc, changes } = compareDocs(original.doc, revised.doc, { author: job.author, firstId: Date.now() % 1e9,
+    const { doc, changes } = compareDocs(original.doc, revised.doc, { author: job.author, firstId: newChangeId(),
       wordSide: job.wordSide || null, spell, refTitles });
     const old = this.docId;
     this.load({ docId: job.docId, path: null, name: job.name, doc, meta: revised.meta || {}, settings: job.settings || {},
@@ -6900,7 +6897,7 @@ export class App {
     // 1. Tables (the last first, so the positions before stay put)
     {
       const state = this.view.state;
-      let id = this.nextSuggestionId();
+      let id = newChangeId();
       const spots = [];
       state.doc.descendants((n, pos) => {
         if (n.type !== N.table_figure) return true;
@@ -6937,7 +6934,7 @@ export class App {
       }
       const byPath = Object.fromEntries(values.map((u) => [u.path, u]));
       for (const u of values) this.valueStamps[u.path] = u.stamp;
-      const res = updateValues(this.view.state, byPath, { track, date, firstId: this.nextSuggestionId() });
+      const res = updateValues(this.view.state, byPath, { track, date, firstId: newChangeId() });
       if (res) {
         this.rawDispatch(linked(res.tr));
         said.push(`${res.changed} number${res.changed > 1 ? "s" : ""} from ${values.map((u) => u.name).join(", ")} changed${track ? " (tracked)" : ""}`);

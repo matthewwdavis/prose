@@ -1,10 +1,11 @@
 // Two (and three) editors on one document (together.mjs): thousands of random sessions of typing, comments and
-// ⌘Z, with and without Track Changes, all ending the same on every side with nothing said lost or there twice;
+// ⌘Z, with and without Track Changes, all ending the same on every side with nothing said lost or there twice,
+// and with it on, every word under its writer's name (together.mjs randomSession says all that's looked at);
 // and what happens when two people change the same comment at once, rule by rule (commentsteps.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Plugin } from "prosemirror-state";
-import { Room, randomSession, commentActions, textActions, historyActions } from "./together.mjs";
+import { Room, randomSession, commentActions, textActions, blockActions, historyActions, richDoc, appPlugins, namesOn } from "./together.mjs";
 import { detachedOf } from "../src/anchors.js";
 
 function sessions(from, to, options) {
@@ -15,10 +16,39 @@ function sessions(from, to, options) {
 }
 
 test("3,000 random sessions of two people: the same text and comments on both sides, nothing lost or doubled", () => sessions(1, 3000));
-test("…with Track Changes on", () => sessions(1, 500, { track: true }));
+test("2,000 with Track Changes on: each word under its writer's name and no change without one, nobody's waiting words taken", () => {
+  const stats = {};
+  sessions(1, 2000, { track: true, stats });
+  assert.ok(stats["words looked at"] > 300000, JSON.stringify(stats));
+  // (every change rejected, it's as it was but where two people changed one paragraph break at the same moment)
+  assert.ok(stats["not as it was"] < stats.ends / 100, JSON.stringify(stats));
+});
+test("…with it on, three people", () => sessions(1, 300, { track: true, people: ["Ann", "Ben", "Cy"] }));
+test("…with it on, one person, any mix of changes and ⌘Z: every change rejected, it's as it was", () => sessions(1, 1000, { track: true, asItWas: true, people: ["Ann"] }));
+// (formatting threw in the library's own recorder in all of these)
+test("…with it on, those that formatting stopped with an error", () => {
+  for (const seed of [247, 470, 1016, 1175, 1193, 2965, 3606, 4234, 4949, 6587, 7218, 10032, 10366, 10419, 11017]) sessions(seed, seed, { track: true, turns: 100 });
+});
 // (⌘Z failed at the end of this one, on a place past the end of the text: a name had been added after an earlier ⌘Z)
 test("…with Track Changes on, a long one with many ⌘Z", () => sessions(11889, 11889, { track: true, turns: 100 }));
 test("…three people", () => sessions(1, 300, { people: ["Ann", "Ben", "Cy"] }));
+const RICH = { doc: richDoc(), threads: {}, plugins: appPlugins, actions: { ...textActions, ...blockActions, ...commentActions, ...historyActions } };
+test("…with tables, notes, an equation, a defined term, the author block and the Supplementary Information: what's put right after a change is by its maker, and nothing is after ⌘Z", () => {
+  sessions(1, 500, RICH);
+  sessions(1, 300, { ...RICH, track: true });
+  sessions(104360, 104360, { ...RICH, track: true });   // (a table not accepted yet, that someone else had written in, deleted by its maker)
+});
+// `PROSE_BIG_SESSIONS=1 node --test tests/together.test.mjs`: some minutes
+test("the big run", { skip: !process.env.PROSE_BIG_SESSIONS && "PROSE_BIG_SESSIONS=1 runs it" }, () => {
+  const say = (name, options, n) => { const stats = {}; sessions(100001, 100000 + n, { ...options, stats }); console.log(name, n, JSON.stringify(stats)); };
+  say("two people, tracked", { track: true }, 20000);
+  say("three people, tracked", { track: true, people: ["Ann", "Ben", "Cy"] }, 3000);
+  say("two people, tracked, long", { track: true, turns: 100 }, 5000);
+  say("one person, tracked", { track: true, asItWas: true, people: ["Ann"] }, 5000);
+  say("with tables and the app's plugins", RICH, 5000);
+  say("the same, tracked", { ...RICH, track: true }, 5000);
+});
+
 test("…mostly comments, sent seldom", () => sessions(1, 300, { turns: 80, actions: { ...commentActions, ...historyActions, type: textActions.type } }));
 
 test("Track Changes adds nothing after ⌘Z or ⇧⌘Z: the history would lose count when others' changes come in", () => {
@@ -33,6 +63,18 @@ test("Track Changes adds nothing after ⌘Z or ⇧⌘Z: the history would lose c
   sessions(501, 540, { track: true, turns: 100, plugins: watch });
   assert.ok(undone > 500, String(undone));
   assert.equal(added.length, 0);
+});
+
+test("two people's changes made at the same moment have numbers of their own, in every session", () => {
+  for (let seed = 1; seed <= 400; seed++) {
+    const room = new Room({ track: true }), [ann, ben] = room.people;
+    for (let i = 0; i < 5; i++) { ann.type("x", 2 + i * 3); ben.type("y", 30 + i * 3); if (seed % 2) room.settle(); }
+    room.settle();
+    const whose = new Map();
+    ann.state.doc.descendants((n) => { for (const m of n.marks) if (m.type.name === "insertion") { assert.equal(whose.get(m.attrs.id) ?? m.attrs.author, m.attrs.author); whose.set(m.attrs.id, m.attrs.author); } });
+    assert.equal(new Set(whose.values()).size, 2);
+    assert.deepEqual(namesOn(ann.state.doc).wrong, []);
+  }
 });
 
 test("the sessions would notice: a reply lost on one side, a mark on other words", () => {

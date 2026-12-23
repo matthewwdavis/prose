@@ -35,7 +35,7 @@ import { placeOf, samePlaces, putAt, placeText, didTo } from "./combineplaces.js
 import { kids, partsOf, followMoves, unchanged, asSent, attrNews, goesAlong, sameValue, settingsText, quoteOf, newsOf, quoted, fromOwnFile } from "./combineparts.js";
 import { clean as cleanCopy } from "./submission.js";
 import { typedAuthors } from "./switching.js";
-import { sameFirst, threadNews } from "./commentedit.js";
+import { sameFirst, threadNews, newCommentId } from "./commentedit.js";
 
 const N = schema.nodes;
 // (yours has the author block made from Document Info: author lines typed under the title in theirs,
@@ -557,13 +557,14 @@ function mergeBlocks(B, Ms, T, ch, st) {
     }
     if (tf.kind === "gone") {
       if (deletedBlock(Ms[j]) !== null) return Ms[j];   // (deleted already, by a tracked change: the same)
+      const strike = (n) => n.mark(ch.mark("deletion", ch.id()).addToSet(n.marks));
       const by = trackedBy(Ms[j], INS), sent = asSent(B[i], Ms[j], st.word) && !markedInside(Ms[j]);
       if (by === them && sent) { ch.id(); return []; }   // (their own, still waiting, taken back: nothing left to decide)
-      if (by !== null && by !== them && sent) return noteOn(Ms[j], `${them} deleted this ${what}, which ${namesText([by], me)} added and is still waiting: keep it, or reject it.`, st.conflicts);
+      if (by !== null && by !== them && sent) return strike(Ms[j]);   // (someone else's, still waiting: it waits still, struck out)
       // (only their own changes wait in it: the whole of it deleted instead, as it was before them)
       const was = by === null && markedInside(Ms[j]) ? beforeThem(Ms[j], them) : null;
-      if (was && !attrNews(B[i], was).length && [was, asTheyHad(Ms[j], them)].some((x) => contentKey(x) === contentKey(B[i]))) return was.mark(ch.mark("deletion", ch.id()).addToSet(was.marks));
-      if (contentKey(B[i]) === contentKey(Ms[j]) && !attrNews(B[i], Ms[j]).length && trackedBy(Ms[j], schema.marks.insertion) === null) return Ms[j].mark(ch.mark("deletion", ch.id()).addToSet(Ms[j].marks));
+      if (was && !attrNews(B[i], was).length && [was, asTheyHad(Ms[j], them)].some((x) => contentKey(x) === contentKey(B[i]))) return strike(was);
+      if (contentKey(B[i]) === contentKey(Ms[j]) && !attrNews(B[i], Ms[j]).length && trackedBy(Ms[j], schema.marks.insertion) === null) return strike(Ms[j]);
       return noteOn(Ms[j], `${them} deleted this ${what}, which ${whoChanged(B[i], Ms[j], me, them)} changed since it was sent.`, st.conflicts);
     }
     const merged = tryMerge(B[i], Ms[j], T[tf.j], ch, st);
@@ -726,9 +727,6 @@ function deletedBlock(n) {
 }
 const capitalName = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// (a note's id: a comment's, as the app makes them)
-let seq = 0;
-const newNoteId = () => `c${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 // The title and the abstract: merged as the rest; a title one of the three hasn't, as an empty one
 // (blocks: the merged ones, none where there's none)
@@ -800,7 +798,7 @@ function suppInProse(supp, copy, { spell = null, refTitles = [] } = {}) {
 // change of yours is "you" in a note). word: a Word copy (true, or {spell, refTitles}: compare.js's),
 // which has none of prose's settings, nor the Supplementary Information, a file of its own; part
 // "supplement": the copy is that file, and only that part is combined
-export function combineOne(base, mine, theirs, { author, date = new Date().toISOString(), firstId = 1, threads = {}, ours = {}, me = "", noteId = newNoteId, word = false, part = null } = {}) {
+export function combineOne(base, mine, theirs, { author, date = new Date().toISOString(), firstId = 1, threads = {}, ours = {}, me = "", noteId = newCommentId, word = false, part = null } = {}) {
   const block = kids(mine).find((c) => c.type === N.author_block) || null;
   if (block) { base = withoutTyped(base); theirs = withoutTyped(theirs); }
   const theirsFinal = cleanCopy(theirs);   // (their own tracked changes taken as made: theirs, by them)
@@ -882,5 +880,5 @@ export function combineOne(base, mine, theirs, { author, date = new Date().toISO
     const mine = yoursOf(id, thread, ours);
     if (mine) yours[mine] = thread; else if (!onWords.has(id)) isLost(thread, "");
   }
-  return { doc, changes: ch.count, next: ch.next, conflicts, clashes, leftOut, notes, gone: st.gone, comments, replies, said: st.said, lost, yours };
+  return { doc, changes: ch.count, ids: [firstId, ch.next], next: ch.next, conflicts, clashes, leftOut, notes, gone: st.gone, comments, replies, said: st.said, lost, yours };
 }

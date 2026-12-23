@@ -21,6 +21,7 @@ import { describeRest, editedReferences, describeEdited, describeVersions } from
 import { describeLost, describeYours } from "./combineparts.js";
 import { tookJournals } from "./journalsearch.js";
 import { combineShared, relabel, SharedStep } from "./sharedmerge.js";
+import { newChangeId } from "./changeids.js";
 import { sharedRest, like } from "./sharedrest.js";
 import { settingsList } from "./settingchoice.js";
 import { openLine, savedLine, copyLine, combinedLine, timeOf, atTime, plural, tidy, UNKNOWN, NOBODY } from "./sharedtext.js";
@@ -32,6 +33,8 @@ const LINE = 10 * 60000;         // (ms the line about a combine stays, if it is
 const AGAIN = 4;                 // (combines whose other side is kept at hand, to bring in again after an Undo)
 const json = (v) => JSON.stringify(v ?? null);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// (whether a tracked change is one a combine brought in: by its number)
+const hasId = (merge, mark) => merge.ids.some(([from, to]) => mark.attrs.id >= from && mark.attrs.id < to);
 
 export class Sharing {
   constructor(app) {
@@ -391,7 +394,7 @@ export class Sharing {
     // (one that doesn't say who saved it, in the file or in a copy's name: whose new tracked changes it has, or a name you gave)
     const known = got.by || copyBy || this.marked(base.doc, theirs.doc), by = known || this.nameFor(got.how) || UNKNOWN;
     const threads = (r) => (r && r.comments) || {};
-    const res = combineShared(base.doc, app.view.state.doc, theirs.doc, { author: by, said: by === UNKNOWN ? NOBODY : by, firstId: app.nextSuggestionId(), me: app.author(),
+    const res = combineShared(base.doc, app.view.state.doc, theirs.doc, { author: by, said: by === UNKNOWN ? NOBODY : by, firstId: newChangeId(), me: app.author(),
       threads: { base: threads(from.review), ours: threads(app.comments.data()), theirs: threads(got.theirs.review) } });
     if (by === UNKNOWN) for (const n of res.notes) n.text = tidy(n.text);
     this.dropped = res.dropped;
@@ -450,8 +453,7 @@ export class Sharing {
     if (m.after) for (const k of ["apart", "more", "settings"]) m[k] = [...m.after[k], ...m[k]];
     m.details = [...m.apart, ...m.more][0] || (m.inHistory ? "Both versions are in File ▸ History, as they were before." : "");
     m.first = m.sum.changes > 0;
-    m.ids = [res.next - res.changes, res.next];
-    m.firstId = m.after && m.after.first ? m.after.firstId : m.ids[0];
+    m.ids = [...(m.after ? m.after.ids : []), res.ids];   // (its changes' numbers: from, up to)
     m.doc = app.view.state.doc;
     return m;
   }
@@ -550,7 +552,7 @@ export class Sharing {
       app.prefs = await call("prefs_set", { saverNames: all });
     }
     const same = [...this.merges.values()].filter((x) => x.how === m.how && x.by !== name), tr = closeHistory(app.view.state.tr);
-    for (const x of same) relabel(tr, x.by, name, (k) => Number(k.attrs.id) >= x.ids[0] && Number(k.attrs.id) < x.ids[1]);
+    for (const x of same) relabel(tr, x.by, name, (k) => hasId(x, k));
     if (tr.docChanged) { tr.setMeta(suggestChangesKey, { skip: true }); app.view.dispatch(tr); app.markDirty(); app.view.dispatch(closeHistory(app.view.state.tr)); }
     for (const x of same) { x.by = name; this.sayText(x); }
     document.querySelector(".shared-name")?.closest("dialog")?.dispatchEvent(new Event("cancel"));
@@ -561,7 +563,7 @@ export class Sharing {
     const app = this.app, m = this.merge;
     let at = null;
     app.view.state.doc.descendants((n, pos) => {
-      if (at === null && n.marks.some((x) => (x.type.name === "insertion" || x.type.name === "deletion") && x.attrs.author === m.by && Number(x.attrs.id) >= m.firstId)) at = pos;
+      if (at === null && n.marks.some((x) => (x.type.name === "insertion" || x.type.name === "deletion") && x.attrs.author === m.by && hasId(m, x))) at = pos;
       return at === null;
     });
     if (at === null) { app.run("nextChange"); return; }

@@ -44,6 +44,7 @@ import { TableMap } from "prosemirror-tables";
 import { legendTitleEnd, panelStarts } from "./legends.js";
 import { labelPieces, promptText } from "./panels.js";
 import { schema, newId } from "./schema.js";
+import { openedChangeId } from "./changeids.js";
 import { noteLabels, sortedNotes, noteStyle } from "./tablenotes.js";
 import { computeNumbers, referencedNumbers, referencedGone } from "./numbering.js";
 import { portableTex } from "./mathtex.js";
@@ -75,13 +76,24 @@ export function textToInlines(text) {
   return out;
 }
 
-const WRAPPERS = ["leftout", "version", "indexentry", "plainref", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
+const WRAPPERS = ["leftout", "version", "indexentry", "plainref", "link", "deletion", "insertion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
 const PANDOC_NAME = {
   strong: "Strong", em: "Emph", underline: "Underline", strikeout: "Strikeout",
   smallcaps: "SmallCaps", superscript: "Superscript", subscript: "Subscript",
 };
 
-// The wrappers a run of text sits in, outermost first, each with a key for comparing runs
+// Who made a tracked change, when, and its number (changeids.js), as it's saved
+function changeAttrs(m) {
+  const kv = [];
+  if (m.attrs.author) kv.push(["author", m.attrs.author]);
+  if (m.attrs.date) kv.push(["date", m.attrs.date]);
+  kv.push(["sid", String(m.attrs.id)]);
+  return kv;
+}
+
+// The wrappers a run of text sits in, outermost first, each with a key for comparing runs. (Someone's words
+// waiting that someone else deleted: the deletion outside, as an older prose keeps the inner of the two, and
+// so has their words still waiting)
 function chainFor(marks) {
   const chain = [];
   for (const name of WRAPPERS) {
@@ -100,10 +112,7 @@ function chainFor(marks) {
     } else if (name === "indexentry") {
       chain.push(...indexWrappers(marks));   // (Insert ▸ Index Entry: Span.indexentry, indexentries.js)
     } else if (name === "insertion" || name === "deletion") {
-      const kv = [];
-      if (m.attrs.author) kv.push(["author", m.attrs.author]);
-      if (m.attrs.date) kv.push(["date", m.attrs.date]);
-      kv.push(["sid", String(m.attrs.id)]);
+      const kv = changeAttrs(m);
       chain.push({ key: `${name}:${m.attrs.id}:${m.attrs.author}:${m.attrs.date}`,
         make: (c) => ({ t: "Span", c: [attr("", [name], kv), c] }) });
     } else if (name === "font") {
@@ -646,36 +655,31 @@ function aligned(node, block) {
   return node.attrs.align ? { t: "Div", c: [attr("", ["prose-align"], [["align", node.attrs.align]]), [block]] } : block;
 }
 
+// A block's tracked changes, the innermost first (the insertion outside the deletion: of two on a block, an
+// older prose keeps the outer)
+const changesOn = (node) => ["deletion", "insertion"].map((name) => node.marks.find((m) => m.type.name === name)).filter(Boolean);
+
 function trackedItem(item, blocks) {
-  const m = item.marks.find((x) => x.type.name === "insertion" || x.type.name === "deletion");
-  if (!m) return blocks;
-  const kv = [];
-  if (m.attrs.author) kv.push(["author", m.attrs.author]);
-  if (m.attrs.date) kv.push(["date", m.attrs.date]);
-  kv.push(["sid", String(m.attrs.id)]);
-  return [{ t: "Div", c: [attr("", [m.type.name, "prose-item"], kv), blocks] }];
+  for (const m of changesOn(item)) blocks = [{ t: "Div", c: [attr("", [m.type.name, "prose-item"], changeAttrs(m)), blocks] }];
+  return blocks;
 }
 
 // A whole block inserted or deleted with Track Changes on (the mark on the block itself): its
 // pandoc blocks inside a Div.insertion or Div.deletion with who and when (the marker stays outside)
 function trackedBlock(node, out, ctx) {
-  const m = node.marks.find((x) => x.type.name === "insertion" || x.type.name === "deletion");
-  if (!m) return out;
-  const kv = [];
-  if (m.attrs.author) kv.push(["author", m.attrs.author]);
-  if (m.attrs.date) kv.push(["date", m.attrs.date]);
-  kv.push(["sid", String(m.attrs.id)]);
+  const marks = changesOn(node);
+  if (!marks.length) return out;
   const lead = ctx.markers && out.length && out[0].t === "RawBlock" ? [out[0]] : [];
-  return [...lead, { t: "Div", c: [attr("", [m.type.name], kv), out.slice(lead.length)] }];
+  return [...lead, ...marks.reduce((blocks, m) => [{ t: "Div", c: [attr("", [m.type.name], changeAttrs(m)), blocks] }], out.slice(lead.length))];
 }
 
 // The same, on each of the paragraph's words instead of the paragraph
 function trackedWords(node) {
-  const m = node.marks.find((x) => x.type.name === "insertion" || x.type.name === "deletion");
-  if (!m) return node;
+  const marks = changesOn(node);
+  if (!marks.length) return node;
   const words = [];
-  node.forEach((c) => words.push(c.mark(m.addToSet(c.marks))));
-  return node.type.create(node.attrs, words, m.removeFromSet(node.marks));
+  node.forEach((c) => words.push(c.mark(marks.reduce((set, m) => m.addToSet(set), c.marks))));
+  return node.type.create(node.attrs, words, node.marks.filter((m) => !marks.includes(m)));
 }
 
 function toMetaValue(v) {
@@ -831,6 +835,12 @@ function fromMetaValue(v) {
 }
 
 const kvGet = (kv, key) => (kv.find(([k]) => k === key) || [])[1];
+// A tracked change's mark as it was saved (ctx.changes: how many there have been)
+function readChange(kind, kv, ctx) {
+  const author = kvGet(kv || [], "author") || null, date = kvGet(kv || [], "date") || null;
+  return { id: openedChangeId(kvGet(kv || [], "sid"), { kind, author, date, nth: ++ctx.changes }), author, date };
+}
+
 const addMark = (marks, name, attrs) => schema.marks[name].create(attrs).addToSet(marks);
 
 function inlineNodes(inls, ctx, marks = Mark.none) {
@@ -942,10 +952,7 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           wrap(content, "indexentry", { term: kvGet(kv, "term") || stringify(content), sub: kvGet(kv, "sub") || "" });
         } else if (classes.includes("insertion") || classes.includes("deletion")) {
           const name = classes.includes("insertion") ? "insertion" : "deletion";
-          const sid = kvGet(kv, "sid");
-          const id = sid !== undefined && !Number.isNaN(Number(sid)) ? Number(sid) : ctx.nextSuggestion++;
-          ctx.nextSuggestion = Math.max(ctx.nextSuggestion, id + 1);
-          wrap(content, name, { id, author: kvGet(kv, "author") || null, date: kvGet(kv, "date") || null });
+          wrap(content, name, readChange(name, kv, ctx));
         } else if (kvGet(kv, "font") || kvGet(kv, "size") || kvGet(kv, "highlight") || kvGet(kv, "color") || kvGet(kv, "caps") || classes.includes("mark")) {
           let ms = marks;
           if (kvGet(kv, "font")) ms = addMark(ms, "font", { family: kvGet(kv, "font") });
@@ -1067,20 +1074,16 @@ function blockNodes(el, ctx) {
       const items = el.t === "BulletList" ? el.c : el.c[1];
       const pmItems = items.map((blocks) => {
         // An item inserted or deleted whole (one Div.insertion / Div.deletion of it): the item carries the mark
-        let itemMark = null;
-        if (blocks.length === 1 && blocks[0].t === "Div" && blocks[0].c[0][1].includes("prose-item")) {
+        const itemMarks = [];
+        while (blocks.length === 1 && blocks[0].t === "Div" && blocks[0].c[0][1].includes("prose-item")) {
           const [[, classes, kv], inner] = blocks[0].c;
-          const kvs = Object.fromEntries(kv || []);
           const name = classes.includes("insertion") ? "insertion" : "deletion";
-          const sid = Number(kvs.sid);
-          const mid = kvs.sid !== undefined && !Number.isNaN(sid) ? sid : ctx.nextSuggestion++;
-          ctx.nextSuggestion = Math.max(ctx.nextSuggestion, mid + 1);
-          itemMark = schema.marks[name].create({ id: mid, author: kvs.author || null, date: kvs.date || null });
+          itemMarks.push(schema.marks[name].create(readChange(name, kv, ctx)));
           blocks = inner;
         }
         let content = blocks.flatMap((b) => blockNodes(b, ctx));
         if (!content.length || content[0].type.name !== "paragraph") content = [schema.nodes.paragraph.create(), ...content];
-        return schema.nodes.list_item.create(null, content, itemMark ? [itemMark] : undefined);
+        return schema.nodes.list_item.create(null, content, Mark.setFrom(itemMarks));
       });
       if (!pmItems.length) return [];
       return [el.t === "BulletList"
@@ -1108,12 +1111,7 @@ function blockNodes(el, ctx) {
       if (vnames) return blocks.flatMap((b) => blockNodes(b, ctx)).map((n) => markVersion(n, vnames));
       if (classes.includes("insertion") || classes.includes("deletion")) {
         const name = classes.includes("insertion") ? "insertion" : "deletion";
-        const kvs = Object.fromEntries(kv || []);
-        const sid = Number(kvs.sid);
-        const sidOk = kvs.sid !== undefined && !Number.isNaN(sid);
-        const mid = sidOk ? sid : ctx.nextSuggestion++;
-        ctx.nextSuggestion = Math.max(ctx.nextSuggestion, mid + 1);
-        const mark = schema.marks[name].create({ id: mid, author: kvs.author || null, date: kvs.date || null });
+        const mark = schema.marks[name].create(readChange(name, kv, ctx));
         return blocks.flatMap((b) => blockNodes(b, ctx)).map((n) => n.mark(mark.addToSet(n.marks)));
       }
       if (classes.includes("toc")) return [schema.nodes.toc.create({ kind: (Object.fromEntries(kv || [])).kind || "contents" })];
@@ -1215,9 +1213,9 @@ function placeWordless(doc, comments) {
 }
 
 // A pandoc document as the editor's: {doc, meta, comments (from Word; a comment on no words with its
-// place, at: it comes in as a detached comment, comments.js load), nextSuggestion}
+// place, at: it comes in as a detached comment, comments.js load)}
 export function pandocToDoc(pd) {
-  const ctx = { open: new Set(), comments: {}, nextSuggestion: 1 };
+  const ctx = { open: new Set(), comments: {}, changes: 0 };
   const m = pd.meta || {};
   // (whether the document's information makes a CRediT statement: a block without it keeps its text)
   ctx.creditPrints = creditParagraphs({ authors: fromMetaValue(m.authors) || [], statements: fromMetaValue(m.statements) || {} }, DEFAULT_WORDING).length > 0;
@@ -1273,5 +1271,5 @@ export function pandocToDoc(pd) {
     delete meta["prose-equal"];
   }
   const doc = sorted(placeWordless(schema.nodes.doc.createChecked(null, content), ctx.comments));
-  return { doc, meta, comments: ctx.comments, nextSuggestion: ctx.nextSuggestion };
+  return { doc, meta, comments: ctx.comments };
 }

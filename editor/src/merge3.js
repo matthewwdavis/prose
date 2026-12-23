@@ -16,9 +16,10 @@
 // (Reject gives those back), your changes beside them left as they are. (22 Dec 2026: a word they added
 // beside one of theirs still waiting was "both changed", and their earlier word came twice.) A change
 // waiting there when the copy was sent, whoever's, isn't an edit of anyone's since.
-// A word carries one tracked change at most. So someone else's word still waiting to go in, that they
-// took out, isn't struck out (Reject All would then leave it in the text): it waits still, with a note
-// naming you both. And one still waiting whose look they changed waits as it looks now.
+// Someone else's word still waiting to go in, that they took out, is struck out under their name and waits
+// still (both changes on it, as Track Changes records it). Such a word already in yours is neither in the
+// text as it was nor as it is: it's put aside while the rest is merged. One still waiting whose look they
+// changed waits as it looks now.
 // Two edits a word or more apart (a space between them unchanged) both come in tracked. Where the
 // words appear (left out, in some versions only) is merged the same way, after them: combineplaces.js.
 //
@@ -35,6 +36,9 @@ import { placesOf, placeOf, placeUnits, lcsPlaced } from "./combineplaces.js";
 
 const M = schema.marks;
 const sameKey = (x, y) => x.key === y.key;
+
+// Someone's new word that someone else has struck out
+const isBoth = (marks) => marks.some((m) => m.type === M.insertion) && marks.some((m) => m.type === M.deletion);
 
 // A word's tracked change, if it has one: {kind: "ins" | "del", author}
 function trackOf(marks) {
@@ -179,7 +183,10 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
   const places = !!(placesOf(base) || placesOf(mine) || placesOf(theirs));
   // (a footnote is one word: with what's cited in it, how its words look and where they appear)
   const words = (n) => wholeWords(tokens(n)).map((u) => (u.node && u.node.childCount ? { ...u, key: `${u.key}${o.word ? "" : `|${contentKey(u.node)}${lookKey(u.node)}`}${places ? `|${placesOf(u.node.mark([]))}` : ""}` } : u));
-  const tm = words(mine).map((u, k) => ({ ...u, k, track: trackOf(u.marks) })), cuts = tm.some((u) => u.track) ? cutWords(tm) : new Map();
+  const all = words(mine), aside = new Map();   // (the word of yours, by its place, that those put aside come after)
+  const tm = [];
+  for (const u of all) if (isBoth(u.marks)) aside.set(tm.length - 1, [...(aside.get(tm.length - 1) || []), u]); else tm.push({ ...u, k: tm.length, track: trackOf(u.marks) });
+  const cuts = tm.some((u) => u.track) ? cutWords(tm) : new Map();
   const tb = cutAs(words(base), cuts), tt = cutAs(words(theirs), cuts).map((u, j) => ({ ...u, j }));
   const match = (a, b, sooner) => (places ? lcsPlaced(a, b, sameKey, MAX_CELLS) : lineUpWords(a, b, sameKey, sooner));
   // (yours as it was before its tracked changes: without what they inserted)
@@ -233,14 +240,13 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
   // A stretch with changes of theirs waiting in it, or others' that were waiting when the copy was sent,
   // where nothing else of yours has changed: what they have there now, as one change of theirs. What they
   // wrote before and have still is the same words (your comments on them kept), what they haven't is gone.
-  // The units, or null when it can't be said so (someone else's waiting words, that they deleted)
+  // The units
   const wroteOn = (region, part) => {
     const id = ch.id();
     // (what a change of theirs would start from: the words but those they put in, a deletion of theirs as if not made)
     const from = region.filter((u) => (u.track && u.track.kind === "del" ? theirsBefore(u) && !places : !theirsBefore(u)));
     const stay = new Map((lineUpWords(from, part, alike) || []).map(([x, y]) => [from[x], y]));
     const kept = (u) => !!u.track && u.track.kind === "ins" && !theirsBefore(u) && !stay.has(u);
-    if (from.some((u) => kept(u) && u.key !== " ")) return null;
     const before = region.filter((u) => theirsBefore(u) && u.track.kind === "ins"), taken = new Set(stay.values());
     const rest = part.map((_, y) => y).filter((y) => !taken.has(y));
     const again = new Map((lineUpWords(before, rest.map((y) => part[y])) || []).map(([x, y]) => [rest[y], before[x]]));
@@ -256,7 +262,7 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
     };
     for (const u of region) {
       if (stay.has(u)) { theirsTo(stay.get(u)); res.push(theirsBefore(u) ? bare(u) : u); y++; }
-      else if (kept(u)) res.push(u);   // (a space someone else put in, waiting, that they took out: it waits still)
+      else if (kept(u)) { used = true; res.push(marked(u, ch.mark("deletion", id))); }   // (put in by someone else, waiting: it waits still, struck out)
       else if (u.track && (u.track.kind === "del" ? !theirsBefore(u) : theirsBefore(u))) { if (u.track.kind === "del") res.push(u); }
       else res.push(mine(u, "deletion"));
     }
@@ -296,8 +302,8 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
     // (their own name is yours too, combining your own copy: only where it has all you've written here)
     const theirsOnly = ch.author !== (o.me || "") || holds(region.filter(theirsBefore), live, part);
     if (theirsOnly && reads(region, slice, (u) => (!u.track ? "in" : theirsBefore(u) ? "either" : u.track.kind === "ins" ? "in" : "out"))) {
-      const got = wroteOn(region, part);
-      if (got) { out.push(...got); return; }
+      out.push(...wroteOn(region, part));
+      return;
     }
     // (nothing of the stretch changed but by tracked changes: no edit of yours since that isn't tracked)
     const tracked = reads(region, slice, (u) => (u.track ? "either" : "in"));
@@ -319,7 +325,7 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
     let j = 0;
     region.forEach((u, k) => {
       const pj = partner.get(k);
-      if (u.track && pj === undefined) { out.push(u); return; }
+      if (u.track && pj === undefined && !(u.track.kind === "ins" && !theirsBefore(u) && waiting.has(u.k))) { out.push(u); return; }
       if (pj === undefined) { out.push(marked(u, ch.mark("deletion", run()))); return; }
       while (j < pj) out.push(marked(part[j++], ch.mark("insertion", run())));
       out.push(u);
@@ -365,7 +371,7 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
         const { k, track, ...rest } = u, j = keptT[same.get(x + n)], kept = u.marks.filter((m) => !looksOf([m]).length);
         return { ...rest, j, marks: kept.reduce((set, m) => m.addToSet(set), looksOf(tt[j].marks)) };
       };
-      // (words still waiting, whoever's, wait as they look now: a word can carry only one tracked change)
+      // (words still waiting, whoever's, wait as they look now: nothing of the look they had is left to go back to)
       const waits = kind.endsWith(" waiting"), mark = ch.mark("insertion", id);
       let both = waits ? (kind.startsWith("both") ? run : run.map(looked)) : [...run.map((u) => marked(u, ch.mark("deletion", id))), ...run.map((u, n) => marked(looked(u, n), mark))];
       if (kind.startsWith("both")) {
@@ -402,9 +408,14 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
     out = placeUnits(out, { tb, tm, tt, pairsM: pl.map(([i, x]) => [i, live[x]]), pairsT: pt, ch, me: o.me || "", names: namesText, note });
     // (words and where they appear changed together are one change: counted as what's there)
     const ids = new Set();
-    for (const u of out) for (const m of u.marks) if ((m.type === M.insertion || m.type === M.deletion) && m.attrs.id >= firstId && m.attrs.author === ch.author && m.attrs.date === ch.date) ids.add(m.attrs.id);
+    for (const u of out) for (const m of u.marks) if ((m.type === M.insertion || m.type === M.deletion) && m.attrs.id >= firstId && m.attrs.id < ch.next && m.attrs.author === ch.author && m.attrs.date === ch.date) ids.add(m.attrs.id);
     ch.count += ids.size - (ch.next - firstId);
     changes = ids.size;
+  }
+  for (const [k, units] of [...aside].reverse()) {
+    let at = 0;
+    out.forEach((u, x) => { if (u.k !== undefined && u.k <= k) at = x + 1; });
+    out.splice(at, 0, ...units);
   }
   return { node: mine.type.create(mine.attrs, inlineNodes(out), mine.marks), changes, clashes, agreed };
 }
