@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo, redo, closeHistory } from "prosemirror-history";
 import { schema } from "../src/schema.js";
-import { combineShared, missing, becomes, lineUp, SharedStep } from "../src/sharedmerge.js";
+import { combineShared, missing, becomes, lineUp, relabel, SharedStep } from "../src/sharedmerge.js";
 import { clean } from "../src/submission.js";
 
 const N = schema.nodes, M = schema.marks;
@@ -91,6 +91,31 @@ test("her own words she then changes, before you've saved: only the last of them
   const next = go(doc(p("Leaves grow in birch.")), first.doc, doc(p("Leaves grow in cork.")), { firstId: 200 });
   assert.deepEqual([by(next.doc, "deletion"), by(next.doc, "insertion")], [["Dana:spring"], ["Dana:cork"]]);
   assert.equal(next.clashes.length, 0);
+});
+
+test("the same words changed by you both keep their note, whichever of you deleted what", () => {
+  for (const [mine, hers] of [["Leaves grow in birch.", "Leaves grow in cork."], ["Leaves in spring.", "Leaves shrink in spring."], ["Leaves grow fast in spring.", "Leaves grow slowly in spring."]]) {
+    const r = go(doc(A), doc(p(mine)), doc(p(hers)));
+    assert.deepEqual([r.clashes.length, r.notes.length], [1, 1], mine);
+    assert.match(r.notes[0].text, /You and Dana both changed/);
+  }
+});
+
+test("someone with no name: tracked under words that aren't one, a sentence says 'someone else'; then given a name", () => {
+  const UNKNOWN = "Changed outside prose", o = { author: UNKNOWN, said: "someone else" };
+  const r = go(doc(A, fig()), doc(p("Leaves grow in birch."), fig()), doc(p("Leaves grow in cork."), p("Roots too."), fig({ asset: "y.png" })), o);
+  assert.ok(by(r.doc, "insertion").length >= 3 && by(r.doc, "insertion").every((x) => x.startsWith(`${UNKNOWN}:`)), by(r.doc, "insertion").join("|"));
+  assert.match(r.notes.map((n) => n.text).join(), /someone else/);
+  assert.ok(!r.notes.some((n) => n.text.includes(UNKNOWN)));
+  // (waiting ones of theirs, combined again: nothing twice, no clash with themselves)
+  const next = go(doc(p("Leaves grow in birch.")), go(doc(A), doc(A), doc(p("Leaves grow in birch.")), o).doc, doc(p("Leaves grow in cork.")), { ...o, firstId: 200 });
+  assert.deepEqual([by(next.doc, "deletion"), by(next.doc, "insertion"), next.clashes.length], [[`${UNKNOWN}:spring`], [`${UNKNOWN}:cork`], 0]);
+  const tr = EditorState.create({ doc: r.doc }).tr, n = by(r.doc, "insertion").length + by(r.doc, "deletion").length;
+  assert.equal(relabel(tr, UNKNOWN, "Ana", (m) => m.attrs.id >= 100), n);
+  assert.equal(by(tr.doc, "insertion").length + by(tr.doc, "deletion").length, n);
+  assert.ok([...by(tr.doc, "insertion"), ...by(tr.doc, "deletion")].every((x) => x.startsWith("Ana:")));
+  assert.ok(clean(tr.doc).eq(clean(r.doc)));
+  assert.equal(relabel(EditorState.create({ doc: r.doc }).tr, UNKNOWN, "Ana", (m) => m.attrs.id < 100), 0, "only those it's told to");
 });
 
 test("changes you accepted don't come back as hers", () => {

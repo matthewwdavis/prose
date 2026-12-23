@@ -1885,7 +1885,7 @@ export class App {
       assets: this.usedAssets(doc),
       words: this.wordCount(doc),
       // (which version of the file it was made from, for a recovery copy: sharing.js)
-      shared: { stamp: this.fileStamp || null, base: this.sharing.base },
+      shared: { stamp: this.fileStamp || null, base: this.sharing.base, undone: this.sharing.toAsk() },
     };
   }
 
@@ -1897,6 +1897,8 @@ export class App {
   }
 
   async saveNow(saveAs, suggested = null, force = false, historyChoice = null, round = 0) {
+    // (a co-author's changes you took back out after a save that had them in: whether the file loses them too)
+    if (!saveAs && !force && !round && !(await this.sharing.beforeSave())) return null;
     const doc = this.view.state.doc;
     const title = doc.firstChild.type === N.title ? doc.firstChild.textContent.trim() : "";
     const payload = { ...this.payload(doc),
@@ -3539,6 +3541,20 @@ export class App {
     }));
   }
 
+  // The pages, numbers, blocks and references as the document's settings have them now
+  settingsTaken() {
+    this.applyJournalStyle();
+    this.applyThesis();
+    this.applyGeometry();
+    labels.refresh(computeNumbers(this.view.state.doc));
+    this.refreshNumbers();
+    this.scheduleRender(0);
+    this.refreshUI();
+    authorBlocks.refresh();
+    this.refreshBibliography(true);
+    this.refreshCitationTexts(true);
+  }
+
   // (view: a version shown in its journal, versions.js: not a change to the document, nor the journal new ones start in)
   setJournal(key, { view = false } = {}) {
     if (!this.info.journals[key] || key === this.settings.journal) return;
@@ -3546,17 +3562,8 @@ export class App {
     this.settings.journalName = this.info.journals[key].user || this.info.journals[key].library ? this.info.journals[key].name : undefined;   // (said where it's missing)
     this.settings.journalVersion = this.info.journals[key].library_version || undefined;   // (a library journal: the version it was set with)
     delete this.settings.journalWanted;
-    this.applyJournalStyle();
-    this.applyThesis();
-    this.applyGeometry();
-    labels.refresh(computeNumbers(this.view.state.doc));
-    this.refreshNumbers();
+    this.settingsTaken();
     if (!view) this.markDirty();
-    this.scheduleRender(0);
-    this.refreshUI();
-    authorBlocks.refresh();
-    this.refreshBibliography(true);
-    this.refreshCitationTexts(true);
     if (view) return;
     call("prefs_set", { last_journal: key }).then((p) => { this.prefs = p; }).catch(() => {});
     this.flash(`Journal: ${this.journal().name}`);

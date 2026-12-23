@@ -102,11 +102,12 @@ class SharedApi:
     @staticmethod
     def _who(track: shared.Track, look: dict) -> dict:
         """Who saved a version of the file, and when. The name in a file whose version is one already known
-        here is that version's: something else (another program) has changed the file since, so none."""
+        here is that version's: something else (another program) has changed the file since, so none. how: "prose" (saved
+        by a prose, with its name or without) or "program" (or a prose too old to say)."""
         saved = look["saved"]
         if not saved or saved["id"] in track.line:
-            return {"by": "", "t": look["t"]}
-        return {"by": saved.get("by") or "", "t": min(saved.get("t") or look["t"], time.time())}
+            return {"by": "", "how": "program", "t": look["t"]}
+        return {"by": saved.get("by") or "", "how": "prose", "t": min(saved.get("t") or look["t"], time.time())}
 
     def shared_read(self, doc_id: str, payload: dict, path: str, name: str = "", base: str | None = None,
                     copy: str | None = None, asked: bool = False) -> dict:
@@ -205,7 +206,7 @@ class SharedApi:
             settings = {k: v for k, v in (theirs["settings"] or {}).items() if k not in doc_history.FILE_ONLY}
             used = sorted(set(_assets_of(theirs["pandoc"], theirs["review"])))
             files = doc_history.files({**theirs, "assets": used}, settings, self.workspace(doc_id).assets)
-            e = hist.keep_outside(uid, files, f"{by or 'A co-author'}’s version, before prose combined it with yours", path=path, name=name or None,
+            e = hist.keep_outside(uid, files, f"{f'{by}’s version' if by else 'The version saved elsewhere'}, before prose combined it with yours", path=path, name=name or None,
                                   why="a co-author's version kept before a combine")
             shared.remember(uid, (saved or {}).get("id"), (e or {}).get("id"))
             return True
@@ -287,6 +288,8 @@ class SharedApi:
                     "thread": [{"author": name, "date": "2026-12-22T14:32:00Z", "text": given["comment"]}], "resolved": False}}}
             was = shared.ident(got["saved"], got["mark"])
             saved = {"id": "dana" + str(time.time_ns()), "line": [was["id"], *was["line"]], "by": name, "t": given.get("t") or time.time()}
+            if given.get("program"):   # (something that isn't prose: what the file says of itself left as it was)
+                saved = got["saved"]
             dest = given.get("to") or path
             docfile.save(dest, pandoc_io.json_to_md(pd), got["review"], got["references"], got["settings"], tmp,
                          os.listdir(tmp), pd, saved=saved)

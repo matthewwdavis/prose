@@ -1,7 +1,7 @@
 // The status bar's words about a document others save too (sharedtext.js)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { timeOf, atTime, openLine, savedLine, copyLine, combinedLine } from "../src/sharedtext.js";
+import { timeOf, atTime, openLine, savedLine, copyLine, combinedLine, tidy } from "../src/sharedtext.js";
 
 const at = (d, h, m) => new Date(2026, 11, d, h, m).getTime() / 1000;
 const now = at(22, 15, 0), clock = (d) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -36,4 +36,6 @@ test("their saves, and what a combine did", () => {
   assert.equal(combinedLine({ who: "Dana", t: at(22, 14, 32), changes: 1, comments: 2, notes: 1, apart: 1 }, now, clock), "Combined with Dana’s changes from 14:32: 1 change to review, 2 comments, 1 note where you both changed the same, 1 thing not brought in");
   assert.equal(combinedLine({ who: "Dana", t: at(22, 14, 32) }, now, clock), "Combined with Dana’s changes from 14:32: nothing to review");
   assert.equal(combinedLine({ who: "", t: at(22, 14, 32), changes: 2 }, now, clock), "Combined with the changes saved elsewhere at 14:32: 2 changes to review");
+  assert.equal(combinedLine({ who: "Dana", t: at(22, 14, 32), changes: 2, settings: 1 }, now, clock), "Combined with Dana’s changes from 14:32: 2 changes to review, 1 setting kept as yours");
+  assert.equal(tidy("someone else deleted this. Yours: “no”. someone else: “b”, and someone else’s"), "Someone else deleted this. Yours: “no”. Someone else: “b”, and someone else’s");
 });

@@ -973,7 +973,7 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
             changed = os.path.getmtime(path)
         except OSError:
             changed = time.time()
-        return {"conflict": True, "path": os.path.abspath(path), "changed": now.get("t") or changed, "state": now["state"],
+        return {"conflict": True, "path": os.path.abspath(path), "changed": now.get("t") or changed, "state": now["state"], "how": now.get("how"),
                 "why": now.get("why"), "by": now.get("by") or ""}
 
     OUTSIDE_NOTE = "Its file as changed outside prose, before prose saved over it"
@@ -1212,7 +1212,7 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
                 stamp = None
         return {"docId": ws.id, "stamp": stamp, "base": seen.get("base"), "path": got.get("path"), "name": got.get("name"), "pandoc": got["pandoc"],
                 "review": got.get("review") or {"comments": {}}, "references": got.get("references") or [],
-                "settings": got.get("settings") or {}, "updated": got.get("updated")}
+                "settings": got.get("settings") or {}, "updated": got.get("updated"), "undone": seen.get("undone") or []}
 
     def recovery_delete(self, session: str) -> bool:
         recovery.discard(session)

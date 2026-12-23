@@ -2378,11 +2378,21 @@ wait, and nobody's changes are written over.
   changes from 14:32: 6 changes to review". **Review** goes to the first; accept or reject them as any
   others. Where you both changed the same words, both are there side by side with a note.
   - Figures, tables, formatting and the Supplementary Information come in as tracked changes too.
-    Document Info and settings that only she changed are taken over without tracking. **Details…**
-    in the line lists those, and anything that couldn't come in (a comment on words you've since
-    deleted, say).
-  - **Undo** in the line takes the whole combine back in one step. If it wasn't saved yet, your next
-    save asks what to do. If it was, your next save leaves her changes out of the file too.
+    What's written about the paper and only she changed comes in too, without tracking: Document Info
+    (authors, affiliations, keywords, short title, statements), and the document's abbreviations,
+    terms, suggested reviewers and spelling exchanges.
+  - Settings stay as you have them: the journal, styles, font, Layout versions, limits and the other
+    choices about how the document is set.
+  - **Details…** in the line lists what came in without tracking, anything that couldn't come in (a
+    comment on words you've since deleted, say), and each setting that differs, with what it is in
+    her version. **Use Theirs** beside a setting takes hers; **Use Mine** puts yours back.
+  - **Undo** in the line takes the whole combine back in one step. Your next save then asks: if the
+    combine wasn't saved yet, what to do with her changes; if it was, whether to leave them out of the
+    file too or bring them in again.
+  - If the file doesn't say who saved it (a co-author with no name in Settings, or another program), the
+    changes are tracked as "Changed outside prose". **Name Them…** in the line gives them a name, if you
+    know it or would like to. prose keeps it on this computer and uses it for the next such changes in
+    this document; Details… ▸ Change Name… changes it or takes it off.
   - Your version and hers, as they were before, are both in File ▸ History….
 - **When prose asks instead:** if it doesn't have the version you both started from, if part of her
   changes can't be combined, or if the file changed again three times while it was saving. Combine,

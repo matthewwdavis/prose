@@ -37,12 +37,18 @@ export function openLine(others, me = "", now, format) {
 export const savedLine = (by, t, me = "", now, format) => (by ? `${by === me ? "You" : by} saved changes ${atTime(t, now, format)}${by === me ? " elsewhere" : ""}` : `This file was changed ${atTime(t, now, format)}`);
 export const copyLine = (c, me = "", now, format) => `There’s a conflicted copy beside this file${c.by ? `, ${c.by === me ? "yours" : `${c.by}’s`} from ${timeOf(c.t, now, format)}` : ""}`;
 
+// Someone who isn't named: what their tracked changes are under, and how a sentence says it
+export const UNKNOWN = "Changed outside prose";
+export const NOBODY = "someone else";
+export const tidy = (text) => String(text).replace(/(^|[.!?][”’"]? )someone else/g, "$1Someone else");
+
 // What a combine did: "Combined with Dana’s changes from 14:32: 6 changes to review, 1 comment"
-export function combinedLine({ who: name, t, changes = 0, comments = 0, notes = 0, apart = 0 }, now, format) {
+export function combinedLine({ who: name, t, changes = 0, comments = 0, notes = 0, apart = 0, settings = 0 }, now, format) {
   const parts = [];
   if (changes) parts.push(`${plural(changes, "change")} to review`);
   if (comments) parts.push(plural(comments, "comment"));
   if (notes) parts.push(`${plural(notes, "note")} where you both changed the same`);
   if (apart) parts.push(`${plural(apart, "thing")} not brought in`);
+  if (settings) parts.push(`${plural(settings, "setting")} kept as yours`);
   return `Combined with ${name ? `${name}’s changes from ${timeOf(t, now, format)}` : `the changes saved elsewhere ${atTime(t, now, format)}`}: ${parts.length ? parts.join(", ") : "nothing to review"}`;
 }

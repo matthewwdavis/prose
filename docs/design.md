@@ -151,8 +151,10 @@
     writer on another computer.
   - *Combining:* `combineShared` puts around `combineOne` what it doesn't do: tracked changes still
     waiting stay waiting, comments deleted here stay deleted, and what's new in theirs is looked for
-    in the result (`missing`). What `combineOne` says it left out (`said`, `lost`) is in the line's Details…. `becomes` changes only
-    what differs, so the cursor stays. It is one undo step, with a `SharedStep` in it that takes
+    in the result (`missing`). What `combineOne` says it left out (`said`, `lost`) is in the line's
+    Details…. What isn't text is sorted in `sharedrest.js`: words about the paper come in, settings stay
+    and are listed, prose's own notes come in unsaid. `becomes` changes only what differs, so the cursor
+    stays. It is one undo step, with a `SharedStep` in it that takes
     the settings, comments and the file's version back and forth too.
   - *Who has it open:* a file per person beside the document, `.<name>.<8 hex>.prose-open`, written
     again every 2 minutes and removed on closing. One file per person, so no two computers ever write the same

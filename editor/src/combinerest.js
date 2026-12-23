@@ -108,8 +108,10 @@ const NAMES = {
   statements: "the statements", font: "the font", abbreviations: "the abbreviations", terms: "the terms", hyphenate: "hyphenation", raggedRight: "the text's right edge",
   countMethods: "whether Methods counts in the words", limits: "the limits", coauthorDetails: "whether co-authors' details are asked for", joinCitations: "how citations are joined",
   numberedHeadings: "whether headings are numbered", look: "the pages' look", valuesFile: "the values' file", letter: "the letter's details", reviewers: "the reviewers", submission: "Submission Version",
+  exchanges: "this document's spelling exchanges", docTheme: "the theme", response: "the response to reviewers it's linked to", manuscript: "the manuscript it's linked to",
+  package: "the Submission Package's choices", labelsBeforeExport: "whether an export asks about figures' labels", archiveFolder: "the archive folder it's tied to",
 };
-const named = (k) => NAMES[k] || `“${k}”`;
+export const named = (k) => NAMES[k] || `“${k}”`;
 const list = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 // The report's sentences about the rest (none when nothing but the text differed)

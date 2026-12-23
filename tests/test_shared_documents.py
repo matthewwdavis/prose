@@ -311,6 +311,34 @@ def test_a_recovery_copy_is_kept_though_the_version_behind_it_cant_be(paper, mon
     assert back.save_document(got["docId"], payload("Green leaves grow.", got["settings"]), me.path, expected=got["stamp"], base=got["base"])["conflict"], "asked about, not written over"
 
 
+def test_a_combine_taken_back_after_it_was_saved_is_asked_about_after_a_crash_too(paper):
+    from prose import recovery
+    me = Person("Robin", paper)
+    undone = [{"by": "Dana", "t": 1.0, "inHistory": True}]
+    me.api.recovery_save(me.doc, {**payload("Green leaves grow.", me.settings), "shared": {"stamp": me.stamp, "base": me.base, "undone": undone}}, me.path, "paper")
+    recovery._unlock(me.doc)
+    back = api_("Robin")
+    assert back.recovery_restore([e for e in back.recovery_left() if e["path"] == me.path][0]["session"])["undone"] == undone
+
+
+def test_a_file_that_doesnt_say_who_says_how_it_was_saved(paper):
+    """A prose with no name, or something that isn't prose (or doesn't say): the two can be given names apart."""
+    me, dana = Person("Robin", paper), Person("Dana", paper)
+    dana.api.prefs_set({"openNotes": False})
+    dana.save("Leaves grow fast.")
+    got = me.read("Leaves grow.")
+    assert (got["by"], got["how"]) == ("", "prose")
+    other = api_("Robin")
+    opened = other.open_document(paper)
+    with zipfile.ZipFile(paper) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    with zipfile.ZipFile(paper, "w") as z:   # (an AI agent, say, leaving the settings as they were)
+        for n, data in parts.items():
+            z.writestr(n, data.replace(b"fast", b"slowly"))
+    res = other.save_document(opened["docId"], payload("Leaves grow.", opened["settings"]), paper, expected=opened["stamp"], base=opened["base"])
+    assert (res["conflict"], res["by"], res["how"]) == (True, "", "program")
+
+
 def test_a_crash_between_the_combine_and_the_save_leaves_both_sides(paper):
     """Combined in the editor, a recovery copy of it kept, and prose stops before the file is written."""
     me, dana = Person("Robin", paper), Person("Dana", paper)

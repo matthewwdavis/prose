@@ -144,8 +144,8 @@ export function missing(base, mine, theirs, doc, notes = []) {
 
 // 4. The whole of it, but for the app's own parts: combine.js's result, with `dropped` (missing, above)
 // and `resolved` ({comment: whether it's resolved now}: marked by them, not by you). threads: {base,
-// ours, theirs}, by comment
-export function combineShared(base, mine, theirs, { author, firstId, threads = {}, me = "", noteId } = {}) {
+// ours, theirs}, by comment. said: how the notes name them, where the changes are under words that are no name
+export function combineShared(base, mine, theirs, { author, said = author, firstId, threads = {}, me = "", noteId } = {}) {
   const from = cleanCopy(base), to = cleanCopy(theirs);
   const ours = threads.ours || {}, past = threads.base || {}, hers = {}, resolved = {};
   for (const [id, th] of Object.entries(threads.theirs || {})) {
@@ -154,23 +154,40 @@ export function combineShared(base, mine, theirs, { author, firstId, threads = {
     if (past[id] && ours[id] && !!th.resolved !== !!past[id].resolved && !!ours[id].resolved === !!past[id].resolved) resolved[id] = !!th.resolved;
   }
   const held = holdWaiting(from, mine);
-  const res = combineOne(from, held.doc, theirs, { author, firstId, threads: hers, ours, me, ...(noteId ? { noteId } : {}) });
+  const res = combineOne(from, held.doc, theirs, { author: said, firstId, threads: hers, ours, me, ...(noteId ? { noteId } : {}) });
   const out = new Transform(res.doc), comments = res.comments.map((c) => ({ ...c }));
+  if (said !== author) relabel(out, said, author, (m) => Number(m.attrs.id) >= firstId);
+  const own = ownClashes(out, res.clashes, author, firstId, held.of);   // (her words beside older ones of hers: nothing you both changed)
   held.back(out, comments);
-  const own = ownClashes(out, res.clashes, author);   // (her words beside older ones of hers: nothing you both changed)
   const notes = res.notes.filter((n) => !own.has(n.id)), clashes = res.clashes.filter((c) => !own.has(c.id));
   return { ...res, doc: out.doc, notes, clashes, comments, resolved,
     dropped: missing(from, mine, to, out.doc, [...notes.map((n) => n.text), ...res.gone]) };
 }
 
-// Notes on words that are all the co-author's own tracked changes, old and new: taken off
-function ownClashes(out, clashes, author) {
+// Tracked changes put under another name: one's (from), those `pick` says. How many places
+export function relabel(tr, from, to, pick = () => true) {
+  const at = [];
+  tr.doc.descendants((n, pos) => {
+    for (const m of n.marks) if ((m.type === M.insertion || m.type === M.deletion || m.type === M.modification) && m.attrs.author === from && pick(m)) at.push({ n, pos, m, now: m.type.create({ ...m.attrs, author: to }) });
+    return true;
+  });
+  for (const { n, pos, m, now } of at) {
+    if (n.isInline) tr.removeMark(pos, pos + n.nodeSize, m).addMark(pos, pos + n.nodeSize, now); else tr.removeNodeMark(pos, m).addNodeMark(pos, now);
+  }
+  return at.length;
+}
+
+// Notes where all that's yours of the words is the co-author's own, waiting since before (heldBy: the
+// held mark on a node, below): taken off. With nothing of yours there, you deleted them: the note stays
+function ownClashes(out, clashes, author, firstId, heldBy) {
   const own = new Set();
+  const change = (n) => n.marks.filter((m) => m.type === M.insertion || m.type === M.deletion);
   for (const { id } of clashes) {
     if (!id) continue;
     const on = [];
     out.doc.descendants((n, pos) => { if (n.isInline) for (const m of n.marks) if (m.type === M.comment && m.attrs.id === id) on.push({ n, pos, m }); return true; });
-    if (!on.length || !on.every(({ n }) => n.marks.some((m) => (m.type === M.insertion || m.type === M.deletion) && m.attrs.author === author))) continue;
+    const before = on.filter(({ n }) => !change(n).some((m) => m.type === M.insertion && Number(m.attrs.id) >= firstId));
+    if (!before.length || !before.every(({ n }) => [heldBy(n), ...change(n).filter((m) => Number(m.attrs.id) < firstId)].some((m) => m && m.attrs.author === author))) continue;
     own.add(id);
     for (const { n, pos, m } of on) out.removeMark(pos, pos + n.nodeSize, m);
   }
@@ -196,6 +213,7 @@ function holdWaiting(from, mine) {
       }
     }
   }
+  const of = (n) => { const c = n.marks.find((x) => x.type === M.comment && String(x.attrs.id).startsWith(HELD)); return c ? marks[Number(c.attrs.id.slice(HELD.length))] : null; };
   const back = (out, comments) => {
     const cuts = [];
     out.doc.descendants((n, pos) => {
@@ -213,7 +231,7 @@ function holdWaiting(from, mine) {
       for (const x of comments) for (const k of ["from", "to"]) if (x[k] >= to) x[k] -= to - from; else if (x[k] > from) x[k] = from;
     }
   };
-  return { doc: tr.doc, back };
+  return { doc: tr.doc, back, of };
 }
 
 // 5. The document made into `next` by the fewest steps: what's the same isn't touched, so the cursor, the

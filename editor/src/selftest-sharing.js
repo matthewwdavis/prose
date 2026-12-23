@@ -266,24 +266,116 @@ export async function sharingChecks({ check, app }) {
     return sayAll(r);
   }));
 
-  await check("Shared documents: what comes in without tracking (a setting), and what can't (a comment on words that are gone), are said: the second in the line, both in its Details…, both back with Undo", () => fresh(async () => {
+  await check("Shared documents: settings only the co-author changed (the journal, the text's right edge) stay as yours, counted in the line and listed in its Details… with Use Theirs and Use Mine; what can't come in (a comment on words that are gone) is listed too; Undo puts back a setting taken there", () => fresh(async () => {
     const r = {};
     await paper(app, "Details");
     type(app, "under the ground", 0, "deep ");
-    const was = !!app.settings.raggedRight;
-    r.hers = (await dana(app, [["spring.", "summer."]], { settings: { raggedRight: !was }, comment: "Which hairs?" })).ok;
+    const was = !!app.settings.raggedRight, theirs = { raggedRight: !was, journal: "science", abbreviations: [{ short: "ROS", long: "reactive oxygen species" }] };
+    r.hers = (await dana(app, [["spring.", "summer."]], { settings: theirs, comment: "Which hairs?" })).ok;
     const res = await app.save(false);
     r.saved = !!res && !res.conflict && !dialog();
-    r.line = await until(() => /1 thing not brought in$/.test(line())) || line();
-    r.set = app.settings.raggedRight === !was;
+    r.line = await until(() => /1 thing not brought in, 2 settings kept as yours$/.test(line())) || line();
+    r.mine = app.settings.raggedRight === was && app.settings.journal === "nature";
+    r.words = (app.settings.abbreviations || []).some((x) => x.short === "ROS");
     r.button = press("Details…");
     await until(dialog);
-    const said = dialog()?.textContent || "";
-    r.said = /Not brought in.*Which hairs\?.*Also.*text's right edge/.test(said) || said;
+    const said = dialog()?.textContent || "", items = [...dialog().querySelectorAll(".shared-settings li")];
+    r.said = /Not brought in[^]*Which hairs\?[^]*Also[^]*the abbreviations[^]*Settings kept as yours/.test(said) || said;
+    r.items = items.length === 2 && items.some((x) => /^The journal: Science in Dana’s version, Nature here Use Theirs$/.test(x.textContent)) || items.map((x) => x.textContent).join("|");
+    const button = (word) => items.find((x) => x.textContent.includes(word)).querySelector("button");
+    button("The journal").click();
+    r.used = app.settings.journal === "science" && button("The journal").textContent === "Use Mine" && app.dirty === true;
+    button("The journal").click();
+    r.back = app.settings.journal === "nature" && button("The journal").textContent === "Use Theirs";
+    button("right edge").click();
+    r.edge = app.settings.raggedRight === !was;
     dialog()?.dispatchEvent(new Event("cancel"));
     await until(() => !dialog());
     press("Undo");
-    r.back = await until(() => !!app.settings.raggedRight === was && !v.state.doc.textContent.includes("summer."));
+    r.undone = await until(() => app.settings.raggedRight === was && !tracked(app, "insertion", "Dana").length);
+    app.run("redo");
+    r.redone = await until(() => app.settings.raggedRight === !was && tracked(app, "insertion", "Dana").length === 1);
+    app.settings.raggedRight = was;   // (yours again: so her next save, no different in it, says nothing of it)
+    await app.save(false);
+    await dana(app, [["Bark", "Birch"]], { settings: theirs });
+    await app.save(false);
+    r.once = await until(() => /1 change to review$/.test(line())) || line();
+    await paper(app, "Details, another");   // (another document in the window: said for it too)
+    await dana(app, [["spring.", "summer."]], { settings: theirs });
+    await app.save(false);
+    r.another = await until(() => /1 change to review, 2 settings kept as yours$/.test(line())) || line();
+    return sayAll(r);
+  }));
+
+  await check("Shared documents: a combine taken back after it was saved is asked about at the next save: Cancel saves nothing, Bring Them In Again puts her changes back beside what's been written since, Leave Them Out takes them out of the file, and each is asked once", () => fresh(async () => {
+    const r = {};
+    await paper(app, "Taken back");
+    await dana(app, [["spring.", "summer."]]);
+    await app.save(false);
+    r.saved = (await onDisk(app)).includes("summer") && tracked(app, "insertion", "Dana").join("").includes("summer");
+    const asks = () => until(() => /Leave the undone changes out of the file/.test(dialog()?.textContent || "") && /Dana’s changes/.test(dialog().textContent));
+    press("Undo");
+    r.line = await until(() => /Your next save asks first whether to leave them out/.test(line())) || line();
+    type(app, "under the ground", 0, "deep ");
+    const mine = v.state.doc;
+    let saving = app.save(false);
+    r.asks = await asks();
+    press("Cancel", dialog());
+    r.cancelled = (await saving) === null && v.state.doc.eq(mine) && app.dirty === true && (await onDisk(app)).includes("summer") && !(await onDisk(app)).includes("deep");
+    saving = app.save(false);
+    r.again = await asks();
+    press("Bring Them In Again", dialog());
+    let res = await saving, file = await onDisk(app);
+    r.both = !!res && !res.conflict && file.includes("summer") && file.includes("deep") && tracked(app, "insertion", "Dana").join("").includes("summer") && v.state.doc.textContent.includes("deep");
+    r.says = /^Combined with Dana’s changes/.test(line()) || line();
+    press("Undo");
+    await until(() => !tracked(app, "insertion", "Dana").length);
+    saving = app.save(false);
+    r.third = await asks();
+    press("Leave Them Out", dialog());
+    res = await saving;
+    file = await onDisk(app);
+    r.out = !!res && !res.conflict && file.includes("spring") && !file.includes("summer") && file.includes("deep");
+    type(app, "protects", 0, "still ");
+    res = await app.save(false);
+    r.once = !!res && !dialog();
+    return sayAll(r);
+  }));
+
+  await check("Shared documents: changes from a file that doesn't say who saved it are tracked as “Changed outside prose”, with nothing asked; Name Them… gives them a name, which the next ones have too; ⌘Z takes the name off; left empty, there's none", () => fresh(async () => {
+    const r = {}, UNKNOWN = "Changed outside prose";
+    await paper(app, "No name");
+    await dana(app, [["spring.", "summer."]], { program: true });
+    const res = await app.save(false);
+    r.saved = !!res && !res.conflict && !dialog() && tracked(app, "insertion", UNKNOWN).join("").includes("summer") || JSON.stringify(res);
+    r.line = await until(() => /^Combined with the changes saved elsewhere/.test(line())) || line();
+    const name = async (to) => { await until(dialog); dialog().querySelector("input").value = to; press("OK", dialog()); await until(() => !dialog()); };
+    r.button = press("Name Them…");
+    await name("Ana");
+    r.named = await until(() => tracked(app, "insertion", "Ana").join("").includes("summer") && !tracked(app, "deletion", UNKNOWN).length && /^Combined with Ana’s changes/.test(line())) || line();
+    app.run("undo");
+    r.undo = tracked(app, "insertion", UNKNOWN).length === 1;
+    app.run("redo");
+    await app.save(false);
+    await dana(app, [["Bark", "Birch"]], { program: true });
+    await app.save(false);
+    r.next = tracked(app, "insertion", "Ana").join("").includes("Birch") || tracked(app, "insertion", UNKNOWN).join("|");
+    // (a prose with no name is another one who saves: not Ana)
+    await dana(app, [["trunk.", "stem."]], { name: "" });
+    await app.save(false);
+    r.other = tracked(app, "insertion", UNKNOWN).join("").includes("stem");
+    press("Undo");
+    await until(() => !tracked(app, "insertion", UNKNOWN).length);
+    app.run("redo");
+    await dana(app, [["ground.", "soil."]], { program: true });
+    await app.save(false);
+    r.change = press("Details…") && await until(() => /“Ana” is the name you gave/.test(dialog()?.textContent || ""));
+    [...dialog().querySelectorAll("button")].find((b) => b.textContent === "Change Name…").click();
+    await until(() => document.querySelectorAll("dialog[open]").length === 2);
+    const box = [...document.querySelectorAll("dialog[open]")].at(-1);
+    box.querySelector("input").value = "";
+    press("OK", box);
+    r.none = await until(() => !dialog() && tracked(app, "insertion", UNKNOWN).join("").includes("soil") && !((app.prefs.saverNames || {})[app.settings.id])) || JSON.stringify(app.prefs.saverNames);
     return sayAll(r);
   }));
 
@@ -316,14 +408,17 @@ export async function sharingChecks({ check, app }) {
   }));
 }
 
-// Pictures (PROSE_SNAPSHOT_ONLY=sharing-open,sharing-saved,sharing-combined,sharing-settings,sharing-ask,sharing-who,sharing-details; -dark after any)
+// Pictures (PROSE_SNAPSHOT_ONLY=sharing-open,sharing-saved,sharing-combined,sharing-settings,sharing-ask,sharing-who,sharing-details,sharing-unnamed,sharing-name,sharing-undone; -dark after any)
 export async function sharingScene(app, which) {
   const [, what, theme] = which.split("-");
   if (theme) await app.setTheme({ theme, pageWhite: false, accent: "blue" });
   await paper(app, "Leaf paper");
-  if (what !== "settings") await call("selftest_shared", "note", app.path, { name: "Dana" });
+  if (!["settings", "unnamed", "name"].includes(what)) await call("selftest_shared", "note", app.path, { name: "Dana" });
   if (["saved", "combined", "ask"].includes(what)) { type(app, "under the ground", 0, "deep "); await dana(app, [["spring.", "early"], ["autumn.", "October."], ["Bark", "Birch"]]); }
-  if (what === "details") { type(app, "under the ground", 0, "deep "); await dana(app, [["spring.", "early"]], { settings: { raggedRight: true }, comment: "Which hairs?" }); }
+  if (what === "details") { type(app, "under the ground", 0, "deep "); await dana(app, [["spring.", "early"]], { settings: { raggedRight: true, journal: "science", abbreviations: [{ short: "ROS", long: "reactive oxygen species" }] }, comment: "Which hairs?" }); }
+  if (["unnamed", "name"].includes(what)) { await dana(app, [["spring.", "early"]], { program: true }); await app.save(false); }
+  if (what === "undone") { await dana(app, [["spring.", "early"]]); await app.save(false); press("Undo"); type(app, "under the ground", 0, "deep "); app.save(false); await until(dialog); }
+  if (what === "name") press("Name Them…");
   if (what === "combined" || what === "details") await app.save(false);
   if (what === "ask") { app.prefs.combineAtSave = false; app.save(false); }
   await app.sharing.look();
