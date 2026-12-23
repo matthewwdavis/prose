@@ -147,17 +147,38 @@ def test_a_pdf_that_stops_the_helper(tmp_path, pdf, monkeypatch, capfd):
 
 def test_a_hung_helper(tmp_path, pdf, monkeypatch):
     """A request with no answer in PROSE_PDF_TIMEOUT seconds: the helper is stopped, the request
-    fails with PdfError, and the next request gets a new helper."""
+    fails with PdfError, and the next request gets a new helper. (The helper here would answer only
+    after an hour, so the answer comes from the timeout or not at all. No stopwatch: starting a helper
+    alone took four seconds on a busy Mac, 22 Dec 2026.)"""
     path = figure(tmp_path, "slow")
     other = figure(tmp_path, "quick")
     monkeypatch.setattr(pdf, "TIMEOUT", 1.0)
-    monkeypatch.setenv("PROSE_PDF_TEST_DELAY", "5")
-    t0 = time.time()
-    with pytest.raises(pdf.PdfError, match="took too long"):
-        pdf.page_count(path)
-    assert time.time() - t0 < 4 and pdf.helper_pid() is None
+    monkeypatch.setenv("PROSE_PDF_TEST_DELAY", "3600")
+    got, helpers, start = {}, [], pdf.HELPER._start
+    up = threading.Event()
+
+    def started():
+        start()
+        helpers.append(pdf.HELPER.proc)
+        up.set()
+    monkeypatch.setattr(pdf.HELPER, "_start", started)
+
+    def ask():
+        try:
+            got["answer"] = pdf.page_count(path)
+        except Exception as exc:   # noqa: BLE001
+            got["error"] = exc
+    t = threading.Thread(target=ask, daemon=True)
+    t.start()
+    assert up.wait(60), got   # (however long it takes to start)
+    t.join(45)   # (its second, and room for any machine; less than the 60 s it would be if the setting were ignored)
+    assert not t.is_alive(), "the request still waits for a helper that hangs"
+    assert isinstance(got.get("error"), pdf.PdfError) and "took too long" in str(got["error"]), got
+    assert helpers[0].poll() is not None and pdf.helper_pid() is None   # (the helper stopped, not only given up on)
+    assert len(helpers) == 1   # (nor asked again: it would hang again)
     monkeypatch.setenv("PROSE_PDF_TEST_DELAY", "0")
     assert pdf.page_count(other) == 2
+    assert len(helpers) == 2 and pdf.helper_pid() == helpers[1].pid   # (a new one)
 
 
 def test_errors_come_back_as_before(tmp_path, pdf):
