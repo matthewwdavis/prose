@@ -161,6 +161,23 @@ test("a table of your own, not accepted yet, that a co-author has written in: cr
   }
 });
 
+test("Delete pressed again and again takes the next letter each time, over a paragraph's end too; Backspace the one before", () => {
+  const d = desk(doc(p("One."), p("Two."))).as("Ben");
+  const press = (from, to) => d.dispatch(d.state.tr.delete(d.state.selection.from + from, d.state.selection.from + to));
+  d.select(3);
+  press(0, 1); press(0, 1);
+  assert.equal(says(d.doc), "On[e.](-Ben) / Two.");
+  press(0, 2);   // (the paragraph's end)
+  press(0, 1);
+  assert.equal(says(after(d.doc, acceptAll)), "Onwo.");
+  assert.equal(says(after(d.doc, rejectAll)), "One. / Two.");
+  d.type("x");
+  assert.equal(says(after(d.doc, acceptAll)), "Onxwo.");
+  const b = desk(doc(p("One."))).as("Ben").select(4);
+  for (let i = 0; i < 2; i++) b.dispatch(b.state.tr.delete(b.state.selection.from - 1, b.state.selection.from));
+  assert.equal(says(b.doc), "O[ne](-Ben).");
+});
+
 test("a title deleted whole: its words are crossed out, as saved, not the title itself", () => {
   const d = desk(N.doc.create(null, [N.title.create(null, schema.text("Leaves")), p("One."), p("Two.")])).as("Ben");
   d.dispatch(d.state.tr.delete(0, 14));

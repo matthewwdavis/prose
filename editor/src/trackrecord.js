@@ -522,10 +522,12 @@ class Recording {
     const { tr, state, on } = this;
     const cuts = replacedBy(asked.steps.filter((x) => !isKind(x)), state.doc, asked.doc);
     if (on && this.whole) mendBreaks(this, state.doc, [...cuts, ...this.looked]);
-    // The cursor: after what was typed; before what Backspace crossed out, after a selection that was
+    // The cursor: after what was typed; before what Backspace crossed out, after a selection that was, and
+    // after what Delete did (pressed again, it takes the next letter)
     const only = cuts.length > 0 && cuts.every((c) => c.fb === c.tb);
     if (asked.selectionSet || (state.selection.empty && only)) {
-      const side = state.selection.empty && only ? -1 : 1, { map } = this, to = (p) => map.map(p, side), sel = asked.selection;
+      const forward = cuts.length === 1 && cuts[0].fa === state.selection.from;
+      const side = state.selection.empty && only && !forward ? -1 : 1, { map } = this, to = (p) => map.map(p, side), sel = asked.selection;
       if (sel instanceof TextSelection) tr.setSelection(TextSelection.between(tr.doc.resolve(to(sel.anchor)), tr.doc.resolve(to(sel.head))));
       else if (sel instanceof NodeSelection && tr.doc.nodeAt(map.map(sel.from, 1)) && NodeSelection.isSelectable(tr.doc.nodeAt(map.map(sel.from, 1)))) tr.setSelection(NodeSelection.create(tr.doc, map.map(sel.from, 1)));
       else tr.setSelection(sel.map(tr.doc, new Mapping([map])));
