@@ -165,8 +165,8 @@ def find(source: str, query: str, limit: int = 30) -> list[dict]:
     on_this_computer, summary, needs, version}], best match first."""
     from . import journals
     here = journals.JOURNALS
-    # (the built-in ones from prose's own table, never labapp's list, which is empty for a moment while a
-    # journal just fetched is taken in: journalfile.reload)
+    # (the built-in ones from prose's own table, which goes with JOURNALS: labapp's list can have a journal
+    # just fetched before JOURNALS does)
     got = _lib.search(query, limit=limit, cache=cache(), source=source, mine=_mine(), builtin=copy.deepcopy(list(journals.FILES.values())))
     for g in got:
         g["key"] = g["id"] if g["where"] == "mine" or g["id"] in here else None
