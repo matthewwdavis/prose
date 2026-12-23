@@ -133,3 +133,13 @@ test("the pages and exports know each section's kind (a two-column template's co
   // (a saved document carries none)
   assert.ok(docToPandoc(doc, {}).blocks.filter((b) => b.t === "Header").every((b) => !b.c[1][1].some((c) => c.startsWith("prose-kind-"))));
 });
+
+test("the sections put in a journal's order keep a supplement after them all, and every section", () => {
+  const h = (name) => N.heading.create({ level: 1, id: "" }, schema.text(name)), p = (s) => N.paragraph.create(null, schema.text(s));
+  const doc = N.doc.create(null, [N.title.create(null, schema.text("Leaves")), h("Methods"), p("Two trees."), h("Results"), p("Wide leaves."), N.supplement.create(null, [h("Supplementary Methods"), p("Dried.")])]);
+  const tr = orderSections(EditorState.create({ doc }), NATURE);
+  const now = [];
+  tr.doc.forEach((n) => now.push(n.type === N.supplement ? "supplement" : n.textContent));
+  assert.deepEqual(now, ["Leaves", "Results", "Wide leaves.", "Methods", "Two trees.", "supplement"]);
+  tr.doc.check();
+});

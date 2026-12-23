@@ -9,9 +9,11 @@
 // A part kind (a significance statement, highlights, a short summary…) the spec doesn't list is a
 // part the journal doesn't use.
 
+import { Fragment } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { schema } from "./schema.js";
+import { smallest } from "./smallsteps.js";
 
 const N = schema.nodes;
 
@@ -98,7 +100,8 @@ export function sectionsOf(doc) {
   const out = [];
   doc.forEach((n, pos) => {
     if (n.type === N.heading && n.attrs.level === level) out.push({ kind: kindOf(n.textContent), name: n.textContent, pos, end: pos + n.nodeSize, level, node: n });
-    else if (out.length) out[out.length - 1].end = pos + n.nodeSize;
+    // (the supplement comes last whatever the journal's order: it isn't part of the section before it)
+    else if (out.length && n.type !== N.supplement && n.type !== N.supplement_link) out[out.length - 1].end = pos + n.nodeSize;
   });
   return out;
 }
@@ -197,7 +200,10 @@ export function orderSections(state, spec) {
   const from = Math.min(...secs.map((s) => s.pos)), to = Math.max(...secs.map((s) => s.end));
   const blocks = [];
   for (const s of secs) state.doc.nodesBetween(s.pos, s.end, (n, pos) => { if (pos >= s.pos && pos < s.end) blocks.push(n); return false; });
-  return state.tr.replaceWith(from, to, blocks);
+  // (the sections moved, not all of it replaced: what someone else is writing in the others stays)
+  const doc = state.doc, tr = state.tr;
+  const next = doc.copy(doc.slice(0, from).content.append(Fragment.fromArray(blocks)).append(doc.slice(to).content));
+  return smallest(tr, next) ? tr : tr.replaceWith(from, to, blocks);
 }
 
 // The sections the journal requires added, each with its placeholder, after the section before it
