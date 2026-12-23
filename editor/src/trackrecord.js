@@ -271,8 +271,8 @@ class Recording {
     const range = doc.resolve(from).blockRange(doc.resolve(to)), exact = !!range && range.start === from && range.end === to;
     doc.nodesBetween(from, to, (n, pos, parent) => {
       const a = Math.max(from, pos), b = Math.min(to, pos + n.nodeSize), all = pos >= from && pos + n.nodeSize <= to;
-      if (struck(n)) { already = true; return false; }
       const ins = markOf(n, M.insertion), mine = ins && ins.attrs.author === this.author && !holdsTheirs(n, this.author);
+      if (struck(n) && !(mine && (all || n.isText))) { already = true; return false; }
       if (n.isInline) {
         if (!n.isText && !all) return true;   // (a part of a footnote)
         if (mine || (!ins && this.inNew(pos)?.attrs.author === this.author)) add(gone, a, b, parent); else add(runs, a, b, parent);

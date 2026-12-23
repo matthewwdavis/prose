@@ -109,6 +109,11 @@ test("your own words waiting are simply removed, with Track Changes on or off; â
     const d = ann().as("Ann", on).delete("brown ");
     assert.equal(says(d.doc), "The leaves fell.");
   }
+  // (also once someone else has crossed them out, a part of them too)
+  for (const on of [true, false]) {
+    assert.equal(says(ann().as("Ben").delete("brown ").as("Ann", on).delete("brown ").doc), "The leaves fell.");
+    assert.equal(says(ann().as("Ben").delete("brown ").as("Ann", on).delete("row").doc), "The [bn ](+Ann-Ben)leaves fell.");
+  }
   const d = ann().as("Ben").delete("brown ");
   undo(d.state, (tr) => d.dispatch(tr));
   assert.equal(says(d.doc).replaceAll("[brown ](+Ann)", ""), "The leaves fell.");
