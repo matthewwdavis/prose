@@ -86,6 +86,8 @@ import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, se
 import { combineOne } from "./combine.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
+import { Sharing } from "./sharing.js";   // (a document co-authors save too)
+import { becomes } from "./sharedmerge.js";
 import { combineRest, describeRest, versionsFor, describeVersions } from "./combinerest.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
@@ -391,6 +393,7 @@ export class App {
     this.info = await call("hello");
     // (updates: the status bar's note when one is ready, What's new after one: updates.js)
     this.updates = new Updates(this);
+    this.sharing = new Sharing(this);   // (who else has it open, and their saves combined: sharing.js)
     this.updates.init();
     this.launchClock = this.info.launch ? { ...this.info.launch, started } : null;
     setFallbacks(this.info.fontFallbacks);
@@ -597,6 +600,7 @@ export class App {
     }
     document.body.classList.add("ready");
     setInterval(() => this.recoveryTick(), 1000);
+    this.sharing.start();
     if (!params.get("selftest")) this.recoveryRecheck();
     // (History's news kept for this window: its one notice that it's on now, given at prose's start
     // in the background, api.history_start; a long import's progress. Asked now and once more a
@@ -696,6 +700,7 @@ export class App {
 
   // Every change: update the panes, numbers and typeset pages
   baseDispatch(tr) {
+    this.sharing?.join(tr);   // (part of a co-author's save going in place: its undo step)
     // (figure references' panel letters taken into them wherever the change touched: figrefs.js)
     if (tr.docChanged && !this.view.composing) absorbChanged(tr);
     const lean = pagesKey.getState(this.view.state).lean, marks = tr.getMeta(pagesKey);
@@ -707,6 +712,7 @@ export class App {
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
     if (tr.docChanged) this.comments?.follow(tr);   // (comments deleted, or put back by ⌘Z: commentclear.js)
+    if (tr.docChanged) this.sharing?.follow(tr);   // (a combine taken back or done again: sharing.js)
     if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
     keepPlace(this.view, this.scroller, tr.scrolledIntoView);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
     if (hold) hold(tr.mapping);
@@ -1632,6 +1638,7 @@ export class App {
       references: res.references || [], review: res.review, imported: comments });
     // (the file as opened: a save checks it hasn't changed since, from another computer or window)
     this.fileStamp = res.stamp || null;
+    this.sharing.opened(res, old === res.docId);
     if (old && old !== res.docId) call("close_document", old).catch(() => {});
     this.dirty = dirty;
     // (author lines typed under the title, in a template that has them made from Document Info: read
@@ -1664,6 +1671,7 @@ export class App {
     this.closeSideBySide();   // (the side-by-side view of the document before this one)
     this.comparison = null;
     this.touched = false;
+    if (docId !== this.docId) { this.fileStamp = null; this.sharing.base = null; this.sharing.reset(); this.sharing.draw(); }
     this.docId = docId;
     this.path = path;
     this.name = name || "Untitled";
@@ -1875,41 +1883,49 @@ export class App {
       settings: this.settings,
       assets: this.usedAssets(doc),
       words: this.wordCount(doc),
+      // (which version of the file it was made from, for a recovery copy: sharing.js)
+      shared: { stamp: this.fileStamp || null, base: this.sharing.base },
     };
   }
 
-  async save(saveAs, suggested = null, force = false, historyChoice = null) {
+  // (one at a time: two at once would each find the other's file)
+  async save(...args) {
+    while (this.saveBusy) await this.saveBusy.catch(() => {});
+    const saving = this.saveBusy = this.saveNow(...args);
+    try { return await saving; } finally { this.saveBusy = null; }
+  }
+
+  async saveNow(saveAs, suggested = null, force = false, historyChoice = null, round = 0) {
     const doc = this.view.state.doc;
     const title = doc.firstChild.type === N.title ? doc.firstChild.textContent.trim() : "";
     const payload = { ...this.payload(doc),
       suggestedName: suggested || (this.path ? this.name : (title || this.name).slice(0, 80).replace(/[/:]/g, "-")) };
     const rev = this.editRev;
     let res;
-    try { res = await call("save_document", this.docId, payload, this.path, saveAs, saveAs ? null : this.fileStamp, force, historyChoice); } catch (e) {
+    try { res = await call("save_document", this.docId, payload, this.path, saveAs, saveAs ? null : this.fileStamp, force, historyChoice, this.sharing.base); } catch (e) {
       await message("Couldn't save the document", e.message);
       return null;
     }
     if (!res) return null;
     if (res.conflict) {
-      // (the file changed since it was opened or saved here: another computer, a sync, another window)
-      const choice = await openDialog({ title: `“${this.name}” has changed since you opened it`,
-        body: `<p>Something else saved it ${esc(when(res.changed))}: Dropbox, iCloud or Google Drive bringing a change from another computer, or the same file open in another window. Saving now would replace that version.</p>
-          <p class="note">Compare shows what differs between the two; Save a Copy keeps both.</p>`,
-        width: 520, buttons: [{ label: "Cancel", value: null }, { label: "Compare…", value: "compare" }, { label: "Save a Copy…", value: "copy", primary: true }, { label: "Replace It", value: "replace" }] });
-      if (choice === "replace") return this.save(false, suggested, true);
-      if (choice === "copy") return this.save(true, suggested);
-      if (choice === "compare") await this.compareWith(this.path);
+      // (the file changed since it was opened or saved here: another computer, a sync, another window. The
+      // two combined and saved again, or asked: sharing.js)
+      const choice = await this.sharing.conflict(res, round);
+      if (choice === "again") return this.saveNow(false, suggested, false, historyChoice, round + 1);
+      if (choice === "force") return this.saveNow(false, suggested, true);
+      if (choice === "copy") return this.saveNow(true, suggested);
       return null;
     }
     if (res.ask === "duplicate") {
       // (a copy made in the Finder, saved the first time, with Settings ▸ History set to ask whose history it takes)
       const how = await this.askCopyHistory(res.name);
-      return how ? this.save(saveAs, suggested, force, how) : null;
+      return how ? this.saveNow(saveAs, suggested, force, how, round) : null;
     }
     this.fileStamp = res.stamp || null;
     this.path = res.path;
     this.name = res.name;
     this.settings.id = res.id;
+    this.sharing.saved(res);
     this.recoveredRev = rev;   // (saved, so the recovery copy went)
     this.dirty = this.editRev !== rev;   // (unless it changed while saving)
     this.updateTitle();
@@ -2767,6 +2783,7 @@ export class App {
     this.path = chosen.path;
     this.name = chosen.name;
     this.updateTitle();
+    this.sharing.present();
     this.flash(`Renamed to ${chosen.name}`);
     return chosen;
   }
@@ -4618,8 +4635,10 @@ export class App {
   // The combined document in place (one step, ⌘Z takes it back), their comments on the same words,
   // and prose's notes (on the words already: combine.js): where you both changed the same words,
   // whose is whose; where a block couldn't be merged, theirs
-  applyCombined(res, author) {
-    const tr = this.view.state.tr.replaceWith(0, this.view.state.doc.content.size, res.doc.content);
+  // (step, sent: a co-author's save combined by itself, sharing.js: only what differs is touched and
+  // nothing scrolls, as you may be in the middle of a sentence)
+  applyCombined(res, author, { step = null, sent = null } = {}) {
+    const tr = step ? becomes(closeHistory(this.view.state.tr), res.doc).step(step) : this.view.state.tr.replaceWith(0, this.view.state.doc.content.size, res.doc.content);
     const now = new Date().toISOString();
     const add = (from, to, thread) => {
       const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -4631,7 +4650,8 @@ export class App {
     for (const r of res.replies || []) this.comments.mergeReplies(r);
     for (const k of res.notes || []) this.comments.threads[k.id] = { thread: [{ author: "prose", date: now, text: k.text }], resolved: false };
     tr.setMeta(suggestChangesKey, { skip: true });
-    this.view.dispatch(tr.scrollIntoView());
+    if (sent) sent(tr);
+    this.view.dispatch(step ? tr : tr.scrollIntoView());
     this.comments.render?.();
   }
 
@@ -7915,6 +7935,7 @@ export class App {
       <label class="check"><input type="checkbox" class="tidy-legends" ${this.prefs.tidyLegends === false ? "" : "checked"}> Tidy legends pasted into a legend: “Figure 1.” taken out, the title in the journal’s style, panel labels made live (${keyLabel("⌘L")} puts in the next one). Backspace straight after keeps what you pasted.</label>
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
+      ${this.sharing.settingsHTML()}
       <h3>History</h3><div class="history-slot"></div><div class="backup-slot"></div>
       <h3>AI agents</h3><div class="agents-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
@@ -7986,7 +8007,8 @@ export class App {
       autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu-pref").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
       exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body), ...latexPasteFromSettings(body),
-      ...this.archive.fromSettings(body) });
+      ...this.archive.fromSettings(body), ...this.sharing.fromSettings(body) });
+    this.sharing.settingsSaved();
     macHelp.applyToPage(this.prefs);
     this.updates.settingsSaved(before, this.prefs);
     this.view.setProps({});
@@ -8540,7 +8562,10 @@ export class App {
         this.el.historyNotices.className = "status-history";
         this.el.workHost = document.createElement("span");   // (progress of work that takes a while: addfigs.js)
         this.el.workHost.className = "status-work";
-        this.el.status.replaceChildren(...[this.el.statusText, this.el.workHost, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
+        this.el.sharedHost = document.createElement("span");   // (who else has it open, and their saves: sharing.js)
+        this.el.sharedHost.className = "status-shared";
+        this.el.sharedHost.setAttribute("aria-live", "polite");
+        this.el.status.replaceChildren(...[this.el.statusText, this.el.sharedHost, this.el.workHost, this.el.historyNotices, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
       }
       // (drawn again in place: the button under the pointer stays the same one, so its callout goes as
       // any button's does; one made out of date taken away: statusparts.js)

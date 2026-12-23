@@ -6,6 +6,7 @@ document has a folder, SETTINGS_DIR/recovery/<session>/ (the session is its work
     meta.json      the file it belongs to (or none, never saved), its name, and when
     copy.json      what a save would write: the text (pandoc JSON), comments, references, settings
     assets/        its figures, hard-linked to the working copy's (no extra space), else copied
+    shared/        the version of its file the changes were made on (shared.py), for a co-author's save
     owner.lock     locked by the prose that has the document open, for as long as it runs
 
 Saving the document, or closing it without saving, removes its folder. A folder whose lock is free
@@ -66,8 +67,10 @@ def link_assets(src_dir: str, names: list[str], dst_dir: str) -> None:
     _shared.link_all(src_dir, names, dst_dir)
 
 
-def save_copy(session: str, payload: dict, path: str | None, name: str, assets_dir: str) -> None:
-    """Keep a document's unsaved changes: what a save would write, beside the file it belongs to."""
+def save_copy(session: str, payload: dict, path: str | None, name: str, assets_dir: str, track=None) -> None:
+    """Keep a document's unsaved changes: what a save would write, beside the file it belongs to. track:
+    the versions of its file (shared.py): the one these changes were made on (payload["shared"]: {"stamp",
+    "base"}) goes with the copy, so a co-author's save is still combined after a crash, not written over."""
     d = folder(session)
     os.makedirs(d, exist_ok=True)
     if not _lock(session):
@@ -79,7 +82,15 @@ def save_copy(session: str, payload: dict, path: str | None, name: str, assets_d
             os.remove(os.path.join(d, "assets", extra))
         except OSError:
             pass
-    _write_json(os.path.join(d, "copy.json"), {k: payload.get(k) for k in ("pandoc", "review", "references", "settings", "assets")})
+    seen = payload.get("shared") if track is not None else None
+    if seen:   # (the version first, then the copy that names it: a crash between the two leaves the copy before)
+        seen = {**seen, "line": track.line}
+        track.copy_to(os.path.join(d, "shared"), seen.get("base"))
+    _write_json(os.path.join(d, "copy.json"), {**{k: payload.get(k) for k in ("pandoc", "review", "references", "settings", "assets")},
+                                               **({"shared": seen} if seen else {})})
+    if seen and os.path.isdir(os.path.join(d, "shared")):
+        for old in set(os.listdir(os.path.join(d, "shared"))) - {f"{seen.get('base')}.json"}:
+            _shared.discard(os.path.join(d, "shared", old), wait=0)
     _write_json(os.path.join(d, "meta.json"), {"path": path, "name": name, "updated": time.time(),
                                                "words": payload.get("words")})
 
@@ -124,15 +135,19 @@ def left_behind() -> list[dict]:
     return sorted(out, key=lambda e: e["updated"], reverse=True)
 
 
-def restore(old: str, new: str, assets_dir: str) -> dict:
+def restore(old: str, new: str, assets_dir: str, track=None) -> dict:
     """Take over a left-behind copy for a newly opened working copy (session `new`): its figures go
     into assets_dir, and the folder becomes the new session's, so it's still there if prose stops
-    again before the next copy. {"pandoc", "review", "references", "settings", "path", "name", "updated"}."""
+    again before the next copy. {"pandoc", "review", "references", "settings", "path", "name", "updated",
+    "shared"}."""
     src, dst = folder(old), folder(new)
     with open(os.path.join(src, "copy.json"), encoding="utf-8") as fh:
         copy = json.load(fh)
     meta = _shared.read_json(os.path.join(src, "meta.json"), {})
     link_assets(os.path.join(src, "assets"), copy.get("assets") or [], assets_dir)
+    if track is not None and copy.get("shared"):
+        track.take_from(os.path.join(src, "shared"))
+        track.line = [x for x in copy["shared"].get("line") or [] if isinstance(x, str)]
     if os.path.exists(dst):
         shutil.rmtree(dst)
     os.rename(src, dst)

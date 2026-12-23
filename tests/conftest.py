@@ -5,7 +5,15 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
+import tempfile  # noqa: E402
+
 import pytest  # noqa: E402
+
+# (a test that makes no folders of its own gets these: prose's real settings and cache are never read or
+# written by a test)
+for _name in ("PROSE_HOME", "PROSE_CACHE"):
+    if not os.environ.get(_name):
+        os.environ[_name] = tempfile.mkdtemp(prefix=f"prose-tests-{_name[6:].lower()}-")
 
 # Sign-ins and keys (GitHub, Google): in files of the tests' own settings folder, never the
 # person's Keychain or Windows' Credential Manager
@@ -19,12 +27,10 @@ os.environ.setdefault("PROSE_WORD_FIGURES", "pages")
 # and a cache of fetched journals of the tests' own, not the one prose and mosaic share
 os.environ.setdefault("PROSE_LIBRARY_OFF", "1")
 if not os.environ.get("LABAPP_LIBRARY_CACHE"):
-    import tempfile
     os.environ["LABAPP_LIBRARY_CACHE"] = tempfile.mkdtemp(prefix="prose-tests-library-")
 
 # archive's libraries (prose's first citation source): never the person's own in tests, an empty
 # settings folder of the tests' own (a test that wants libraries makes them there: test_archivelink.py)
-import tempfile  # noqa: E402
 os.environ["ARCHIVE_HOME"] = tempfile.mkdtemp(prefix="prose-tests-archive-")
 
 # PDFium's guard (prose/pdfengine.py) in place before any test opens a PDF with pypdfium2 itself, so

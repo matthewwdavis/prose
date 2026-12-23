@@ -15,7 +15,7 @@ import time
 import uuid
 
 from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
-from .. import latexin, latexout
+from .. import latexin, latexout, shared
 from .. import backup as doc_backup
 from .. import history as doc_history
 from .. import themes
@@ -26,6 +26,7 @@ from .._labapp import agentchat
 from .. import pictures as picture_files
 from ..citations import Citations
 from .api_archive import ArchiveApi
+from .api_shared import SharedApi
 from .. import archivelink
 from ..constants import APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
 from ..render import Renderer
@@ -114,7 +115,7 @@ def double_click_time() -> float:
     return t if 0.05 <= t <= 10 else 0.5
 
 
-class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_archive.py; the AI agents tab: _labapp/agentchat.py)
+class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's libraries: api_archive.py; the AI agents tab: _labapp/agentchat.py)
     def __init__(self):
         # The app's windows, a document in each, by number (pywebview's Window objects), and what
         # each has open: {path, dirty, doc_id, title}. Each editor sends its window's number with
@@ -456,6 +457,8 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         Closing to install an update (Restart Now) keeps the copy: it's offered back when the new
         version opens."""
         ws = self.workspaces.pop(doc_id, None)
+        if self._presence is not None:
+            self._presence.leave(doc_id)   # (the note that it's open here: presence.py)
         if ws:
             ws.close()
         if not self.restart_asked:
@@ -611,17 +614,24 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         if not path:
             return None
         ws = self._new_workspace()
+        seen = datalinks.stamp(path)   # (before it's read: a co-author's save meanwhile is then noticed as a change)
         try:
             got = docfile.load(path, ws.assets)
         except docfile.DocumentError:
             self.close_document(ws.id)
             raise
+        pd = got["pandoc"] or pandoc_io.md_to_json(got["markdown"])
+        # (the version a co-author's save is combined against: shared.py)
+        track = self._track(ws)
+        version = shared.ident(got["saved"], got["mark"])
+        base = track.keep({**got, "pandoc": pd}, got["mark"], version)
+        track.has(version)
         self._remember(os.path.abspath(path))
         # (an Export with History: the history it carries taken in, or with History off, offered: history_import)
         history = self._history_on_open(path)
         return {"docId": ws.id, "path": os.path.abspath(path), "name": os.path.splitext(os.path.basename(path))[0],
-                "pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "review": got["review"],
-                "references": got["references"], "settings": got["settings"], "stamp": datalinks.stamp(path),
+                "pandoc": pd, "review": got["review"],
+                "references": got["references"], "settings": got["settings"], "stamp": seen, "base": base,
                 **self._journals_brought(got), **({"history": history} if history else {})}
 
     def _journals_brought(self, got: dict) -> dict:
@@ -831,14 +841,19 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         return on_main(go)
 
     def save_document(self, doc_id: str, payload: dict, path: str | None = None, save_as: bool = False,
-                      expected: str | None = None, force: bool = False, history_choice: str | None = None) -> dict | None:
+                      expected: str | None = None, force: bool = False, history_choice: str | None = None,
+                      base: str | None = None) -> dict | None:
         """Save a document (asking where, for one never saved or for Save As). Each save is also kept
         as a checkpoint in History (File ▸ History…), unless History is off (since prose 0.3.0 nothing
         else keeps it: before, a version for File ▸ Browse Versions); and the recovery copy goes.
         {"path", "name", "id", "stamp"}. expected: the file's stamp when it was opened or last saved
         here; when the file has changed since (synced from another computer, saved from another
-        window, an AI agent), nothing is written and {"conflict": True, "changed"} comes back, unless
-        force: then that version of the file is kept first, a named checkpoint in History whether
+        window, an AI agent), nothing is written and {"conflict": True, "state", "changed", "by",
+        "why"} comes back, for the editor to combine the two or ask (editor/src/sharing.js). Its state:
+        "changed", or "arriving" (not all of it is there yet: never written over, even with force). base:
+        the contents seen last (shared.py's mark): a file only touched since, its contents the same, is no
+        change. The file is looked at once more straight before the new one goes in its place, so a save
+        that comes in while this one is being made isn't written over either. With force that version of the file is kept first, a named checkpoint in History whether
         it's on or off (_keep_outside), so Replace It never loses it. The first save with History of
         a file History doesn't have as it is (saved by an earlier prose, or a copy given its own id
         now) keeps the file as it was first (HistoryService.keep_first). A Finder copy's first save with History on, when
@@ -848,12 +863,14 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         ws = self.workspace(doc_id)
         old = os.path.abspath(path) if path else None
         outside = False   # (the file changed since prose read or wrote it, saved over all the same: force)
+        track = self._track(ws)
+        seen = None   # (the file as it was looked at for this save: what it's looked at against at the end)
         if path and not save_as and expected:
-            now = datalinks.stamp(path)
-            if now is not None and now != expected:
-                if not force:
-                    return {"conflict": True, "path": os.path.abspath(path), "changed": os.path.getmtime(path)}
-                outside = True
+            now = self._state(ws, os.path.abspath(path), expected, base)
+            if now["state"] == "arriving" or (now["state"] == "changed" and not force):
+                return self._conflict(path, now)
+            outside = now["state"] == "changed"
+            seen = now.get("stamp")
         if not path or save_as:
             name = (payload.get("suggestedName") or "Untitled").strip() or "Untitled"
             # (Save As takes .pwf, an older .prose too; one typed with .prose keeps it)
@@ -898,14 +915,37 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             # (a copy of the file, a Finder duplicate, starts a history of its own the first time it's
             # saved: its id's last save was as another file, still there with this id)
             settings["id"] = uuid.uuid4().hex
+        if settings["id"] != (payload.get("settings") or {}).get("id"):
+            track.line = []   # (a document of its own from here: Save As, a Finder copy's first save)
         # What the file holds now, kept before it's saved over (never in the way of the save)
         if outside:
             self._keep_outside(settings["id"], path, name)
         elif first and on:
             self._keep_first(settings["id"], path, name)
         markdown = pandoc_io.json_to_md(payload["pandoc"])
-        docfile.save(path, markdown, payload.get("review") or {"comments": {}}, payload.get("references") or [],
-                     settings, ws.assets, payload.get("assets") or [], payload["pandoc"])
+        saved = track.next(self._saved_by(settings["id"]))
+
+        def still() -> None:
+            if datalinks.stamp(path) != seen:
+                raise docfile.Changed()
+        guarded = bool(expected) and not save_as
+        for last in (False, False, True):
+            try:
+                with shared.saving(path):
+                    wrote = docfile.save(path, markdown, payload.get("review") or {"comments": {}}, payload.get("references") or [],
+                                         settings, ws.assets, payload.get("assets") or [], payload["pandoc"], saved=saved,
+                                         check=still if guarded else None)
+                break
+            except docfile.Changed:   # (a co-author's save came in while this one was being made: theirs is left as it is)
+                now = self._state(ws, path, None, None if outside else base)
+                if now["state"] == "same" and not last:   # (only touched, by the service that carries it)
+                    seen = now["stamp"]
+                    continue
+                if now["state"] in ("same", "gone"):   # (it won't hold still, or it was moved just then)
+                    now = {"state": "arriving", "why": "changing"}
+                return self._conflict(path, now)
+        track.has(saved)
+        kept = track.keep({**payload, "settings": settings}, wrote["mark"], saved)
         self._remember(path)
         if on:
             if carry:
@@ -915,15 +955,26 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                 except Exception as exc:   # noqa: BLE001 (its history then starts with this save)
                     hist.note(f"Save As: the original's history not carried ({type(exc).__name__})")
             try:
-                hist.saved(settings["id"], path, doc_history.files(payload, settings, ws.assets),
-                           words=payload.get("words"), name=name)
+                made = hist.saved(settings["id"], path, doc_history.files(payload, settings, ws.assets),
+                                  words=payload.get("words"), name=name)
+                shared.remember(settings["id"], saved["id"], (made or {}).get("id"))
             except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a checkpoint)
                 history_error = str(exc) or type(exc).__name__
                 hist.note(f"no checkpoint of a save ({type(exc).__name__})")
         recovery.discard(doc_id)
-        return {"path": path, "name": name, "id": settings["id"], "stamp": datalinks.stamp(path),
+        return {"path": path, "name": name, "id": settings["id"], "stamp": wrote["stamp"], "base": kept,
                 **({"outside": True} if outside else {}),
                 **({"historyError": history_error} if history_error else {})}
+
+    @staticmethod
+    def _conflict(path: str, now: dict) -> dict:
+        """A save not made, as the file isn't the one it was made from: what the editor says of it."""
+        try:
+            changed = os.path.getmtime(path)
+        except OSError:
+            changed = time.time()
+        return {"conflict": True, "path": os.path.abspath(path), "changed": now.get("t") or changed, "state": now["state"],
+                "why": now.get("why"), "by": now.get("by") or ""}
 
     OUTSIDE_NOTE = "Its file as changed outside prose, before prose saved over it"
 
@@ -1109,7 +1160,7 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             recovery._log(f"{doc_id}: no copy kept, its working folder isn't open")
             return False
         try:
-            recovery.save_copy(doc_id, payload, path, name, ws.assets)
+            recovery.save_copy(doc_id, payload, path, name, ws.assets, track=self._track(ws))
         except Exception as exc:
             recovery._log(f"{doc_id}: no copy kept ({type(exc).__name__}: {exc})")
             raise
@@ -1149,8 +1200,17 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
     def recovery_restore(self, session: str) -> dict:
         """A left-behind recovery copy, opened as a document with unsaved changes."""
         ws = self._new_workspace()
-        got = recovery.restore(session, ws.id, ws.assets)
-        return {"docId": ws.id, "path": got.get("path"), "name": got.get("name"), "pandoc": got["pandoc"],
+        got = recovery.restore(session, ws.id, ws.assets, track=self._track(ws))
+        seen = got.get("shared") or {}
+        path, stamp = got.get("path"), seen.get("stamp")
+        if path and not seen:
+            # (a copy an earlier prose kept doesn't say which version of the file it was made from: the file
+            # is taken to be that one only if nothing has saved it since the copy was made; else a save asks)
+            try:
+                stamp = datalinks.stamp(path) if os.path.getmtime(path) <= (got.get("updated") or 0) else "unknown"
+            except OSError:
+                stamp = None
+        return {"docId": ws.id, "stamp": stamp, "base": seen.get("base"), "path": got.get("path"), "name": got.get("name"), "pandoc": got["pandoc"],
                 "review": got.get("review") or {"comments": {}}, "references": got.get("references") or [],
                 "settings": got.get("settings") or {}, "updated": got.get("updated")}
 
@@ -2872,16 +2932,18 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         """A stand-in agent program for the AI agents pane's self-check, in the scratch folder, as its
         custom command: labapp's fake agent (tests/data/fake_agent.py, run as "myagent": it says the
         message back in capitals), or (edits) one that changes the open document's file, named at the
-        top of the message, as an agent editing it would (its time only: the content stays). No real
+        top of the message, as an agent editing it would (a part added that prose doesn't read: the text stays). No real
         agent is ever run. name: the stand-in's name ("codex": it speaks as Codex, for a path given to
         Codex in Settings). {"command", "path", "imported"}: imported, whether any agent code is imported yet."""
         folder = self.selftest_dir()
         shebang = f"#!{sys.executable}\n"
         if edits:
             path = os.path.join(folder, "editagent")
-            body = ("import os, re, sys, time\ntext = sys.stdin.read()\n"
+            body = ("import os, re, sys, time, zipfile\ntext = sys.stdin.read()\n"
                     "m = re.search(r'the open document is (.+?\\.(?:pwf|prose))\\.', text)\n"
-                    "if m and os.path.isfile(m.group(1)):\n    t = time.time() + 5\n    os.utime(m.group(1), (t, t))\n"
+                    "if m and os.path.isfile(m.group(1)):\n    t = time.time() + 5\n"
+                    "    with zipfile.ZipFile(m.group(1), 'a') as z:\n        z.writestr(f'agent-{time.time_ns()}.txt', 'changed')\n"
+                    "    os.utime(m.group(1), (t, t))\n"
                     "    print('CHANGED ' + os.path.basename(m.group(1)))\nelse:\n    print('NO DOCUMENT')\n")
         else:
             path = os.path.join(folder, name if name in ("myagent", "claude", "codex", "gemini") else "myagent")
@@ -3887,6 +3949,8 @@ docfile.save(doc, out)
     def close_all(self) -> None:
         """Every working folder removed (prose quitting): the documents' and the manuscripts read for
         their responses' line numbers."""
+        if self._presence is not None:
+            self._presence.leave_all()
         for ws in [*self.workspaces.values(), *self._line_ws.values()]:
             ws.close()
         self.workspaces.clear()

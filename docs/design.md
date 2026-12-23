@@ -132,6 +132,35 @@
   removes them all and draws none.
   Without git on the computer (Windows, a Mac without the developer tools) everything works with
   dulwich alone: git is only used, when it's there, to pack the store tighter and to send backups.
+- **A document co-authors save too** (`shared.py`, `presence.py`, `app/api_shared.py`; the editor's
+  `sharing.js`, `sharedmerge.js`, `sharedtext.js`): turns, taken at each save; nothing here knows what
+  kind of folder the file is in.
+  - *Which version:* every save writes `saved` in `settings.json`: an id, the ids before it (`line`), the
+    time and, with the notes on, who. `docfile.load` takes it out, so neither the editor nor History
+    has it among the settings. The versions of the file seen here (opened, saved, combined) are kept,
+    each with a checksum, in the document's working folder (`shared/`) and with its recovery copy; the
+    version two sides started from is the newest id in both lines, from there or from History
+    (`history-saved.json` says which checkpoint is which save). Not found: asked, never guessed.
+  - *A save:* `save_document` compares the file's time and size (`stamp`), then its contents
+    (`mark`: the ZIP directory's names, sizes and checksums, so a file only touched is no change). A
+    changed file is a conflict; one that isn't a whole ZIP, is held by another program or isn't
+    downloaded is "arriving" and never written over. The new file is written beside the old one and
+    put in its place only if the stamp is still the one looked at (`docfile._put`, `Changed`), under a
+    lock that other prose windows on this computer take too (`shared.saving`). Between that look and
+    the replacing there is a moment, microseconds long, no file system lets a program close for a
+    writer on another computer.
+  - *Combining:* `combineShared` puts around `combineOne` what it doesn't do: tracked changes still
+    waiting stay waiting, formatting and figures' settings go three ways, comments deleted here stay
+    deleted, and what's new in theirs is looked for in the result (`missing`). `becomes` changes only
+    what differs, so the cursor stays. It is one undo step, with a `SharedStep` in it that takes
+    the settings, comments and the file's version back and forth too.
+  - *Who has it open:* a file per person beside the document, `.<name>.<8 hex>.prose-open`, written
+    again every 2 minutes and removed on closing. One file per person, so no two computers ever write the same
+    one. It counts as quiet 10 minutes after it was last *seen to change* by this computer's own
+    steady clock, so clocks that differ don't matter, and isn't mentioned after a day. Only its owner
+    removes it (after a crash, at the next start: `open-notes/` in the settings folder lists them).
+  - *Looking:* the editor asks every 5 seconds (30 with the window hidden) and when the window
+    comes back; no system's file watching is relied on.
 - **Word import tidying** (`wordimport.py`): comment replies, which Word ties to their first
   comment in `commentsExtended.xml` and pandoc reads as separate comments, go back into threads.
   Each reply's own start marker would otherwise run to the end of the document. Empty headings
@@ -170,8 +199,9 @@
 ## 5. Next
 
 - **Sharing with co-authors who use prose:**
-  - a CRDT (Yjs) document with per-author change files in a shared folder
-  - then Google Drive
+  - turns are there (section 3); next a private GitHub backup as the shared place
+  - then typing at the same time (prosemirror-collab: tracked changes' ids, now numbered in each copy,
+    would have to be unique across computers first)
 - **More templates:** supplementary information, the thesis, more journals, reusing mosaic's journal
   rules for figure checks.
 - **Packaging** for other people: a signed, self-contained app.

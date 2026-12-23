@@ -1,0 +1,250 @@
+// A co-author's version combined by itself (sharedmerge.js): what Combine's words don't cover (looks,
+// figures' files, comments), changes still waiting for you, the last net, and going in place gently.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { EditorState, TextSelection } from "prosemirror-state";
+import { history, undo, redo, closeHistory } from "prosemirror-history";
+import { schema } from "../src/schema.js";
+import { combineShared, takeLooks, missing, becomes, lineUp, SharedStep } from "../src/sharedmerge.js";
+import { clean } from "../src/submission.js";
+
+const N = schema.nodes, M = schema.marks;
+const t = (s, ...m) => schema.text(s, m);
+const p = (...c) => N.paragraph.create(null, c.map((x) => (typeof x === "string" ? t(x) : x)));
+const doc = (...b) => N.doc.create(null, [N.title.create(null, t("Leaves")), ...b]);
+const h = (level, s) => N.heading.create({ level, id: "h1" }, t(s));
+const fig = (a = {}, cap = "A leaf. Its veins.") => N.figure.create({ id: "f1", asset: "x.png", ...a }, cap ? N.figcaption.create(null, t(cap)) : N.figcaption.create());
+const ins = (s, author, id) => t(s, M.insertion.create({ id, author })), del = (s, author, id) => t(s, M.deletion.create({ id, author }));
+const by = (d, name) => { const out = []; d.descendants((n) => { for (const m of n.marks) if (m.type === M[name]) out.push(`${m.attrs.author}:${n.textContent}`); return true; }); return out; };
+const first = (d, type) => { let got = null; d.descendants((n) => { if (!got && n.type === N[type]) got = n; return !got; }); return got; };
+// (accepted here by its own few lines, not the editor's: a check on it too)
+const accept = (n) => { const kids = []; n.forEach((c) => { if (!c.marks.some((m) => m.type === M.deletion)) kids.push(accept(c)); }); return n.isText || n.isLeaf ? n.mark([]) : n.type.create(n.attrs, kids); };
+const go = (b, m, th, o = {}) => combineShared(b, m, th, { author: "Dana", firstId: 100, ...o });
+const strong = M.strong.create(), A = p("Leaves grow in spring.");
+
+test("words: hers tracked under her name, yours as they are", () => {
+  const r = go(doc(A), doc(p("Green leaves grow in spring.")), doc(p("Leaves grow in warm spring.")));
+  assert.deepEqual(by(r.doc, "insertion"), ["Dana:warm "]);
+  assert.equal(clean(r.doc).textContent, "LeavesGreen leaves grow in warm spring.");
+  assert.deepEqual(r.dropped, []);
+});
+
+test("formatting alone comes in, and stays yours where you both changed it", () => {
+  const bold = p("Leaves ", t("grow", strong), " in spring.");
+  const r = go(doc(A), doc(p("Green leaves grow in spring.")), doc(bold));
+  let got = "";
+  r.doc.descendants((n) => { if (n.isText && strong.isInSet(n.marks)) got += n.text; return true; });
+  assert.equal(got, "grow");
+  assert.equal(r.took, 1);
+  assert.equal(r.changes, 0);
+  // (taken off again, theirs only)
+  const off = go(doc(bold), doc(bold), doc(A));
+  assert.equal(first(off.doc, "paragraph").childCount, 1);
+  const big = (s) => p("Leaves ", t("grow", M.size.create({ pt: s })), " in spring."), sizes = [8, 9, 10];
+  if (M.size.spec.attrs.pt) {
+    const both = go(doc(big(sizes[0])), doc(big(sizes[1])), doc(big(sizes[2])));
+    assert.ok(first(both.doc, "paragraph").eq(big(9)));
+  }
+});
+
+test("a heading's level comes in", () => {
+  const r = go(doc(h(1, "Results"), A), doc(h(1, "Results"), A), doc(h(2, "Results"), A));
+  assert.equal(first(r.doc, "heading").attrs.level, 2);
+});
+
+test("a figure's new file and size come in; yours stay where you changed them, her legend tracked all the same", () => {
+  const r = go(doc(fig(), A), doc(fig(), A), doc(fig({ asset: "y.png", width: 50 }, "A leaf. Its fine veins."), A));
+  assert.equal(first(r.doc, "figure").attrs.asset, "y.png");
+  assert.equal(first(r.doc, "figure").attrs.width, 50);
+  assert.deepEqual(by(r.doc, "insertion"), ["Dana:fine "]);
+  assert.equal(r.conflicts.length, 0);
+  assert.deepEqual(r.dropped, []);
+  const mine = go(doc(fig(), A), doc(fig({ width: 30 }), A), doc(fig({ asset: "y.png" }), A));
+  assert.deepEqual([first(mine.doc, "figure").attrs.asset, first(mine.doc, "figure").attrs.width], ["y.png", 30]);
+  const both = go(doc(fig(), A), doc(fig({ asset: "z.png" }), A), doc(fig({ asset: "y.png", width: 9 }), A));
+  assert.deepEqual([first(both.doc, "figure").attrs.asset, first(both.doc, "figure").attrs.width], ["z.png", 0]);
+  const figs = [];
+  both.doc.descendants((n) => { if (n.type === N.figure) figs.push([n.attrs.asset, n.attrs.id, by(doc(n), "insertion").length]); return true; });
+  assert.deepEqual([figs.map((x) => x[0]), figs.map((x) => x[2])], [["z.png", "y.png"], [0, 1]], "both files, hers tracked");
+  assert.notEqual(figs[0][1], figs[1][1]);
+  assert.match(both.notes.map((n) => n.text).join(), /Dana and you both gave this figure a new file/);
+  assert.deepEqual(both.dropped, []);
+});
+
+test("a new figure and its file come in", () => {
+  const more = N.figure.create({ id: "f2", asset: "new.png" }, N.figcaption.create(null, t("A root. Its hairs.")));
+  const r = go(doc(A), doc(A), doc(A, more));
+  assert.equal(first(r.doc, "figure").attrs.asset, "new.png");
+  assert.deepEqual(r.dropped, []);
+});
+
+test("a table's column widths come in", () => {
+  const tab = (w, s = "2") => N.table_figure.create({ id: "t1" }, [N.table_caption.create(null, t("Counts")),
+    N.table.create(null, [N.table_row.create(null, [N.table_cell.create({ colwidth: [w] }, p("1")), N.table_cell.create(null, p(s))])])]);
+  const r = go(doc(tab(40)), doc(tab(40, "3")), doc(tab(90)));
+  assert.deepEqual(first(r.doc, "table_cell").attrs.colwidth, [90]);
+  assert.ok(clean(r.doc).textContent.includes("13"));
+});
+
+test("changes still waiting for you stay waiting, however often it goes back and forth", () => {
+  const waiting = doc(p("Leaves grow ", ins("fast ", "Dana", 3), "in ", del("late ", "Dana", 4), "spring."));
+  // (both have them, tracked, as the file did)
+  const r = go(waiting, waiting, waiting);
+  assert.ok(r.doc.eq(waiting));
+  assert.equal(r.changes, 0);
+  // (Dana's own document has them as plain words)
+  const plain = go(waiting, waiting, doc(p("Leaves grow fast in spring.")));
+  assert.ok(plain.doc.eq(waiting));
+  // (and she's written on)
+  const more = go(waiting, waiting, doc(p("Leaves grow fast in spring. They fall in autumn.")));
+  assert.deepEqual(by(more.doc, "insertion").sort(), ["Dana: They fall in autumn.", "Dana:fast "]);
+  assert.equal(more.changes, 1);
+});
+
+test("a word waiting for you that its writer then changes, or takes back", () => {
+  const waiting = doc(p("Leaves grow ", ins("fast ", "Dana", 3), "in spring."));
+  const more = go(waiting, waiting, doc(p("Leaves grow very fast in spring.")));
+  assert.deepEqual(by(more.doc, "insertion"), ["Dana:very ", "Dana:fast "]);
+  assert.equal(more.clashes.length, 0);
+  const back = go(waiting, waiting, doc(p("Leaves grow in spring.")));
+  assert.equal(back.doc.textContent, "LeavesLeaves grow in spring.", "nothing left to decide");
+  const ben = go(doc(p("Leaves grow ", ins("fast ", "Ben", 3), "in spring.")), doc(p("Leaves grow ", ins("fast ", "Ben", 3), "in spring.")), doc(p("Leaves grow in spring.")));
+  assert.deepEqual(by(ben.doc, "deletion"), ["Dana:fast "]);
+});
+
+test("her own words she then changes, before you've saved: only the last of them is left to decide", () => {
+  const first = go(doc(A), doc(A), doc(p("Leaves grow in birch.")));
+  const next = go(doc(p("Leaves grow in birch.")), first.doc, doc(p("Leaves grow in cork.")), { firstId: 200 });
+  assert.deepEqual([by(next.doc, "deletion"), by(next.doc, "insertion")], [["Dana:spring"], ["Dana:cork"]]);
+  assert.equal(next.clashes.length, 0);
+});
+
+test("changes you accepted don't come back as hers", () => {
+  const waiting = doc(p("Leaves grow ", ins("fast ", "Dana", 3), "in spring."));
+  const r = go(waiting, doc(p("Leaves grow fast in spring.")), waiting);
+  assert.equal(r.changes, 0);
+  assert.deepEqual(by(r.doc, "insertion"), []);
+});
+
+test("changes you rejected don't come back either", () => {
+  const waiting = doc(p("Leaves grow ", ins("fast ", "Dana", 3), "in spring."));
+  const r = go(waiting, doc(p("Leaves grow in spring.")), waiting);
+  assert.equal(r.doc.textContent, "LeavesLeaves grow in spring.");
+});
+
+test("three rounds between two people end with the same words on both sides", () => {
+  let file = doc(p("Leaves grow in spring."), p("Roots grow in autumn."));
+  let mine = file, hers = file, mineBase = file, hersBase = file;
+  const edit = (d, from, to) => { let at = -1; d.descendants((n, pos) => { if (n.isText && at < 0 && n.text.includes(from)) at = pos + n.text.indexOf(from); return true; }); assert.ok(at > 0, from); return EditorState.create({ doc: d }).tr.insertText(to, at, at + from.length).doc; };
+  for (const [a, b, c, d] of [["spring", "early spring", "autumn", "late autumn"], ["Leaves", "Green leaves", "Roots", "White roots"], ["grow", "always grow", "late", "very late"]]) {
+    hers = edit(hers, a, b);
+    if (!hersBase.eq(file)) hers = go(hersBase, hers, file, { author: "Robin", firstId: 900 }).doc;
+    file = hersBase = hers;
+    mine = edit(mine, c, d);
+    mine = go(mineBase, mine, file).doc;
+    file = mineBase = mine;
+  }
+  hers = go(hersBase, hers, file, { author: "Robin", firstId: 900 }).doc;
+  assert.equal(clean(hers).textContent, clean(mine).textContent);
+  assert.match(clean(mine).textContent, /very late autumn/);
+  assert.match(clean(mine).textContent, /early spring/);
+});
+
+test("comments: hers come in, one you deleted doesn't come back, one she resolved is resolved", () => {
+  const c = (id) => doc(p("Leaves ", t("grow", M.comment.create({ id })), " in spring."));
+  const th = (text, resolved = false) => ({ thread: [{ author: "Robin", date: "2026-01-01", text }], resolved });
+  const back = go(c("c1"), doc(A), c("c1"), { threads: { base: { c1: th("hm") }, ours: {}, theirs: { c1: th("hm") } } });
+  assert.equal(back.comments.length, 0);
+  const fresh = go(doc(A), doc(A), c("c2"), { threads: { base: {}, ours: {}, theirs: { c2: th("new") } } });
+  assert.equal(fresh.comments.length, 1);
+  const done = go(c("c1"), c("c1"), c("c1"), { threads: { base: { c1: th("hm") }, ours: { c1: th("hm") }, theirs: { c1: th("hm", true) } } });
+  assert.deepEqual(done.resolved, { c1: true });
+});
+
+test("the last net: what's new in hers and isn't in the result is named", () => {
+  const cite = (k) => p("As seen ", N.citation.create({ keys: [k] }), ".");
+  assert.deepEqual(missing(doc(A), doc(A), doc(A, p("Bark peels.")), doc(A)).sort(), ["Bark", "peels"]);
+  assert.deepEqual(missing(doc(A), doc(A), doc(A, p("Bark peels.")), doc(A), ["Dana’s: “Bark peels.”"]), []);
+  assert.ok(missing(doc(A), doc(A), doc(A, cite("lee2020")), doc(A, p("As seen."))).includes("cite:lee2020"));
+  const s = (x) => N.supplement.create(null, [p(x)]);
+  const cut = missing(doc(A, s("Extra words here.")), doc(A, s("Extra words here.")), doc(A, s("Extra words.")), doc(A, s("Extra words here.")));
+  assert.deepEqual(cut, ["supplement"], "words she took out there, which Combine left");
+});
+
+test("in place: only what differs is touched, the cursor and one undo", () => {
+  const paras = Array.from({ length: 60 }, (_, i) => p(`Paragraph number ${i} about leaves.`));
+  const before = doc(...paras);
+  let state = EditorState.create({ doc: before, plugins: [history()] });
+  let at = 0;
+  before.descendants((n, pos) => { if (n.isText && n.text.includes("number 30")) at = pos + 12; return true; });
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at)));
+  const after = go(before, before, doc(...paras.map((x, i) => (i === 5 ? p("Paragraph number 5 about green leaves.") : i === 30 ? p("Paragraph number 30 about dry leaves.") : i === 50 ? p("Bark.") : x)), p("New at the end."))).doc;
+  const tr = becomes(closeHistory(state.tr), after);
+  tr.step(new SharedStep("m1"));
+  assert.ok(tr.doc.eq(after));
+  assert.ok(tr.steps.length >= 4 && !tr.steps.some((s) => s.from === 0 && s.to === before.content.size));
+  state = state.apply(tr);
+  assert.equal(state.selection.$head.parent.textContent.slice(0, 19), "Paragraph number 30");
+  assert.equal(state.selection.$head.parentOffset, 12);
+  const seen = [];
+  const watch = (x) => { state = state.apply(x); for (const s of x.steps) if (s instanceof SharedStep) seen.push(s.on); };
+  undo(state, watch);
+  assert.ok(state.doc.eq(before));
+  redo(state, watch);
+  assert.ok(state.doc.eq(after));
+  assert.deepEqual(seen, [false, true]);
+});
+
+test("in place: any two documents, some very unlike", () => {
+  const list = N.bullet_list.create(null, [N.list_item.create(null, p("One.")), N.list_item.create(null, p("Two."))]);
+  const docs = [doc(A), doc(p()), doc(list, A), doc(A, list, fig()), doc(fig(), h(2, "Results"), A, A), doc(h(1, "Results"), A, N.supplement.create(null, [p("Extra."), fig({ id: "f9" })])),
+    doc(N.blockquote.create(null, [A, list])), doc(p(t("Leaves grow in spring.", strong))), doc(p("aaa"), p("aaa"), p("aa"))];
+  for (const x of docs) for (const y of docs) assert.ok(becomes(EditorState.create({ doc: x }).tr, y).doc.eq(y));
+});
+
+test("lists lined up", () => {
+  assert.deepEqual(lineUp(["a", "b", "c"], ["a", "x", "c"]), [[0, 0], [2, 2]]);
+  assert.deepEqual(lineUp([], ["a"]), []);
+  assert.deepEqual(takeLooks(doc(A), doc(A), doc(A)).took, 0);
+});
+
+test("200 pairs of versions made at random: every new word of both is there, hers accepted reads as hers, yours never tracked", () => {
+  let seed = 20261222;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const words = "leaf root bark stem trunk grows falls slowly early late the a in under over soil light rain".split(" ");
+  const sentence = () => Array.from({ length: 4 + rnd(9) }, () => words[rnd(words.length)]);
+  for (let k = 0; k < 200; k++) {
+    let fresh = 0;
+    const base = Array.from({ length: 3 + rnd(5) }, sentence);
+    const edit = (who) => {
+      const out = base.map((x) => [...x]), made = [];
+      const word = () => { const w = `${who}${k}n${fresh++}`; made.push(w); return w; };
+      for (let e = 0; e < 1 + rnd(5); e++) {
+        const i = rnd(out.length), x = out[i], j = rnd(x.length + 1);
+        const what = rnd(6);
+        if (what <= 1) x.splice(j, 0, word()); else if (what === 2) x.splice(j, 1, word()); else if (what === 3 && x.length > 3) x.splice(j, 1);
+        else if (what === 4) out.splice(i, 0, [word(), ...sentence()]); else if (out.length > 2) out.splice(i, 1);
+      }
+      const left = new Set(out.flat());
+      return { doc: doc(...out.map((x) => p(x.join(" ")))), made: made.filter((w) => left.has(w)) };
+    };
+    const b = doc(...base.map((x) => p(x.join(" ")))), mine = edit("m"), hers = edit("h");
+    const r = go(b, mine.doc, hers.doc);
+    const side = (type) => { let out = ""; r.doc.descendants((n) => { if (n.marks.some((m) => m.type === type)) return false; if (n.isText) out += n.text; else if (n.isBlock) out += "\n"; return true; }); return out; };
+    const yours = side(M.insertion), after = side(M.deletion);   // (a word changed by letters reads whole on each side: yours with hers rejected, hers accepted)
+    const said = r.notes.map((n) => n.text).join(" ") + r.gone.join(" ");
+    for (const w of mine.made) assert.ok(yours.includes(w), `${k}: yours, ${w}`);
+    for (const w of hers.made) assert.ok(after.includes(w) || said.includes(w), `${k}: hers, ${w}`);
+    assert.deepEqual(r.dropped, [], `${k}`);
+    r.doc.descendants((n) => { if (n.isText && n.marks.some((m) => m.type === M.insertion)) for (const w of mine.made) assert.ok(!n.text.split(" ").includes(w) || hers.made.includes(w), `${k}: ${w} isn't hers`); return true; });
+    assert.ok(becomes(EditorState.create({ doc: mine.doc }).tr, r.doc).doc.eq(r.doc));
+    // (nobody but her wrote: accepted, the document is hers)
+    const alone = go(b, b, hers.doc).doc;
+    assert.equal(accept(alone).textContent, hers.doc.textContent, `${k}`);
+    // (saved so, her changes waiting in it; she writes on and saves again: hers again, nothing twice)
+    const on = doc(...hers.doc.content.content.slice(1), p(`h${k}again ends it`));
+    const next = go(alone, alone, on);
+    assert.equal(accept(next.doc).textContent, on.textContent, `${k}, the second time`);
+    assert.deepEqual([next.changes, next.dropped.length], [1, 0], `${k}, one change more`);
+  }
+});

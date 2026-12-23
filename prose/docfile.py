@@ -7,7 +7,8 @@ saves as itself): one zip holding the document as plain, readable files.
                        edited since prose saved it
     review.json        comment threads: who said what, replies, resolved
     references.json    the references the document cites (CSL JSON), so it opens complete anywhere
-    settings.json      journal template, submission version, file format
+    settings.json      journal template, submission version, file format; "saved": which version of the file
+                       this is, for co-authors who save the same one (shared.py)
     assets/            figures, named by content (sha256.ext)
     journals/          the journal files of its journals that not every copy of prose has
                        (<id>@<version>.json, about 25 KB; journallibrary.py's for_document): it opens
@@ -23,6 +24,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import uuid
 import zipfile
 
@@ -31,6 +33,10 @@ from .constants import FORMAT_VERSION
 
 class DocumentError(Exception):
     pass
+
+
+class Changed(Exception):
+    """The file changed since it was looked at, so it wasn't written over."""
 
 
 def _sha(text: str) -> str:
@@ -62,9 +68,13 @@ def _keep_attributes(old: str, new: str) -> None:
 
 
 def save(path: str, markdown: str, review: dict, references: list, settings: dict, assets_dir: str,
-         used_assets: list[str], pandoc: dict | None = None) -> None:
-    """Write a document; only the figures it still uses go in."""
-    settings = {**settings, "format": FORMAT_VERSION, "markdown_sha256": _sha(markdown)}
+         used_assets: list[str], pandoc: dict | None = None, saved: dict | None = None, check=None) -> dict:
+    """Write a document; only the figures it still uses go in. saved: which version of the file this is
+    (shared.py). check(): called straight before the new file goes in place of the old; when it raises
+    (Changed: a co-author's save came in meanwhile), the file there is left as it is. {"stamp", "mark"}:
+    the file just written, as shared.py tells one version of it from another."""
+    settings = {**{k: v for k, v in settings.items() if k != "saved"}, "format": FORMAT_VERSION, "markdown_sha256": _sha(markdown),
+                **({"saved": saved} if saved else {})}
     if settings.get("journalWanted"):   # (one not on this computer, shown as General until it is: still the document's)
         settings["journal"] = settings.pop("journalWanted")
     path = os.path.realpath(path)   # (an alias, a symbolic link, keeps pointing at the document)
@@ -92,11 +102,33 @@ def save(path: str, markdown: str, review: dict, references: list, settings: dic
             fh.flush()
             os.fsync(fh.fileno())
         _keep_attributes(path, tmp)
-        os.replace(tmp, path)
+        from .datalinks import stamp
+        from .shared import mark_of
+        with zipfile.ZipFile(tmp) as z:
+            wrote = {"stamp": stamp(tmp), "mark": mark_of(z)}
+        _put(tmp, path, check)
+        return wrote
     except BaseException:
         if os.path.exists(tmp):
             os.remove(tmp)
         raise
+
+
+def _put(tmp: str, path: str, check=None, wait: float = 2.0) -> None:
+    """The new file in the old one's place, the old one looked at (check) straight before each try:
+    Windows refuses while a sync service, a virus scanner or the search indexer has the file open."""
+    from ._labapp import kept
+    until = time.monotonic() + wait
+    while True:
+        if check is not None:
+            check()
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError as exc:
+            if not kept._held(exc) or time.monotonic() > until:
+                raise
+            time.sleep(0.02)
 
 
 JOURNAL_BYTES = 512 * 1024   # (the most read of one journal file or reference style in a document)
@@ -138,7 +170,7 @@ def read_id(path: str) -> str | None:
 def load(path: str, assets_dir: str | None) -> dict:
     """Read a document; its figures are copied into assets_dir (None: left in the file).
     {"markdown", "review", "references", "settings", "journals": the ids of the journals it brought
-    that this computer didn't have}."""
+    that this computer didn't have, "saved": which version of the file it is (shared.py), "mark"}."""
     try:
         z = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError) as exc:
@@ -149,6 +181,8 @@ def load(path: str, assets_dir: str | None) -> dict:
             raise DocumentError(f"“{os.path.basename(path)}” has no document text in it.")
         read_json = lambda n, default: json.loads(z.read(n)) if n in names else default   # noqa: E731
         settings = read_json("settings.json", {})
+        from . import shared
+        saved, mark = shared.clean_saved(settings.pop("saved", None)), shared.mark_of(z)
         if settings.get("format", 1) > FORMAT_VERSION:
             raise DocumentError("This document was saved by a newer version of prose. Update prose to open it.")
         # (a journal id the document was saved with that has changed since: its new one, so it opens
@@ -186,4 +220,6 @@ def load(path: str, assets_dir: str | None) -> dict:
             "references": read_json("references.json", []),
             "settings": settings,
             "journals": brought,
+            "saved": saved,
+            "mark": mark,
         }
