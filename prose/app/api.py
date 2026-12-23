@@ -3271,7 +3271,7 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         from webview.platforms.cocoa import BrowserView
 
         from .._labapp.mac import on_main
-        inst = BrowserView.instances[self.window.uid]
+        inst = BrowserView.instances[self._windows.get(self._caller_win() or "", self.window).uid]   # (the window that asks: two write at once in selftest-live.js)
         named = {"left": ("\uf702", 123), "right": ("\uf703", 124), "up": ("\uf700", 126), "down": ("\uf701", 125),
                  "backspace": ("\x7f", 51), "delete": ("\uf728", 117), "return": ("\r", 36)}
         arrows = AppKit.NSEventModifierFlagFunction | AppKit.NSEventModifierFlagNumericPad

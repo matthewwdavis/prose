@@ -240,6 +240,36 @@ class SharedApi:
         self._selftest_relay = (p, folder)
         return {"relay": f"ws://127.0.0.1:{json.loads(p.stdout.readline())['port']}"}
 
+    # The self-test's second window (editor/src/selftest-live.js: two people writing together, each in a window of
+    # their own): "open" opens a blank document in one, "run" runs a script in it and gives back what it says,
+    # "close" closes it
+    def selftest_second(self, what: str, script: str = ""):
+        mine = self._caller_win()
+        if what == "open":
+            was = set(self._windows)
+            self.open_window()
+            self._selftest_second = None
+            for _ in range(600):
+                new = next((k for k in list(self._windows) if k not in was and k != mine), None)
+                if new:
+                    self._selftest_second = new
+                    return {"window": new}
+                time.sleep(0.05)
+            return {"window": None}
+        w = self._windows.get(getattr(self, "_selftest_second", None) or "")
+        if w is None:
+            return None
+        if what == "run":
+            return w.evaluate_js(script)
+        w.confirm_close = False
+        w.destroy()
+        for _ in range(200):
+            if self._selftest_second not in self._windows:
+                break
+            time.sleep(0.05)
+        self._selftest_second = None
+        return True
+
     # The self-test's co-author (editor/src/selftest-sharing.js): another person's prose saving the same
     # file, or its note, as a second copy of prose on another computer would leave them
     def selftest_shared(self, what: str, path: str, given: dict | None = None) -> dict:

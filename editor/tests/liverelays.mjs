@@ -20,7 +20,7 @@ export async function until(what, name = String(what), limit = 60000) {
   for (;;) {
     const got = await what();
     if (got) return got;
-    if (Date.now() > end) throw new Error(`never came: ${name}`);
+    if (Date.now() > end) throw new Error(`never came: ${typeof name === "function" ? name() : name}`);
     await sleep(5);
   }
 }

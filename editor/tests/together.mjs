@@ -33,6 +33,7 @@ import { tablesPlugin } from "../src/turns.js";
 import { commentAnchorsPlugin, anchorsKey, detachedOf, commentSpans, undoMove } from "../src/anchors.js";
 import { threadsOf } from "../src/threads.js";
 import { stepToSend, stepReceived } from "../src/livesteps.js";
+import { gentlePlugin } from "../src/gentlesteps.js";
 import { acceptAll, rejectAll, MARKER } from "../src/settle.js";
 
 // (comments.js draws its cards on a page: here there's none, and it only keeps the comments)
@@ -59,9 +60,9 @@ export class Authority {
 
 // 2. One person's editor
 export class Person {
-  constructor({ name, authority, doc, detached = [], plugins = [], track = false, log = null }) {
+  constructor({ name, authority, doc, detached = [], plugins = [], track = false, log = null, gentle = true }) {
     Object.assign(this, { name, authority, log });
-    this.state = EditorState.create({ doc, plugins: [history(), suggestChanges(), authorPlugin(() => name), commentAnchorsPlugin(), ...plugins, collab({ clientID: name })] });
+    this.state = EditorState.create({ doc, plugins: [history(), suggestChanges(), authorPlugin(() => name), commentAnchorsPlugin(), ...plugins, ...(gentle ? [gentlePlugin()] : []), collab({ clientID: name })] });
     // (where the comments on no words are goes to someone who joins beside the document: it isn't in it)
     if (detached.length) this.state = this.state.apply(this.state.tr.setMeta(anchorsKey, { saved: detached }));
     const me = this;
@@ -106,7 +107,7 @@ export class Person {
 }
 
 export class Room {
-  constructor({ doc = sampleDoc(), threads = sampleThreads(), people = ["Ann", "Ben"], plugins = () => [], track = false, log = null } = {}) {
+  constructor({ doc = sampleDoc(), threads = sampleThreads(), people = ["Ann", "Ben"], plugins = () => [], track = false, log = null, gentle = true } = {}) {
     this.authority = new Authority();
     this.log = log;
     // (the document as the one who starts has it open; the others get a copy)
@@ -114,7 +115,7 @@ export class Room {
     first.comments.load({ comments: threads });
     this.start = first.state.doc;
     const text = JSON.stringify(this.start.toJSON()), detached = JSON.stringify([...detachedOf(first.state)]);
-    this.people = people.map((name) => new Person({ name, authority: this.authority, doc: schema.nodeFromJSON(JSON.parse(text)), detached: JSON.parse(detached), plugins: plugins(name), track, log }));
+    this.people = people.map((name) => new Person({ name, authority: this.authority, doc: schema.nodeFromJSON(JSON.parse(text)), detached: JSON.parse(detached), plugins: plugins(name), track, log, gentle }));
   }
 
   settle() {
@@ -343,7 +344,7 @@ export function randomSession(seed, { people = ["Ann", "Ben"], turns = 40, actio
 
 // The time and the random part of new ids from the seed too, so a session is the same whenever it's run (the
 // time decides what one ⌘Z takes back)
-function setClock(r) {
+export function setClock(r) {
   const Real = globalThis.Date, random = crypto.getRandomValues;
   let t = 1.8e12;
   globalThis.Date = class extends Real { constructor(...at) { if (at.length) super(...at); else super(Date.now()); } static now() { return (t += r.below(3) ? 40 : 700); } };

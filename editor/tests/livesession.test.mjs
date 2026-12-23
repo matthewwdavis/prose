@@ -1,0 +1,479 @@
+// Two of prose's own editors writing together (livesession.js), one thing at a time: what each part of the editor
+// that keeps something of its own, or changes the document by itself, does when a change comes from someone else;
+// what ⌘Z takes back; the references; what waits. (All of it at random, and through the relay: fulllive.test.mjs.)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { redoDepth, undoDepth } from "prosemirror-history";
+import { schema, N } from "./fullapp.mjs";
+import { pair, at, differences, fullDoc, REFERENCES, p, t } from "./fulllive.mjs";
+import { capitalsKey } from "../src/capitals.js";
+import { figrefsKey } from "../src/figrefs.js";
+import { searchKey, setSearch, replaceAll } from "../src/search.js";
+import { anchorsKey, commentSpans, detachedOf } from "../src/anchors.js";
+import { grammarKey } from "../src/grammarcore.js";
+import { pagesKey } from "../src/pages.js";
+import { refsChange } from "../src/refsstep.js";
+import { acceptAt, rejectAt } from "../src/track.js";
+import { KINDS_THAT_WAIT, COMMANDS_THAT_WAIT, commandWaits, inSession } from "../src/insession.js";
+import { stepReceived, stepToSend } from "../src/livesteps.js";
+import { SharedStep } from "../src/sharedmerge.js";
+import { orderSections } from "../src/structure.js";
+import { saysTracked } from "../src/selftest-tracked.js";
+
+const text = (app) => { const out = []; app.state.doc.descendants((n) => { if (n.isTextblock) out.push(n.textContent); return !n.isTextblock; }); return out.join("|"); };
+const line = (app, words) => text(app).split("|").find((x) => x.includes(words)) || null;
+const mod = process.platform === "darwin" ? { metaKey: true } : { ctrlKey: true };
+const doc = (...c) => N.doc.create(null, [N.title.create(null, t("Leaves")), ...c.map((x) => (typeof x === "string" ? p(x) : x))]);
+const on = (id) => schema.marks.comment.create({ id });
+
+test("someone who joins has the same document: comments, detached ones, references, settings, and the numbers", () => pair({}, async ({ ann, ben, together }) => {
+  ann.comments.add && ann.select(at(ann, "deeper").from, at(ann, "deeper").to);
+  await together();
+  assert.deepEqual(differences([ann, ben]), []);
+  assert.equal(ben.name, "Birch");
+  assert.deepEqual(ben.settings.terms, ann.settings.terms);
+  assert.equal(ben.path, null);
+  assert.equal(ben.dirty, false, "nothing to save yet");
+  assert.equal(ben.said.length, 0, "and nothing put right in it that would be a change");
+}));
+
+// 1. What a plugin has in mind goes with the text when someone else's change comes in
+test("Backspace straight after prose made something of your typing still takes that back, though someone wrote above", async () => {
+  // (typed, what prose made of it, what Backspace leaves)
+  for (const [typed, made, back] of [[". then ", ". Then ", ". then "], [" see Fig. 1 ", "\ufffc", "Fig. 1"], [" P<0.05 ", "P < 0.05", "P<0.05"]])
+    await pair({ doc: doc("Above it.", N.figure.create({ id: "fig-a", asset: "a.pdf", panels: "a,b" }, N.figcaption.create(null, t("Leaves."))), "The leaves grow wide") }, async ({ ann, ben, together }) => {
+      const read = (a) => { let s = ""; a.state.doc.lastChild.forEach((n) => { s += n.isText ? n.text : "\ufffc"; }); return s; };
+      ann.select(ann.state.doc.content.size - 1);
+      await ann.type(typed);
+      assert.ok(read(ann).replaceAll("\u00a0", " ").includes(made), `${typed}: ${read(ann)}`);
+      ben.select(at(ben, "Above").from);
+      await ben.type("Well ");
+      await together();
+      ann.press("Backspace");
+      await together();
+      assert.ok(read(ann).replaceAll("\u00a0", " ").includes(back), `${typed}: ${read(ann)}`);
+      assert.ok(line(ann, "Well Above it."));
+    });
+});
+
+test("a figure's name being typed is still made a reference when someone writes elsewhere between two of its letters", () => pair({}, async ({ ann, ben, together }) => {
+  ann.select(at(ann, "twice.").to);
+  const refs = (a) => { let n = 0; a.state.doc.descendants((x) => { if (x.type === N.xref) n++; }); return n; }, had = refs(ann);
+  await ann.type(" See Fig. 2");
+  ben.select(at(ben, "Results").from);
+  await ben.type("Many ");
+  await together();
+  assert.equal(figrefsKey.getState(ann.state).typed, ann.state.selection.from);
+  await ann.type(" ");
+  await together();
+  assert.equal(refs(ann), had + 1);
+  assert.equal(refs(ben), had + 1);
+}));
+
+test("typing on after a comment moved onto your words keeps it on them, though someone wrote above", () => pair({}, async ({ ann, ben, together }) => {
+  const d = at(ann, "deeper");
+  ann.select(d.from, d.to);
+  await ann.type("far");
+  ben.select(at(ben, "Results").from);
+  await ben.type("Many ");
+  await together();
+  await ann.type("ther");
+  await together();
+  assert.equal(commentSpans(ben.state.doc).get("c4").liveText, "farther");
+}));
+
+test("⌘B pressed with nothing typed yet isn't forgotten when someone's change comes in, nor the cursor moved by it", () => pair({}, async ({ ann, ben, together }) => {
+  ann.select(at(ann, "twice.").from);
+  ann.run("bold");
+  ben.select(at(ben, "twice.").from);
+  await ben.type("nearly ");
+  await together();
+  await ann.type("all ");
+  await together();
+  assert.match(text(ann), /each tree all nearly twice/);
+  let bold = "";
+  ann.state.doc.descendants((n) => { if (n.isText && n.marks.some((m) => m.type.name === "strong")) bold += n.text; });
+  assert.equal(bold, "all ");
+}));
+
+test("found words, spelling and page marks move with someone else's change", () => pair({}, async ({ ann, ben, together }) => {
+  setSearch(ann.view, "colour", {});
+  ann.spelling("dry", "arid");
+  const words = (list) => list.map((m) => ann.state.doc.textBetween(m.from, m.to));
+  const n = searchKey.getState(ann.state).matches.length;
+  assert.ok(n >= 2);
+  ben.select(at(ben, "Results").from);
+  await ben.type("The colour of ");
+  await together();
+  assert.deepEqual(words(searchKey.getState(ann.state).matches), Array(n + 1).fill("colour"));
+  assert.ok(words(grammarKey.getState(ann.state).issues).every((w) => w === "dry"));
+  assert.ok(pagesKey.getState(ann.state));
+}));
+
+test("a figure that's deleted after a question isn't, with a comment lost, when a reply came meanwhile", () => pair({}, async ({ ann, ben, together, clock }) => {
+  const { NodeSelection } = await import("prosemirror-state");
+  let pos = null;
+  ann.state.doc.descendants((n, at) => { if (n.attrs.id === "fig-a") pos = at; });
+  ann.view.dispatch(ann.state.tr.setSelection(NodeSelection.create(ann.state.doc, pos)));
+  ann.view.dispatch(ann.state.tr.deleteSelection());   // (held back, and asked)
+  ann.comments.post("c1", "Which year?");
+  clock.tick(100);
+  assert.equal(ann.asked, 1);
+  assert.equal(ann.comments.threads.c1.thread.length, 3);
+  assert.match(ann.said.join(), /changed meanwhile/);
+  await together();
+  assert.equal(ben.comments.threads.c1.thread.length, 3);
+}));
+
+test("someone's change waits while a question is open here, and while a letter is being composed", () => pair({}, async ({ ann, ben, together, sessions, clock }) => {
+  for (const [on, off] of [[() => { ann.confirmingDelete = true; }, () => { ann.confirmingDelete = false; }], [() => { ann.view.composing = true; }, () => { ann.view.composing = false; }]]) {
+    on();
+    const was = ann.state.doc;
+    ben.select(at(ben, "twice.").from);
+    await ben.type("not ");
+    clock.tick(50);
+    await null; await null; await null;
+    sessions[0].live.hear();
+    clock.tick(200);
+    assert.equal(ann.state.doc, was);
+    off();
+    await together();
+    assert.notEqual(ann.state.doc, was);
+  }
+}));
+
+test("a comment resolved goes to the others at once, not with the next thing typed", () => pair({}, async ({ ann, ben, together }) => {
+  ann.comments.resolve("c1", true);
+  await together();
+  assert.equal(ben.comments.threads.c1.resolved, true);
+}));
+
+test("a comment on `code` leaves a sound document", () => pair({ doc: doc(p("Run ", schema.text("make", [schema.marks.code.create()]), " twice.")), comments: {} }, async ({ ann, ben, together }) => {
+  ben.select(at(ben, "make").from, at(ben, "make").to);
+  assert.ok(ben.comments.add());
+  ben.comments.post(ben.comments.active, "Which?");
+  await together();
+  ann.state.doc.check();
+  assert.equal([...commentSpans(ann.state.doc).values()][0].liveText, "make");
+}));
+
+// 2. What prose does by itself is done once
+test("what's made of your typing is made by you, and reaches the others as it is", () => pair({}, async ({ ann, ben, together }) => {
+  ann.select(at(ann, "twice.").to);
+  await ann.type(' It was 10mm "wide". then P<0.05 in Fig. 2 and \\cop and specific leaf area ');
+  await together();
+  assert.equal(ben.said.length, 0);
+  assert.equal(ann.state.doc.textContent.match(/“wide”/g).length, 1);
+  assert.equal(ann.state.doc.textContent.match(/Then/g).length, 1);
+  assert.equal(undoDepth(ben.state), 0);
+}));
+
+test("two people's figures moved, tables changed and notes added at once: ids, numbers and cells put right once", () => pair({}, async ({ ann, ben, together }) => {
+  const { addRowAfter, addColumnAfter, TableMap } = await import("prosemirror-tables");
+  const { insertTableNote } = await import("../src/tablenotes.js");
+  ann.select(at(ann, "Root").from);
+  addRowAfter(ann.state, ann.view.dispatch);
+  ben.select(at(ben, "Root").from);
+  addColumnAfter(ben.state, ben.view.dispatch);
+  for (const a of [ann, ben]) { a.select(at(a, "Means.").from); insertTableNote(a.state, a.view.dispatch); }
+  await together();
+  const ids = [];
+  ann.state.doc.descendants((n) => { if (n.type === N.table) { assert.equal(TableMap.get(n).problems, null, String(n)); } if (n.attrs.id) ids.push(n.attrs.id); });
+  assert.equal(new Set(ids).size, ids.length, ids.join());
+}));
+
+test("a term nobody has defined, pasted by someone who joined: defined once, by the starter's prose, and both have it", () => pair({}, async ({ ann, ben, together }) => {
+  ben.select(at(ben, "twice.").from);
+  ben.paste([p("A ", N.term.create({ name: "ecoli", runs: [{ text: "E. coli", marks: ["em"] }] }), " plate.")]);
+  await together();
+  for (const a of [ann, ben]) assert.equal(a.settings.terms.filter((x) => x.name === "ecoli").length, 1);
+}));
+
+test("figure mentions are linked by whoever moved the figures, once", () => pair({ doc: doc("It is in Fig. 1.", N.figure.create({ id: "fig-a", asset: "a.pdf" }, N.figcaption.create(null, t("Leaves."))), "End.") }, async ({ ann, ben, together }) => {
+  const { NodeSelection } = await import("prosemirror-state");
+  const count = (a) => { let n = 0; a.state.doc.descendants((x) => { if (x.type === N.xref) n++; }); return n; };
+  const had = count(ann);
+  let pos = null;
+  ben.state.doc.descendants((n, i) => { if (n.type === N.figure) pos = i; });
+  const copy = N.figure.create({ id: "fig-b", asset: "a.pdf" }, N.figcaption.create(null, t("Roots.")));
+  ann.select(at(ann, "End.").from);
+  await ann.type("See Fig. 2 here. ");
+  await together();
+  ben.view.dispatch(ben.state.tr.insert(pos + ben.state.doc.nodeAt(pos).nodeSize, copy));
+  await together();
+  assert.equal(count(ann), had + 1);
+  assert.equal(ann.movedFigures || false, false);
+}));
+
+test("the same words replaced by two people at the same moment, by Replace All or a spelling exchange: once", async () => {
+  await pair({}, async ({ ann, ben, together }) => {
+    for (const a of [ann, ben]) { setSearch(a.view, "colour", {}); replaceAll(a.view, "hue"); }
+    await together();
+    assert.match(text(ann), /The hue of each leaf was read by eye, and the hue chart kept dry\./);
+  });
+  // (typed by hand at the same moment, both are there: nobody's words are dropped)
+  await pair({}, async ({ ann, ben, together }) => {
+    for (const [a, w] of [[ann, "hue"], [ben, "tint"]]) { const c = at(a, "colour"); a.select(c.from, c.to); await a.type(w); }
+    await together();
+    assert.match(text(ann), /The (huetint|tinthue) of each leaf/);
+  });
+});
+
+test("the starter's settings and Document Info reach the others; theirs can't change", () => pair({}, async ({ ann, ben, together }) => {
+  ann.settings.raggedRight = true;
+  ann.meta.running = "Leaves";
+  ann.rawDispatch(ann.state.tr.setMeta("addToHistory", false));
+  ann.select(at(ann, "twice.").from);
+  await ann.type("nearly ");
+  await together();
+  assert.equal(ben.settings.raggedRight, true);
+  assert.equal(ben.meta.running, "Leaves");
+  assert.equal(ben.dispatchSettings({ styles: { normal: { size: 9 } } }), false);
+  assert.equal(ann.dispatchSettings({ styles: { normal: { size: 9 } } }), true);
+  await together();
+  assert.deepEqual(ben.settings.styles, { normal: { size: 9 } });
+}));
+
+test("two people typing at one place at the same moment, their letters crossing on the way: two words, not one of both", async () => {
+  for (const track of [false, true]) await pair({ track }, async ({ ann, ben, together, sessions, clock, flush }) => {
+    for (const a of [ann, ben]) a.select(at(a, "twice.").from);
+    const [x, y] = ["Tall ", "Old "].map((w) => [...w]);
+    for (let i = 0; i < 5; i++) {
+      if (x[i]) ann.letter(x[i]);
+      await flush();
+      if (y[i]) ben.letter(y[i]);
+      await flush();
+      clock.tick(20);
+      await flush();
+      sessions[i % 2].live.hear(1);
+      await flush();
+      if (i % 3 === 1) sessions[(i + 1) % 2].live.hear(2);
+      await flush();
+    }
+    await together();
+    assert.match(text(ann), /each tree (Tall Old|Old Tall) twice/);
+  });
+});
+
+// 3. ⌘Z takes back your own only
+const undoing = (name, run, options = {}) => test(`⌘Z ${name}`, () => pair({ doc: doc("Leaves grow wide in wet summers.", "Roots reach deep."), comments: {}, settings: {}, track: true, ...options }, run));
+const undo = (a) => a.press("z", mod), redo = (a) => a.press("z", { ...mod, shiftKey: true });
+const type = async (a, before, words) => { a.select(at(a, before).from); await a.type(words); };
+
+undoing("of words someone has accepted since takes them out; ⇧⌘Z brings them back, accepted", async ({ ann, ben, together }) => {
+  await type(ann, "wide", "very ");
+  await together();
+  ben.select(at(ben, "very").from + 1);
+  acceptAt(ben.state, ben.view.dispatch);
+  await together();
+  while (undoDepth(ann.state)) undo(ann);
+  await together();
+  assert.equal(line(ben, "Leaves grow"), "Leaves grow wide in wet summers.");
+  for (let i = 0; i < 9 && redoDepth(ann.state); i++) redo(ann);
+  await together();
+  assert.match(saysTracked(ann.state.doc), /Leaves grow very wide in/);
+});
+undoing("of words someone has rejected since goes on to your change before it", async ({ ann, ben, together, clock }) => {
+  await type(ann, "deep", "far ");
+  clock.tick(2000);
+  ann.view.dispatch((await import("prosemirror-history")).closeHistory(ann.state.tr));
+  await type(ann, "wide", "very ");
+  await together();
+  ben.select(at(ben, "very").from + 1);
+  rejectAt(ben.state, ben.view.dispatch);
+  await together();
+  assert.equal(line(ann, "Leaves grow"), "Leaves grow wide in wet summers.");
+  assert.match(text(ann), /reach far deep/);
+  for (let i = 0; i < 9 && /fa?r? ?deep/.test(text(ann)); i++) { const was = text(ann); undo(ann); assert.notEqual(text(ann), was, "a key that does nothing"); }
+  assert.match(text(ann), /reach deep/);
+});
+undoing("of words someone has crossed out since takes them out, and the crossing out with them", async ({ ann, ben, together }) => {
+  await type(ann, "wide", "very ");
+  await together();
+  const v = at(ben, "very ");
+  ben.select(v.from, v.to);
+  ben.press("Backspace");
+  await together();
+  assert.match(saysTracked(ann.state.doc), /\[very \]\(\+Ann-Ben\)/);
+  while (undoDepth(ann.state)) undo(ann);
+  await together();
+  assert.equal(saysTracked(ben.state.doc), "Leaves / Leaves grow wide in wet summers. / Roots reach deep.");
+});
+undoing("of a deletion someone has accepted, or rejected, since: nothing to take back, and nothing changed", async ({ ann, ben, together }) => {
+  for (const [settle, left] of [[acceptAt, "Leaves grow in wet"], [rejectAt, "Roots reach deep."]]) {
+    const w = at(ann, settle === acceptAt ? "wide " : "deep");
+    ann.select(w.from, w.to);
+    ann.press("Backspace");
+    await together();
+    ben.select(at(ben, settle === acceptAt ? "wide" : "deep").from + 1);
+    settle(ben.state, ben.view.dispatch);
+    await together();
+    assert.ok(text(ann).includes(left), text(ann));
+    const was = ann.state.doc;
+    undo(ann);
+    assert.ok(ann.state.doc.eq(was));
+    assert.ok(undoDepth(ann.state) === 0);
+  }
+});
+undoing("leaves what someone typed inside your words, with its name on it", async ({ ann, ben, together }) => {
+  await type(ann, "wide", "very very ");
+  await together();
+  ben.select(at(ben, "very very").from + 5);
+  await ben.type("quite ");
+  await together();
+  while (undoDepth(ann.state)) undo(ann);
+  await together();
+  assert.match(saysTracked(ann.state.doc), /Leaves grow \[quite \]\(\+Ben\)wide/);
+});
+undoing("after a time without the connection takes back your own only, those changes too", async ({ ann, ben, together, sessions, clock }) => {
+  await type(ann, "wide", "very ");
+  await together();
+  sessions[0].live.away = true;
+  await type(ann, "deep", "far ");
+  for (let i = 0; i < 40; i++) await type(ben, i % 2 ? "summers" : "Roots", "ha ");
+  clock.tick(3000);
+  sessions[0].live.away = false;
+  await together();
+  while (undoDepth(ann.state)) undo(ann);
+  await together();
+  assert.equal(text(ann).match(/ha /gi).length, 40);
+  assert.doesNotMatch(text(ann), /very|far/);
+});
+undoing("still knows your changes after a thousand of someone else's", async ({ ann, ben, together }) => {
+  await type(ann, "wide", "very ");
+  await together();
+  for (let i = 0; i < 1100; i++) ben.view.dispatch(ben.state.tr.insertText("o", at(ben, "Roots").from));
+  await together();
+  await type(ann, "deep", "far ");
+  await together();
+  while (undoDepth(ann.state)) undo(ann);
+  await together();
+  assert.equal(text(ann), `Leaves|Leaves grow wide in wet summers.|${"o".repeat(1100)}Roots reach deep.`);
+});
+undoing("of a change made before anyone joined leaves what they've written in it since", async ({ ann, ben, together }) => {
+  ben.select(at(ben, "very very").from + 5);
+  await ben.type("quite ");
+  await together();
+  while (undoDepth(ann.state)) undo(ann);
+  await together();
+  assert.equal(line(ann, "Leaves grow"), "Leaves grow quite wide in wet summers.");
+}, { track: false, before: async (ann) => { ann.run("trackToggle"); await type(ann, "wide", "very very "); } });
+
+// 4. The references
+const change = (a, key, to) => { const ref = a.references.find((r) => r.id === key), tr = refsChange(a.state, a.references, { [key]: to && { ...ref, ...to } }); if (tr) a.rawDispatch(tr); };
+const ref = (a, key) => a.references.find((r) => r.id === key);
+test("references changed by two people at once: both changes; the same field, the first; ⌘Z only your own", () => pair({}, async ({ ann, ben, together }) => {
+  change(ann, "elm2011", { title: "On elms" });
+  change(ben, "elm2011", { volume: "4" });
+  await together();
+  for (const a of [ann, ben]) assert.deepEqual([ref(a, "elm2011").title, ref(a, "elm2011").volume], ["On elms", "4"]);
+  ann.run("undo");
+  await together();
+  for (const a of [ann, ben]) assert.deepEqual([ref(a, "elm2011").title, ref(a, "elm2011").volume], ["On elm2011", "4"]);
+  change(ann, "alder2019", { title: "A" });
+  change(ben, "alder2019", { title: "B" });
+  await together();
+  assert.equal(ref(ann, "alder2019").title, ref(ben, "alder2019").title);
+}));
+test("one reference added by two people: once; one changed while someone else takes it out: it stays, changed", () => pair({}, async ({ ann, ben, together }) => {
+  for (const a of [ann, ben]) a.addReferenceRecords([{ id: "oak2001", title: "Oaks", DOI: "10.1/oak" }]);
+  await together();
+  for (const a of [ann, ben]) assert.equal(a.references.filter((r) => r.id === "oak2001").length, 1);
+  ann.run("undo");
+  await together();
+  assert.ok(ref(ben, "oak2001"), "someone may be citing it");
+  change(ann, "birch2020", null);
+  change(ben, "birch2020", { volume: "9" });
+  await together();
+  for (const a of [ann, ben]) assert.equal(ref(a, "birch2020").volume, "9");
+}));
+test("a change to the references is the same after it's been sent, and taken back", () => {
+  const tr = refsChange({ tr: { step(s) { return s; } } }, REFERENCES, { elm2011: { ...REFERENCES[2], volume: "4" }, birch2020: null, oak: { id: "oak", title: "Oaks" } });
+  const back = stepReceived(JSON.parse(JSON.stringify(stepToSend(tr))));
+  assert.deepEqual(back.toJSON(), tr.toJSON());
+  assert.deepEqual(back.invert().invert().toJSON(), tr.toJSON());
+  assert.equal(back.map(null), back);
+});
+
+// 5. What replaces much of the document says no more than what's different
+test("what a save brings from the file goes in while others write: a paragraph and a word, their typing kept, one ⌘Z", () => pair({ comments: {} }, async ({ ann, ben, together }) => {
+  const before = ann.state.doc, w = at(ann, "twice.");
+  let next = ann.state.tr.insertText("three times.", w.from, w.to).doc;
+  let after = null;
+  next.descendants((n, pos) => { if (n.type === N.paragraph && n.textContent.includes("three times")) after = pos + n.nodeSize; return !n.isTextblock; });
+  next = ann.state.apply(ann.state.tr.insertText("three times.", w.from, w.to)).tr.insert(after, p("From the file.")).doc;
+  ben.select(at(ben, "each tree").to);
+  await ben.type(" and shoot");
+  ann.applyCombined({ doc: next, comments: [], resolved: [], authors: [] }, "Dana", { step: new SharedStep("m1") });
+  await together();
+  assert.match(text(ann), /We measured each tree and shoot three times\.\|From the file\./);
+  ann.run("undo");
+  await together();
+  assert.match(text(ann), /We measured each tree and shoot twice\./);
+  assert.doesNotMatch(text(ann), /From the file/);
+  assert.ok(before);
+}));
+// (what's typed in a section at the very moment it's moved stays where the section was)
+test("the starter's journal puts the sections in its order while someone writes in one of them: nothing lost, nothing twice", () => pair({}, async ({ ann, ben, together }) => {
+  const tr = orderSections(ann.state, { front: [], body: [["methods", "Methods"], ["results", "Results"]], back: [] });
+  assert.ok(tr, "an order to change");
+  ben.select(at(ben, "each tree").to);
+  await ben.type(" and shoot");
+  ann.view.dispatch(tr);
+  await together();
+  const now = text(ann);
+  for (const words of ["and shoot", "We measured", "Supplementary Methods", "read by eye"]) assert.equal(now.split(words).length, 2, words);
+  assert.ok(now.indexOf("We measured") < now.indexOf("oldest leaves"));
+}));
+
+// 6. What waits
+test("what would replace the document, or doesn't reach the other person yet, waits and says why; the starter keeps the journal", () => pair({}, async ({ ann, ben }) => {
+  for (const name of COMMANDS_THAT_WAIT) assert.ok(commandWaits(ben, name), name);
+  for (const name of ["restoreBackup", "combine", "compare", "insertPicture", "addByDoi", "supplementOwnFile"]) assert.ok(commandWaits(ann, name), name);
+  for (const name of ["journal", "docInfo", "version:manage"]) { assert.equal(commandWaits(ann, name), null, name); assert.ok(commandWaits(ben, name), name); }
+  for (const name of ["bold", "undo", "acceptAll", "leaveOut", "insertTable", "version:only:Paper", "save", "exportPdf", "newComment", "replace"]) for (const a of [ann, ben]) assert.equal(commandWaits(a, name), null, name);
+  const was = ben.state.doc;
+  ben.run("combine");
+  assert.match(ben.said.at(-1), /waits until you’ve stopped writing together/);
+  ben.applyCombined({ doc: fullDoc(), comments: [] }, "X");
+  assert.equal(await ben.reopenFromDisk("/x.prose"), false);
+  assert.deepEqual(ben.addReferences([{ key: "new", csl: { id: "new", title: "New" } }]), []);
+  assert.deepEqual(ben.addReferences([{ key: "elm2011", csl: REFERENCES[2] }]), ["elm2011"]);
+  assert.equal(await ben.insertPicture("/x.png"), null);
+  assert.equal(ben.state.doc, was);
+  assert.ok(KINDS_THAT_WAIT.length > 5);
+}));
+test("over, the document is an ordinary one again: nothing waits, ⌘Z has your changes, and nothing is sent", () => pair({ alike: false }, async ({ ann, ben, together, log }) => {
+  await type(ann, "twice", "very nearly ");
+  await together();
+  ann.live.end("left");
+  assert.equal(inSession(ann), null);
+  assert.equal(commandWaits(ann, "combine"), null);
+  assert.ok(!ann.state.plugins.some((x) => x.key === "collab$"));
+  const n = log.list.length;
+  while (undoDepth(ann.state)) undo(ann);
+  assert.match(text(ann), /each tree twice/);
+  await together();
+  assert.equal(log.list.length, n);
+  assert.match(text(ben), /very nearly/);
+}));
+test("another document opened in the window leaves the session, and doesn't go to the others", () => pair({ alike: false }, async ({ ann, ben, together }) => {
+  const was = ben.state.doc;
+  ann.load({ docId: "y", path: null, name: "Other", doc: doc("Something else."), meta: {}, settings: { journal: "nature" }, references: [], review: null, imported: {} });
+  assert.equal(ann.live, null);
+  await together();
+  assert.equal(ben.state.doc, was);
+}));
+test("a step this prose doesn't know ends the session, with the document as it was", () => pair({ alike: false }, async ({ ann, ben, sessions, log }) => {
+  const was = ben.state.doc, error = console.error;
+  console.error = () => {};
+  try {
+    log.list.push({ from: "m0", steps: JSON.stringify([{ stepType: "fromTheFuture" }]), clientID: "m0" });
+    log.version++;
+    sessions[1].live.hear();
+  } finally { console.error = error; }
+  assert.equal(sessions[1].over, true);
+  assert.equal(sessions[1].why, "differs");
+  assert.equal(ben.state.doc, was);
+  assert.ok(ann);
+}));

@@ -46,7 +46,8 @@ import { caretChecks } from "./selftest-caret.js";   // (the cursor and the scro
 import { togetherChecks, togetherScene } from "./selftest-together.js";   // (features that meet)
 import { refsChangesChecks } from "./selftest-refschanges.js";   // (references, where they meet a co-author's changes)
 import { trackedChecks } from "./selftest-tracked.js";   // (what Track Changes records, with the keys)
-import { liveChecks } from "./selftest-live.js";   // (writing together: the relay)
+import { liveChecks } from "./selftest-live.js";
+export { secondPerson } from "./selftest-live.js";   // (run in the other window: main.js's window.__proseSelfTest)   // (writing together: the relay)
 import { sharingChecks, sharingScene } from "./selftest-sharing.js";   // (a document co-authors save too)
 import { layoutChecks, layoutScene } from "./selftest-layout.js";   // (the text agreeing with its pages: column marks, one version shown)
 import { figureDragChecks, figureDragScene } from "./selftest-figuredrag.js";   // (figures dragged in Print Layout, and to Here)
@@ -4507,7 +4508,7 @@ export async function runSelfTest(app) {
   await sharingChecks({ check, app });
   await trackedChecks({ check, app });
   await refsChangesChecks({ check, app });
-  await liveChecks({ check });
+  await liveChecks({ check, app });
   await layoutChecks({ check, app });
   await figureDragChecks({ check, app });
 
