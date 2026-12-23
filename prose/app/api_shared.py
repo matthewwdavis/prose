@@ -217,6 +217,27 @@ class SharedApi:
             hist.note(f"the two sides of a combine not kept ({type(exc).__name__})")
             return False
 
+    # The self-test's relay for writing together (editor/src/selftest-live.js): relay/relay.py, which a
+    # checkout has and an installed prose doesn't; it stops with this prose, or when asked
+    def selftest_live_relay(self, on: bool = True) -> dict:
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        was = getattr(self, "_selftest_relay", None)
+        if was:
+            was[0].communicate(timeout=30)
+            was[1].cleanup()
+            self._selftest_relay = None
+        script = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "relay", "relay.py")
+        if not on or not os.path.isfile(script):
+            return {"relay": None}
+        folder = tempfile.TemporaryDirectory(prefix="prose-relay-", ignore_cleanup_errors=True)
+        p = subprocess.Popen([sys.executable, script, "--port", "0", "--data", folder.name, "--with-parent"], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self._selftest_relay = (p, folder)
+        return {"relay": f"ws://127.0.0.1:{json.loads(p.stdout.readline())['port']}"}
+
     # The self-test's co-author (editor/src/selftest-sharing.js): another person's prose saving the same
     # file, or its note, as a second copy of prose on another computer would leave them
     def selftest_shared(self, what: str, path: str, given: dict | None = None) -> dict:
