@@ -1281,6 +1281,19 @@ Track Changes on doesn't flip tabs.
     lists each open to-do as an error, with Go To and Done. The **Submission Package** says "N to-dos
     still open" with **Show them** (which opens the To-do List), but still makes the package if you
     go ahead. To-dos are kept with the document's comments; in a Word file they're ordinary comments.
+  - **Deleting a co-author's new words:** words someone else added, that nobody has accepted yet, aren't
+    removed when you delete them. They stay, crossed out under your name, so she can see what you'd
+    take out. There are then two changes on the same words, hers and yours, and each is accepted or
+    rejected for itself:
+    - Accept your deletion, and the words go.
+    - Reject your deletion, and they're her added words again, still to be accepted or rejected.
+    - Accept her words first, and they're part of the text, with your deletion still to be decided.
+    - Reject her words, and they go, and your deletion with them.
+    - With the cursor in the words, Accept and Reject take your deletion first, then her words.
+
+    Words of your own that nobody has accepted yet simply go when you delete them. With Track Changes
+    off, what you delete is gone as always, but a co-author's waiting words are still kept, crossed
+    out. To remove them at once, reject them.
   - **Review ▸ Markup:** All Markup; Simple Markup (the text as if accepted, a red bar by each
     changed paragraph); No Markup; or Original (as if rejected, read only).
   - **Review ▸ Reviewers:** hide one person's changes, or accept or reject all of them at once.
@@ -2387,8 +2400,8 @@ wait, and nobody's changes are written over.
   tracked changes under her name, yours are as you wrote them, and the line says "Combined with Dana's
   changes from 14:32: 6 changes to review". **Review** goes to the first; accept or reject them as any
   others. Where you both changed the same words, both are there side by side with a note.
-  Something another co-author added that you haven't accepted yet, and she took out, stays there
-  waiting, with a note that says so.
+  Something another co-author added that you haven't accepted yet, and she took out, stays there,
+  crossed out under her name (see Track Changes above).
   - Figures, tables, formatting and the Supplementary Information come in as tracked changes too.
     What's written about the paper and only she changed comes in too, without tracking: Document Info
     (authors, affiliations, keywords, short title, statements), and the document's abbreviations,

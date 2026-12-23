@@ -173,11 +173,22 @@
     removes it (after a crash, at the next start: `open-notes/` in the settings folder lists them).
   - *Looking:* the editor asks every 5 seconds (30 with the window hidden) and when the window
     comes back; no system's file watching is relied on.
-- **What Track Changes records** (the editor's `trackrecord.js`, `settle.js`): the suggest-changes library
-  records each edit; `recordChanges`, around the editor's dispatch, compares the result with what was asked
-  for and puts right what differs, in the same step. Accept and Reject (`settle.js`) read everything from
+- **What Track Changes records** (the editor's `trackrecord.js`, `settle.js`): `recordChanges`, around the
+  editor's dispatch, reads what each edit replaced and records it itself, with the author and the time on
+  every mark in the step that makes it; the suggest-changes library keeps the switch and shows the marks.
+  An edit that can't be recorded is made as asked for, not tracked, and the window says so. Words of
+  someone else's still waiting that are deleted get the deletion's mark beside the insertion's, with Track
+  Changes off too (`KEEP_WAITING_WHEN_OFF`). In the file the deletion is outside the insertion on words,
+  and inside it on a paragraph or a list's item, so a prose that knows only one of the two shows the words
+  as still waiting. Accept and Reject (`settle.js`) read everything from
   the marks: a paragraph break goes when the words on both sides of it are one change's (one id, one
   person), or its marker, a character of no width, is there. A command that records itself uses `recorded`.
+- **A change's number** (`changeids.js`) is a random whole number between 2³³ and 2⁵², so two computers
+  don't give two changes one (10,000 changes: about 1 chance in 90 million). It stays a number because an earlier prose reads numbers only. Opening a
+  document keeps each number; a change without one gets one worked out from what is in the file, the same
+  on every computer. Whatever settles or lists changes goes by the number and the author.
+- **What's put right after a change** (ids, table notes, defined terms, a table's short rows: `turns.js`) is put
+  right by whoever made it: nothing is added to a change that came from another copy, or after ⌘Z.
 - **Word import tidying** (`wordimport.py`): comment replies, which Word ties to their first
   comment in `commentsExtended.xml` and pandoc reads as separate comments, go back into threads.
   Each reply's own start marker would otherwise run to the end of the document. Empty headings
@@ -217,8 +228,7 @@
 
 - **Sharing with co-authors who use prose:**
   - turns are there (section 3); next a private GitHub backup as the shared place
-  - then typing at the same time (prosemirror-collab: tracked changes' ids, now numbered in each copy,
-    would have to be unique across computers first). What carries it is there, and not used by the editor yet:
+  - then typing at the same time (prosemirror-collab). What carries it is there, and not used by the editor yet:
     the protocol ([live-protocol.md](live-protocol.md)), the relay that orders sealed messages it can't
     read ([`relay/`](../relay/README.md)), and prose's side of it (`livecrypt.js`, `liverelay.js`, `livedoor.js`)
 - **More templates:** supplementary information, the thesis, more journals, reusing mosaic's journal
