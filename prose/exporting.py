@@ -1267,9 +1267,9 @@ def export_docx(ws, pandoc_doc: dict, settings: dict, references: list, out: str
     with staged(ws, out, progress) as tmp:
         refs = None
         if settings.get("cites") and references:
-            refs = os.path.join(os.path.dirname(tmp), "references-export.json")
-            with open(refs, "w", encoding="utf-8") as fh:
-                json.dump(references, fh)
+            from .refprep import journal_names
+            refs = pandoc_io.write_style_references(os.path.join(os.path.dirname(tmp), "references-export.json"), references, j["csl"],
+                                                    journal_names(settings, j))
         progress.begin("Converting to Word", split, converted)
         progress.part(0, drift_to=0.9)
         numbered, _ = heading_numbering(settings)
@@ -1942,12 +1942,15 @@ def export_latex(ws, pandoc_doc: dict, settings: dict, references: list, out_zip
         if settings.get("cites") and references:
             # (LF on every system, as the rest of the package: the same package from Windows as from a Mac)
             with open(os.path.join(pkg, "references.bib"), "w", encoding="utf-8", newline="\n") as fh:
-                # (long words in its titles given places to break: the journal's style prints them, longwords.py)
-                fh.write(breakable_bib(pandoc_io.csljson_to_bibtex(references)))
+                # (long words in its titles given places to break: the journal's style prints them, longwords.py;
+                # titles exactly as stored, not pandoc's title case: refexport.for_latex)
+                # (the document's choice of journal names, in the form of the journal's style: refprep)
+                from .refexport import for_latex
+                from .refprep import journal_names
+                fh.write(breakable_bib(for_latex(references, journal(key)["csl"], journal_names(settings, journal(key)))))
             if spec.get("citations") == "csl":
-                refs_json = os.path.join(tmp, "references.json")
-                with open(refs_json, "w", encoding="utf-8") as fh:
-                    json.dump(references, fh)
+                refs_json = pandoc_io.write_style_references(os.path.join(tmp, "references.json"), references, journal(key)["csl"],
+                                                             journal_names(settings, journal(key)))
             else:
                 bibstem = "references"
         for f in spec.get("files", []):

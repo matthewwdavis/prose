@@ -6,14 +6,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 globalThis.location ||= { pathname: "/ui/index.html", search: "" };
-const { fold, parseQuery, matchScore, searchEntries, samePaper } = await import("../src/citesearch.js");
+const { fold, parseQuery, matchScore, searchEntries, samePaper, asciiLower, sameDoi, doiKey, bareDoi } = await import("../src/citesearch.js");
+import { readFileSync } from "node:fs";
 const { clickAction, returnAction, toggleChosen, toCite } = await import("../src/cite.js");
 
 const REFS = [
   { id: "Bradai2019-yf", title: "Somatic embryogenesis in olive", author: [{ family: "Bradaï", given: "Fatiha" }, { family: "Sánchez-Romero", given: "Carolina" }],
     "container-title": "Sci. Hortic. (Amsterdam)", issued: { "date-parts": [[2019]] } },
-  { id: "DAmico2022", title: "Genetic diversity of almond", author: [{ family: "D’Amico-Willman", given: "Katherine" }], issued: { "date-parts": [[2022]] }, DOI: "https://doi.org/10.1093/hr/uhac001" },
-  { id: "Nik2012", title: "Mutational processes molding the genomes of 21 breast cancers", author: [{ family: "Nik-Zainal" }, { family: "Langerød" }, { family: "Børresen-Dale" }],
+  { id: "DAmico2022", title: "Genetic diversity of hazel", author: [{ family: "D’Amico-Ferrante", given: "Lucia" }], issued: { "date-parts": [[2022]] }, DOI: "https://doi.org/10.5555/hr.2022.001" },
+  { id: "Nik2012", title: "Mutational processes in 21 birch genomes", author: [{ family: "Nik-Hassan" }, { family: "Langerød" }, { family: "Børresen-Dale" }],
     "container-title": "Cell", issued: { "date-parts": [[2012]] } },
   { id: "Wang2019", title: "Climate and lipid profiles", author: [{ family: "Wang" }], issued: { "date-parts": [[2019]] } },
   { id: "Li2020", title: "Leaf development", author: [{ family: "Li", given: "Wei" }, { family: "Zhu" }], issued: { "date-parts": [[2020]] }, "container-title": "Ann. Bot." },
@@ -39,7 +40,7 @@ test("any author, any title word, in any order, part of a word, given names, yea
   assert.deepEqual(find("olive embryo"), ["Bradai2019-yf"]);          // (any order, part of a word)
   assert.deepEqual(find("Carolina Sanchez"), ["Bradai2019-yf"]);      // (a given name)
   assert.deepEqual(find("Sci Hortic"), ["Bradai2019-yf"]);            // (the journal)
-  assert.deepEqual(find("cell breast"), ["Nik2012"]);
+  assert.deepEqual(find("cell birch"), ["Nik2012"]);
   assert.deepEqual(find("2012"), ["Nik2012"]);
 });
 
@@ -51,9 +52,9 @@ test("citations typed as they print still find the paper", () => {
 });
 
 test("a DOI, bare or as a link, finds its paper", () => {
-  assert.deepEqual(find("10.1093/hr/uhac001"), ["DAmico2022"]);
-  assert.deepEqual(find("https://doi.org/10.1093/HR/uhac001"), ["DAmico2022"]);
-  assert.deepEqual(find("doi:10.1093/hr/uhac001."), ["DAmico2022"]);
+  assert.deepEqual(find("10.5555/hr.2022.001"), ["DAmico2022"]);
+  assert.deepEqual(find("https://doi.org/10.5555/HR.2022.001"), ["DAmico2022"]);
+  assert.deepEqual(find("doi:10.5555/hr.2022.001."), ["DAmico2022"]);
   assert.deepEqual(find("10.1000/none"), []);
 });
 
@@ -115,3 +116,29 @@ test("a double-click cites that paper alone, or after those already chosen", () 
   const some = new Map([["b", b]]);
   assert.deepEqual(toCite(some, a).map((x) => x.key), ["b", "a"]);
 });
+
+test("a DOI is the same in any case, but a character outside ASCII is never folded into a plain one", () => {
+  // (labapp ids.ascii_lower, review S3: the Kelvin sign "\u212a" is not "K")
+  assert.equal(asciiLower("10.5555/ABC\u212a"), "10.5555/abc\u212a");
+  assert.equal(sameDoi("https://doi.org/10.5555/QUILL.2021.1", "doi:10.5555/quill.2021.1."), true);
+  assert.equal(sameDoi("10.5555/QUILK.2021.1", "10.5555/QUIL\u212a.2021.1"), false);
+  assert.equal(sameDoi("", ""), false);
+  assert.equal(samePaper({ DOI: "10.5555/KAB.1" }, { DOI: "10.5555/\u212aAB.1" }), false);
+  assert.equal(samePaper({ DOI: "10.5555/KAB.1" }, { DOI: "10.5555/kab.1" }), true);
+  assert.equal(parseQuery("10.5555/\u212aAB.1").doi, "10.5555/\u212aab.1");
+});
+
+test("the same DOI is Python's rule exactly: every case in the shared list (tests/data/doi_cases.json)", () => {
+  // (final review S2: the editor and Python disagreed on "10.5555/a b", "%2F", ")", ">", ":", "'", prefixes)
+  const data = JSON.parse(readFileSync(new URL("../../tests/data/doi_cases.json", import.meta.url), "utf8"));
+  const wrong = [];
+  for (const c of data.cases) {
+    const got = { key: doiKey(c.input), bare: bareDoi(c.input) };
+    if (got.key !== c.key || got.bare !== c.bare) wrong.push({ input: c.input, want: { key: c.key, bare: c.bare }, got });
+  }
+  assert.deepEqual(wrong, []);
+  for (const [a, b, same] of data.same) assert.equal(sameDoi(a, b), same, `${a} / ${b}`);
+  assert.equal(sameDoi("10.5555/a b", "10.5555/a c"), false);
+  assert.ok(data.cases.length >= 80);
+});
+

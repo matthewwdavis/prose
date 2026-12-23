@@ -78,3 +78,32 @@ def test_the_break_markers_show_until_turned_off_and_stay_off(fresh):
     api.prefs_set({"view": {"breakMarks": False}})
     again = fresh(None).prefs_get()["view"]
     assert again["breakMarks"] is False and again["layout"] == "beside" and again["zoom"] == 1.2
+
+
+# archive's "add without asking" (review M3): on by default before 21 Dec 2026 and saved with every other
+# setting, so a stored true alone isn't the person's choice -----------------------------------------------
+
+def test_an_old_default_add_without_asking_is_read_once_as_ask_first_and_said(fresh):
+    api = fresh({"user_name": "M", "archive_add_auto": True})
+    prefs = api.prefs_get()
+    assert prefs["archive_add_auto"] is False and prefs["archiveAskMoved"] is True
+    # (written back: the next start reads it the same, and the window says it once)
+    again = fresh(None).prefs_get()
+    assert again["archive_add_auto"] is False and again["archiveAskMoved"] is True
+    from prose.archivelink import Archive
+    assert Archive(lambda: again, lambda c: None).auto_add() is False
+    api2 = fresh(None)
+    api2.prefs_set({"archiveAskMoved": False})   # (said: archivelink.js sayAskMoved)
+    third = fresh(None).prefs_get()
+    assert third["archiveAskMoved"] is False and third["archive_add_auto"] is False
+
+
+def test_add_without_asking_chosen_in_settings_is_kept(fresh):
+    api = fresh({"user_name": "M"})
+    assert api.prefs_get().get("archive_add_auto", False) is False   # (off for a new prose: not set)
+    api.prefs_set({"archive_add_auto": True})             # (Settings ▸ Citation Sources: ticked)
+    again = fresh(None).prefs_get()
+    assert again["archive_add_auto"] is True and again["archiveAddAutoChosen"] is True and not again.get("archiveAskMoved")
+    # (and a file that says it was chosen is never moved)
+    chosen = fresh({"archive_add_auto": True, "archiveAddAutoChosen": True}).prefs_get()
+    assert chosen["archive_add_auto"] is True and not chosen.get("archiveAskMoved")

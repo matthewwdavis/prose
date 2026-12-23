@@ -356,7 +356,7 @@ class Words:
                 continue
             forms = self.forms[low]
             # (lowercase unless it's mostly written otherwise: a title some library lowercased, or a
-            # "rhodococcus" typed, doesn't make Rhodococcus a common noun)
+            # "escherichia" typed, doesn't make Escherichia a common noun)
             written = [(f, c) for f, c in forms.most_common() if f not in ("lower", "start")]
             form = written[0][0] if written and sum(c for _, c in written) > forms.get("lower", 0) else low
             out[form] = max(out.get(form, 0), n)

@@ -509,15 +509,15 @@ class Renderer:
         with self.lock:
             self.closed = True
 
-    def _references(self, references: list, cites: bool) -> str | None:
-        """The reference list as a file pandoc's citeproc reads, when the document cites anything."""
+    def _references(self, references: list, cites: bool, csl: str | None = None, names: str | None = None) -> str | None:
+        """The reference list as a file pandoc's citeproc reads, when the document cites anything: as
+        the style csl should read it (pandoc_io.style_references; the document's records unchanged)."""
         if not cites or not references:
             return None
         path = os.path.join(self.ws.dir, "references.json")
-        text = json.dumps(references)
+        text = json.dumps([references, csl, names])
         if text != self.last_refs:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(text)
+            pandoc_io.write_style_references(path, references, csl, names)
             self.last_refs = text
         return path
 
@@ -525,7 +525,8 @@ class Renderer:
         from .journals import document_styles, heading_numbering, running_head, typst_variables
         key = current_key(settings.get("journal")) or "nature"
         j = journal(key)
-        refs = self._references(references, bool(settings.get("cites")))
+        from .refprep import journal_names
+        refs = self._references(references, bool(settings.get("cites")), j["csl"], journal_names(settings, j))
         look = j.get("look") or {}
         head = running_head(pandoc_doc.get("meta", {})) if look.get("running-head") else None
         logo = self._template_file(j, look["header-logo"]) if look.get("header-logo") else None

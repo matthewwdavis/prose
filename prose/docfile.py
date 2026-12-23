@@ -17,6 +17,11 @@ saves as itself): one zip holding the document as plain, readable files.
 Saved to a temporary file beside it first, written through to the disk, then moved into place, so
 a crash never leaves half a document; the file keeps its permissions and, on a Mac, its Finder tags
 (on Linux, its extended attributes), as a save in place would.
+
+A reference's record of how a DOI an app found came (labapp doifound, "_archive_doi_found") is saved
+as a file carries it (doifound.outside: a confirmation as "confirmed": true, never who or when) and
+read as an import reads it (doifound.imported): a confirmation in a file, this person's or a
+co-author's, confirms nothing; only the person's own library's does (archivelink.found_records).
 """
 from __future__ import annotations
 
@@ -41,6 +46,27 @@ class Changed(Exception):
 
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _found(references, how) -> list:
+    """The references with each record of how a found DOI came as a file holds it (how: labapp
+    doifound.outside to save, doifound.imported to read); the rest as they are."""
+    from ._labapp.references import doifound
+    if not isinstance(references, list):
+        return references
+    return [how(r) if isinstance(r, dict) and doifound.DOI_FOUND in r else r for r in references]
+
+
+def saved_references(references) -> list:
+    """The references as a document file keeps them (a found DOI's confirmation never says who or when)."""
+    from ._labapp.references import doifound
+    return _found(references, doifound.outside)
+
+
+def read_references(references) -> list:
+    """The references as a document file gives them (a confirmation in a file confirms nothing here)."""
+    from ._labapp.references import doifound
+    return _found(references, doifound.imported)
 
 
 def _keep_attributes(old: str, new: str) -> None:
@@ -96,7 +122,7 @@ def save(path: str, markdown: str, review: dict, references: list, settings: dic
             if pandoc is not None:
                 z.writestr("document.json", json.dumps(pandoc, ensure_ascii=False))
             z.writestr("review.json", json.dumps(review, indent=1, ensure_ascii=False))
-            z.writestr("references.json", json.dumps(references, indent=1, ensure_ascii=False))
+            z.writestr("references.json", json.dumps(saved_references(references), indent=1, ensure_ascii=False))
             z.writestr("settings.json", json.dumps(settings, indent=1))
             for name, data in sorted(carried.items()):
                 z.writestr(name, data)
@@ -231,7 +257,7 @@ def load(path: str, assets_dir: str | None) -> dict:
             "markdown": markdown,
             "pandoc": exact,
             "review": read_json("review.json", {"comments": {}}),
-            "references": read_json("references.json", []),
+            "references": read_references(read_json("references.json", [])),
             "settings": settings,
             "journals": brought,
             "saved": saved,

@@ -33,6 +33,10 @@ if not os.environ.get("LABAPP_LIBRARY_CACHE"):
 # settings folder of the tests' own (a test that wants libraries makes them there: test_archivelink.py)
 os.environ["ARCHIVE_HOME"] = tempfile.mkdtemp(prefix="prose-tests-archive-")
 
+# prose's cache (the corrected reference styles citeproc reads, cslpatch.for_pandoc; Paperpile's copy):
+# a folder of the tests' own unless the run names one
+os.environ.setdefault("PROSE_CACHE", tempfile.mkdtemp(prefix="prose-tests-cache-"))
+
 # PDFium's guard (prose/pdfengine.py) in place before any test opens a PDF with pypdfium2 itself, so
 # what those tests leave for the garbage collector is closed under PDFium's lock, as it was when
 # prose loaded PDFium itself (since Stage 3 the PDF helper does: test_pdfium_threads.py's lock checks
@@ -93,3 +97,51 @@ def windows_locks(monkeypatch):
             fcntl.flock(fh, fcntl.LOCK_UN)
         return fh
     monkeypatch.setattr(builtins, "open", opened)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_second: the test reads the second index as it is (no agreeing one attached)")
+
+
+# The citation audit's second index (labapp audit rules 8, 22 Dec 2026): nothing is confirmed by the
+# indexes alone unless the DOI's registry and a second, independent index (labapp secondindex: Europe
+# PMC, PubMed, bioRxiv's API) both agree. The tests written before hand the audit a registry's record
+# alone, or fetch one through a stand-in that answers the registry only: here a second index that agrees
+# with that record is attached (secondindex.agreeing), so they test the same rules as before, now as
+# "both indexes agree", as labapp's own tests do. A test about the second index says so,
+# @pytest.mark.real_second, and gets the real secondindex.fetch (through its own stand-in).
+@pytest.fixture(autouse=True)
+def _second_index_agrees(request, monkeypatch):
+    if request.node.get_closest_marker("real_second"):
+        yield
+        return
+    from prose._labapp.references import lookup, secondindex, verify
+
+    def agree(reg):
+        try:
+            return secondindex.agreeing(reg)
+        except Exception:   # noqa: BLE001 (a malformed record: the audit says so itself)
+            return {"status": "found", "source": "europepmc", "record": {}, "fetched": None, "asked": ""}
+
+    def fetch(http, doi, *, registry=None, title="", on=True):
+        if not on:
+            return {"status": "off", "source": "", "record": None, "fetched": None, "asked": doi}
+        return agree(registry)
+    monkeypatch.setattr(secondindex, "fetch", fetch)
+    real = verify.audit
+
+    def audit(record, registry=None, **kw):
+        if registry is not None and not isinstance(registry, str) and not (isinstance(registry, dict) and "second" in registry):
+            try:
+                reg = verify.normalise(registry)
+            except Exception:   # noqa: BLE001
+                reg = None
+            if reg is not None:
+                raw = not (isinstance(registry, dict) and "date_print" in registry)
+                if raw and not reg.get("fetched") and not isinstance(registry, lookup.RegistryRecord):
+                    reg["fetched"] = verify._iso(kw.get("now") or verify._utc_now())
+                reg["second"] = agree(reg)
+                registry = reg
+        return real(record, registry, **kw)
+    monkeypatch.setattr(verify, "audit", audit)
+    yield

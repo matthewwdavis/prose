@@ -200,3 +200,61 @@ def test_a_numbered_journal_sets_a_paper_with_its_own_page_apart(refs_path, tmp_
         assert got[k] == (f"\\textsuperscript{{{v}}}" if sup else v), (k, got[k])
     nat = pandoc_io.json_to_latex(_doc(blocks), journal, {})
     assert "G: \\citetext{\\citealp[see][p. 3]{smith2020}; \\citealp[p. 5]{jones2019}}" in nat
+
+
+CUT_SHORT = [
+    {"id": "quill2019", "type": "article-journal", "title": "Cut short lists", "container-title": "Nature Methods", "issued": {"date-parts": [[2019]]},
+     "author": [{"family": "Quill", "given": "A."}, {"family": "Others"}]},
+    {"id": "ferrow2018", "type": "article-journal", "title": "Lists", "container-title": "Cell", "issued": {"date-parts": [[2018]]},
+     "author": [{"family": "Ferrow", "given": "B."}, {"family": "al.", "given": "et"}]},
+    {"id": "others2017", "type": "article-journal", "title": "A person", "container-title": "Cell", "issued": {"date-parts": [[2017]]},
+     "author": [{"family": "Others", "given": "Jane"}, {"family": "Quill", "given": "A."}]},
+]
+
+
+@pytest.mark.parametrize("journal,a,d", [
+    ("nature", "Quill et al.#super[1]", "Ferrow et al."),
+    ("plos_genetics", "Quill et al. \\[1\\]", "Ferrow et al."),
+    ("genetics", "Quill et al. (2019)", "Ferrow et al."),
+])
+def test_a_list_cut_short_is_et_al_in_every_form(tmp_path, journal, a, d):
+    """Review P2: a list cut short ("others", "Others", "et al.") is "Quill et al." in the sentence and
+    author only, in numbered and author-year journals, on the pages and in the editor's text; never
+    "Quill and others" or an author called others. A person called Others stays a person."""
+    csl = journals.journal(journal)["csl"]
+    refs = pandoc_io.write_style_references(str(tmp_path / "refs.json"), CUT_SHORT, csl)
+    blocks = [{"t": "Para", "c": [S("A:"), SP, pandoc_io.cite_inline(["quill2019"], "intext"), SP, S("end.")]},
+              {"t": "Para", "c": [S("D:"), SP, pandoc_io.cite_inline(["ferrow2018"], "author"), SP, S("end.")]},
+              {"t": "Para", "c": [S("E:"), SP, pandoc_io.cite_inline(["others2017"], "author"), SP, S("end.")]}]
+    typ = pandoc_io.json_to_typst(_doc(blocks), journal, {}, refs_path=refs, csl=csl)
+    got = _lines(typ)
+    assert got["A"] == a and got["D"] == d and got["E"] == "Others and Quill", got
+    texts = [re.sub(r"<[^>]+>", "", t) for t in pandoc_io.citation_texts(
+        [{"keys": ["quill2019"], "form": "intext"}, {"keys": ["ferrow2018"], "form": "author"}, {"keys": ["others2017"], "form": "author"}], CUT_SHORT, csl)]
+    assert texts[0].startswith("Quill et al.") and texts[1] == "Ferrow et al." and texts[2] == "Others and Quill", texts
+    for text in [typ] + texts:
+        assert not re.search(r"\band others\b|Quill and Others|and al\.", text), text
+
+
+def test_the_et_al_test_is_labapps_in_the_lua_filter_too(tmp_path):
+    """The names that only say a list is cut short (tests/data/et_al_cases.json) as labapp's
+    format.is_et_al reads them, and the Lua filter's copy agreeing name for name (the editor's copy:
+    editor/tests/citeforms.test.mjs)."""
+    import os
+    import subprocess
+    from prose._labapp.references import format as fmt
+    path = os.path.join(os.path.dirname(__file__), "data", "et_al_cases.json")
+    with open(path, encoding="utf-8") as fh:
+        cases = json.load(fh)
+    want = [fmt.is_et_al(p) for p in cases["marker"] + cases["person"]]
+    assert want == [True] * len(cases["marker"]) + [False] * len(cases["person"])
+    script = tmp_path / "cases.lua"
+    script.write_text(f"""local m = dofile({json.dumps(pandoc_io.CITEFORMS)})
+local fh = io.open({json.dumps(path)}); local cases = pandoc.json.decode(fh:read("a"), false); fh:close()
+local out = {{}}
+for _, kind in ipairs({{"marker", "person"}}) do for _, p in ipairs(cases[kind]) do out[#out + 1] = m.is_others(p) end end
+print(pandoc.json.encode(out))
+""", encoding="utf-8")
+    got = subprocess.run([pandoc_io.pandoc_path(), "lua", str(script)], capture_output=True, text=True, check=True)
+    assert json.loads(got.stdout) == want
+

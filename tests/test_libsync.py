@@ -57,6 +57,15 @@ def test_compare():
     assert [i["_zotero_key"] for i in d["to_paperpile"]] == ["K1"]
 
 
+def test_a_doi_folds_its_ascii_letters_only():
+    """A DOI matched between libraries in any case, but never with a character outside ASCII folded into a
+    plain one (labapp ids.ascii_lower): the Kelvin sign is another DOI."""
+    from prose.libsync import doi
+    assert doi({"DOI": "https://doi.org/10.5555/ABC.1"}) == "10.5555/abc.1"
+    assert doi({"DOI": "10.5555/\u212aAB.1"}) == "10.5555/\u212aab.1" != doi({"DOI": "10.5555/KAB.1"})
+    assert doi({"URL": "https://example.org/doi/10.5555/XY.2"}) == "10.5555/xy.2"
+
+
 def test_bibtex_entries():
     from prose.libsync import bibtex_entries
     got = bibtex_entries(PAPERPILE_BIB)

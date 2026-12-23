@@ -528,7 +528,29 @@ def _with_document_xml(src: str, dst: str, xml: str) -> None:
             zout.writestr(item, xml.encode("utf-8") if item.filename == "word/document.xml" else zin.read(item.filename))
 
 
-def bibliography_html(keys: list[str], references: list[dict], csl: str | None) -> list[dict]:
+def style_file(csl: str | None) -> str | None:
+    """The style file citeproc reads for csl: with prose's corrections to the style when it has some
+    (cslpatch.for_pandoc: the Nature style's software, reports, web items …), else csl itself."""
+    from . import cslpatch
+    return cslpatch.for_pandoc(csl)
+
+
+def style_references(references: list[dict], csl: str | None, names: str | None = None) -> list[dict]:
+    """The references as citeproc should read them for the style csl: copies with known faults in the
+    records kept out of the printed list (refprep.py); the document's own records aren't changed.
+    names: "full" (journals' full names) or "abbreviated" (refprep.journal_names)."""
+    from . import refprep
+    return refprep.for_style(references, csl, names)
+
+
+def write_style_references(path: str, references: list[dict], csl: str | None, names: str | None = None) -> str:
+    """The references written for citeproc (style_references) to path; path."""
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(style_references(references, csl, names), fh)
+    return path
+
+
+def bibliography_html(keys: list[str], references: list[dict], csl: str | None, names: str | None = None) -> list[dict]:
     """The reference list as a journal's style (CSL) formats it, for the editor: [{"id", "html"}],
     in the list's order. keys: the citations' keys as they're cited, so a numbered style numbers
     them as the pages do."""
@@ -543,8 +565,8 @@ def bibliography_html(keys: list[str], references: list[dict], csl: str | None) 
     with tempfile.TemporaryDirectory(prefix="prose-bib-") as tmp:
         refs = os.path.join(tmp, "refs.json")
         with open(refs, "w", encoding="utf-8") as fh:
-            json.dump([r for r in references if r.get("id") in keys], fh)
-        args = ["-f", "json", "-t", "html", "--citeproc", f"--bibliography={refs}"] + ([f"--csl={csl}"] if csl and os.path.isfile(csl) else [])
+            json.dump(style_references([r for r in references if r.get("id") in keys], csl, names), fh)
+        args = ["-f", "json", "-t", "html", "--citeproc", f"--bibliography={refs}"] + ([f"--csl={style_file(csl)}"] if csl and os.path.isfile(csl) else [])
         html = run(args, json.dumps(doc)).decode("utf-8")
     out = []
     for m in re.finditer(r'<div id="ref-([^"]+)" class="csl-entry"[^>]*>(.*?)</div>\s*(?=<div id="ref-|</div>\s*$)', html, re.S):
@@ -615,9 +637,9 @@ def citation_texts(citations: list, references: list[dict], csl: str | None) -> 
     with tempfile.TemporaryDirectory(prefix="prose-cite-") as tmp:
         refs = os.path.join(tmp, "refs.json")
         with open(refs, "w", encoding="utf-8") as fh:
-            json.dump([r for r in references if r.get("id") in cited], fh)
+            json.dump(style_references([r for r in references if r.get("id") in cited], csl), fh)
         args = ["-f", "json", "-t", "html", "--wrap=none", f"--lua-filter={CITEFORMS}", "--citeproc", f"--bibliography={refs}"]
-        args += ([f"--csl={csl}"] if csl and os.path.isfile(csl) else []) + [f"--lua-filter={AFTER_CITEPROC}"]
+        args += ([f"--csl={style_file(csl)}"] if csl and os.path.isfile(csl) else []) + [f"--lua-filter={AFTER_CITEPROC}"]
         html = run(args, json.dumps(doc)).decode("utf-8")
     return [p.strip() or "?" for p in re.findall(r"<p>(.*?)</p>", html, re.S)]
 
@@ -640,6 +662,7 @@ def citation_args(refs_path: str | None, csl: str | None, per_chapter: bool = Fa
     dissertation): the filter formats each chapter's citations itself, with its own reference list."""
     if not refs_path:
         return []
+    csl = style_file(csl)
     if per_chapter:
         args = ["-M", f"bibliography={refs_path}", "-M", "prose-chapter-refs=true", "-M", "prose-citeproc=true"]
         return args + (["-M", f"csl={csl}"] if csl else [])
@@ -1264,5 +1287,7 @@ def csljson_to_bibtex(items: list[dict]) -> str:
 
 
 def bibtex_to_csljson(text: str) -> list[dict]:
-    """BibTeX (from Paperpile or a .bib file) as CSL JSON."""
+    """BibTeX as CSL JSON, as pandoc reads it (a reference manager's reading, for tests). Not for
+    bringing references in: pandoc's reader sentence-cases every word of a title that isn't in braces
+    ("California" becomes "california"); prose reads BibTeX with bibtexin.read."""
     return json.loads(run(["-f", "bibtex", "-t", "csljson"], text) or b"[]")

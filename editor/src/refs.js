@@ -2,7 +2,9 @@
 // References heading, as the journal formats and numbers it (read-only there: the exports make
 // their own), and the References pane (References ▸ Reference List, View ▸ References Pane), each
 // entry with how often it's cited and Go To (and, from archivelink.js, whether it's in your archive
-// library, differs from it, or may be a paper you have). The list comes from pandoc (api.bibliography), asked
+// library, differs from it, or may be a paper you have), its verified mark and, at the top, the count
+// ("127 of 127 verified", "3 need checking": Check References) and the journal names' choice
+// (refaudit.js; Layout's Full Names / Abbreviated). The list comes from pandoc (api.bibliography), asked
 // for again when the citations or the journal change.
 import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
@@ -117,13 +119,19 @@ export class RefPane {
     const missing = [...at.keys()].filter((k) => !this.entries.some((e) => e.id === k));
     this.el.innerHTML = `<header class="labapp-pane-head"><h2>References</h2><button class="rp-close" title="Close" aria-label="Close">×</button></header>
       <p class="rp-summary">${n ? `${n} reference${n === 1 ? "" : "s"} cited, in ${this.app.prefs.citeView === "author-year" && this.app.journal().citation_format !== "author-date" ? "APA’s order (author–year while writing)" : `${esc(this.app.journal().name)}’s order`}` : "No references cited yet."}</p>
+      ${n && this.app.refAudit ? this.app.refAudit.countHTML() : ""}
+      ${n && this.app.journalNames ? `<label class="rp-names">Journal names <select class="rp-names-sel"><option value="full"${this.app.journalNames() === "full" ? " selected" : ""}>Full</option><option value="abbreviated"${this.app.journalNames() === "abbreviated" ? " selected" : ""}>Abbreviated</option></select></label>` : ""}
       <ol class="rp-list">${this.entries.map((e) => {
         const times = (at.get(e.id) || []).length;
-        return `<li data-id="${esc(e.id)}"><div class="rp-text">${e.html}</div><div class="rp-meta">cited ${times === 1 ? "once" : `${times} times`} <button class="rp-go" data-id="${esc(e.id)}">Go To</button></div>${this.app.archive ? this.app.archive.paneExtras(e.id) : ""}</li>`;
+        return `<li data-id="${esc(e.id)}"><div class="rp-text">${e.html}</div>${this.app.refAudit ? this.app.refAudit.markHTML(e.id) : ""}<div class="rp-meta">cited ${times === 1 ? "once" : `${times} times`} <button class="rp-go" data-id="${esc(e.id)}">Go To</button></div>${this.app.archive ? this.app.archive.paneExtras(e.id) : ""}</li>`;
       }).join("")}</ol>
       ${missing.length ? `<p class="rp-missing">Cited but not in your libraries: ${missing.map(esc).join(", ")} (References ▸ Sources).</p>` : ""}`;
     this.el.querySelector(".rp-close").onclick = () => this.close();
     for (const b of this.el.querySelectorAll(".rp-go")) b.onclick = () => this.goTo(b.dataset.id);
+    const count = this.el.querySelector(".rp-count");
+    if (count) count.onclick = () => this.app.checkReferences(true);
+    const names = this.el.querySelector(".rp-names-sel");
+    if (names) names.onchange = () => this.app.setJournalNames(names.value);
     this.app.archive?.wirePane(this.el);   // (what archive says of each: archivelink.js)
   }
 

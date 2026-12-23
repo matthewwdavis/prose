@@ -53,7 +53,7 @@ import { comboField, fontChoices, sameFont } from "./combofield.js";   // (a fie
 import { fontStack, setFallbacks } from "./fonts.js";
 import { altRequests, withAlts } from "./figalt.js";
 import { citationPicker } from "./cite.js";
-import { describe as citeDescribe, formOf as citeFormOf, textKey as citeTextKey, citeContext, shownWords as citeWords, ownStep, eachRenamed } from "./citeforms.js";
+import { describe as citeDescribe, formOf as citeFormOf, textKey as citeTextKey, citeContext, shownWords as citeWords, ownStep, eachRenamed, namedPeople } from "./citeforms.js";
 import { searchEntries } from "./citesearch.js";
 import { copiedForWord } from "./copyword.js";
 import { searchPlugin, searchKey, setSearch, findNext, findFirst, replaceCurrent, replaceAll, revealRange, replaceToggle } from "./search.js";
@@ -86,6 +86,8 @@ import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, se
 import { combineOne } from "./combine.js";
 import { recordChanges } from "./trackrecord.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
+import { RefAudit, who as refWho, printedParts, duplicateRecords, dupesText, doiCandidateText, DOI_ACCEPT, publishedHeldText, offersPublished } from "./refaudit.js";
+import { refsOf, withRefs, refsChange } from "./refsstep.js";
 import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
 import { Sharing } from "./sharing.js";   // (a document co-authors save too)
 import { becomes } from "./sharedmerge.js";
@@ -150,7 +152,7 @@ import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
 import { STYLE_NAMES, styleKey, styleDefault, styleChange, settingsChange, settingsOf, documentStyles, documentFont, fontInUse, fontWords } from "./docstyles.js";
 import { refsPlugin, refsKey, RefPane, citedInOrder } from "./refs.js";
-import { CitePeek } from "./citepeek.js";
+import { CitePeek, sameDoi } from "./citepeek.js";
 import { MARK_COLOURS, markCSS, markKey, COMMENT_DEFAULT, FIND_DEFAULT } from "./markcolours.js";
 import { Glass, GLASS_LEVELS, glassLevel } from "./glass.js";
 import { FIT_CHOICES, fitPercent, setFitLeast } from "../../prose/_labapp/web/fittext.js";   // (Settings ▸ Smallest pane text)
@@ -420,6 +422,7 @@ export class App {
     this.abbrevPane = new AbbrevPane(this, document.getElementById("abbrevpane"));
     this.refPane = new RefPane(this, document.getElementById("refpane"));
     this.archive = new ArchiveLink(this);   // (archive's libraries: citing, a document's references beside them: archivelink.js)
+    this.refAudit = new RefAudit(this);   // (the citation audit: marks, the count, the export check: refaudit.js)
     // (AI agents, on by default: its ribbon tab, and the chat in a pane once opened; switched off in
     // Settings, nothing of it in the page and no call made)
     this.agentsPane = new AgentsPane(this, { call, confirm: confirmBox, choose: (q) => openDialog(q) });
@@ -729,6 +732,18 @@ export class App {
       this.applyGeometry();
       this.scheduleRender(0);
       if (!tr.getMeta("noDirty")) this.markDirty();
+      if ("journalNames" in changed) this.refreshBibliography(true);
+    }
+    // (references given new records: a repair, a mark, Use Mine, a co-author's details, or the Undo of
+    // one: refsstep.js, refaudit.js)
+    const refs = refsOf(tr);
+    if (refs) {
+      this.references = withRefs(this.references, refs);
+      // (noDirty: a note that never prints, as your library keeps it: how a found DOI came, archivelink.js)
+      if (!tr.getMeta("noDirty")) this.markDirty();
+      this.scheduleRender(0);
+      this.refreshBibliography(true);
+      this.refreshCitationTexts?.(true);
     }
     if (tr.docChanged) settingChoices.follow(this, tr);   // (a co-author's setting used, or yours again: settingchoice.js)
     if (this.ownMove(tr)) {   // (the ribbon follows these: ribbonctx.js; a comment's highlight goes with them: comments.js)
@@ -1626,12 +1641,11 @@ export class App {
   applyPaperpile(r) {
     if (!r || !r.pandoc || !r.paperpile.converted) return 0;
     const { doc } = pandocToDoc(r.pandoc);
-    const have = new Set(this.references.map((x) => x.id));
-    for (const ref of r.references || []) if (!have.has(ref.id)) { this.references.push(ref); have.add(ref.id); }
     // (moved comments' "was:" notes kept: the document read back has its comments without them)
     const notes = Object.fromEntries(Object.entries(this.comments.data().comments).filter(([, t]) => t.was).map(([id, t]) => [id, { was: t.was }]));
     this.rawDispatch(this.view.state.tr.replaceWith(0, this.view.state.doc.content.size, doc.content));
     if (Object.keys(notes).length) this.rawDispatch(restoreAnchors(this.view.state, notes));
+    this.addReferenceRecords(r.references || [], true);   // (the references they cite: the same Undo)
     return r.paperpile.converted;
   }
 
@@ -1695,6 +1709,8 @@ export class App {
       limits: settings.limits || null, raggedRight: !!settings.raggedRight, hyphenate: !!settings.hyphenate,
       // (whether Methods count in the main text, where Word Count's switch set it for this document: countRules)
       countMethods: typeof settings.countMethods === "boolean" ? settings.countMethods : null,
+      // (journals' names in the reference list, full or abbreviated: null, the style's own way: refprep.py)
+      journalNames: settings.journalNames === "full" || settings.journalNames === "abbreviated" ? settings.journalNames : null,
       // (citations side by side joined into one: false, kept separate in this document: citejoin.js)
       joinCitations: settings.joinCitations === false ? false : undefined,
       journalName: (this.info.journals[settings.journal] || {}).user || (this.info.journals[settings.journal] || {}).library ? this.info.journals[settings.journal].name : (wanted ? settings.journalName : undefined),
@@ -1741,7 +1757,12 @@ export class App {
     this.recoveredRev = this.editRev;
     this.applyJournalStyle();
     this.applyThesis();
-    this.references = references || [];
+    // (two records under one key, from a file edited outside prose: copies alike kept once; copies that
+    // differ kept as they are and asked about once it's open, exports stopping till then: merge check S2)
+    const dupes = duplicateRecords(references || []);
+    const twice = new Set(dupes.map((d) => d.id));
+    const seenKeys = new Set();
+    this.references = (references || []).filter((r) => !(r && r.id && !twice.has(r.id) && seenKeys.has(r.id)) && (!r || !r.id || seenKeys.add(r.id) || true));
     this.comments.load(review, imported);
     this.infoSeen = null;
     this.creditSeen = null;
@@ -1780,6 +1801,7 @@ export class App {
     this.scheduleRender(0);
     this.refreshUI();
     this.scroller.scrollTop = 0;
+    this.refAudit.reset(path);   // (what an import brings is audited as it arrives; an opened file's are not arrivals)
     this.refreshBibliography(true);
     this.refreshCitationTexts(true);
     this.joinNeighbourCitations("open");   // (citations side by side: one each, citejoin.js)
@@ -1787,6 +1809,47 @@ export class App {
     else this.archive.closed();
     this.grammar?.setDoc();
     this.openClock.shown();
+    if (dupes.length) setTimeout(() => this.chooseDuplicateRecords(dupes), 600);
+  }
+
+  // Two different records under one key (a file edited outside prose: merge check S2): the record to keep
+  // for each, chosen; the other copy taken out of this document (the file as it was until saved). why:
+  // the words an export stopped with. True when chosen
+  async chooseDuplicateRecords(dupes, why = "") {
+    dupes = (dupes || []).filter((d) => !d.where);
+    if (!dupes.length || typeof document === "undefined") return false;
+    const yearOf = (r) => ((r.issued || {})["date-parts"] || [[]])[0][0] || "";
+    const line = (r) => [refWho(r, r.id), yearOf(r), r.title, r["container-title"], r.volume, r.page, r.DOI].filter((x) => x !== undefined && x !== null && x !== "").join(" · ");
+    const body = document.createElement("div");
+    body.className = "dup-records";
+    body.innerHTML = `<p>${esc(why || "This document holds two different records under one key, from a file edited outside prose: prose can't tell which one its citations mean, so exports stop until you choose.")}</p>
+      ${dupes.map((d, i) => `<fieldset><legend>“${esc(d.id)}”</legend>${d.copies.map((c, j) => `<label class="radio"><input type="radio" name="dup-${i}" value="${j}"> ${esc(line(c))}</label>`).join("")}</fieldset>`).join("")}
+      <p class="note">The other record is taken out of this document; Edit ▸ Undo doesn't bring it back, but the file stays as it was until you save.</p>`;
+    const picked = await openDialog({ title: "Two Records Under One Key", body, width: 640,
+      buttons: [{ label: "Decide Later", value: null }, { label: "Keep These", primary: true, value: (dlg) => dupes.map((_d, i) => Number(dlg.querySelector(`input[name="dup-${i}"]:checked`)?.value ?? -1)) }],
+      validate: (v) => (v && v.some((x) => x < 0) ? "Choose the record to keep for each key" : null) });
+    if (!picked) return false;
+    const keep = new Map(dupes.map((d, i) => [d.id, d.copies[picked[i]]]));
+    const done = new Set(), out = [];
+    for (const r of this.references) {
+      if (r && keep.has(r.id)) { if (!done.has(r.id)) { done.add(r.id); out.push(keep.get(r.id)); } } else out.push(r);
+    }
+    this.references = out;
+    this.markDirty();
+    this.refreshBibliography(true);
+    this.refreshCitationTexts?.(true);
+    this.refAudit.refreshSoon();
+    this.refPane?.render?.();
+    this.flash(`One record kept under ${[...keep.keys()].map((k) => `“${k}”`).join(", ")}: exports go ahead again`, 6000);
+    return true;
+  }
+
+  // An export that can't go ahead (printedParts' error), said; two records under one key in this
+  // document: the one to keep asked for. null, as Cancel
+  exportStopped(parts, title = "Couldn't export") {
+    if ((parts.dupes || []).some((d) => !d.where)) this.chooseDuplicateRecords(parts.dupes, parts.error);
+    else message(title, parts.error);
+    return null;
   }
 
   bibliographySoon() {
@@ -1826,8 +1889,9 @@ export class App {
     const one = (k) => {
       const r = this.references.find((x) => x.id === k);
       if (!r) return k;
-      const a = r.author || [], y = ((r.issued || {})["date-parts"] || [[""]])[0][0] || "n.d.";
-      const who = !a.length ? (r.title || k).split(" ").slice(0, 2).join(" ") : a.length === 1 ? a[0].family : a.length === 2 ? `${a[0].family} & ${a[1].family}` : `${a[0].family} et al.`;
+      const { named: a, cut } = namedPeople(r.author), y = ((r.issued || {})["date-parts"] || [[""]])[0][0] || "n.d.";
+      const fam = (p) => p.family || p.literal || "";
+      const who = !a.length ? (r.title || k).split(" ").slice(0, 2).join(" ") : cut || a.length > 2 ? `${fam(a[0])} et al.` : a.length === 1 ? fam(a[0]) : `${fam(a[0])} & ${fam(a[1])}`;
       return `${who}, ${y}`;
     };
     return `(${keys.map(one).join("; ")})`;
@@ -1847,16 +1911,17 @@ export class App {
     // (the version shown's references only, as its pages have them: versionmarks.js)
     const { keys } = citedInOrder(doc, outOfShown(doc));
     const refs = this.references.filter((r) => keys.includes(r.id));
-    const key = JSON.stringify([keys, this.settings.journal, refs.length, this.prefs.citeView || ""]);
+    const key = JSON.stringify([keys, this.settings.journal, refs.length, this.prefs.citeView || "", this.settings.journalNames || ""]);
     if (!force && key === this.bibKey) return;
     this.bibKey = key;
     let entries = [];
     if (keys.length) {
-      try { entries = await call("bibliography", keys, refs, this.settings.journal, this.prefs.citeView === "author-year"); } catch (e) { console.warn("bibliography:", e.message); return; }
+      try { entries = await call("bibliography", keys, refs, this.settings.journal, this.prefs.citeView === "author-year", this.settings.journalNames || null); } catch (e) { console.warn("bibliography:", e.message); return; }
     }
     if (key !== this.bibKey) return;   // (asked again since)
     this.rawDispatch(this.view.state.tr.setMeta(refsKey, entries).setMeta("addToHistory", false));
     this.refPane.set(entries);
+    this.refAudit?.refreshSoon();   // (the marks and the count, and references that came in: refaudit.js)
   }
 
   usedAssets(doc) {
@@ -2428,7 +2493,7 @@ export class App {
 
   // Document Info, settings and references from the other side (combinerest.js), into the document
   applyCombinedRest(rest) {
-    for (const r of rest.references) this.references.push(r);
+    this.addReferenceRecords(rest.references, true);   // (the same Undo as the combined text: refsstep.js)
     const info = Object.keys(rest.meta).filter((k) => INFO_KEYS.includes(k));
     for (const k of Object.keys(rest.meta)) {
       if (INFO_KEYS.includes(k)) continue;
@@ -2842,7 +2907,7 @@ export class App {
   renderSettings(doc) {
     return { journal: this.settings.journal, submission: this.settings.submission, styles: this.settings.styles || {}, font: this.settings.font || null,
       numberedHeadings: this.settings.numberedHeadings ?? null, raggedRight: !!this.settings.raggedRight, hyphenate: !!this.settings.hyphenate,
-      look: this.settings.look || null, cites: this.citedKeys(doc).size > 0 };
+      look: this.settings.look || null, cites: this.citedKeys(doc).size > 0, journalNames: this.settings.journalNames ?? null };
   }
 
   // (the pages are set again once the typing has paused: getting them ready takes the editor a
@@ -4055,6 +4120,8 @@ export class App {
       detachedComments: lo.same ? this.comments.detachedList() : this.comments.detachedList().map((d) => ({ ...d, pos: lo.map(d.pos) })).filter((d) => d.pos !== null),
       openTodos: this.openTodos().map((t) => ({ ...t, pos: lo.same || t.pos === null ? t.pos : lo.map(t.pos) })),
       labels: ls && ls.key === this.journal().key ? ls : null, linkable: lo.same ? linkable(this) : linkableFigures(doc, this.mffBeside), refHealth: this.refHealth || null, italics: this.italicLists(),
+      refStatus: this.refAudit && this.refAudit.state.summary && !this.refAudit.quiet ? (k) => this.refAudit.status(k) : null,
+      refMark: this.refAudit && this.refAudit.state.summary && !this.refAudit.quiet ? (k) => this.refAudit.state.by_key[k] : null,
       letter: this.journal().letter ? { journal: this.info.journals[this.settings.forJournal] || null, letterhead: !!(this.prefs.letterhead || {}).name } : null });
   }
 
@@ -4558,6 +4625,11 @@ export class App {
   googleSetup() { return googleDocs.setup(this); }
 
   async sendToGoogle() {
+    // (the references first, whether or not Google is set up: refaudit.js. The Google Doc is this
+    // document's text alone, a linked supplement's file not sent: its references are this document's)
+    const parts = await this.printedParts({ supplement: false });
+    if (parts.error) return this.exportStopped(parts, "Couldn't send it");
+    if (!(await this.refAudit.gate("the Google Doc", { parts }))) return null;
     if (!(await googleDocs.ready(this))) return null;
     const to = await googleDocs.whereTo(this);   // (a new Google Doc, or one sent before with its text replaced)
     if (!to) return null;
@@ -4569,7 +4641,7 @@ export class App {
     let vid = null;
     if (!(await this.historyCopySavedFirst())) return null;
     if (this.settings.id) { try { vid = await call("keep_version", this.docId, this.settings.id, this.sentPayload(), "Sent to Google Docs", this.path || null, this.name); } catch { vid = null; } }
-    return googleDocs.send(this, [this.docId, pandoc, this.renderSettings(doc), this.exportReferences(doc), this.name, vid ? `${this.settings.id}/${vid}` : null], { update: to.update, version: vid });
+    return googleDocs.send(this, [this.docId, pandoc, this.renderSettings(doc), parts.references, this.name, vid ? `${this.settings.id}/${vid}` : null], { update: to.update, version: vid });
   }
 
   fetchFromGoogle() { return googleDocs.bringBack(this); }
@@ -4627,9 +4699,18 @@ export class App {
       const res = combineOne(base, this.view.state.doc, theirs, { author: who, firstId: this.nextSuggestionId(), threads, ours: this.comments.threads, me: this.author(), word, part });
       this.applyCombined(res, who);
       // (their references merged with these by paper, not by key: archivelink.py, 4.7 rule 7)
-      for (const r of got.references || []) if (!this.references.some((x) => x.id === r.id)) this.references.push(r);
-      if ((got.references || []).length) { this.markDirty(); this.refreshBibliography(true); }
+      this.addReferenceRecords(got.references || [], true);   // (the same Undo as the combined text: refsstep.js)
       this.archive.saidRenamed(got.renamed, `${who}’s copy`);
+      // (the same paper with other details in their copy: each field shown, theirs taken only if ticked,
+      // never dropped unseen: refaudit.js; one Undo)
+      let refsDiffer = 0, refsTaken = 0;
+      if ((got.differs || []).length) {
+        refsDiffer = got.differs.length;
+        const keys = await this.refAudit.preview(`${who}’s details for references`, `${who}’s copy has other details for ${refsDiffer === 1 ? "a reference" : `${refsDiffer} references`} this document cites. Tick the ones to take; the rest keep this document’s details.`,
+          got.differs.map((d) => ({ key: d.key, after: d.theirs, why: `differs in: ${d.fields.join(", ")}` })), { apply: "Take Theirs" });
+        refsTaken = keys.length;
+        if (keys.length) this.refAudit.commit(Object.fromEntries(got.differs.filter((d) => keys.includes(d.key)).map((d) => [d.key, d.theirs])));
+      }
       // (the ORCID iDs and e-mails they filled in: their Word copy's table, or their copy's Document Info)
       const metaBefore = this.meta;
       const rows = authorApp.takeRows(this, theirMeta["prose-coauthor-details"] || rowsOfMeta(theirMeta), `${who}’s copy`);
@@ -4640,7 +4721,7 @@ export class App {
         describeLost(res.lost, who), ...describeYours(res.yours, ours, got.prose && kept && kept.review ? kept.review.comments : null, who),
         describeVersions(this.addVersionsUsed(got.versions))].filter(Boolean).map((x) => x.replace(/\.?$/, ".")).join(" ") || null;
       report.push({ name: got.name, author: who, changes: res.changes, comments: res.comments.length, conflicts: res.conflicts.length, clashes: res.clashes.length,
-        leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: baseName, details });
+        leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: baseName, details, refsDiffer, refsTaken });
     }
     return this.combineReport(report, { offers });
   }
@@ -4738,6 +4819,7 @@ export class App {
     body.innerHTML = report.map((r) => r.skipped ? `<p><b>${esc(r.name)}</b>: ${esc(r.skipped)}</p>` : r.error ? `<p><b>${esc(r.name)}</b>: couldn't be read (${esc(r.error)}).</p>`
       : `<p><b>${esc(r.author)}</b> (${esc(r.name)}, compared with ${esc(r.base)}): ${plural(r.changes, "change")}, ${plural(r.comments, "comment")}${r.clashes ? `; ${plural(r.clashes, "place")} where ${esc(r.author)} and someone else changed the same words, or where they appear (both side by side, with a note: keep one)` : ""}${r.conflicts ? `; ${plural(r.conflicts, "paragraph")} that couldn't be merged (yours kept, theirs in a note on it)` : ""}${r.leftOut ? `; ${plural(r.leftOut, "change")} of theirs to paragraphs you've deleted or rewritten since (in a note where each was)` : ""}.${r.gone.length ? ` Couldn't be placed in the text: “${esc(r.gone[0].slice(0, 120))}”${r.gone.length > 1 ? ` and ${r.gone.length - 1} more` : ""}.` : ""}</p>`).join("")
       + report.filter((r) => r.details).map((r) => `<p>${esc(r.details.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, "."))}</p>`).join("")
+      + report.filter((r) => r.refsDiffer).map((r) => `<p>${esc(r.author)}’s copy had other details for ${plural(r.refsDiffer, "reference")}: ${r.refsTaken ? `${r.refsTaken} taken (⌘Z puts them back)` : "this document’s kept"}.</p>`).join("")
       + (history
         // (History's drafts and copies: kept as a checkpoint, undone with Undo Combine; what combine.js leaves as yours)
         ? "<p class=\"note\">Their changes are tracked under the draft's or copy's name: Review ▸ Accept or Reject, one by one or all of them (Review ▸ Reviewers). Undo Combine (File ▸ History…, or the status bar) brings back the document as it was. Text only left out, put back or put in some Layout versions there, its words the same, is tracked too: the words as they were, deleted, and the same words as they are there.</p>"
@@ -4770,7 +4852,7 @@ export class App {
     const marked = docToPandoc(this.withSupplementList(markedDoc), this.meta, this.pandocOpts(markedDoc, supp ? { part: "main" } : {}));
     marked.meta["prose-markup"] = { t: "MetaString", c: "show" };
     const variants = { clean: docToPandoc(this.withSupplementList(cleanDoc), this.meta, this.pandocOpts(cleanDoc, supp ? { part: "main" } : {})), marked };
-    const p = call("manuscript_snapshot", this.settings.id, this.docId, variants, this.renderSettings(doc), this.exportReferences(doc)).catch(() => null);
+    const p = call("manuscript_snapshot", this.settings.id, this.docId, variants, this.renderSettings(doc), this.citedReferences(doc)).catch(() => null);
     return now ? p : null;
   }
 
@@ -5438,7 +5520,7 @@ export class App {
     try { got = await call("read_linked_document", this.docId, this.linkedPath(s.node.attrs.file), withAssets); } catch { return null; }
     if (!got || got.error) return null;
     const { doc } = pandocToDoc(got.pandoc);
-    return { doc, references: got.references || [], review: got.review || {}, stamp: got.stamp };
+    return { doc, references: got.references || [], review: got.review || {}, stamp: got.stamp, file: s.node.attrs.file };
   }
 
   async supplementBringIn() {
@@ -5449,7 +5531,7 @@ export class App {
     if (!inner || inner.linked) return message("Couldn't bring it back in", `prose couldn't read “${s.node.attrs.file}” beside this document: it may have been moved or renamed.`);
     const now = supplementOf(this.view.state.doc);
     this.view.dispatch(this.view.state.tr.replaceWith(now.pos, now.pos + now.node.nodeSize, inner.node));
-    for (const r of got.references) if (!this.references.some((x) => x.id === r.id)) this.references.push(r);
+    this.addReferenceRecords(got.references, true);   // (the same Undo as bringing it in)
     const threads = (got.review && got.review.comments) || {};
     if (Object.keys(threads).length) this.comments.merge?.(threads);
     this.refreshBibliography(true);
@@ -5457,11 +5539,9 @@ export class App {
     return true;
   }
 
-  // An export's supplement from its own file, numbered with this document's items (its data files
-  // and references kept for the package)
-  async linkedSupplementPandoc(docx = false, submission = false) {
-    const got = await this.readLinkedSupplement(true);
-    if (!got) { this.flash("The supplement's own file wasn't found beside this document: exported without it", 8000); return null; }
+  // An export's supplement from its own file, numbered with this document's items: `got`, the file as
+  // the export read it once (printedParts: the export check checked its references from that same read)
+  linkedSupplementPandoc(got, docx = false, submission = false) {
     // (neither file's left-out text: leaveout.js)
     const mainDoc = withoutLeftOut(this.view.state.doc).doc, suppDoc = withoutLeftOut(got.doc).doc;
     const saved = numberingStyle.linked;
@@ -5472,7 +5552,6 @@ export class App {
       const doc = submission ? withoutExtended(suppDoc, nums) : suppDoc;
       const exp = supplementForExport(doc, nums, spec, { submission, range: this.figureRange() });
       this.linkedDataFiles = dataFiles(suppDoc, nums, spec);
-      this.linkedReferences = got.references;
       const mainCites = citeLists(mainDoc).main;
       const own = citeLists(suppDoc).supp;
       this.linkedSupplementCites = own.filter((k) => !mainCites.includes(k));
@@ -5482,11 +5561,11 @@ export class App {
     } finally { numberingStyle.linked = saved; }
   }
 
-  // The references an export needs: the main text's, and its supplement's own file's
-  exportReferences(doc) {
-    const refs = this.citedReferences(doc);
-    for (const r of this.linkedReferences || []) if (!refs.some((x) => x.id === r.id)) refs.push(r);
-    return refs;
+  // What an export prints, read once: the export check checks these very references and the export
+  // is handed them (refaudit.js printedParts: this document's cited ones and a linked supplement's own,
+  // fresh from its file)
+  printedParts(opts = {}) {
+    return printedParts(this, opts);
   }
 
   // The other file of a manuscript and its supplement, read again when it changes: the link's
@@ -6553,7 +6632,7 @@ export class App {
   // the document's references and (ticked, when Zotero is open) added to Zotero
   async addByDoi() {
     const zot = await call("zotero_open").catch(() => null);
-    const body = `<label class="field">A DOI, PMID or PMCID (or its doi.org or PubMed link)<input type="text" class="doi-in" placeholder="10.1093/plcell/koab123, or 34567890"></label>
+    const body = `<label class="field">A DOI, PMID or PMCID (or its doi.org or PubMed link)<input type="text" class="doi-in" placeholder="10.1093/plcell/koab999, or 34567890"></label>
       <label class="check"><input type="checkbox" class="doi-zotero" ${zot ? "checked" : "disabled"}> Add it to Zotero too${zot ? ` (${esc(zot)})` : " (Zotero isn't open)"}</label>`;
     const got = await openDialog({ title: "Add by DOI or PMID", body, width: 500,
       buttons: [{ label: "Cancel", value: null }, { label: "Cite", primary: true, value: (dlg) => ({ text: dlg.querySelector(".doi-in").value, zotero: dlg.querySelector(".doi-zotero").checked }) }],
@@ -6567,10 +6646,13 @@ export class App {
     if (!got || !got.item) return null;
     let item = got.item;
     // (the same paper among the references already: cited by its key)
-    const same = item.DOI && this.references.find((r) => (r.DOI || "").toLowerCase() === item.DOI.toLowerCase());
+    // (however either stores its DOI: "https://doi.org/10.…", "doi:10.…")
+    // (its ASCII letters in any case only: a lookalike character is another DOI: citesearch sameDoi)
+    const same = this.references.find((r) => sameDoi(r.DOI, item.DOI));
     if (same) item = same;
-    else this.references.push(item);
-    cmd.insertInline(N.citation.create({ keys: [item.id] }))(this.view.state, this.view.dispatch);
+    this.refsAdded = same ? null : this.addReferenceRecords([item]);   // (with the citation: one Undo)
+    cmd.insertInline(N.citation.create({ keys: [item.id] }))(this.view.state, (tr) => this.view.dispatch(this.withAddedRefs(tr)));
+    this.refsAdded = null;   // (an insert that didn't happen never joins them to a later change)
     this.view.focus();
     this.markDirty();
     this.refreshBibliography(true);
@@ -6590,6 +6672,8 @@ export class App {
   // Paperpile), as a file anyone's reference manager imports: BibTeX, RIS or CSL JSON (refexport.py).
   // Citations the document has no details for are named and left out.
   async exportReferenceFile() {
+    // (a found DOI's record as your library keeps it, first: what the check judges and the file carries)
+    if (this.archive && this.archive.syncFound) await this.archive.syncFound();
     const doc = this.view.state.doc;
     const { keys } = citedInOrder(doc);
     const refs = keys.map((k) => this.references.find((r) => r.id === k)).filter(Boolean);
@@ -6599,6 +6683,12 @@ export class App {
         ? `None of this document’s citations has its reference’s details (${missing.join(", ")}). Double-click a citation to choose its reference again from your libraries.`
         : "This document doesn’t cite anything yet.");
     }
+    // (a cited reference not verified: said first, with Check References and Export Anyway: refaudit.js)
+    // (two different records under one of its keys: which to write, asked first (merge check S2))
+    const twice = duplicateRecords(this.references.filter((r) => r && keys.includes(r.id)));
+    if (twice.length) return this.exportStopped({ dupes: twice, error: dupesText(twice) }, "Couldn't export the references");
+    // (exactly the references it writes: this document's own, as exported here)
+    if (!(await this.refAudit.gate("the exported reference file", { parts: { main: refs, linked: null, references: refs } }))) return null;
     const n = refs.length, last = REF_FORMATS.some((f) => f.key === this.prefs.refExportFormat) ? this.prefs.refExportFormat : "bib";
     const body = document.createElement("div");
     body.className = "ref-export";
@@ -6614,29 +6704,35 @@ export class App {
     const title = doc.firstChild && doc.firstChild.type === N.title ? doc.firstChild.textContent.trim() : "";
     const stem = (this.path ? this.name : (title || this.name || "Document")).slice(0, 80);
     let res;
-    try { res = await call("export_references", refs, fmt, `${stem} references`); } catch (e) {
+    try { res = await call("export_references", refs, fmt, `${stem} references`, this.settings); } catch (e) {
       return message("Couldn't export the references", e.message);
     }
     if (!res) return null;
     const f = REF_FORMATS.find((x) => x.key === fmt);
     const done = await openDialog({ title: "References exported",
-      body: `<p>Saved ${res.count === 1 ? "1 reference" : `${res.count} references`} in ${esc(baseName(res.path))}.</p><p class="hint">${f.how}</p>`,
+      body: `<p>Saved ${res.count === 1 ? "1 reference" : `${res.count} references`} in ${esc(baseName(res.path))}.</p>${this.refAudit?.offLine ? `<p class="warning">${esc(this.refAudit.offLine)}</p>` : ""}<p class="hint">${f.how}</p>`,
       buttons: [{ label: SHOW_IN, value: "show" }, { label: "OK", value: true, primary: true }] });
     if (done === "show") call("reveal", res.path).catch(() => {});
     return res;
   }
 
   async checkReferences(online = true) {
+    // (a found DOI's record as your library keeps it, first, as before an export: a preprint whose DOI
+    // nobody confirmed is offered no published version (refcheck.py "published-held"; re-check N1))
+    if (this.archive && this.archive.syncFound) await this.archive.syncFound();
     const cited = this.citedKeys(this.view.state.doc);
     const items = this.references.filter((r) => cited.has(r.id));
     if (!items.length) return this.flash("Nothing is cited yet");
     await call("check_references_start", items, online !== false);
     const body = document.createElement("div");
-    body.className = "refcheck";
-    body.innerHTML = `<p class="refcheck-progress dialog-note">Checking ${items.length} reference${items.length > 1 ? "s" : ""}…</p><div class="refcheck-list"></div>`;
+    body.className = "refcheck refaudit";
+    // (each reference's details against its registry's record: refaudit.js; then retractions,
+    // preprints since published, missing DOIs and the same paper twice: refcheck.py)
+    body.innerHTML = `<h3 class="ra-h">Details</h3><div class="ra-details"></div><h3 class="ra-h">Retractions, published preprints, DOIs, duplicates</h3><p class="refcheck-progress dialog-note">Checking ${items.length} reference${items.length > 1 ? "s" : ""}…</p><div class="refcheck-list"></div>`;
     let stop = false;
-    await openDialog({ title: "Check References", body, width: 620, buttons: [{ label: "Done", value: true, primary: true }],
+    await openDialog({ title: "Check References", body, width: 780, buttons: [{ label: "Done", value: true, primary: true }],
       onOpen: async (dlg) => {
+        this.refAudit.run(body, online !== false);
         let state = null;
         while (!stop && dlg.isConnected) {
           state = await call("check_references_poll").catch(() => ({ done: true, error: "The check stopped" }));
@@ -6650,6 +6746,7 @@ export class App {
         this.renderRefHealth(body);
       } });
     stop = true;
+    if (this.refAudit.job) call("refaudit_stop", this.refAudit.job).catch(() => {});   // (closed while checking)
     return true;
   }
 
@@ -6668,9 +6765,14 @@ export class App {
       } else if (is.kind === "published") {
         text = `<b>Published:</b> the preprint ${esc(who(is.key))} ${esc(title(is.key))} came out${is.journal ? ` in ${esc(is.journal)}` : ""}${is.date ? ` (${esc(is.date)})` : ""}`;
         buttons.push(["Use the Published Version", "published"], ["Go To", "goto"]);
+      } else if (is.kind === "published-held") {
+        // (its own DOI found by an app, nobody confirmed: no published version offered, and why: N1)
+        text = publishedHeldText(is, who(is.key), title(is.key));
+        buttons.push(["Go To", "goto"]);
       } else if (is.kind === "doi") {
-        text = `<b>No DOI:</b> ${esc(who(is.key))} ${esc(title(is.key))}; Crossref has ${esc(is.doi)} for it`;
-        buttons.push(["Add the DOI", "doi"]);
+        // (the record Crossref has for its title shown beside it, and asked about: refaudit.js doiCandidateText)
+        text = doiCandidateText(is, who(is.key), title(is.key));
+        buttons.push([DOI_ACCEPT, "doi"]);
       } else if (is.kind === "duplicate") {
         text = `<b>The same paper twice</b> (${esc(is.why)}): ${is.keys.map((k) => esc(`${k} (${who(k)})`)).join(" and ")}`;
         buttons.push([`Merge into ${is.keys[0]}`, "merge"]);
@@ -6682,22 +6784,30 @@ export class App {
       ? `${res.checked} reference${res.checked > 1 ? "s" : ""} checked: ${res.issues.length} to look at.${old}` : `${res.checked} reference${res.checked > 1 ? "s" : ""} checked: all well.${old}`;
     const list = body.querySelector(".refcheck-list");
     // (several preprints since published: all updated in one go; each can be put back)
-    const preprints = res.issues.filter((is) => is.kind === "published").length;
+    const preprints = res.issues.filter(offersPublished).length;
     list.innerHTML = (preprints > 1 ? `<div class="refcheck-row refcheck-all"><div class="refcheck-text">${preprints} cited preprints have since been published.</div><div class="refcheck-buttons"><button type="button" data-all="published">Update All ${preprints}</button></div></div>` : "") + rows.join("");
-    const usePublished = async (is, b) => {
+    // (the published paper's record, or null, said)
+    const fetchPublished = async (is, b) => {
       b.disabled = true;
       const item = await call("reference_by_doi", is.doi, is.key).catch((e) => ({ error: String(e.message || e) }));
-      if (item.error) { b.disabled = false; this.flash(`Couldn't fetch the published paper: ${item.error}`); return false; }
+      if (item.error) { b.disabled = false; this.flash(`Couldn't fetch the published paper: ${item.error}`); return null; }
       const old = this.references.find((r) => r.id === is.key);
-      this.references = this.references.map((r) => (r.id === is.key ? item : r));
-      this.markDirty(); this.refreshBibliography(true);
+      if (!old) { b.disabled = false; this.flash("That reference isn't in this document any more"); return null; }
+      return { old, item: { ...item, id: is.key } };
+    };
+    const usePublished = async (is, b, got = null, committed = false) => {
+      got = got || await fetchPublished(is, b);
+      if (!got) return false;
+      const { old } = got;
+      // (a step of the editor's history, as every change to the references: Undo puts the preprint
+      // back, and an Undo of an earlier change can't bring it back unsaid: refsstep.js)
+      if (!committed) this.refAudit.commit({ [is.key]: got.item }, `${is.key}: now the published paper (Undo puts the preprint back)`);
       const row = b.closest(".refcheck-row"), box = b.closest(".refcheck-buttons");
       row.classList.add("fixed");
       is.fixed = true;   // (Check for Submission no longer lists it)
       box.innerHTML = `Now the published paper <button type="button" data-back="1">Put Back</button>`;
-      box.querySelector("button").onclick = () => {   // (the preprint again, as it was cited)
-        if (old) this.references = this.references.map((r) => (r.id === is.key ? old : r));
-        this.markDirty(); this.refreshBibliography(true);
+      box.querySelector("button").onclick = () => {   // (the preprint again, as it was cited: one Undo too)
+        this.refAudit.commit({ [is.key]: old });
         row.classList.remove("fixed");
         is.fixed = false;
         box.textContent = "The preprint again";
@@ -6708,11 +6818,18 @@ export class App {
     if (all) {
       all.onclick = async () => {
         all.disabled = true;
-        let n = 0;
+        // (every published paper fetched first, then one change of the references: one Undo puts
+        // every preprint back; each row's Put Back still puts back its own)
+        const got = [];
         for (const b of [...list.querySelectorAll('button[data-act="published"]')]) {
-          if (await usePublished(res.issues[Number(b.closest(".refcheck-row").dataset.i)], b)) n += 1;
+          const is = res.issues[Number(b.closest(".refcheck-row").dataset.i)];
+          const one = await fetchPublished(is, b);
+          if (one) got.push({ is, b, one });
         }
-        all.closest(".refcheck-buttons").textContent = `${n} updated`;
+        if (got.length) this.refAudit.commit(Object.fromEntries(got.map((g) => [g.is.key, g.one.item])),
+          `${got.length === 1 ? "1 reference" : `${got.length} references`}: now the published ${got.length === 1 ? "paper" : "papers"} (one Undo puts the preprints back)`);
+        for (const g of got) await usePublished(g.is, g.b, g.one, true);
+        all.closest(".refcheck-buttons").textContent = `${got.length} updated`;
       };
     }
     list.querySelectorAll("button[data-act]").forEach((b) => {
@@ -6723,8 +6840,13 @@ export class App {
         else if (b.dataset.act === "notice") call("open_url", `https://doi.org/${is.notice}`);
         else if (b.dataset.act === "published") await usePublished(is, b);
         else if (b.dataset.act === "doi") {
-          this.references = this.references.map((r) => (r.id === is.key ? { ...r, DOI: is.doi } : r));
-          this.markDirty(); this.refreshBibliography(true);
+          // (the person, shown the record Crossref has for this reference's title (title, authors, journal,
+          // year) and asked whether it is this paper, said it is: their confirmation for this one
+          // reference, so the DOI is theirs and no record of a found DOI goes with it (labapp doifound;
+          // cross-app check S5). Nothing adds such a DOI in bulk or by itself.)
+          // (one Undo; the style prints a DOI once, as an address where it prints one: refsstep.js)
+          const r = this.references.find((x) => x.id === is.key);
+          if (r) this.refAudit.commit({ [is.key]: { ...r, DOI: is.doi } });
           done("DOI added");
         } else if (b.dataset.act === "merge") {
           this.mergeDuplicateReferences(is.keys);
@@ -6741,9 +6863,12 @@ export class App {
     this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(this.view.state.doc, at)).scrollIntoView());
   }
 
-  // The same paper twice: its citations all by the first key, the others' references gone
+  // The same paper twice: its citations all by the first key, the others' references gone; one Undo
+  // puts both back (the citations' change, tracked when Track Changes is on, and the references' step
+  // joined to it in the editor's history: refsstep.js)
   mergeDuplicateReferences(keys) {
     const [keep, ...drop] = keys;
+    this.rawDispatch(closeHistory(this.view.state.tr));
     const tr = this.view.state.tr;
     this.view.state.doc.descendants((n, pos) => {
       if (n.type === N.citation && n.attrs.keys.some((k) => drop.includes(k))) {
@@ -6753,9 +6878,12 @@ export class App {
       return true;
     });
     if (tr.docChanged) this.view.dispatch(tr);
-    this.references = this.references.filter((r) => !drop.includes(r.id));
-    this.markDirty();
-    this.refreshBibliography(true);
+    const gone = refsChange(this.view.state, this.references, Object.fromEntries(drop.map((k) => [k, null])));
+    if (gone) {
+      if (tr.docChanged) gone.setMeta("appendedTransaction", tr);   // (the same Undo as the citations')
+      else closeHistory(gone);
+      this.rawDispatch(gone.setMeta(suggestChangesKey, { skip: true }));
+    }
   }
 
   // A dissertation's chapters from papers (chapters.js): Insert ▸ Chapter from Paper makes a chapter
@@ -7069,8 +7197,9 @@ export class App {
   }
 
   summary(r, source) {
-    const authors = (r.author || []).map((a) => a.family || a.literal || "");
-    const who = authors.length > 2 ? `${authors[0]} et al.` : authors.join(" & ");
+    const { named, cut } = namedPeople(r.author);
+    const authors = named.map((a) => a.family || a.literal || "");
+    const who = authors.length > 2 || (cut && authors.length) ? `${authors[0]} et al.` : authors.join(" & ");
     const year = r.issued && r.issued["date-parts"] && r.issued["date-parts"][0] ? String(r.issued["date-parts"][0][0]) : "";
     return { key: r.id, title: r.title || "", authors: who, year, journal: r["container-title"] || "", source, csl: r };
   }
@@ -7082,28 +7211,56 @@ export class App {
     return `${s.authors} ${s.year}. ${s.title}`;
   }
 
-  // Entries chosen in the picker join the document's references; returns their keys
+  // Entries chosen in the picker join the document's references; returns their keys. The new records
+  // are one step of the editor's history (refsstep.js); the change that cites them joins it
+  // (withAddedRefs), so one Undo takes both back
   addReferences(items) {
     const keys = [], fresh = [];
+    const taken = new Set(this.references.map((r) => r.id));
     for (const it of items) {
       const csl = { ...it.csl };
       // (the same title with two different DOIs is a preprint and its published paper: two papers)
-      const same = this.references.find((r) => sameArchive(r, csl) || (csl.DOI && r.DOI && r.DOI.toLowerCase() === csl.DOI.toLowerCase())
+      const same = [...this.references, ...fresh].find((r) => sameArchive(r, csl) || sameDoi(r.DOI, csl.DOI)
         || (r.title && csl.title && r.title.toLowerCase() === csl.title.toLowerCase() && !(csl.DOI && r.DOI)));
-      if (same) { keys.push(same.id); continue; }
+      if (same) {
+        keys.push(same.id);
+        // (cited again from a library whose details now differ: offered, never reused unsaid: refaudit.js)
+        if (!fresh.includes(same) && it.csl && (it.csl.title || it.csl.DOI)) this.refAudit?.offerNewer(same.id, { ...csl, id: same.id }, csl._archive ? "your archive library" : "the library you cited it from");
+        continue;
+      }
       let key = it.key || csl.id || "ref", n = 0;
       const base = key;
       if (csl._archive) {   // (an archive key already citing another paper here: key-2, and said: archivelink.js)
-        key = freeKey(base, this.references.map((r) => r.id));
+        key = freeKey(base, [...taken]);
         if (key !== base) this.flash(`“${base}” already cites another paper in this document: this one is cited as “${key}”`, 8000);
-      } else while (this.references.some((r) => r.id === key)) key = `${base}${String.fromCharCode(97 + n++)}`;
+      } else while (taken.has(key)) key = `${base}${String.fromCharCode(97 + n++)}`;
       csl.id = key;
-      this.references.push(csl);
+      taken.add(key);
       keys.push(key);
       fresh.push(csl);
     }
+    this.refsAdded = this.addReferenceRecords(fresh);
     if (fresh.length) this.archive?.afterCite(fresh);   // (a document tied to an archive folder: put there)
     return keys;
+  }
+
+  // New records for the document's references as one step of the editor's history (a group of its
+  // own, or joined to the change just made: join); the transaction, or null when none was new
+  addReferenceRecords(records, join = false) {
+    const fresh = (records || []).filter((r, i, all) => r && r.id && !this.references.some((x) => x.id === r.id) && all.findIndex((x) => x && x.id === r.id) === i);
+    const tr = fresh.length ? refsChange(this.view.state, this.references, Object.fromEntries(fresh.map((r) => [r.id, r]))) : null;
+    if (!tr) return null;
+    // (join: the same Undo as the change just made; an empty stand-in, so the history joins it to that)
+    this.rawDispatch((join ? tr.setMeta("appendedTransaction", this.view.state.tr) : closeHistory(tr)).setMeta(suggestChangesKey, { skip: true }));
+    return tr;
+  }
+
+  // The change that cites references just added (addReferences): joined to their step, one Undo; close:
+  // a group of its own otherwise
+  withAddedRefs(tr, close = false) {
+    const refs = this.refsAdded;
+    this.refsAdded = null;
+    return refs ? tr.setMeta("appendedTransaction", refs) : (close ? closeHistory(tr) : tr);
   }
 
   // archive's Cite in prose (api_archive.py): its references cited at the cursor (replaces: the keys of
@@ -7120,7 +7277,7 @@ export class App {
     const keys = this.addReferences(items);
     const at = this.view.state.selection.from;
     // (right next to another citation: joined into it, one citation of all their papers: citejoin.js)
-    cmd.insertInline(N.citation.create({ keys }))(this.view.state, (tr) => { this.joinCitationsAround(tr, tr.mapping.map(at, -1)); this.view.dispatch(tr); });
+    cmd.insertInline(N.citation.create({ keys }))(this.view.state, (tr) => { this.joinCitationsAround(tr, tr.mapping.map(at, -1)); this.view.dispatch(this.withAddedRefs(tr)); });
     this.archive.saidSwapped(swaps, keys, at);
     this.view.focus();
   }
@@ -7155,6 +7312,22 @@ export class App {
     this.setJoinCitations(false);
   }
 
+  // Journals' names in the reference list (Layout's style): the document's choice, else the style's own
+  // way, full for prose's own styles (house, thesis, letter, General) and abbreviated for a journal's
+  // (refprep.py journal_names). One Undo.
+  journalNames() {
+    if (this.settings.journalNames === "full" || this.settings.journalNames === "abbreviated") return this.settings.journalNames;
+    const j = this.journal();
+    return j.house || j.thesis || j.letter || this.settings.journal === "general" ? "full" : "abbreviated";
+  }
+
+  setJournalNames(v) {
+    if (v !== "full" && v !== "abbreviated") return false;
+    const changed = this.dispatchSettings({ journalNames: v });
+    if (changed) this.flash(`Journal names ${v === "full" ? "in full" : "abbreviated"} in this document's reference list`, 4000);
+    return changed;
+  }
+
   setJoinCitations(on) {
     const was = this.settings.joinCitations !== false;
     this.settings.joinCitations = on ? undefined : false;
@@ -7183,7 +7356,7 @@ export class App {
     const tr = ownStep(this.view.state.tr);
     if (keys.length) tr.setNodeMarkup(pos, null, { ...node.attrs, ...(picked.form || {}), keys });
     else tr.delete(pos, pos + node.nodeSize);
-    this.view.dispatch(tr);
+    this.view.dispatch(this.withAddedRefs(tr));
     this.view.focus();
   }
 
@@ -8019,6 +8192,8 @@ export class App {
       ${latexPasteSetting(this.prefs)}
       <label class="check"><input type="checkbox" class="tidy-legends" ${this.prefs.tidyLegends === false ? "" : "checked"}> Tidy legends pasted into a legend: “Figure 1.” taken out, the title in the journal’s style, panel labels made live (${keyLabel("⌘L")} puts in the next one). Backspace straight after keeps what you pasted.</label>
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
+      <h3>References</h3><label class="check"><input type="checkbox" class="reference-gate" ${this.prefs.referenceGate === false ? "" : "checked"}> Before an export or a send (PDF, Word, LaTeX, the submission package, Google Docs, Export References), list the references it would print that aren't verified against their source (a linked supplement's too), with Check References and Export Anyway. Saving never waits for it. Off, exports go ahead without the list, and each says how many references aren't verified.</label>
+      <label class="check"><input type="checkbox" class="second-index" ${this.prefs.secondIndex === false ? "" : "checked"}> Check references against a second index. Before Check References marks a reference verified from the indexes alone, it asks a second, independent index (a PubMed or PubMed Central record NLM has reviewed, through Europe PMC or PubMed) and marks it only when that index and the DOI's registry both agree with it. A copy of the registry's own record doesn't count: a preprint server's, a preprint's own PubMed record, a citation as the publisher supplied it, Europe PMC's other sources. It sends the DOI with the work's title (to find a correction or retraction under that title), or the title alone when the DOI finds nothing, and nothing about you. Off, nothing is marked verified from the indexes alone: you confirm each reference against its source.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
       ${this.sharing.settingsHTML()}
       <h3>History</h3><div class="history-slot"></div><div class="backup-slot"></div>
@@ -8091,7 +8266,7 @@ export class App {
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
       autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu-pref").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
-      exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body), ...latexPasteFromSettings(body),
+      exportAutoClose: body.querySelector(".export-close").checked, referenceGate: body.querySelector(".reference-gate").checked, secondIndex: body.querySelector(".second-index").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body), ...latexPasteFromSettings(body),
       ...this.archive.fromSettings(body), ...this.sharing.fromSettings(body) });
     this.sharing.settingsSaved();
     macHelp.applyToPage(this.prefs);
@@ -8168,6 +8343,12 @@ export class App {
   async exportAs(kind, path = null, opts = {}) {
     // (a document with versions: which one, made in its journal: versions.js)
     if (opts.version === undefined && versions.hasVersions(this)) return versions.exportInVersion(this, kind, path, opts);
+    // (what it prints, read once: a linked supplement fresh from its file, with only the references it
+    // cites; the check below checks exactly these and the export is handed exactly these)
+    const parts = await this.printedParts({ withAssets: true });
+    if (parts.error) return this.exportStopped(parts);   // (nothing made: null, as Cancel)
+    // (a cited reference not verified: said first, with Check References and Export Anyway: refaudit.js)
+    if (!(await this.refAudit.gate({ pdf: "the PDF", docx: "the Word file", latex: "the LaTeX package" }[kind] || "this export", { parts }))) return null;
     // (what's left out isn't exported, nor numbered, cited or counted there: leaveout.js)
     const doc = withoutLeftOut(this.view.state.doc).doc;
     if (kind === "latex" && !this.journal().latex) {
@@ -8185,7 +8366,6 @@ export class App {
     // the journal asks: its own file's, when it has one)
     const supp = supplementOf(doc);
     const extra = kind === "docx" ? { commentThread: (id) => this.comments.threadFor(id), detachedComments: this.comments.detachedAt(doc), coauthorDetails } : {};
-    this.linkedReferences = null;
     let pandoc, suppPandoc = null;
     if (this.settings.role === "supplement") {
       // (a supplement's own file: it's the export)
@@ -8196,7 +8376,7 @@ export class App {
         suppPandoc = docToPandoc(supplementForExport(doc, nums, this.journal().supplement, { range: this.figureRange() }).doc, this.meta,
           // (its pages counted from its own first: a figure's page chosen there)
           this.pandocOpts(doc, { ...extra, part: "supplement", pageShift: Math.max(0, pageAt(this.view.state, supp.pos + 1) - 1) }));
-      } else if (supp) suppPandoc = await this.linkedSupplementPandoc(kind === "docx");
+      } else if (supp && parts.linked) suppPandoc = this.linkedSupplementPandoc(parts.linked.got, kind === "docx");
       const opts = this.pandocOpts(doc, { ...extra, part: supp ? "main" : null });
       if (supp && supp.linked && this.linkedSupplementCites) opts.cites = { main: opts.cites.main, supp: this.linkedSupplementCites };
       pandoc = docToPandoc(this.withSupplementList(doc), this.meta, opts);
@@ -8215,7 +8395,7 @@ export class App {
         } catch { stamp = null; }
       }
       const settings = { ...this.renderSettings(doc), leavePictures: choices.leavePictures, leaveLegends: choices.leaveLegends, forGoogle: choices.google };
-      job = await call("export_start", this.docId, kind, pandoc, settings, this.exportReferences(doc), this.name, path, suppPandoc, stamp);
+      job = await call("export_start", this.docId, kind, pandoc, settings, parts.references, this.name, path, suppPandoc, stamp);
     } catch (e) {
       return message("Couldn't export", e.message);
     }
@@ -8330,6 +8510,8 @@ export class App {
         dlg.querySelector("h2").textContent = kind === "package" ? "Made the submission package" : kind === "languagetool" ? "LanguageTool is ready" : kind === "wordnet" ? "The thesaurus is ready" : `Exported the ${what}`;
         dlg.querySelector(".export-file").textContent = result.path;
         const notes = exportNotes(kind, result, this.journal());
+        // (the export check switched off: how many references it printed unverified, said: refaudit.js gate)
+        if (this.refAudit?.offLine && kind !== "languagetool" && kind !== "wordnet") notes.unshift({ level: "warning", text: this.refAudit.offLine });
         const auto = closesByItself({ notes, prefs: this.prefs });
         const saved = auto && result.path && kind !== "languagetool" && kind !== "wordnet";
         dlg.classList.toggle("closes", auto);
@@ -8833,6 +9015,9 @@ export class App {
           R("Archive Folder", "sources", "archiveFolder", { shown: () => !!this.archive?.present, title: "The archive folder this document's references go in: what you cite here is put there too" }),
           R("Link Paperpile", "citation", "linkPaperpile", { title: "Turn Paperpile's citations from Google Docs into prose citations" }),
           R("Sync Libraries", "sources", "syncLibraries", { title: "Copy papers between Zotero and Paperpile so each has them all (nothing is removed)" })] },
+        { name: "Journal Names", rows: [
+          [{ type: "select", title: "Journals' names in this document's reference list: in full, as each journal writes it (prose's own styles do so unless you choose otherwise), or abbreviated, as the journal's style abbreviates them",
+            width: "130px", options: () => [["full", "Full Names"], ["abbreviated", "Abbreviated"]], value: () => this.journalNames(), change: (v) => this.setJournalNames(v) }]] },
         { name: "Papers", items: [R("Add by DOI", "doi", "addByDoi", { title: "A paper by its DOI, PMID or PMCID: cited at the cursor, and added to Zotero too" }),
           // (Published Versions: behind Check References' arrow in the compact ribbon, where its column made
           // the tab wider than the window; its own button in the full one)

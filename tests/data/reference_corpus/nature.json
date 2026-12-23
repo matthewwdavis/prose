@@ -1,0 +1,1023 @@
+{
+ "style": "nature",
+ "about": "Made-up references in the shapes of real ones that printed wrongly; expected lines checked against Nature's formatting guide and reference lists as published (see templates/csl/patches/nature.xml). _italic_ *bold* (each a switch).",
+ "entries": [
+  {
+   "case": "article: title as stored (capitals, a straight quote printed as an opening and a closing one)",
+   "csl": {
+    "type": "article-journal",
+    "title": "First report of imaginary leaf curl on 'ABC-1' birch in two orchards",
+    "author": [
+     {
+      "family": "Alder",
+      "given": "Ann"
+     },
+     {
+      "family": "Birch",
+      "given": "Ben"
+     },
+     {
+      "family": "Cedar",
+      "given": "Carl"
+     }
+    ],
+    "container-title": "Plant Disease",
+    "container-title-short": "Plant Dis.",
+    "volume": "77",
+    "page": "1201-1209",
+    "issued": {
+     "date-parts": [
+      [
+       2011
+      ]
+     ]
+    }
+   },
+   "expected": "Alder, A., Birch, B. & Cedar, C. First report of imaginary leaf curl on ‘ABC-1’ birch in two orchards. _Plant Dis._ *77*, 1201–1209 (2011)."
+  },
+  {
+   "case": "import: BibTeX as a reference manager writes it (no braces), titles keep their capitals, 'von' before the name",
+   "bibtex": "@article{x, title = \"First report of Taphrina isolates on '{ABC}-1' birch in New Brunswick\", author = \"Alder, Ann and von Cedar, Carl\", journal = \"Plant Dis.\", volume = 99, pages = \"1854\", year = 2015}",
+   "expected": "Alder, A. & von Cedar, C. First report of Taphrina isolates on ‘ABC-1’ birch in New Brunswick. _Plant Dis._ *99*, 1854 (2015)."
+  },
+  {
+   "case": "article: italics in a title kept",
+   "csl": {
+    "type": "article-journal",
+    "title": "Leaf curl in <i>Betula</i> pendula is caused by <i>taphrina</i> strains",
+    "author": [
+     {
+      "family": "Elm",
+      "given": "Eve"
+     }
+    ],
+    "container-title": "PhytoFrontiers",
+    "container-title-short": "PhytoFront.",
+    "volume": "3",
+    "page": "141-152",
+    "issued": {
+     "date-parts": [
+      [
+       2023
+      ]
+     ]
+    }
+   },
+   "expected": "Elm, E. Leaf curl in _Betula_ pendula is caused by _taphrina_ strains. _PhytoFront._ *3*, 141–152 (2023)."
+  },
+  {
+   "case": "journal: a publisher's code as the short name ('aos') gives way to the NLM abbreviation, in Nature's form",
+   "csl": {
+    "type": "article-journal",
+    "title": "Resampling leaves",
+    "author": [
+     {
+      "family": "Fir",
+      "given": "Frank"
+     }
+    ],
+    "container-title": "The Annals of Statistics",
+    "container-title-short": "aos",
+    "ISSN": "0090-5364",
+    "volume": "12",
+    "page": "41-66",
+    "issued": {
+     "date-parts": [
+      [
+       1984
+      ]
+     ]
+    }
+   },
+   "expected": "Fir, F. Resampling leaves. _Ann. Stat._ *12*, 41–66 (1984)."
+  },
+  {
+   "case": "journal: 'cels' (Cell Systems), pages with a letter",
+   "csl": {
+    "type": "article-journal",
+    "title": "Doublets in birch nuclei",
+    "author": [
+     {
+      "family": "Gum",
+      "given": "Gail"
+     }
+    ],
+    "container-title": "Cell Systems",
+    "container-title-short": "cels",
+    "volume": "5",
+    "page": "201-209.e5",
+    "issued": {
+     "date-parts": [
+      [
+       2017
+      ]
+     ]
+    }
+   },
+   "expected": "Gum, G. Doublets in birch nuclei. _Cell Syst._ *5*, 201–209.e5 (2017)."
+  },
+  {
+   "case": "journal: undotted NLM form in Nature's form",
+   "csl": {
+    "type": "article-journal",
+    "title": "Somatic changes in alder",
+    "author": [
+     {
+      "family": "Hazel",
+      "given": "Hal"
+     }
+    ],
+    "container-title": "Proceedings of the National Academy of Sciences of the United States of America",
+    "container-title-short": "Proc Natl Acad Sci U S A",
+    "volume": "121",
+    "page": "e2400001121",
+    "issued": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    }
+   },
+   "expected": "Hazel, H. Somatic changes in alder. _Proc. Natl Acad. Sci. USA_ *121*, e2400001121 (2024)."
+  },
+  {
+   "case": "journal: dotted ISO form in Nature's form (the same journal prints one way)",
+   "csl": {
+    "type": "article-journal",
+    "title": "Somatic changes in birch",
+    "author": [
+     {
+      "family": "Hazel",
+      "given": "Hal"
+     }
+    ],
+    "container-title": "Proc. Natl. Acad. Sci. U. S. A.",
+    "container-title-short": "Proc. Natl. Acad. Sci. U. S. A.",
+    "volume": "88",
+    "page": "3101-3105",
+    "issued": {
+     "date-parts": [
+      [
+       1991
+      ]
+     ]
+    }
+   },
+   "expected": "Hazel, H. Somatic changes in birch. _Proc. Natl Acad. Sci. USA_ *88*, 3101–3105 (1991)."
+  },
+  {
+   "case": "journal: no short name, the journal's title in lower case: the NLM abbreviation",
+   "csl": {
+    "type": "article-journal",
+    "title": "Roots of birch",
+    "author": [
+     {
+      "family": "Ivy",
+      "given": "Ian"
+     }
+    ],
+    "container-title": "Journal of experimental botany",
+    "volume": "61",
+    "page": "2301-2312",
+    "issued": {
+     "date-parts": [
+      [
+       2010
+      ]
+     ]
+    }
+   },
+   "expected": "Ivy, I. Roots of birch. _J. Exp. Bot._ *61*, 2301–2312 (2010)."
+  },
+  {
+   "case": "journal: undotted 'Nat Methods' as Nature prints it",
+   "csl": {
+    "type": "article-journal",
+    "title": "Counting leaves by machine",
+    "author": [
+     {
+      "family": "Juniper",
+      "given": "Jo"
+     }
+    ],
+    "container-title": "Nature Methods",
+    "container-title-short": "Nat Methods",
+    "volume": "11",
+    "page": "401-408",
+    "issued": {
+     "date-parts": [
+      [
+       2014
+      ]
+     ]
+    }
+   },
+   "expected": "Juniper, J. Counting leaves by machine. _Nat. Methods_ *11*, 401–408 (2014)."
+  },
+  {
+   "case": "journal: the journal's own capitals (eLife); a volume and no pages: no comma after the volume",
+   "csl": {
+    "type": "article-journal",
+    "title": "Friends and foes of birch",
+    "author": [
+     {
+      "family": "Kale",
+      "given": "Kim"
+     }
+    ],
+    "container-title": "Elife",
+    "container-title-short": "Elife",
+    "volume": "8",
+    "issued": {
+     "date-parts": [
+      [
+       2019
+      ]
+     ]
+    }
+   },
+   "expected": "Kale, K. Friends and foes of birch. _eLife_ *8* (2019)."
+  },
+  {
+   "case": "journal: an old name the NLM list doesn't have: printed as stored",
+   "csl": {
+    "type": "article-journal",
+    "title": "Variation from cell cultures of birch",
+    "author": [
+     {
+      "family": "Larch",
+      "given": "Lee"
+     }
+    ],
+    "container-title": "Imaginary Journal of Breeding",
+    "container-title-short": "Imag. J. Breed.",
+    "volume": "44",
+    "page": "311-322",
+    "issued": {
+     "date-parts": [
+      [
+       1977
+      ]
+     ]
+    }
+   },
+   "expected": "Larch, L. Variation from cell cultures of birch. _Imag. J. Breed._ *44*, 311–322 (1977)."
+  },
+  {
+   "case": "article: an article number and no pages: the number where the pages go",
+   "csl": {
+    "type": "article-journal",
+    "title": "Layers of the birch meristem",
+    "author": [
+     {
+      "family": "Maple",
+      "given": "May"
+     }
+    ],
+    "container-title": "Genome Biology",
+    "container-title-short": "Genome Biol.",
+    "volume": "23",
+    "article-number": "87",
+    "issued": {
+     "date-parts": [
+      [
+       2022
+      ]
+     ]
+    }
+   },
+   "expected": "Maple, M. Layers of the birch meristem. _Genome Biol._ *23*, 87 (2022)."
+  },
+  {
+   "case": "article: no volume or pages, a DOI: the DOI once, as an address (online ahead of print)",
+   "csl": {
+    "type": "article-journal",
+    "title": "A test for normal leaves",
+    "author": [
+     {
+      "family": "Oak",
+      "given": "Olive"
+     },
+     {
+      "family": "Pine",
+      "given": "Paul"
+     }
+    ],
+    "container-title": "Biometrika",
+    "DOI": "10.5555/leaf.1963.example",
+    "issued": {
+     "date-parts": [
+      [
+       1963
+      ]
+     ]
+    }
+   },
+   "expected": "Oak, O. & Pine, P. A test for normal leaves. _Biometrika_ https://doi.org/10.5555/leaf.1963.example (1963)."
+  },
+  {
+   "case": "authors: a literal 'Others' (any capitals) is a list cut short: 'et al.', never left out (the audit asks for the names)",
+   "csl": {
+    "type": "article-journal",
+    "title": "A method for evaluating leaves",
+    "author": [
+     {
+      "family": "Rowan",
+      "given": "R. R."
+     },
+     {
+      "family": "Spruce",
+      "given": "S. D."
+     },
+     {
+      "literal": "Others"
+     }
+    ],
+    "container-title": "Imaginary Science Bulletin",
+    "volume": "21",
+    "page": "501-530",
+    "issued": {
+     "date-parts": [
+      [
+       1957
+      ]
+     ]
+    }
+   },
+   "expected": "Rowan, R. R., Spruce, S. D., _et al._ A method for evaluating leaves. _Imaginary Science Bulletin_ *21*, 501–530 (1957)."
+  },
+  {
+   "case": "software typed as a preprint (Zenodo DOI, version 'v1.7.0'): software with its version and repository",
+   "csl": {
+    "type": "article",
+    "title": "Leafcount: counting leaves in images",
+    "author": [
+     {
+      "family": "Teak",
+      "given": "Tom"
+     }
+    ],
+    "version": "v1.7.0",
+    "DOI": "10.5281/zenodo.example1234567",
+    "issued": {
+     "date-parts": [
+      [
+       2021
+      ]
+     ]
+    }
+   },
+   "expected": "Teak, T. Leafcount: counting leaves in images v.1.7.0. _Zenodo_ https://doi.org/10.5281/zenodo.example1234567 (2021)."
+  },
+  {
+   "case": "software with a GitHub address and no publisher",
+   "csl": {
+    "type": "software",
+    "title": "leafsorter",
+    "author": [
+     {
+      "family": "Teak",
+      "given": "Tom"
+     }
+    ],
+    "version": "0.2.0",
+    "URL": "https://github.com/example/leafsorter",
+    "issued": {
+     "date-parts": [
+      [
+       2026
+      ]
+     ]
+    }
+   },
+   "expected": "Teak, T. leafsorter v.0.2.0. _GitHub_ https://github.com/example/leafsorter (2026)."
+  },
+  {
+   "case": "software on Zenodo with its version",
+   "csl": {
+    "type": "software",
+    "title": "leafgauge: leaf sizes from photos",
+    "author": [
+     {
+      "family": "Teak",
+      "given": "Tom"
+     }
+    ],
+    "version": "1.0.0",
+    "publisher": "Zenodo",
+    "DOI": "10.5281/zenodo.example7654321",
+    "issued": {
+     "date-parts": [
+      [
+       2026
+      ]
+     ]
+    }
+   },
+   "expected": "Teak, T. leafgauge: leaf sizes from photos v.1.0.0. _Zenodo_ https://doi.org/10.5281/zenodo.example7654321 (2026)."
+  },
+  {
+   "case": "an R package typed as a report (Bioconductor address, version in the note)",
+   "csl": {
+    "type": "report",
+    "title": "Leafstrings: Efficient manipulation of leaf strings",
+    "author": [
+     {
+      "family": "Umber",
+      "given": "Una"
+     }
+    ],
+    "note": "R package version 2.74.1",
+    "URL": "https://bioconductor.org/packages/Leafstrings",
+    "issued": {
+     "date-parts": [
+      [
+       2026
+      ]
+     ]
+    }
+   },
+   "expected": "Umber, U. Leafstrings: Efficient manipulation of leaf strings v.2.74.1. _Bioconductor_ https://bioconductor.org/packages/Leafstrings (2026)."
+  },
+  {
+   "case": "an R package typed as a report (CRAN address, version in the note)",
+   "csl": {
+    "type": "report",
+    "title": "LNN: Fast Nearest Leaf Search",
+    "author": [
+     {
+      "family": "Umber",
+      "given": "Una"
+     }
+    ],
+    "note": "R package version 1.1.4.1",
+    "URL": "https://CRAN.R-project.org/package=LNN",
+    "issued": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    }
+   },
+   "expected": "Umber, U. LNN: Fast Nearest Leaf Search v.1.1.4.1. _CRAN_ https://CRAN.R-project.org/package=LNN (2024)."
+  },
+  {
+   "case": "report: title as stored (not Title Case, italics kept), publisher and place",
+   "csl": {
+    "type": "report",
+    "title": "Leaf curl in <i>Betula</i> pendula: questions and answers",
+    "author": [
+     {
+      "family": "Vine",
+      "given": "Vera"
+     }
+    ],
+    "publisher": "Birch Research Board",
+    "publisher-place": "Sometown",
+    "URL": "https://example.org/leaf-curl-letter.pdf",
+    "issued": {
+     "date-parts": [
+      [
+       2015
+      ]
+     ]
+    }
+   },
+   "expected": "Vine, V. _Leaf curl in _Betula_ pendula: questions and answers_ https://example.org/leaf-curl-letter.pdf (Birch Research Board, Sometown, 2015)."
+  },
+  {
+   "case": "report: number and kind",
+   "csl": {
+    "type": "report",
+    "title": "Leaf curl survey of 2010",
+    "author": [
+     {
+      "family": "Vine",
+      "given": "Vera"
+     }
+    ],
+    "genre": "Forestry Report",
+    "number": "2251",
+    "publisher": "Example Forest Service",
+    "issued": {
+     "date-parts": [
+      [
+       2011
+      ]
+     ]
+    }
+   },
+   "expected": "Vine, V. _Leaf curl survey of 2010_ Forestry Report 2251 (Example Forest Service, 2011)."
+  },
+  {
+   "case": "report: a part of an organisation's annual volume (pages in a container): 'In', the volume, pages, address, publisher and place",
+   "csl": {
+    "type": "report",
+    "title": "Clonal birch rootstock micropropagation",
+    "author": [
+     {
+      "family": "Willow",
+      "given": "Wes"
+     },
+     {
+      "family": "Yew",
+      "given": "Yan"
+     }
+    ],
+    "container-title": "Annual Summaries 2019",
+    "page": "51-52",
+    "publisher": "Birch Research Board",
+    "publisher-place": "Sometown, ON",
+    "URL": "https://example.org/2019-annual-summaries.pdf",
+    "issued": {
+     "date-parts": [
+      [
+       2019
+      ]
+     ]
+    }
+   },
+   "expected": "Willow, W. & Yew, Y. Clonal birch rootstock micropropagation. In _Annual Summaries 2019_ 51–52 https://example.org/2019-annual-summaries.pdf (Birch Research Board, Sometown, ON, 2019)."
+  },
+  {
+   "case": "chapter in a report volume: 'In', the volume, pages, publisher and place",
+   "csl": {
+    "type": "chapter",
+    "title": "Leaf curl in nursery birch",
+    "author": [
+     {
+      "family": "Willow",
+      "given": "Wes"
+     }
+    ],
+    "container-title": "Annual Summaries 2019",
+    "page": "41-42",
+    "publisher": "Birch Research Board",
+    "publisher-place": "Sometown, ON",
+    "issued": {
+     "date-parts": [
+      [
+       2019
+      ]
+     ]
+    }
+   },
+   "expected": "Willow, W. Leaf curl in nursery birch. In _Annual Summaries 2019_ 41–42 (Birch Research Board, Sometown, ON, 2019)."
+  },
+  {
+   "case": "magazine item on the web only (no volume or pages, no author): magazine, address and full date",
+   "csl": {
+    "type": "article-magazine",
+    "title": "Birch leaf curl approved for tree assistance",
+    "container-title": "Northern Tree Producer",
+    "URL": "https://example.org/news/birch-leaf-curl-approved",
+    "issued": {
+     "date-parts": [
+      [
+       2018,
+       6,
+       7
+      ]
+     ]
+    },
+    "accessed": {
+     "date-parts": [
+      [
+       2026,
+       12,
+       21
+      ]
+     ]
+    }
+   },
+   "expected": "Birch leaf curl approved for tree assistance. _Northern Tree Producer_ https://example.org/news/birch-leaf-curl-approved (7 June 2018)."
+  },
+  {
+   "case": "newspaper item on the web with an organisation as author",
+   "csl": {
+    "type": "article-newspaper",
+    "title": "Birch growers hit by leaf curl eligible for funds",
+    "author": [
+     {
+      "literal": "Farm Weekly Staff"
+     }
+    ],
+    "container-title": "Northern Farm Weekly",
+    "URL": "https://example.org/farm-weekly/birch-leaf-curl",
+    "issued": {
+     "date-parts": [
+      [
+       2018,
+       10,
+       5
+      ]
+     ]
+    }
+   },
+   "expected": "Farm Weekly Staff. Birch growers hit by leaf curl eligible for funds. _Northern Farm Weekly_ https://example.org/farm-weekly/birch-leaf-curl (5 October 2018)."
+  },
+  {
+   "case": "magazine article in print (volume and pages): as a journal's",
+   "csl": {
+    "type": "article-magazine",
+    "title": "The trouble with birch",
+    "author": [
+     {
+      "family": "Ash",
+      "given": "Amy"
+     }
+    ],
+    "container-title": "Tree Monthly",
+    "volume": "223",
+    "page": "30-33",
+    "issued": {
+     "date-parts": [
+      [
+       2014,
+       7,
+       12
+      ]
+     ]
+    }
+   },
+   "expected": "Ash, A. The trouble with birch. _Tree Monthly_ *223*, 30–33 (2014)."
+  },
+  {
+   "case": "web page (a news release): site, address, year",
+   "csl": {
+    "type": "webpage",
+    "title": "Agency approves birch leaf curl as an eligible tree loss",
+    "author": [
+     {
+      "literal": "Example Farm Agency Northern Office"
+     }
+    ],
+    "container-title": "Example Farm Agency",
+    "genre": "News release",
+    "URL": "https://example.org/news-releases/2018/birch",
+    "issued": {
+     "date-parts": [
+      [
+       2018,
+       11,
+       20
+      ]
+     ]
+    }
+   },
+   "expected": "Example Farm Agency Northern Office. Agency approves birch leaf curl as an eligible tree loss. _Example Farm Agency_ https://example.org/news-releases/2018/birch (2018)."
+  },
+  {
+   "case": "web page with no date: the day it was read",
+   "csl": {
+    "type": "webpage",
+    "title": "The birch directive",
+    "author": [
+     {
+      "literal": "Example Commission"
+     }
+    ],
+    "URL": "https://example.org/birch-directive",
+    "accessed": {
+     "date-parts": [
+      [
+       2022,
+       4,
+       3
+      ]
+     ]
+    }
+   },
+   "expected": "Example Commission. The birch directive. https://example.org/birch-directive (accessed 3 April 2022)."
+  },
+  {
+   "case": "web page with its site as publisher",
+   "csl": {
+    "type": "webpage",
+    "title": "Managing birch sites",
+    "publisher": "birchsites.example",
+    "URL": "https://birchsites.example/managing",
+    "issued": {
+     "date-parts": [
+      [
+       2014
+      ]
+     ]
+    }
+   },
+   "expected": "Managing birch sites. _birchsites.example_ https://birchsites.example/managing (2014)."
+  },
+  {
+   "case": "dataset: repository and DOI as an address",
+   "csl": {
+    "type": "dataset",
+    "title": "Leaf images of birch",
+    "author": [
+     {
+      "family": "Ash",
+      "given": "Amy"
+     }
+    ],
+    "publisher": "figshare",
+    "DOI": "10.6084/m9.figshare.example123456",
+    "issued": {
+     "date-parts": [
+      [
+       2014
+      ]
+     ]
+    }
+   },
+   "expected": "Ash, A. Leaf images of birch. _figshare_ https://doi.org/10.6084/m9.figshare.example123456 (2014)."
+  },
+  {
+   "case": "book: title in Title Case and italics, no full stop before (publisher, year)",
+   "csl": {
+    "type": "book",
+    "title": "the birch forest: past, present, and future",
+    "author": [
+     {
+      "family": "Birch",
+      "given": "Ben"
+     },
+     {
+      "family": "Birch",
+      "given": "Bea"
+     }
+    ],
+    "publisher": "Example Univ. Press",
+    "issued": {
+     "date-parts": [
+      [
+       2001
+      ]
+     ]
+    }
+   },
+   "expected": "Birch, B. & Birch, B. _The Birch Forest: Past, Present, and Future_ (Example Univ. Press, 2001)."
+  },
+  {
+   "case": "chapter in a book: 'In' after the chapter's title",
+   "csl": {
+    "type": "chapter",
+    "title": "Counting leaves in practice",
+    "author": [
+     {
+      "family": "Cedar",
+      "given": "Carl"
+     }
+    ],
+    "container-title": "Reproducible Leaf Research",
+    "editor": [
+     {
+      "family": "Elm",
+      "given": "Eve"
+     }
+    ],
+    "page": "117-140",
+    "publisher": "Example Press",
+    "issued": {
+     "date-parts": [
+      [
+       2016
+      ]
+     ]
+    }
+   },
+   "expected": "Cedar, C. Counting leaves in practice. In _Reproducible Leaf Research_ (ed. Elm, E.) 117–140 (Example Press, 2016)."
+  },
+  {
+   "case": "article number with a hyphen: printed exactly as stored, not as a page range",
+   "csl": {
+    "type": "article-journal",
+    "title": "Draft genomes of birch leaf curl isolates",
+    "author": [
+     {
+      "family": "Maple",
+      "given": "M."
+     }
+    ],
+    "container-title": "Genome Announcements",
+    "container-title-short": "Genome Announc.",
+    "volume": "4",
+    "page": "e00123-16",
+    "article-number": "e00123-16",
+    "issued": {
+     "date-parts": [
+      [
+       2016
+      ]
+     ]
+    },
+    "DOI": "10.5555/genomea.00123-16"
+   },
+   "expected": "Maple, M. Draft genomes of birch leaf curl isolates. _Genome Announc._ *4*, e00123-16 (2016)."
+  },
+  {
+   "case": "journal: the record's own capitals ('PLoS ONE'), not the NLM's ('PLoS One')",
+   "csl": {
+    "type": "article-journal",
+    "title": "Birch in a plate",
+    "author": [
+     {
+      "family": "Kale",
+      "given": "K."
+     }
+    ],
+    "container-title": "PLOS ONE",
+    "container-title-short": "PLoS ONE",
+    "volume": "12",
+    "page": "e0170001",
+    "ISSN": "1932-6203",
+    "issued": {
+     "date-parts": [
+      [
+       2017
+      ]
+     ]
+    }
+   },
+   "expected": "Kale, K. Birch in a plate. _PLoS ONE_ *12*, e0170001 (2017)."
+  },
+  {
+   "case": "software from an organisation (not a repository): the publisher in brackets with place and year, not in italics",
+   "csl": {
+    "type": "software",
+    "title": "Leaf: A Language and Environment for Leaf Computing",
+    "author": [
+     {
+      "literal": "Leaf Core Team"
+     }
+    ],
+    "version": "4.4.2",
+    "publisher": "Leaf Foundation for Statistical Computing",
+    "publisher-place": "Sometown, Austria",
+    "URL": "https://www.leaf-project.example/",
+    "issued": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    }
+   },
+   "expected": "Leaf Core Team. Leaf: A Language and Environment for Leaf Computing v.4.4.2. https://www.leaf-project.example/ (Leaf Foundation for Statistical Computing, Sometown, Austria, 2024)."
+  },
+  {
+   "case": "a protocols.io protocol typed as a preprint: the repository and DOI, not 'Preprint at'",
+   "csl": {
+    "type": "article",
+    "title": "Protocol for counting birch leaves",
+    "author": [
+     {
+      "family": "Quill",
+      "given": "A."
+     },
+     {
+      "family": "Ferrow",
+      "given": "B."
+     }
+    ],
+    "container-title": "protocols.io",
+    "publisher": "Example Publisher",
+    "DOI": "10.17504/protocols.io.example1/v1",
+    "issued": {
+     "date-parts": [
+      [
+       2025
+      ]
+     ]
+    }
+   },
+   "expected": "Quill, A. & Ferrow, B. Protocol for counting birch leaves. _protocols.io_ https://doi.org/10.17504/protocols.io.example1/v1 (2025)."
+  },
+  {
+   "case": "preprint with its server's number as pages: 'Preprint at' the server in italics, the DOI as an address",
+   "csl": {
+    "type": "article",
+    "title": "Somatic changes in birch",
+    "author": [
+     {
+      "family": "Hazel",
+      "given": "H."
+     }
+    ],
+    "container-title": "bioRxiv",
+    "page": "example.000001",
+    "DOI": "10.1101/example.000001",
+    "issued": {
+     "date-parts": [
+      [
+       2025
+      ]
+     ]
+    }
+   },
+   "expected": "Hazel, H. Somatic changes in birch. Preprint at _bioRxiv_ https://doi.org/10.1101/example.000001 (2025)."
+  },
+  {
+   "case": "preprint with its server as publisher only",
+   "csl": {
+    "type": "article",
+    "title": "Somatic changes in alder",
+    "author": [
+     {
+      "family": "Hazel",
+      "given": "H."
+     }
+    ],
+    "publisher": "bioRxiv",
+    "DOI": "10.1101/example.000002",
+    "issued": {
+     "date-parts": [
+      [
+       2025
+      ]
+     ]
+    }
+   },
+   "expected": "Hazel, H. Somatic changes in alder. Preprint at _bioRxiv_ https://doi.org/10.1101/example.000002 (2025)."
+  },
+  {
+   "case": "online ahead of an issue: no volume, an article number: the DOI as an address in its place, no 'doi:'",
+   "csl": {
+    "type": "article-journal",
+    "title": "Leaf atlases",
+    "author": [
+     {
+      "family": "Oak",
+      "given": "O."
+     }
+    ],
+    "container-title": "Genomics, Proteomics & Bioinformatics",
+    "container-title-short": "Genom. Proteom. Bioinform.",
+    "article-number": "qzex001",
+    "DOI": "10.5555/gpb.qzex001",
+    "issued": {
+     "date-parts": [
+      [
+       2026
+      ]
+     ]
+    }
+   },
+   "expected": "Oak, O. Leaf atlases. _Genom. Proteom. Bioinform._ https://doi.org/10.5555/gpb.qzex001 (2026)."
+  },
+  {
+   "case": "authors: BibTeX's 'and others' (a list cut short) prints 'et al.'",
+   "bibtex": "@article{x, author = {Alder, A. and Birch, B. and others}, title = {Leaves of birch}, journal = {Imaginary Science Bulletin}, volume = {3}, pages = {1--9}, year = {2020}}",
+   "expected": "Alder, A., Birch, B., _et al._ Leaves of birch. _Imaginary Science Bulletin_ *3*, 1–9 (2020)."
+  },
+  {
+   "case": "pages: a dotted range ('12.7.1-12.7.20', a chapter's pages in a loose-leaf series) prints as a range",
+   "csl": {
+    "type": "article-journal",
+    "title": "Counting birch leaves by hand",
+    "author": [
+     {
+      "family": "Rowan",
+      "given": "R."
+     }
+    ],
+    "container-title": "Current Protocols in Imaginary Botany",
+    "volume": "9",
+    "page": "12.7.1-12.7.20",
+    "issued": {
+     "date-parts": [
+      [
+       2016
+      ]
+     ]
+    }
+   },
+   "expected": "Rowan, R. Counting birch leaves by hand. _Current Protocols in Imaginary Botany_ *9*, 12.7.1–12.7.20 (2016)."
+  },
+  {
+   "case": "pages: an identifier with a hyphen in the pages ('e00321-16', no article number) prints exactly as stored",
+   "csl": {
+    "type": "article-journal",
+    "title": "Leaf curl isolates of alder",
+    "author": [
+     {
+      "family": "Maple",
+      "given": "M."
+     }
+    ],
+    "container-title": "Imaginary Microbiology",
+    "container-title-short": "Imag. Microbiol.",
+    "volume": "7",
+    "page": "e00321-16",
+    "issued": {
+     "date-parts": [
+      [
+       2016
+      ]
+     ]
+    }
+   },
+   "expected": "Maple, M. Leaf curl isolates of alder. _Imag. Microbiol._ *7*, e00321-16 (2016)."
+  }
+ ]
+}

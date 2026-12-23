@@ -68,7 +68,8 @@ export function equalChecks(journal, meta, name, add) {
 }
 
 // c: {doc, journal (its public data), meta, references (the document's), placeholders (text that's
-// only a placeholder), limits ({counts, limits, over}: app.js limitCheck)}. Each issue: {severity:
+// only a placeholder), limits ({counts, limits, over}: app.js limitCheck), refStatus (a cited key's
+// verified mark: refaudit.js status)}. Each issue: {severity:
 // "error" | "warning" | "note", text, pos (where to go), fix ({key, label, pos?}), file}
 export function checkDocument(c) {
   const { doc, journal, meta = {}, references = [], placeholders = new Set(), limits = null } = c;
@@ -392,6 +393,39 @@ export function checkDocument(c) {
       if (of("published").length) add("note", `${of("published").length === 1 ? "A preprint cited has" : `${of("published").length} preprints cited have`} since been published: ${of("published").map((is) => who(is.key)).join(", ")}.`, { fix });
       if (of("doi").length) add("note", `${of("doi").length} reference${of("doi").length === 1 ? " has" : "s have"} no DOI that Crossref has one for.`, { fix });
       if (of("duplicate").length) add("note", `${of("duplicate").length === 1 ? "A paper is" : `${of("duplicate").length} papers are`} among the references twice.`, { fix });
+    }
+  }
+
+  // 7c. The references' details (Check References' details pass, refaudit.js): each cited reference not
+  // verified against its source, counted and named, as the export check lists them. c.refStatus: the
+  // audit's word for a key ("verified", "changed", "unverified"), once it has read the references;
+  // c.refMark (optional): how its mark was earned (refaudit.mark_view: "how", "old", "olderRules", "foundUnconfirmed"), so the
+  // count says which marks are of the first format or older rules and which verified ones rest on a person's check
+  if (typeof c.refStatus === "function") {
+    const cited = new Set();
+    doc.descendants((n) => { if (n.type === N.citation) for (const k of n.attrs.keys) cited.add(k); return true; });
+    const keys = references.filter((r) => cited.has(r.id)).map((r) => r.id);
+    const not = keys.filter((k) => c.refStatus(k) !== "verified");
+    const mark = (k) => (typeof c.refMark === "function" && c.refMark(k)) || {};
+    if (not.length) {
+      const changed = not.filter((k) => c.refStatus(k) === "changed").length;
+      const old = not.filter((k) => mark(k).old).length;
+      const older = not.filter((k) => mark(k).olderRules).length;
+      const found = not.filter((k) => mark(k).foundUnconfirmed).length;
+      const why = [changed ? `${changed} changed since ${changed === 1 ? "it was" : "they were"} verified` : "",
+        old ? `${old} with a mark made before every printed detail had to be confirmed` : "",
+        older ? `${older} with a mark made under older checking rules` : "",
+        // (a DOI an app found: confirmed in the library app, never here: refaudit.js)
+        found ? `${found} with a DOI an app found that nobody has confirmed: confirm ${found === 1 ? "it" : "each"} in your library app (archive ▸ Review DOIs Found by Title)` : ""].filter(Boolean).join("; ");
+      add("error", `${not.length} of the ${keys.length} cited references ${not.length === 1 ? "isn’t" : "aren’t"} verified against ${not.length === 1 ? "its" : "their"} source${why ? ` (${why})` : ""}: ${not.slice(0, 8).join(", ")}${not.length > 8 ? "…" : ""}. A reader would see ${not.length === 1 ? "it" : "them"} as ${not.length === 1 ? "it is" : "they are"}.`,
+        { fix: { key: "checkReferences", label: "Check References" } });
+    }
+    // (verified, but resting on a person: said, never an error)
+    const byPerson = keys.filter((k) => c.refStatus(k) === "verified" && ["hand", "audit+hand"].includes(mark(k).how));
+    if (byPerson.length) {
+      const part = byPerson.filter((k) => mark(k).how === "audit+hand").length, hand = byPerson.length - part;
+      add("note", `${byPerson.length} of the verified references rest on a person’s check against the source${part && hand ? ` (${part} for details the registry doesn’t give, ${hand} by hand)` : (hand ? " (by hand: no registry knows them)" : " (details the registry doesn’t give)")}: ${byPerson.slice(0, 8).join(", ")}${byPerson.length > 8 ? "…" : ""}.`,
+        { fix: { key: "checkReferences", label: "Check References" } });
     }
   }
 

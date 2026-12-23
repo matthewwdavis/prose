@@ -74,6 +74,8 @@ def files(payload: dict, settings: dict, assets_dir: str) -> dict:
     settings (the id in them)."""
     parts = {k: payload.get(k) for k in PARTS}
     parts["settings"] = settings
+    if "references" in parts:   # (kept as the file keeps them: docfile.saved_references)
+        parts["references"] = docfile.saved_references(parts["references"])
     return historyimport.prose_files(parts, assets_dir)
 
 
@@ -104,6 +106,8 @@ def parts(service: HistoryService, doc: str, cid: str, assets_dir: str) -> dict:
         if n not in blobs:
             raise HistoryError(f"That checkpoint has no {n}.")
     got = historyimport.prose_parts(data)
+    if "references" in got:   # (read as a file gives them: docfile.read_references)
+        got["references"] = docfile.read_references(got["references"])
     got["assets"] = []
     os.makedirs(assets_dir, exist_ok=True)
     for n in sorted(blobs):

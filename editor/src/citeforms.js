@@ -144,15 +144,48 @@ export function citeFromPandoc(citations, stringify, author = false) {
 // 3. Names and years from the references (CSL JSON)
 const family = (p) => `${p["non-dropping-particle"] ? `${p["non-dropping-particle"]} ` : ""}${p.family || p.literal || ""}`;
 
+// A name that only says the list is cut short: labapp's format.ET_AL_PATTERN ("others", "and others",
+// "et al.", "et al", "et. al.", "et al. Others", "u. a.", "et coll.", "y col."), any capitals, held whole in
+// one part or split across given and family with the given part in lower case ({"given": "et", "family":
+// "al."}); "Other", {"given": "Ann", "family": "Others"} or {"given": "Et", "family": "Al"} are people. The
+// same test as labapp's format.is_et_al (citeforms.lua is_others too)
+const ET_AL_PATTERN = String.raw`(?:(?:et\s+al\.?\s+)?others|and\s+others|et(?:\.\s*|\s+)al(?:\.|…)?,?|u\.\s?a\.|et\s+coll\.|y\s+cols?\.)`;
+// (Python's \s and strip(), not JavaScript's: U+001C-U+001F and U+0085 are spaces there, U+FEFF isn't;
+// and its re.IGNORECASE reads "ſ" as "s")
+const PY_WS = "\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const pyStrip = (s) => s.replace(new RegExp(`^[${PY_WS}]+|[${PY_WS}]+$`, "g"), "");
+const ET_AL = new RegExp(`^${ET_AL_PATTERN.replace(/\\s/g, "\u0000").replace(/s/g, "[s\u017f]").replace(/\u0000/g, `[${PY_WS}]`)}$`, "i");
+const NAME_PARTS = ["literal", "given", "dropping-particle", "non-dropping-particle", "family", "suffix"];
+export function isOthers(p) {
+  if (!p || typeof p !== "object") return false;
+  const parts = NAME_PARTS.map((k) => pyStrip(String(p[k] ?? ""))).filter(Boolean);
+  if (!parts.length) return false;
+  const given = pyStrip(String(p.given ?? ""));
+  if (parts.length > 1 && given !== given.toLowerCase()) return false;
+  return ET_AL.test(parts.join(" "));
+}
+
+// A list's people, without the word that says it goes on; cut: it had one (so it is printed "et al.").
+// An entry that isn't a name (a string, a number) is a name written whole, as refprep.printable_name
+// prints it: never dropped
+export function namedPeople(people) {
+  const list = Array.isArray(people) ? people : (people ? [people] : []);
+  const all = list.map((p) => (typeof p === "string" || typeof p === "number" ? (String(p).trim() ? { literal: String(p) } : null) : p))
+    .filter((p) => p && typeof p === "object");
+  const named = all.filter((p) => !isOthers(p));
+  return { named, cut: named.length !== all.length };
+}
+
 // "Smith", "Smith and Lee", "Smith et al." (natbib's short list, as the pages print it in a numbered
-// journal); a reference with no authors, its title's first two words; one prose has no details for, its key
+// journal; a list cut short is "Smith et al." however many names it keeps); a reference with no
+// authors, its title's first two words; one prose has no details for, its key
 export function shortNames(ref, key = "") {
   if (!ref) return key;
-  const a = ref.author || ref.editor || [];
+  const { named: a, cut } = namedPeople(ref.author || ref.editor);
   if (!a.length) return String(ref.title || key).split(/\s+/).slice(0, 2).join(" ");
+  if (cut || a.length > 2) return `${family(a[0])} et al.`;
   if (a.length === 1) return family(a[0]);
-  if (a.length === 2) return `${family(a[0])} and ${family(a[1])}`;
-  return `${family(a[0])} et al.`;
+  return `${family(a[0])} and ${family(a[1])}`;
 }
 
 export function yearOf(ref) {

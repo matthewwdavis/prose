@@ -27,7 +27,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from . import pandoc_io
+from . import bibtexin, pandoc_io
 from .tools import HIDDEN
 
 TEX_EXTS = (".tex", ".ltx", ".latex")
@@ -915,7 +915,7 @@ def pandoc_io_stringify(v) -> str:
 
 def read_bibs(names: list[str], base: str, folder: str, root: str | None = None) -> tuple[list[dict], list[str], list[str], list[str]]:
     """The references in the .bib files named (from the main file's folder), else in any .bib in the
-    project: (references, the files read, names not found, files pandoc couldn't read)."""
+    project: (references, the files read, names not found, files that couldn't be read)."""
     paths, missing = [], []
     for n in names:
         p = os.path.normpath(os.path.join(base, n))
@@ -932,8 +932,8 @@ def read_bibs(names: list[str], base: str, folder: str, root: str | None = None)
     refs, bad = [], []
     for p in paths:
         try:
-            refs += pandoc_io.bibtex_to_csljson(_head(p, 200_000_000))
-        except (pandoc_io.PandocError, ValueError):
+            refs += bibtexin.read(_head(p, 200_000_000))
+        except (ValueError, UnicodeError, RecursionError):
             bad.append(os.path.basename(p))
     seen, out = set(), []
     for r in refs:

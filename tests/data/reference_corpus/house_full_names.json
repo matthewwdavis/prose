@@ -1,0 +1,205 @@
+{
+ "style": "biorxiv_house",
+ "entries": [
+  {
+   "case": "full names (the house style's default): the journal's name as stored, not its short name",
+   "csl": {
+    "type": "article-journal",
+    "title": "Somatic changes in alder",
+    "author": [
+     {
+      "family": "Hazel",
+      "given": "H."
+     }
+    ],
+    "container-title": "Proceedings of the National Academy of Sciences",
+    "container-title-short": "Proc. Natl Acad. Sci. USA",
+    "volume": "121",
+    "page": "e2400001121",
+    "issued": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    }
+   },
+   "expected": "Hazel, H. Somatic changes in alder. _Proceedings of the National Academy of Sciences_ *121*, e2400001121 (2024)."
+  },
+  {
+   "case": "full names: the journal's own capitals as stored",
+   "csl": {
+    "type": "article-journal",
+    "title": "Friends and foes of birch",
+    "author": [
+     {
+      "family": "Kale",
+      "given": "K."
+     }
+    ],
+    "container-title": "eLife",
+    "container-title-short": "eLife",
+    "volume": "8",
+    "page": "e41234",
+    "issued": {
+     "date-parts": [
+      [
+       2019
+      ]
+     ]
+    }
+   },
+   "expected": "Kale, K. Friends and foes of birch. _eLife_ *8*, e41234 (2019)."
+  },
+  {
+   "case": "full names: a subtitle and a letter in the name, as stored",
+   "csl": {
+    "type": "article-journal",
+    "title": "Birch seeds",
+    "author": [
+     {
+      "family": "Ivy",
+      "given": "I."
+     }
+    ],
+    "container-title": "Proceedings of the Royal Society B: Biological Sciences",
+    "container-title-short": "Proc. R. Soc. B",
+    "volume": "280",
+    "page": "20130001",
+    "issued": {
+     "date-parts": [
+      [
+       2013
+      ]
+     ]
+    }
+   },
+   "expected": "Ivy, I. Birch seeds. _Proceedings of the Royal Society B: Biological Sciences_ *280*, 20130001 (2013)."
+  },
+  {
+   "case": "full names: a record holding only the abbreviation takes the name the list gives the same journal (one way)",
+   "csl": {
+    "type": "article-journal",
+    "title": "Counting leaves by machine",
+    "author": [
+     {
+      "family": "Juniper",
+      "given": "J."
+     }
+    ],
+    "container-title": "Nat. Methods",
+    "ISSN": "1548-7091",
+    "volume": "11",
+    "page": "401-408",
+    "issued": {
+     "date-parts": [
+      [
+       2014
+      ]
+     ]
+    }
+   },
+   "expected": "Juniper, J. Counting leaves by machine. _Nature Methods_ *11*, 401–408 (2014)."
+  },
+  {
+   "case": "full names: the same journal in full, which the record above takes its name from",
+   "csl": {
+    "type": "article-journal",
+    "title": "Counting stems by machine",
+    "author": [
+     {
+      "family": "Juniper",
+      "given": "J."
+     }
+    ],
+    "container-title": "Nature Methods",
+    "container-title-short": "Nat. Methods",
+    "ISSN": "1548-7091",
+    "volume": "12",
+    "page": "21-29",
+    "issued": {
+     "date-parts": [
+      [
+       2015
+      ]
+     ]
+    }
+   },
+   "expected": "Juniper, J. Counting stems by machine. _Nature Methods_ *12*, 21–29 (2015)."
+  },
+  {
+   "case": "full names: an abbreviation the list never gives in full prints as stored (no guess; the audit reports it)",
+   "csl": {
+    "type": "article-journal",
+    "title": "Variation from cell cultures of birch",
+    "author": [
+     {
+      "family": "Larch",
+      "given": "L."
+     }
+    ],
+    "container-title": "Imag. J. Breed.",
+    "volume": "44",
+    "page": "311-322",
+    "issued": {
+     "date-parts": [
+      [
+       1977
+      ]
+     ]
+    }
+   },
+   "expected": "Larch, L. Variation from cell cultures of birch. _Imag. J. Breed._ *44*, 311–322 (1977)."
+  },
+  {
+   "case": "full names: a preprint's server as stored",
+   "csl": {
+    "type": "article",
+    "title": "Somatic changes in birch",
+    "author": [
+     {
+      "family": "Hazel",
+      "given": "H."
+     }
+    ],
+    "container-title": "bioRxiv",
+    "container-title-short": "bioRxiv",
+    "DOI": "10.1101/example.000003",
+    "issued": {
+     "date-parts": [
+      [
+       2025
+      ]
+     ]
+    }
+   },
+   "expected": "Hazel, H. Somatic changes in birch. Preprint at _bioRxiv_ https://doi.org/10.1101/example.000003 (2025)."
+  },
+  {
+   "case": "the document's choice of abbreviated names in the house style",
+   "journalNames": "abbreviated",
+   "csl": {
+    "type": "article-journal",
+    "title": "Somatic changes in hazel",
+    "author": [
+     {
+      "family": "Hazel",
+      "given": "H."
+     }
+    ],
+    "container-title": "Proceedings of the National Academy of Sciences",
+    "container-title-short": "Proc. Natl Acad. Sci. USA",
+    "volume": "121",
+    "page": "e1",
+    "issued": {
+     "date-parts": [
+      [
+       2024
+      ]
+     ]
+    }
+   },
+   "expected": "Hazel, H. Somatic changes in hazel. _Proc. Natl Acad. Sci. USA_ *121*, e1 (2024)."
+  }
+ ]
+}

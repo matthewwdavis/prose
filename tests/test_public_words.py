@@ -19,7 +19,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = "prose"
 SKIP = {
     "prose/ui/js/editor.js",                 # (built from editor/src, which is checked)
-    "tests/test_public_words.py",
 }
 # Keys and tokens, by shape
 SECRETS = re.compile(r"ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|sk-ant-[A-Za-z0-9_-]{20,}"
@@ -204,3 +203,125 @@ def test_the_word_list_format():
         parse_word_list("[one]\nmatches: alpha\n")
     with pytest.raises(ValueError):
         parse_word_list("match: alpha\n")
+
+
+# --- references: test data made up (review S4) --------------------------------------------------
+# The test data and the style patches' notes hold made-up references in the shapes of real ones. A
+# DOI there is under 10.5555 (Crossref's prefix for examples), or says "example" where its prefix is
+# what's tested (a repository's: 10.5281/zenodo.example…; a preprint server's: 10.1101/example.…).
+# Real papers, and the identifiers of the author's own references (the private corpus, when it's
+# beside the checkout), stay out of the public tree.
+DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>),;}\]]+")
+MADE_UP_DOI = re.compile(r"^10\.5555/|example", re.I)
+REFERENCE_DATA = ("tests/data/", "prose/templates/csl/patches/")
+
+
+def unreal_dois(rel, line):
+    return [d.rstrip(".") for d in DOI.findall(line) if not MADE_UP_DOI.search(d.rstrip("."))]
+
+
+def test_dois_in_test_data_are_made_up():
+    found = [f"{rel}:{n}: {doi}" for rel in tracked() if rel.startswith(REFERENCE_DATA)
+             for n, line in enumerate(lines_of(rel), 1) for doi in unreal_dois(rel, line)]
+    assert not found, "a DOI that may be a real paper's in test data (use 10.5555/… or one saying example):\n" + "\n".join(found)
+
+
+def test_the_doi_check_catches_what_it_is_for():
+    # (DOIs in a real one's shape, made up and put together here, so this file holds none whole: it is
+    # checked like any other)
+    journal_doi, preprint_doi = "10." + "1000/jnl.qz" + "0000", "10." + "1101/2025.10.28." + "000001"
+    assert unreal_dois("x", f'"DOI": "{journal_doi}"') == [journal_doi]
+    assert unreal_dois("x", f"Preprint at bioRxiv https://doi.org/{preprint_doi} (2025).") == [preprint_doi]
+    assert unreal_dois("x", '"DOI": "10.5555/gpb.qzex001", "other": "10.5281/zenodo.example7654321"') == []
+    assert unreal_dois("x", "https://doi.org/10.1101/example.000001.") == []
+
+
+def test_every_file_is_checked_this_one_too():
+    # (the checks read this file as well: what it needs to show, it puts together from parts)
+    here = os.path.relpath(os.path.abspath(__file__), ROOT).replace(os.sep, "/")
+    assert here not in SKIP and SKIP <= {"prose/ui/js/editor.js"}
+    assert here in tracked()
+
+
+# (a reference's key as Paperpile makes it, "Quill2019-ab": the author's own, never a made-up one's)
+PAPERPILE_KEY = re.compile(r"^[A-Z][\w'’-]+\d{4}-[a-z]{2}$")
+
+
+def private_corpus_ids():
+    """The DOIs and article numbers (and long page values) of the author's own references, from the
+    private corpus beside the checkout; None without it (as on GitHub)."""
+    import json
+    beside = [os.path.dirname(ROOT)]
+    try:
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout.strip()
+        beside.append(os.path.dirname(os.path.dirname(common)))
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    named = os.environ.get("PROSE_REFERENCE_CORPUS")
+    places = [p for p in (named or "").split(os.pathsep) if p] or [os.path.join(b, "labapp", "docs", "reference-corpus") for b in beside]
+    paths = []
+    for place in places:
+        if os.path.isdir(place):
+            paths += [os.path.join(place, f) for f in sorted(os.listdir(place)) if f.endswith(".json")]
+        elif os.path.isfile(place):
+            paths.append(place)
+    if not paths:
+        return None
+    ids = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if isinstance(v, str) and k in ("DOI", "doi") and v.startswith("10."):
+                    ids.add(v.lower())
+                elif isinstance(v, str) and k in ("id", "key", "citation-key") and PAPERPILE_KEY.match(v):
+                    ids.add(v)
+                elif isinstance(v, str) and k in ("page", "article-number", "number") and len(v) >= 7 and re.search(r"\d", v):
+                    ids.add(v)
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    for path in dict.fromkeys(paths):
+        with open(path, encoding="utf-8") as fh:
+            walk(json.load(fh))
+    return ids
+
+
+def own_dois():
+    """prose's own DOIs (its citation file's): in the corpus as software cited, and fine anywhere."""
+    return {d.lower().rstrip(".") for line in lines_of("CITATION.cff") for d in DOI.findall(line)}
+
+
+def corpus_pattern(ids):
+    ids = sorted(set(ids) - own_dois(), key=len, reverse=True)
+    return re.compile("|".join(re.escape(i) for i in ids), re.I) if ids else None
+
+
+def test_no_identifiers_of_the_authors_own_references():
+    """Anywhere in the tree (this file too): the DOIs, long page values and Paperpile keys of the
+    author's own references, read from the private corpus when it is beside the checkout."""
+    ids = private_corpus_ids()
+    if ids is None:
+        pytest.skip("no private reference corpus beside the checkout")
+    pattern = corpus_pattern(ids)
+    found = [f"{rel}:{n}: {m.group(0)}" for rel in tracked()
+             for n, line in enumerate(lines_of(rel), 1) for m in [pattern and pattern.search(line)] if m]
+    assert not found, "an identifier of one of the author's own references in public files:\n" + "\n".join(found)
+
+
+def test_the_corpus_check_catches_what_it_is_for(tmp_path, monkeypatch):
+    # (a made-up corpus, put together here: the check reads whatever corpus it is given)
+    doi, key = "10." + "5555/corpus.check.001", "Quill" + "2019-zz"
+    (tmp_path / "corpus.json").write_text(
+        '[{"id": "%s", "DOI": "%s", "page": "e0012345-16", "author": [{"family": "Quill"}]}, {"id": "quill2019"}]' % (key, doi))
+    monkeypatch.setenv("PROSE_REFERENCE_CORPUS", str(tmp_path))
+    ids = private_corpus_ids()
+    assert ids == {doi, key, "e0012345-16"}, ids
+    pattern = corpus_pattern(ids)
+    assert pattern.search(f"https://doi.org/{doi.upper()}") and pattern.search(f'cite("{key}")') and pattern.search("pp. e0012345-16")
+    assert not pattern.search("quill2019 and 10.5555/corpus.check.002")
+    for mine in own_dois():
+        assert not corpus_pattern(ids | {mine}).search(mine)

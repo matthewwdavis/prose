@@ -239,7 +239,7 @@ it too. mosaic has the same command search on the same keys.
 | Home | **File**: Save (⌘S), Save As (⇧⌘S) and, while History is on, Checkpoint (⌥⌘S, Save Checkpoint…); bold, italic, underline, superscript, subscript; bullets and numbering; alignment and Leave Out; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
 | Insert | Picture, Table, Equation, Numbered Equation, Footnote, Link, Abstract, Page Break, Landscape Pages, Chapter from Paper (in a dissertation), Table from File, Value from File, Supplementary Information, Data File |
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
-| References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Published Versions (cited preprints since published, from archive), Cross-reference, Abbreviations (the pane), List of Abbreviations |
+| References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Journal Names (full or abbreviated), Add by DOI, Check References, Published Versions (cited preprints since published, from archive), Cross-reference, Abbreviations (the pane), List of Abbreviations |
 | Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Delete Outdated, Compare (its ▾: Compare or Side by Side), Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
 | View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Break Markers, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (the theme, 22 of them or Match the System; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
 | Picture | (while a figure is selected) Crop, To the Drawing, Whole Page, Replace Picture, Choose Page, Alt Text, Move Up, Move Down, Keep Here, Position on Page, Relabel |
@@ -520,7 +520,10 @@ Track Changes on doesn't flip tabs.
       (`[@key]`), cites the published paper; a notice says so, with **Cite the Preprint Instead**. A
       paper archive found but hadn't added yet is added to your library first, linked to its preprint.
       To always cite what you pick, turn off References ▸ Sources ▸ "Cite the published paper when a
-      preprint has one".
+      preprint has one". A preprint whose own DOI an app found and nobody has confirmed is cited as
+      itself, and its published paper is never added, linked or swapped in for it, here or in the two
+      places below, until you confirm that DOI in archive (Review DOIs Found by Title): the link to its
+      paper may have come from that very DOI's record. Published Versions says so for each.
     - **Already cited:** citations in a document never change by themselves. When you open one that
       cites preprints since published, a notice lists them (each with its journal and year, ticked):
       **Replace** cites the published paper wherever each ticked preprint is cited, in one step that
@@ -530,10 +533,28 @@ Track Changes on doesn't flip tabs.
       pane marks each one with Replace. Until it's replaced, a preprint keeps its own details in the
       reference list. References ▸ Sources ▸ "When I open a document, tell me which preprints it cites
       have since been published" turns the notice off.
+    - **A document's papers you don't have:** when a document you open cites papers that aren't in
+      your library, a notice says how many, with **Add Them**; nothing is written to your library
+      until you choose it, neither those papers nor the keys the document cites papers you have by
+      (Add Them adds both; a document with only such keys asks with **Add Their Keys**). Settings ▸
+      Citation Sources has "add them without asking". A paper that is in your library's Trash is said
+      to be there and is never added again unasked: **Restore from Trash** puts the same reference
+      back, **Add as New** adds a fresh one.
+    - **Details that differ from your library:** the References pane marks a reference whose details
+      in the document differ from your library's, italics and capitals included, with **Use Mine**,
+      **Use Theirs** and **Update My Library**. Use Mine (and **Use Mine for All** on the notice)
+      first shows each detail that would change, the document's beside your library's, and takes
+      only what you tick, as one step Undo takes back. Update My Library shows what your library's
+      reference would become and asks first; the document's verified mark goes with its details.
+      Where a verified reference would give way to details no one has verified, it is said and left
+      unticked. Citing a paper the document already has, from
+      a library whose details have changed since, offers the new details with **Compare…**; Combine
+      lists the references a co-author's copy gives other details for, and takes theirs only where
+      you tick.
   - **Zotero:** Zotero 7 or later, with Zotero ▸ Settings ▸ Advanced ▸ "Allow other applications on
     this computer to communicate with Zotero" turned on, and Zotero open. prose searches My Library
     as you type. A paper entered twice is listed once, and Zotero papers get keys like
-    `hanlon2019somatic-46a4`, the same however often the paper is cited.
+    `hallett2019leaf-46a4`, the same however often the paper is cited.
   - **Paperpile:** in Paperpile, Workflows and Integrations ▸ BibTeX export as a private web link.
     Paste the link in References ▸ Sources. prose checks it for new references every minute,
     downloading only when it has changed. **Update Now** in References ▸ Sources downloads it
@@ -587,16 +608,40 @@ Track Changes on doesn't flip tabs.
     Each citation keeps its form when you switch journal, and the pages, PDF, Word and LaTeX all
     print it (LaTeX as natbib's `\citet`, `\citep`, `\citeyearpar` and `\citeauthor`).
   - **Add by DOI** (References ▸ Add by DOI, Insert ▸ Citation by DOI or PMID): paste a DOI, PMID or
-    PMCID (or its doi.org or PubMed link). The paper's details come from doi.org or NCBI, it's cited
-    at the cursor, and, ticked when Zotero is open, it goes into Zotero too.
+    PMCID (or its doi.org or PubMed link). The paper's details come from its registry (Crossref,
+    DataCite or bioRxiv, read the way Check References and archive read them, with the year of the
+    print issue) or NCBI, it's cited at the cursor, and, ticked when Zotero is open, it goes into
+    Zotero too.
 
   Cited references are copied into the document, cited in the journal's style, and listed at the end.
+- **Journal names** (References ▸ Journal Names, or at the top of the References pane): the reference
+  list prints each journal's full name, exactly as the reference stores it, or its abbreviation.
+  prose's own styles (bioRxiv house style, the thesis and letter templates, General) start with
+  full names; a journal's style starts the way that journal prints them. The choice is the
+  document's own, one step Undo takes back. A reference that stores only an abbreviation keeps it
+  unless the list itself gives that journal's full name; Check References says which ones need
+  their full name added. Abbreviated, every journal prints one way, in the style's form ("Proc. Natl
+  Acad. Sci. USA", "J. Exp. Bot."): the reference's own short name, else the NLM Catalog's for its
+  ISSN or name; a journal with none known prints its full name, and Check References says so. The
+  choice goes into every export: the PDF, Word, Google Docs, the LaTeX package's BibTeX file (the
+  chosen name as `journal`, the other beside it) and Export References' BibTeX and RIS.
+- **Authors and pages as stored:** a list of authors cut short ("and others", in any capitals, or
+  "et al.") prints "et al.", and Check References asks for the missing names; Export References
+  keeps it cut short (BibTeX's "and others", RIS's names and a note saying so). An article number
+  with a hyphen ("e00123-16", "e12-3") prints exactly as stored, wherever it is kept; a page range
+  ("1201-1209", "12.7.1-12.7.20", "201-209.e5", "0123-0130") prints with an en dash, without a
+  "pp." stored before it (the style adds its own). A DOI stored as a link or with a label
+  ("https://doi.org/10.…", "doi:10.…") or a full stop after it prints once, as the DOI itself, in the
+  list and every export.
 - **Export References** (References ▸ Export References, File ▸ Export References…): the references
   the document cites, as a file anyone can import into their own reference manager, whether or not
   the papers are in their library: BibTeX (.bib: Zotero, Paperpile, Mendeley, JabRef, LaTeX), RIS
   (.ris: EndNote and most others) or CSL JSON (.json: every detail, as prose keeps them). Titles are
   kept exactly as they are (no "Helianthus Annuus"), with DOIs and PubMed IDs. A citation the document
-  has no details for is named and left out. The format you chose last is chosen next time.
+  has no details for is named and left out. The format you chose last is chosen next time. An
+  article number with a hyphen keeps a plain hyphen in the exported .bib, so reference managers read
+  it as stored; run through BibTeX directly, that file prints it with an en dash, which the LaTeX
+  package's own .bib avoids.
 - **Check References** (References ▸ Check References; Check for Submission shows the last results):
   the papers cited, each with its fix:
   - **Retracted** (or with an expression of concern), from the Retraction Watch database that
@@ -604,11 +649,113 @@ Track Changes on doesn't flip tabs.
     (about 0.9 MB for 64,000 papers), never the 68 MB file.
   - **Published since:** a preprint that has come out in a journal (bioRxiv's and medRxiv's own
     record, else Crossref's): Use the Published Version swaps in the paper's details, its key and
-    citations kept.
-  - **No DOI:** one Crossref has for the reference's title: Add the DOI.
+    citations kept, as one step Undo takes back. For a preprint whose own DOI an app found and nobody
+    has confirmed, no published version is offered (no Use the Published Version, and Update All
+    leaves it): the row says to confirm the DOI in archive (Review DOIs Found by Title) first.
+  - **No DOI:** Crossref's record for a paper with the reference's title (its title, authors,
+    journal and year), shown beside the reference with the question whether it is this paper. Only
+    **It's This Paper: Add the DOI**, clicked for that one reference, puts the DOI in, and then it is
+    yours, as one you typed. Nothing adds such a DOI by itself or to many references at once.
   - **The same paper twice** (the same DOI, or the same title and year): Merge, its citations all
-    by the first key.
-  Only DOIs, PMIDs and titles leave your computer: to doi.org, Crossref, bioRxiv and NCBI.
+    by the first key (one step Undo takes back).
+  - **Details:** each reference's details against its registry's record (Crossref, DataCite,
+    bioRxiv) and a second, independent index (a PubMed or PubMed Central record NLM has reviewed,
+    through Europe PMC, else PubMed itself; a copy of the registry's own record, such as a preprint
+    server's, a preprint's own PubMed record, a citation still as the publisher supplied it, or Europe
+    PMC's from its other sources, is shown with its source but never counts; an index's author list
+    cut short, "et al.", never confirms the authors), with progress and **Stop**: every detail that prints (authors with their given names,
+    editors, title, journal and its short name, year, volume, issue, pages, article number,
+    publisher, place, edition, version, type, DOI, and the address where the reference prints it).
+    Offline, the checks that need no connection still run (a journal
+    name that is an abbreviation, a preprint without its server, a protocols.io DOI typed as a
+    preprint, the same journal written two ways in the list). Each finding is said in words.
+    A reference changed while the check runs (a DOI added, the published paper used, an Undo) is
+    checked again as it is now, never marked from what it was.
+    An author list that doesn't line up with the registry's, place by place (another person, another
+    order, a different count), is one finding: Check References shows both whole lists, the names
+    that differ marked, and nothing in it starts ticked; **Dismiss** then keeps your whole list.
+    **Replace with the Registry's Record** shows this document's value beside the proposed one,
+    detail by detail (authors name by name, the names that differ marked); only the ticked ones are
+    taken, as one step Undo takes back. Only a repair that keeps every detail right starts ticked: a
+    full stop after an initial, an initial the registry gives, a DOI written with its address or a
+    full stop taken back to the DOI alone; another DOI, another year, or a change to who an author
+    is, never does.
+    **Dismiss** keeps a detail as it is (an author's name: that one name). A few findings can't be
+    set aside (an author entry that isn't a name, a reference or a registry record the check
+    couldn't read): correct the reference where it comes from, or take the registry's details; until
+    then it prints as it is held. A detail that prints but
+    that the registry can't confirm (a short journal name it has none of, pages a chapter's record
+    leaves out, a program's address, a given name it gives only as initials) can't be confirmed by
+    it: **Confirm These Details** lists each one with the value the reference holds (authors: only
+    the names no one has confirmed), none ticked;
+    tick each after checking it against the source itself, say what you checked it against, and it
+    is recorded with your name (one step Undo takes back). A source no registry knows (a report, a
+    newsletter, a web page) can be **Approved by Hand** once you have read it, saying what you
+    checked it against. A registry's answer more than a day old marks nothing: the check says so
+    and offers **Check Again**.
+  - **A DOI an app found:** a DOI archive found for a reference (by its title, or from its PubMed
+    record) rather than one that came with the paper or that you typed is not verified until a person
+    confirms it is that paper's. Its registry agreeing proves nothing, since the details filled in
+    from that record came with it. Check References says how it was found and which details came with
+    it. It offers no Dismiss, no Approve by Hand and none of that record's values. Confirm the DOI in
+    archive (Review DOIs Found by Title, where its record is shown beside the registry's; **Show in
+    archive** opens it there), or take the DOI off the reference. When your library doesn't list it
+    there (the reference isn't in your library, or your library holds that DOI without saying how it
+    came), **Add to My Library** puts it there first: on this reference in your library, or added to
+    it, linked to this document's copy (one step Undo takes back). prose doesn't confirm one itself: a
+    confirmation counts only where your own library keeps it, on this same reference, and prose reads
+    it from there before each check and each export. Another reference holding the same DOI (in
+    another library, a duplicate, another paper) never confirms it, and a DOI your library holds
+    without saying how it came doesn't either. A confirmation a file carries, yours or a co-author's,
+    never counts.
+    How the DOI came goes with the reference everywhere (a saved document, Add to Library, Update My
+    Library, Combine, a .bib file, the LaTeX package's references.bib, Export References, a Word
+    file), never who confirmed it or when,
+    and it never prints. No verified mark goes into your library for such a reference.
+    A published paper that came into your library only through such a preprint (linked to it, or with
+    it folded in) is held the same way: Check References names the preprint, and the paper is verified
+    only once you confirm that preprint's DOI, or the paper's own, in archive (Review DOIs Found by
+    Title). archive notes the hold on the paper itself, so a document's copy of the paper keeps it
+    wherever it goes, nothing done to the preprint (the Trash, another DOI typed on it) clears it, and
+    citing the preprint never puts the paper in its place while it holds. Only your confirmation in
+    your library clears it.
+  - **Two indexes:** a registry is sometimes wrong or short (an author left out, the first page
+    only), so a detail counts as confirmed by the indexes only when the DOI's registry and the second
+    index both agree with the reference. Where they disagree, the finding names the detail and both
+    values, and nothing is ticked for you. Where the second index doesn't have the work, couldn't be
+    reached, or is switched off (Settings ▸ References ▸ **Check references against a second
+    index**, on to start with), nothing is marked from the indexes alone: you confirm those details
+    against the source. The DOI is sent with the work's title (to find a correction or retraction
+    notice under that title), or the title alone when the DOI finds nothing; nothing about you. Books,
+    chapters, reports, theses, data and software, a preprint that doesn't name its own server ("openRxiv",
+    the company that runs bioRxiv and medRxiv, isn't a server's name), a preprint no independent index
+    has, a title in
+    capitals, a first page alone, and a year where the registry's own dates disagree always need your
+    own confirmation, and a repair the app isn't sure of never starts ticked: it says why under it.
+  - **Verified:** a reference whose every printed detail is confirmed, with nothing left open, is
+    marked verified, and the mark says how: by the two indexes alone, by the two indexes and a person
+    for the details they can't confirm (named), or by hand. A journal article's date is confirmed by
+    its year (it prints only the year): when the month held isn't the registry's, the mark says the
+    year only. The mark stays with the reference, in the
+    file and in archive. Any later change to what prints (a volume, a page, an italic) undoes it,
+    and the reference needs checking again; so does a mark made before every printed detail had to
+    be confirmed (before December 2026: it no longer counts, and the pane says why). The
+    References pane shows each reference's mark (point at it for the details each confirmed) and
+    the count at the top ("127 of 127 verified", or "3 need checking", which opens Check
+    References); Check References and Check for Submission also say how many rest on a person.
+  - **Before a reader sees them:** an export or a send (PDF, Word, LaTeX, the submission package,
+    Google Docs, Export References) first lists the references it would print that aren't verified,
+    with **Check References** (Return) and **Export Anyway** (a click, for that export only; Esc
+    cancels). A supplement kept in a file of its own prints its own references in every export but
+    Send to Google Docs, so the ones its text cites are listed too, under its name, read from its file
+    as the export reads it. If that file can't be read (moved or renamed), the export stops and says
+    so. A reference whose DOI an app found and nobody has confirmed is listed with where to confirm it.
+    Settings ▸ References turns this off; each export then says
+    how many references aren't verified ("Reference check is off: 2 references are not verified"),
+    without stopping. Check for Submission counts them too. Saving never waits for it. References that arrive in an import, a paste or a
+    BibTeX file are checked at once without a connection, and what's found is said.
+  Only DOIs, PMIDs and titles leave your computer: to Crossref, DataCite, bioRxiv and NCBI.
+  prose's own words for these checks are in English (prose is in English throughout).
 - **In-house templates.** *bioRxiv (house style)* is a preprint layout of prose's own, for papers
   posted to bioRxiv:
   - **Look:** US Letter, Arial 11 pt, blue Heading 1s, a running head, page numbers at the bottom

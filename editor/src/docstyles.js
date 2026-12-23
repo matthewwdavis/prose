@@ -55,7 +55,7 @@ Step.jsonID("proseStyle", StyleStep);
 // of your own" (the styles and the whole document's font). before/after: the settings' values,
 // {styles, font, docTheme, look} (only those changed); the app puts a transaction's into the
 // document's settings (settingsOf)
-export const UNDOABLE_SETTINGS = ["styles", "font", "docTheme", "look"];
+export const UNDOABLE_SETTINGS = ["styles", "font", "docTheme", "look", "journalNames"];
 const copy = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 
 export class SettingsStep extends Step {

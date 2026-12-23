@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { EditorState, NodeSelection } from "prosemirror-state";
 import { DOMSerializer } from "prosemirror-model";
 import { schema } from "../src/schema.js";
@@ -12,7 +12,7 @@ import { docToPandoc, pandocToDoc, textToInlines, stringify } from "../src/pando
 import { computeNumbers, citeLabel } from "../src/numbering.js";
 import {
   FORMS, formOf, isPlain, textKey, describe, citeToPandoc, citeFromPandoc, shortNames, numberedView, authorYearText,
-  examples, shownWords, setCitationForm, afterText,
+  isOthers, namedPeople, examples, shownWords, setCitationForm, afterText,
 } from "../src/citeforms.js";
 
 const N = schema.nodes;
@@ -101,6 +101,38 @@ test("names as natbib's short list: one author, two with 'and', three or more 'e
   assert.equal(shortNames(REFS.berg2001), "van den Berg");
   assert.equal(shortNames({ title: "Flora of the Sierra Nevada" }), "Flora of");
   assert.equal(shortNames(undefined, "nowhere1999"), "nowhere1999");
+});
+
+test("a list cut short is 'et al.' in every form, however its 'others' is written; a person called Others stays a person", () => {
+  const Q = { family: "Quill", given: "A." }, F = { family: "Ferrow", given: "B." };
+  for (const marker of [{ literal: "others" }, { family: "Others" }, { family: "al.", given: "et" }, { literal: "et al." }, { literal: "And Others" }, { family: "Others", given: "and" }]) {
+    assert.ok(isOthers(marker), JSON.stringify(marker));
+    assert.equal(shortNames({ author: [Q, marker] }), "Quill et al.");
+    assert.equal(shortNames({ author: [Q, F, marker] }), "Quill et al.");
+    const ref = { id: "q", author: [Q, marker], issued: { "date-parts": [[2019]] } };
+    assert.equal(numberedView({ keys: ["q"], form: "author" }, () => "1", () => ref).html, "Quill et al.");
+    assert.match(numberedView({ keys: ["q"], form: "intext" }, () => "1", () => ref).html, /^Quill et al\.<sup/);
+    assert.equal(authorYearText({ keys: ["q"], form: "intext" }, () => ref), "Quill et al. (2019)");
+    assert.equal(authorYearText({ keys: ["q"] }, () => ref), "(Quill et al., 2019)");
+  }
+  // (people, as labapp's format.is_et_al reads them: "Others, Jane", "Other", "Et Al", "etc.")
+  for (const person of [{ family: "Others", given: "Jane" }, { family: "Other", given: "Anna" }, { literal: "Other" }, { family: "Al", given: "Et" },
+    { family: "Other", given: "Al" }, { literal: "etc." }, { family: "Quill" }, {}]) assert.ok(!isOthers(person), JSON.stringify(person));
+  assert.equal(shortNames({ author: [{ family: "Others", given: "Jane" }, Q] }), "Others and Quill");
+  // (only the word: no name and no "et al.", its title's first words, as for no authors)
+  assert.equal(shortNames({ title: "Cut short lists", author: [{ literal: "others" }] }), "Cut short");
+  assert.deepEqual(namedPeople([Q, { literal: "others" }]), { named: [Q], cut: true });
+  assert.deepEqual(namedPeople([Q, F]), { named: [Q, F], cut: false });
+  // (an entry that isn't a name: written whole, never dropped; one name not in a list)
+  assert.deepEqual(namedPeople(["Ferrow, B.", Q, null, ""]), { named: [{ literal: "Ferrow, B." }, Q], cut: false });
+  assert.deepEqual(namedPeople(Q), { named: [Q], cut: false });
+  for (const s of [shortNames({ author: [Q, { literal: "others" }] }), shortNames({ author: [Q, { family: "Others" }] })]) assert.doesNotMatch(s, /\bothers\b/i);
+});
+
+test("the et-al test is labapp's format.is_et_al, name for name (tests/data/et_al_cases.json)", () => {
+  const cases = JSON.parse(readFileSync(new URL("../../tests/data/et_al_cases.json", import.meta.url), "utf8"));
+  for (const p of cases.marker) assert.ok(isOthers(p), JSON.stringify(p));
+  for (const p of cases.person) assert.ok(!isOthers(p), JSON.stringify(p));
 });
 
 test("a numbered journal in the editor: the bracket a raised number; in the sentence, the names on the line with each number raised; year only and author only as words", () => {

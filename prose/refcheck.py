@@ -2,7 +2,7 @@
 (References ▸ Check References): the same paper twice, a retracted paper (or one with an expression
 of concern), a preprint since published, and a DOI missing.
 
-Only identifiers and titles leave this computer: a DOI to doi.org and Crossref (its details, a
+Only identifiers and titles leave this computer: a DOI to Crossref, DataCite or bioRxiv (its details, a
 preprint's published version), to bioRxiv's API (bioRxiv and medRxiv preprints); a PMID to NCBI's
 citation API; a reference's title to Crossref when its DOI is missing. Retractions come from the
 Retraction Watch database, which Crossref publishes (updated each working day): downloaded once a
@@ -22,12 +22,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ._labapp.references import preprintrule
+from ._labapp.references import doifound, preprintrule, preprints
 from .constants import CACHE_DIR
 
 UA = {"User-Agent": "prose/1.0 (writing app; references check)"}
-CSL = "application/vnd.citationstyles.csl+json"
-DOI_ORG = "https://doi.org"
 CROSSREF = "https://api.crossref.org"
 BIORXIV = "https://api.biorxiv.org"
 NCBI = "https://api.ncbi.nlm.nih.gov/lit/ctxp/v1"
@@ -63,10 +61,18 @@ def _get(url: str, accept: str = "application/json", timeout: float = 20.0) -> b
 
 
 def norm_doi(doi: str | None) -> str:
-    """A DOI as compared: lower case, without doi.org or "doi:" before it."""
-    d = (doi or "").strip()
-    d = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", d, flags=re.I)
-    return d.rstrip(".,;)").lower()
+    """A DOI as compared: prose's one rule (refprep.doi_key: without doi.org or "doi:" before it, its
+    ASCII letters in lower case only, so a lookalike such as the Kelvin sign "K" is never folded into
+    it); "" for a value that isn't a DOI."""
+    from .refprep import doi_key
+    return doi_key(doi)
+
+
+def _not_ascii(doi: str) -> str:
+    """A DOI's first character outside ASCII, as it's named to a person ("K" (U+212A)), or "" (labapp's
+    audit never confirms a DOI holding one: its doi-form, review S3 of 21 Dec 2026)."""
+    c = next((c for c in doi if not c.isascii()), "")
+    return f"“{c}” (U+{ord(c):04X})" if c else ""
 
 
 def parse_id(text: str) -> tuple[str, str] | None:
@@ -74,7 +80,9 @@ def parse_id(text: str) -> tuple[str, str] | None:
     t = (text or "").strip()
     m = DOI_RE.search(t)
     if m:
-        return "doi", norm_doi(m.group(0))
+        # (a doi.org address read as one, its path's %-codes with it; a DOI typed bare keeps its "%")
+        lead = re.search(r"(?i)(?:https?://)?(?:www\.|dx\.)?doi\.org/$", t[:m.start()])
+        return "doi", norm_doi((lead.group(0) if lead else "") + m.group(0))
     m = re.fullmatch(r"(?:pmc\s*id\s*:?\s*)?(PMC\d+)", t, re.I)
     if m:
         return "pmcid", m.group(1).upper()
@@ -98,10 +106,28 @@ def slim(item: dict) -> dict:
 
 
 # 1. Add by DOI or PMID
-def by_doi(doi: str) -> dict:
-    """A DOI's record as CSL JSON (doi.org asks Crossref or DataCite)."""
-    raw = _get(f"{DOI_ORG}/{urllib.parse.quote(norm_doi(doi), safe='/:;()')}", accept=CSL)
-    return slim(json.loads(raw))
+def by_doi(doi: str, http=None) -> dict:
+    """A DOI's record as a reference keeps it, read the way the citation audit and archive's Add by DOI
+    read it (labapp lookup.registry_record): Crossref's record with the year a style cites (the print
+    issue's, not the earliest online date doi.org's CSL gives), DataCite's first for DataCite's own
+    prefixes (Zenodo's…), bioRxiv's for a bioRxiv DOI neither has. So a reference added here meets the
+    audit as its registry gives it. Its abstract is left out (it never prints). http: a lookup.Http
+    (archivelink.http(): recorded answers in tests and the self-test, never the network)."""
+    from ._labapp.references import lookup as lk
+    if http is None:
+        from . import archivelink
+        http = archivelink.http()
+    try:
+        rec = lk.registry_record(http, norm_doi(doi))
+    except lk.NotFound as exc:
+        raise LookupError_("Not found.") from exc
+    except lk.Refused as exc:
+        raise LookupError_("The registry asked prose to wait: try again in a while.") from exc
+    except lk.Unreachable as exc:
+        raise LookupError_(f"Couldn't reach it: {exc}") from exc
+    except lk.LookupFailed as exc:
+        raise LookupError_(str(exc) or "Not found.") from exc
+    return {k: v for k, v in (rec.csl or {}).items() if k != "abstract"}
 
 
 def by_pubmed(kind: str, ident: str) -> dict:
@@ -121,6 +147,10 @@ def lookup(text: str) -> dict:
     if not what:
         raise LookupError_("That isn't a DOI (10.…), a PMID (digits) or a PMCID (PMC…).")
     kind, ident = what
+    if kind == "doi" and _not_ascii(ident):
+        # (never looked up as the plain DOI it resembles: that may be another paper)
+        raise LookupError_(f"That DOI holds a character DOIs don't use, {_not_ascii(ident)}: "
+                           "copy it again from the paper or doi.org, or type it.")
     return by_doi(ident) if kind == "doi" else by_pubmed(kind, ident)
 
 
@@ -264,14 +294,27 @@ def published_version(item: dict) -> dict | None:
     return None
 
 
+def _names(rec: dict, most: int = 3) -> str:
+    """A registry record's authors as Check References shows a candidate's: family names, "et al." after
+    `most`."""
+    names = [str(a.get("family") or a.get("name") or a.get("literal") or "").strip() for a in rec.get("author") or [] if isinstance(a, dict)]
+    names = [n for n in names if n]
+    return ", ".join(names[:most]) + (" et al." if len(names) > most else "")
+
+
 def find_doi(item: dict) -> dict | None:
-    """A DOI for a reference that has none, found by its title alone (Crossref): {"doi", "title"}
-    when one record's title matches closely (and its year, when both have one)."""
+    """A DOI for a reference that has none, found by its title alone (Crossref): {"doi", "title",
+    "authors", "journal", "year"} of the record whose title matches closely (and its year, when both
+    have one). Check References shows that record beside the reference and asks whether it is this
+    paper; only the person's "It's This Paper" for that one reference puts the DOI in (app.js
+    renderRefHealth), so it is the person's DOI and carries no record of a found DOI (labapp doifound;
+    cross-app check of 22 Dec 2026, S5). Nothing puts such a DOI in by itself."""
     title = re.sub(r"<[^>]+>", "", item.get("title") or "").strip()
     if len(title) < 12:
         return None
     try:
-        got = json.loads(_get(f"{CROSSREF}/works?rows=5&select=DOI,title,issued&query.bibliographic={urllib.parse.quote(title)}"))
+        got = json.loads(_get(f"{CROSSREF}/works?rows=5&select=DOI,title,issued,author,container-title"
+                              f"&query.bibliographic={urllib.parse.quote(title)}"))
     except (LookupError_, ValueError):
         return None
     year = _year(item)
@@ -284,13 +327,19 @@ def find_doi(item: dict) -> dict | None:
             continue
         if score >= 0.93 and (best is None or score > best[0]):
             best = (score, rec)
-    return {"doi": norm_doi(best[1]["DOI"]), "title": (best[1].get("title") or [""])[0]} if best else None
+    if not best:
+        return None
+    rec = best[1]
+    return {"doi": norm_doi(rec["DOI"]), "title": (rec.get("title") or [""])[0], "authors": _names(rec),
+            "journal": ((rec.get("container-title") or [""]) or [""])[0], "year": _year(rec)}
 
 
 def health(items: list[dict], online: bool = True, progress=None, index: dict | None = None) -> dict:
     """Each reference's health: {"issues": [...], "checked": n, "retractions": "fresh" | "old" |
     "unavailable"}. Issues: duplicate (keys, why), retracted / concern (key, date, notice),
-    published (key, doi, journal, date), doi (key, doi, title)."""
+    published (key, doi, journal, date), published-held (key, held: why it isn't offered: the
+    preprint's own DOI was found by an app and nobody has confirmed it, labapp preprints.HELD; cross-app
+    re-check N1), doi (key, doi, title)."""
     say = progress or (lambda _m: None)
     issues = duplicates(items)
     status = "fresh"
@@ -313,7 +362,10 @@ def health(items: list[dict], online: bool = True, progress=None, index: dict | 
             if _preprint(it):
                 pub = published_version(it)
                 if pub and not preprintrule.same_work(pub["doi"], it.get("DOI")):
-                    issues.append({"kind": "published", "key": it["id"], "who": _who(it), **pub})
+                    if doifound.unconfirmed(it) is not None:   # (no published version for a DOI nobody confirmed: N1)
+                        issues.append({"kind": "published-held", "key": it["id"], "who": _who(it), "held": preprints.HELD})
+                    else:
+                        issues.append({"kind": "published", "key": it["id"], "who": _who(it), **pub})
             elif not it.get("DOI") and it.get("type", "article-journal") in CHECKS_DOI:
                 found = find_doi(it)
                 if found:
