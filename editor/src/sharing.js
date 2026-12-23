@@ -22,6 +22,7 @@ import { describeLost, describeYours } from "./combineparts.js";
 import { tookJournals } from "./journalsearch.js";
 import { combineShared, relabel, SharedStep } from "./sharedmerge.js";
 import { sharedRest, like } from "./sharedrest.js";
+import { onceMore } from "./inturn.js";
 import { settingsList } from "./settingchoice.js";
 import { openLine, savedLine, copyLine, combinedLine, timeOf, atTime, plural, tidy, UNKNOWN, NOBODY } from "./sharedtext.js";
 
@@ -38,12 +39,13 @@ export class Sharing {
     this.app = app;
     this.base = null;     // (the version of the file the document here holds: its token in shared.py)
     this.merges = new Map();
+    this.look = onceMore(() => this.lookNow());
     this.reset();
   }
 
   start() {
     let n = 0;
-    setInterval(() => { if (!document.hidden || ++n % HIDDEN === 0) this.look(); }, LOOK);
+    setInterval(() => { if ((!document.hidden || ++n % HIDDEN === 0) && !this.look.busy()) this.look(); }, LOOK);
     window.addEventListener("focus", () => this.look());
     document.addEventListener("visibilitychange", () => { if (!document.hidden) this.look(); });
   }
@@ -85,11 +87,11 @@ export class Sharing {
 
   notesOff() { const { prefs, settings } = this.app; return !!settings.id && (prefs.openNotesOff || []).includes(settings.id); }
 
-  // 2. A look at the file (never two at once: a slow folder is looked at as often as it answers)
-  async look() {
+  // 2. A look at the file: look() (never two at once: a slow folder is looked at as often as it answers;
+  // one asked for during another, as you come back to the window or save, follows it)
+  async lookNow() {
     const app = this.app, { docId, path, fileStamp } = app, base = this.base;
-    if (!docId || !path || this.looking || app.saveBusy || app.comparison) return null;
-    this.looking = true;
+    if (!docId || !path || app.saveBusy || app.comparison) return null;
     try {
       const got = await call("shared_look", docId, path, fileStamp, base, app.settings.id || null);
       if (docId !== app.docId || path !== app.path || fileStamp !== app.fileStamp || base !== this.base || app.saveBusy) return null;
@@ -97,7 +99,7 @@ export class Sharing {
       this.seen = got;
       this.draw();
       return got;
-    } catch { return null; } finally { this.looking = false; }
+    } catch { return null; }
   }
 
   // 3. The line in the status bar (app.js updateStatus makes its place)

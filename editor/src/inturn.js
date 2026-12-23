@@ -7,3 +7,15 @@ export function inTurn(ask, wanted = () => true) {
   let last = Promise.resolve();
   return (x) => (last = last.then(() => (wanted() ? ask(x) : null)).catch(() => null));
 }
+
+// A question asked again while it's being answered: once more after that, one time for everyone who asked
+// meanwhile, since the answer on its way may be of before what they ask about. busy(): one is on its way.
+export function onceMore(ask) {
+  let now = null, next = null;
+  const go = () => {
+    if (now) return (next ||= now.then(() => { next = null; return go(); }));
+    return (now = Promise.resolve().then(ask).catch(() => null).finally(() => { now = null; }));
+  };
+  go.busy = () => !!now;
+  return go;
+}

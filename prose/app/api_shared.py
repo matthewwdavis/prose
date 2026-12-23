@@ -64,9 +64,10 @@ class SharedApi:
         path = os.path.abspath(path)
         out = self._state(ws, path, seen, base)
         folder = os.path.dirname(path)
-        # (a folder that's slow to list, a server's with thousands of files, is listed once a minute)
+        # (a folder that's slow to list, a server's with thousands of files, is listed once a minute: one that
+        # was slow twice running, as any is once while the computer is busy)
         slow = getattr(ws, "folder_slow", None)
-        if slow and time.monotonic() - slow["at"] < 60:
+        if slow and slow["times"] > 1 and time.monotonic() - slow["at"] < 60:
             names = slow["names"]
         else:
             began = time.monotonic()
@@ -74,7 +75,8 @@ class SharedApi:
                 names = os.listdir(folder)
             except OSError:
                 names = []
-            ws.folder_slow = {"at": time.monotonic(), "names": names} if time.monotonic() - began > 0.3 else None
+            ws.folder_slow = ({"at": time.monotonic(), "names": names, "times": (slow["times"] if slow else 0) + 1}
+                              if time.monotonic() - began > 0.3 else None)
         out["others"] = self.presence.others(path, names) if self._presence is not None or any(n.endswith(".prose-open") for n in names) else []
         track = self._track(ws)
         ws.copies_known = known = getattr(ws, "copies_known", None) or {}

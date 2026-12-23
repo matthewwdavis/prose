@@ -240,7 +240,8 @@ class Presence:
             note = read_note(p)
             seen = self._seen.get(p)
             if note is None:
-                if seen is None:
+                if seen is None or not os.path.lexists(p):   # (gone since the folder was listed: she closed it)
+                    self._seen.pop(p, None)
                     continue
                 note = seen["note"]   # (being written, or not all here: as it was)
             if seen is None:
