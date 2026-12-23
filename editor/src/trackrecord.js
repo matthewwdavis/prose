@@ -346,9 +346,10 @@ class Recording {
       content.forEach((n, _, i) => {
         const l = i === 0 && left > 0, r = i === last && right > 0, is = looksOf(n);
         if (l || r) {
-          // (an open end joins the paragraph it's put in, and is as new as that is)
+          // (an open end joins the paragraph it's put in, and is as new as that is; a table's note, whose list takes no
+          // marks, isn't said to be)
           const at = r ? $at.node($at.depth - right + 1) : null;
-          list.push(n.type.create(n.attrs, walk(n.content, l ? left - 1 : 0, r ? right - 1 : 0, n.type, whole), at ? at.marks.filter((m) => KINDS.includes(m.type)).reduce((set, m) => m.addToSet(set), is) : is));
+          list.push(n.type.create(n.attrs, walk(n.content, l ? left - 1 : 0, r ? right - 1 : 0, n.type, whole), at ? at.marks.filter((m) => KINDS.includes(m.type) && type.allowsMarkType(m.type)).reduce((set, m) => m.addToSet(set), is) : is));
           return;
         }
         if (out(n) && (n.isInline || content.childCount > 1)) return;

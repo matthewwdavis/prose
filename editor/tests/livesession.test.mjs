@@ -3,6 +3,7 @@
 // what ⌘Z takes back; the references; what waits. (All of it at random, and through the relay: fulllive.test.mjs.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { Fragment, Slice } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 import { joinForward, splitBlock } from "prosemirror-commands";
 import { redoDepth, undoDepth } from "prosemirror-history";
@@ -435,6 +436,18 @@ test("a break put in among someone else's waiting words, then typed over and del
   ann.run("undo");
   await together();
   assert.equal(text({ state: { doc: settled(ann.state.doc, rejectAll) } }), "Leaves|We measured each tree twice.");
+}));
+
+test("a stretch that ends within a table's note, pasted in a paragraph that's new itself: a sound document, for both", () => pair({ doc: doc("One."), comments: {}, settings: {}, track: true }, async ({ ann, ben, together }) => {
+  const note = N.table_note.create({ id: "n1" }, t("Means"));
+  const table = N.table_figure.create({ id: "tbl-1" }, [N.table_caption.create(null, t("Sizes.")), N.table.create(null, [N.table_row.create(null, [N.table_cell.create(null, p("4"))])]), N.table_notes.create(null, [note])]);
+  const { state, view } = ann, end = state.doc.content.size;
+  view.dispatch(state.tr.insert(end, p("New one.")));
+  assert.ok(ann.state.doc.lastChild.marks.length, "a paragraph that's new itself");
+  view.dispatch(ann.state.tr.replaceRange(end + 4, end + 4, new Slice(Fragment.from([p("Before "), table]), 1, 3)));
+  await together();
+  for (const a of [ann, ben]) a.state.doc.check();
+  assert.match(text(ann), /Means/);
 }));
 
 // 5. What replaces much of the document says no more than what's different
