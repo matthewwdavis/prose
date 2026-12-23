@@ -1315,7 +1315,9 @@ Track Changes on doesn't flip tabs.
     italic; the old one is tracked as deleted and the new one as inserted. A figure you've moved
     between the text and the Supplementary Information gets their changes where it is now. From a prose
     copy, **Document Info** (authors, affiliations, keywords) comes in where only they changed it.
-    What prose can't bring in, the report says: settings they changed (the journal, styles), details
+    Settings they changed (the journal, styles, abbreviations, Layout versions) stay as you have them, and
+    the report lists each: **Use Theirs** takes it, **Back to Mine** puts yours back, and ⌘Z takes back
+    either. What prose can't bring in, the report says: details
     they corrected in a reference you both have, comments of theirs on words that aren't here, comments
     of yours they resolved or deleted, author lines typed over in Word, and a Supplementary Information
     that is in a file of its own here. (A Word file brings its words, tables and comments; a picture, an
@@ -2109,9 +2111,11 @@ Track Changes on doesn't flip tabs.
     comes in, tracked under the draft's or copy's name (Review ▸ Accept or Reject), as Review ▸
     Combine does with a co-author's copy: where both changed the same words, both are tracked side by
     side with a note to keep one. Comments, figures, tables and references come in with their text;
-    Document Info (authors, affiliations, keywords) and settings (the journal, Layout versions) come
-    from the other side where only it changed them, and stay as yours where both did (the report says
-    which, and names the references whose details differ). The Supplementary Information, pictures, equations and
+    Document Info (authors, affiliations, keywords) comes
+    from the other side where only it changed it, and stays as yours where both did (the report says
+    which, and names the references whose details differ). Settings (the journal, styles, abbreviations,
+    Layout versions) stay as yours, and the report lists each that differs, with **Use Theirs** and then
+    **Back to Mine**. The Supplementary Information, pictures, equations and
     formatting come in tracked as in Review ▸ Combine. Text the other side only left out, put back, or put in some Layout versions, its words
     the same, comes in tracked too (see Review ▸ Combine). **Undo Combine** (in the panel, then the status bar) brings back
     the document as it was. Combining needs History on: while it's off, Combine with a Copy… (and
@@ -2384,10 +2388,11 @@ wait, and nobody's changes are written over.
     (authors, affiliations, keywords, short title, statements), and the document's abbreviations,
     terms, suggested reviewers and spelling exchanges.
   - Settings stay as you have them: the journal, styles, font, Layout versions, limits and the other
-    choices about how the document is set.
+    choices about how the document is set. So does a list you both changed (the abbreviations, say).
   - **Details…** in the line lists what came in without tracking, anything that couldn't come in (a
     comment on words you've since deleted, say), and each setting that differs, with what it is in
-    her version. **Use Theirs** beside a setting takes hers; **Use Mine** puts yours back.
+    her version. **Use Theirs** beside a setting takes hers; **Back to Mine** puts yours back. Each is a step ⌘Z
+    takes back.
   - **Undo** in the line takes the whole combine back in one step. Your next save then asks: if the
     combine wasn't saved yet, what to do with her changes; if it was, whether to leave them out of the
     file too or bring them in again.

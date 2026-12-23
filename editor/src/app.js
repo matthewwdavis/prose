@@ -14,7 +14,7 @@ import { SYMBOLS, SHORTCUTS, autocorrectRules } from "./symbols.js";
 import { markdownTypingPlugins } from "./mdtyping.js";
 import { latexTypingPlugin, tellOnce as latexTold } from "./latextyping.js";   // (-- –, ~ a tie, \name a defined term …)
 import { termsPlugin, termNode } from "./terms.js";   // (defined terms, as \newcommand: termspane.js)
-import { termDefs, termsArrived, termsLoaded, insertTerm } from "./termspane.js";
+import { termDefs, termsArrived, termsLoaded, insertTerm, setTerms } from "./termspane.js";
 import { installHoldMenu, holdMap, codeMap, symbolShortcutsDialog } from "./symbolkeys.js";
 import { openInlineEquationBox } from "./inlinemath.js";
 import { symbolPicks } from "./symbolbox.js";
@@ -89,7 +89,9 @@ import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
 import { Sharing } from "./sharing.js";   // (a document co-authors save too)
 import { becomes } from "./sharedmerge.js";
-import { combineRest, restOfCopy, describeRest, editedReferences, describeEdited, versionsFor, describeVersions } from "./combinerest.js";
+import { restOfCopy, describeRest, editedReferences, describeEdited, versionsFor, describeVersions } from "./combinerest.js";
+import { sharedRest, like } from "./sharedrest.js";
+import * as settingChoices from "./settingchoice.js";   // (Use Theirs, Back to Mine)
 import { isSupplementCopy, authorNews, describeLost, describeYours } from "./combineparts.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
@@ -728,6 +730,7 @@ export class App {
       this.scheduleRender(0);
       if (!tr.getMeta("noDirty")) this.markDirty();
     }
+    if (tr.docChanged) settingChoices.follow(this, tr);   // (a co-author's setting used, or yours again: settingchoice.js)
     if (this.ownMove(tr)) {   // (the ribbon follows these: ribbonctx.js; a comment's highlight goes with them: comments.js)
       this.movedSince = true;
       if (this.comments) this.comments.movedByYou = true;
@@ -2378,9 +2381,10 @@ export class App {
     const oursThreads = structuredClone(this.comments.threads);
     const res = combineOne(base, ours, them.doc, { author: who, firstId: this.nextSuggestionId(), threads: (got.theirs.review && got.theirs.review.comments) || {}, ours: this.comments.threads, me: this.author() });
     this.applyCombined(res, who);
-    const rest = combineRest({ base: got.base ? { meta: baseMeta, settings: got.base.settings } : { meta: this.meta, settings: this.settings },
-      ours: { meta: this.meta, settings: this.settings, references: this.references },
-      theirs: { meta: them.meta, settings: got.theirs.settings, references: got.theirs.references } });
+    // (its settings stay as they are here, and the report offers each: sharedrest.js, settingchoice.js)
+    const { rest, kept } = sharedRest({ offer: true, base: got.base ? { meta: baseMeta, settings: like(got.base.settings, this.settings) } : { meta: this.meta, settings: like(this.settings, this.settings) },
+      ours: { meta: this.meta, settings: like(this.settings, this.settings), references: this.references },
+      theirs: { meta: them.meta, settings: like(got.theirs.settings, this.settings), references: got.theirs.references } });
     this.applyCombinedRest(rest);
     const added = this.addVersionsUsed(got.theirs.settings && got.theirs.settings.versions);
     let entry;
@@ -2398,8 +2402,16 @@ export class App {
       clashes: res.clashes.length, leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: got.base ? "the checkpoint both came from" : "this draft as it was",
       details: [...res.said, ...describeRest(rest, `“${who}”`), got.base ? describeEdited(editedReferences(got.base.references, this.references, got.theirs.references), `“${who}”`) : "",
         describeLost(res.lost, `“${who}”`), ...describeYours(res.yours, oursThreads, (got.base && got.base.review && got.base.review.comments) || null, `“${who}”`),
-        describeVersions(added)].filter(Boolean).join(" ") || null }], { history: true });
+        describeVersions(added)].filter(Boolean).join(" ") || null }], { history: true, offers: [{ author: who, there: `“${who}”`, settings: kept }] });
+    // (a setting chosen in the report is part of the combining: Undo Combine is still there)
+    if (this.historyRestored && this.historyRestored.entry === entry) this.historyRestored.rev = this.editRev;
     return entry;
+  }
+
+  // The settings to offer, once the versions the combined text needs are in: not the versions, when that's all
+  settingsKept(kept) {
+    const names = (v) => JSON.stringify((v && v.list) || []);
+    return kept.filter((x) => x.key !== "versions" || names(x.theirs.versions) !== names(this.settings.versions));
   }
 
   // Layout versions the text is in now that the document doesn't have (theirs: the other side's), added
@@ -3557,6 +3569,16 @@ export class App {
     this.refreshCitationTexts(true);
   }
 
+  // (a co-author's setting used, or yours again: what's drawn from it too. settingchoice.js)
+  settingChosen(key) {
+    if (key === "versions") { versions.loadVersions(this); versions.redrawVersions(this); }
+    if (key === "terms") setTerms(this, this.settings.terms || []);
+    if (key === "abbreviations") this.redrawAbbreviations();
+    if (key === "exchanges") this.grammar?.run();
+    this.wcDoc = null;
+    this.settingsTaken();
+  }
+
   // (view: a version shown in its journal, versions.js: not a change to the document, nor the journal new ones start in)
   setJournal(key, { view = false } = {}) {
     if (!this.info.journals[key] || key === this.settings.journal) return;
@@ -4559,7 +4581,7 @@ export class App {
   async combineFiles(paths = null, { baseVid = null, author = null } = {}) {
     paths = paths || await call("choose_combine_files").catch(() => []);
     if (!paths || !paths.length) return null;
-    const report = [];
+    const report = [], offers = [];   // (offers: the settings each has otherwise)
     for (const path of paths) {
       let got;
       // (the file's name: this loop's own baseName, below, is the version's)
@@ -4611,31 +4633,36 @@ export class App {
       // (the ORCID iDs and e-mails they filled in: their Word copy's table, or their copy's Document Info)
       const metaBefore = this.meta;
       const rows = authorApp.takeRows(this, theirMeta["prose-coauthor-details"] || rowsOfMeta(theirMeta), `${who}’s copy`);
+      const rest = this.restOfCopy({ got, kept, theirMeta, metaBefore, references, who, part });
+      offers.push({ author: who, there: `${who}’s copy`, away: true, settings: rest.kept });
       const details = [part ? "Only the Supplementary Information was compared: the file is that part." : "", rows, ...res.said,
-        ...this.restOfCopy({ got, kept, theirMeta, metaBefore, references, who, part }),
+        ...rest.said,
         describeLost(res.lost, who), ...describeYours(res.yours, ours, got.prose && kept && kept.review ? kept.review.comments : null, who),
         describeVersions(this.addVersionsUsed(got.versions))].filter(Boolean).map((x) => x.replace(/\.?$/, ".")).join(" ") || null;
       report.push({ name: got.name, author: who, changes: res.changes, comments: res.comments.length, conflicts: res.conflicts.length, clashes: res.clashes.length,
         leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: baseName, details });
     }
-    return this.combineReport(report);
+    return this.combineReport(report, { offers });
   }
 
-  // The rest of a co-author's copy: a prose copy's Document Info, three ways, into this one's, and what
-  // it sets or has in its references otherwise, said; a Word copy's author lines, and what prose doesn't
-  // read back from Word, said. The report's sentences
+  // The rest of a co-author's copy: a prose copy's Document Info, three ways, into this one's, what it has
+  // in its references otherwise, said, and the settings it has otherwise, offered (kept: sharedrest.js); a Word
+  // copy's author lines, and what prose doesn't read back from Word, said. {said: the report's sentences, kept}
   restOfCopy({ got, kept, theirMeta, metaBefore, references, who, part }) {
     const baseMeta = kept ? pandocToDoc(kept.pandoc).meta : null;
     if (!got.prose) {
-      return [part ? "" : authorNews(theirMeta, baseMeta || metaBefore, who),
-        "From a Word file prose brings in the words, tables and comments: a picture, an equation, or bold and other formatting changed in Word isn't."];
+      return { said: [part ? "" : authorNews(theirMeta, baseMeta || metaBefore, who),
+        "From a Word file prose brings in the words, tables and comments: a picture, an equation, or bold and other formatting changed in Word isn't."], kept: [] };
     }
-    const rest = restOfCopy({ base: { meta: baseMeta || {}, settings: kept ? kept.settings : this.settings }, ours: { meta: metaBefore, settings: this.settings },
-      theirs: { meta: theirMeta, settings: got.settings || {} }, known: !!kept });
+    const rest = restOfCopy({ base: { meta: baseMeta || {} }, ours: { meta: metaBefore }, theirs: { meta: theirMeta }, known: !!kept });
+    // (against yours as they are, where the version it was made from isn't known; what it's linked to is its own)
+    const has = (s) => ({ meta: {}, settings: like(s, this.settings), references: [] });
+    const settings = sharedRest({ offer: true, base: has(kept ? kept.settings : this.settings), ours: has(this.settings), theirs: has(got.settings) });
     // (what filled in rows made the same already)
     for (const k of Object.keys(rest.meta)) if (JSON.stringify(this.meta[k]) === JSON.stringify(rest.meta[k])) { delete rest.meta[k]; rest.taken.meta = rest.taken.meta.filter((x) => x !== k); }
     this.applyCombinedRest(rest);
-    return [...describeRest(rest, `${who}’s copy`), kept ? describeEdited(editedReferences(kept.references, references, got.allReferences), who) : ""];
+    return { said: [...describeRest(rest, `${who}’s copy`), kept ? describeEdited(editedReferences(kept.references, references, got.allReferences), who) : ""],
+      kept: settings.kept.filter((x) => !["response", "manuscript", "package"].includes(x.key)) };
   }
 
   // Who made a co-author's copy: the name on most of its own tracked changes (yours left out), else
@@ -4704,7 +4731,7 @@ export class App {
     this.comments.render?.();
   }
 
-  async combineReport(report, { history = false } = {}) {
+  async combineReport(report, { history = false, offers = [] } = {}) {
     if (!report.length) return report;
     const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
     const body = document.createElement("div");
@@ -4715,6 +4742,14 @@ export class App {
         // (History's drafts and copies: kept as a checkpoint, undone with Undo Combine; what combine.js leaves as yours)
         ? "<p class=\"note\">Their changes are tracked under the draft's or copy's name: Review ▸ Accept or Reject, one by one or all of them (Review ▸ Reviewers). Undo Combine (File ▸ History…, or the status bar) brings back the document as it was. Text only left out, put back or put in some Layout versions there, its words the same, is tracked too: the words as they were, deleted, and the same words as they are there.</p>"
         : "<p class=\"note\">Their changes are tracked under their names: Review ▸ Accept or Reject, one by one or all of one person's (Review ▸ Reviewers). ⌘Z takes the combining back.</p>");
+    // (the settings that stay as yours, each to use or not: settingchoice.js)
+    const offered = offers.map((r) => ({ ...r, settings: this.settingsKept(r.settings) })).filter((r) => r.settings.length), all = offered.flatMap((r) => r.settings);
+    for (const r of offered) {
+      const p = document.createElement("p"), b = document.createElement("b");
+      b.textContent = `Settings kept as yours${offered.length > 1 ? ` (${r.author})` : ""}`;
+      p.append(b);
+      body.querySelector(".note").before(p, settingChoices.settingsList(this, r.settings, { whose: `${r.author}’s`, there: r.there, away: r.away, all }));
+    }
     await openDialog({ title: "Combined", body, width: 560, buttons: [{ label: "OK", value: true, primary: true }] });
     return report;
   }

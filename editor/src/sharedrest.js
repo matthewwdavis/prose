@@ -3,9 +3,11 @@
 //     Info (all of the document's metadata: authors, affiliations, keywords, titles, statements, a thesis's
 //     front matter) and the lists of words kept in its settings (WORDS);
 //   - how the document is set (its journal, styles, font, Layout versions, limits, switches, linked files)
-//     stays as you have it: Details… lists each, what it is there and here, with Use Theirs;
+//     stays as you have it: Details… lists each, what it is there and here, with Use Theirs
+//     (settingchoice.js), and so is a list of words you both changed;
 //   - what prose notes for itself (QUIET) comes in unsaid: nothing on the page changes with it.
-// (Browser-free: tests/sharedrest.test.mjs.)
+// Review ▸ Combine and History's Combine list the settings the same way, and as nothing there comes in by
+// itself but Document Info, the lists of words too (offer). (Browser-free: tests/sharedrest.test.mjs.)
 
 import { combineRest, named } from "./combinerest.js";
 import { STYLE_NAMES, fontWords } from "./docstyles.js";
@@ -17,10 +19,12 @@ const ALONG = { journal: ["journalName", "journalVersion", "journalWanted"], loo
 const json = (v) => JSON.stringify(v ?? null);
 
 // {rest (combineRest's, to go in), kept: [{key, both (you changed it too), theirs, mine: {setting: value}}]}.
-// told: [item], those said before: one that's no different since isn't said again at every save
-export function sharedRest({ base, ours, theirs, told = [] }) {
+// told: [item], those said before: one that's no different since isn't said again at every save.
+// offer: the lists of words stay as yours too, and are listed
+export function sharedRest({ base, ours, theirs, told = [], offer = false }) {
   const rest = combineRest({ base, ours, theirs }), kept = [];
-  const news = [...rest.taken.settings, ...rest.clashes.settings], mine = (k) => !WORDS.includes(k) && !QUIET.includes(k);
+  const news = [...rest.taken.settings, ...rest.clashes.settings];
+  const mine = (k) => !QUIET.includes(k) && (offer || !WORDS.includes(k) || rest.clashes.settings.includes(k));
   const joined = rest.settings.versions;   // (Layout versions added on both sides: all of them)
   for (const key of news.filter(mine)) {
     const of = Object.keys(ALONG).find((k) => ALONG[k].includes(key));
@@ -30,13 +34,22 @@ export function sharedRest({ base, ours, theirs, told = [] }) {
       theirs: Object.fromEntries(keys.map((k) => [k, k === "versions" && joined ? joined : theirs.settings[k]])), mine: Object.fromEntries(keys.map((k) => [k, ours.settings[k]])) };
     if (!told.some((x) => x.key === key && json(x.theirs[key]) === json(item.theirs[key]))) kept.push(item);
   }
-  const words = (list) => list.filter((k) => WORDS.includes(k));
+  const words = (list) => list.filter((k) => WORDS.includes(k) && !mine(k));
   const settings = Object.fromEntries(Object.entries(rest.settings).filter(([k]) => !mine(k)));
   return { rest: { ...rest, settings, taken: { ...rest.taken, settings: words(rest.taken.settings) }, clashes: { ...rest.clashes, settings: words(rest.clashes.settings) } }, kept };
 }
 
-// "The journal: Cell in Dana’s version, Nature here". journalName: (key) => its name
-export function keptLine(item, who, journalName = (k) => k) {
+// What a list of theirs and yours has differently, by name: "ROS, ABA"
+const NAMED = { abbreviations: (x) => x.short, terms: (x) => x.name, versions: (x) => x.name, exchanges: (x) => x.from };
+function apart(key, there, here) {
+  const list = (v) => (key === "versions" ? (v && v.list) || [] : Array.isArray(v) ? v : []), a = list(there), b = list(here), name = NAMED[key];
+  const only = (x, y) => x.filter((v) => !y.some((w) => json(w) === json(v))).map(name);
+  return [...new Set([...only(a, b), ...only(b, a)])].filter(Boolean).join(", ");
+}
+
+// "The journal: Cell in Dana’s version, Nature here". journalName: (key) => its name; there: where theirs
+// is, when it isn't who's version
+export function keptLine(item, who, journalName = (k) => k, place = `${who} version`) {
   const { key } = item, there = item.theirs[key], here = item.mine[key];
   const say = (v, of) => {
     if (key === "journal") return journalName(v, of);
@@ -49,8 +62,9 @@ export function keptLine(item, who, journalName = (k) => k) {
     const changed = [...new Set([...Object.keys(there || {}), ...Object.keys(here || {})])].filter((k) => json((there || {})[k]) !== json((here || {})[k]));
     return `${name}: ${changed.map((k) => STYLE_NAMES[k] || k).join(", ") || "as the journal has them"}${both}`;
   }
+  if (NAMED[key]) { const which = apart(key, there, here); return `${name}${which ? `: ${which}` : ""}${both}`; }
   const a = say(there, item.theirs), b = say(here, item.mine);
-  return a === null ? `${name}${both}` : `${name}: ${a} in ${who} version, ${b} here${both}`;
+  return a === null ? `${name}${both}` : `${name}: ${a} in ${place}, ${b} here${both}`;
 }
 
 // Settings as they'd be in the editor: what a file leaves out and the editor has as nothing are the same;

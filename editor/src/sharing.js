@@ -21,8 +21,8 @@ import { describeRest, editedReferences, describeEdited, describeVersions } from
 import { describeLost, describeYours } from "./combineparts.js";
 import { tookJournals } from "./journalsearch.js";
 import { combineShared, relabel, SharedStep } from "./sharedmerge.js";
-import { sharedRest, keptLine, like } from "./sharedrest.js";
-import { UNDOABLE_SETTINGS, settingsChange } from "./docstyles.js";
+import { sharedRest, like } from "./sharedrest.js";
+import { settingsList } from "./settingchoice.js";
 import { openLine, savedLine, copyLine, combinedLine, timeOf, atTime, plural, tidy, UNKNOWN, NOBODY } from "./sharedtext.js";
 
 const LOOK = 5000, HIDDEN = 6;   // (ms between looks; every so many of them with the window hidden)
@@ -497,7 +497,7 @@ export class Sharing {
       this.after = step.on ? null : { id: m.id, text: `${m.by === UNKNOWN ? "The other version’s" : `${m.by}’s`} changes are out of your document again. Your next save asks ${
         m.kept ? "first whether to leave them out of the file too" : "what to do with them"}` };
       this.merge = step.on ? m : this.merge === m ? null : this.merge;
-      queueMicrotask(() => { for (const x of m.settings) if (x.used) this.useSetting(x, step.on); app.applyGeometry(); app.refreshUI(); app.comments.render?.(); this.draw(); this.look(); });
+      queueMicrotask(() => { app.applyGeometry(); app.refreshUI(); app.comments.render?.(); this.draw(); this.look(); });
     }
   }
 
@@ -522,43 +522,14 @@ export class Sharing {
     const list = (title, xs) => (xs.length ? `<p><b>${title}</b></p><ul class="shared-list">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
     const body = document.createElement("div");
     body.innerHTML = `${list("Not brought in", m.apart)}${list("Also", m.more)}
-      ${m.settings.length ? `<p><b>Settings kept as yours</b></p><ul class="shared-list shared-settings"></ul>` : ""}
+      ${m.settings.length ? `<p><b>Settings kept as yours</b></p><div class="shared-kept"></div>` : ""}
       ${m.how ? `<p class="shared-name">${unknown ? `The file doesn’t say who saved it, so these changes are tracked as “${UNKNOWN}”.` : `The file doesn’t say who saved it: “${esc(m.by)}” is the name you gave.`} <button type="button">${unknown ? "Name Them…" : "Change Name…"}</button></p>` : ""}
       ${m.inHistory ? `<p class="note">${esc(unknown ? "The other version" : `${m.by}’s version`)} and yours, as they were before, are both in File ▸ History.</p>` : ""}`;
-    const at = body.querySelector(".shared-settings");
-    for (const item of at ? m.settings : []) {
-      const li = document.createElement("li"), b = document.createElement("button"), can = this.canUse(item);
-      const show = () => { b.textContent = item.used ? "Use Mine" : "Use Theirs"; };
-      li.append(`${keptLine(item, unknown ? "the other" : `${m.by}’s`, (k, of) => (app.info.journals[k] || {}).name || (of && of.journalName) || k)}${can ? "" : " (that journal isn’t on this computer)"} `);
-      b.type = "button";
-      b.onclick = () => { this.useSetting(item, !item.used); item.used = !item.used; show(); };
-      show();
-      if (can) li.append(b);
-      at.append(li);
-    }
+    if (m.settings.length) body.querySelector(".shared-kept").replaceWith(settingsList(app, m.settings, { whose: unknown ? "the other" : `${m.by}’s` }));
     const done = openDialog({ title: `Combined with ${unknown ? "changes saved elsewhere" : `${m.by}’s changes`}`, width: 580, body });
     const name = body.querySelector(".shared-name button");
     if (name) name.onclick = () => this.nameDialog(m);
     return done;
-  }
-
-  // A setting of theirs used here, or yours again
-  canUse(item) { return item.key !== "journal" || !!this.app.info.journals[item.theirs.journal]; }
-
-  useSetting(item, theirs) {
-    const app = this.app, to = theirs ? item.theirs : item.mine, keys = Object.keys(to);
-    const vs = app.settings.versions;
-    if (item.key === "journal" && vs && vs.shown) { vs.all = to.journal; app.markDirty(); return; }   // (a version shows, in its own journal: the document's is the one beside it)
-    if (item.key === "journal") { app.setJournal(to.journal, { view: true }); app.markDirty(); return; }
-    if (keys.every((k) => UNDOABLE_SETTINGS.includes(k))) {
-      const tr = settingsChange(app.view.state, app.settings, to);
-      if (tr) app.view.dispatch(tr);
-      return;
-    }
-    app.applyCombinedRest({ meta: {}, references: [], settings: to });
-    if (keys.includes("versions")) app.addVersionsUsed(item.mine.versions);   // (none the text is in goes missing)
-    app.settingsTaken();
-    app.markDirty();
   }
 
   // The name of someone whose saves don't say it (yours to give, and never asked for): on this session's

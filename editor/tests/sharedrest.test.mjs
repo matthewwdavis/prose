@@ -53,3 +53,13 @@ test("which Layout version shows, on either side, is no setting changed: the doc
   const { kept } = go(like(doc, shown), like(shown, shown), like({ ...doc, journal: "pnas" }, shown));
   assert.deepEqual(kept.map((x) => [x.key, x.theirs.journal, x.mine.journal]), [["journal", "pnas", "nature"]]);
 });
+
+test("a list of words you both changed is offered; where nothing comes in by itself (Review and History ▸ Combine), so is one only they changed", () => {
+  const abbr = (...n) => n.map((short) => ({ short, long: `${short} in full` })), b = { ...was, abbreviations: abbr("ABA") };
+  const both = go(b, { ...was, abbreviations: abbr("ABA", "JA") }, { ...was, abbreviations: abbr("ABA", "ROS") });
+  assert.deepEqual([both.rest.settings, both.rest.clashes.settings, both.kept.map((x) => x.key)], [{}, [], ["abbreviations"]]);
+  assert.equal(keptLine(both.kept[0], "Dana’s"), "The abbreviations: ROS, JA (you both changed it)");
+  const offer = go(b, b, { ...b, journal: "cell", abbreviations: abbr("ROS"), blocksPlaced: true }, { offer: true });
+  assert.deepEqual([offer.rest.settings, offer.rest.taken.settings, offer.kept.map((x) => x.key).sort()], [{ blocksPlaced: true }, [], ["abbreviations", "journal"]]);
+  assert.equal(keptLine(offer.kept.find((x) => x.key === "journal"), "", undefined, "“Short draft”"), "The journal: cell in “Short draft”, nature here");
+});

@@ -1,12 +1,11 @@
 // Combining History's drafts and copies (File ▸ History… ▸ Combine…, File ▸ Combine with a Copy…): the
 // text is combined by combine.js, three ways, as Review ▸ Combine does; this is the rest, three ways
-// too. Document Info (the authors, affiliations, CRediT, keywords, short title) and the document's
-// settings (its journal, Layout versions, styles), each part on its own: one the other side changed
-// and this draft didn't comes in; one both changed, differently, stays as this draft has it and is
-// named in the report; Layout versions both added to are put together. The references the other
-// side cites that this draft doesn't have come in. (Browser-free: tests/combinerest.test.mjs.)
-// Review ▸ Combine… of a co-author's prose copy does the same (restOfCopy), but its settings stay as
-// this document has them: what's set otherwise there is named in the report. A reference both have
+// too. Document Info (the authors, affiliations, CRediT, keywords, short title), each part on its own:
+// one the other side changed and this draft didn't comes in; one both changed, differently, stays as this
+// draft has it and is named in the report. The references the other side cites that this draft doesn't have
+// come in. Which settings (the journal, Layout versions, styles) differ is worked out the same way, but they
+// stay as this document has them, here and in Review ▸ Combine… of a co-author's prose copy (restOfCopy):
+// the report lists each, with Use Theirs (sharedrest.js, settingchoice.js). A reference both have
 // whose details they corrected is named too, not changed: two libraries' records of a paper differ.
 
 // Settings that aren't the document's to combine: its id, and what a save or a send writes
@@ -86,19 +85,14 @@ export function editedReferences(base, ours, theirs) {
 export const describeEdited = (edited, who) => (edited.length
   ? `${who} changed the details of ${edited.length === 1 ? "a reference" : `${edited.length} references`}, which ${edited.length === 1 ? "stays" : "stay"} as here: ${edited.map((e) => `“${e.title}” (${list(e.fields)})`).join("; ")}.` : "");
 
-// Settings prose keeps for itself (what it last knew of a linked file, a window's or an export's choices)
-const OWN_SETTINGS = new Set([...SETTINGS_SKIP, "versions", "role", "main", "mainCites", "mainItems", "linkedRel", "journalWanted", "journalName", "journalVersion", "forJournal",
-  "blocksPlaced", "houseKeep", "lineCopy", "googleDoc", "manuscript", "response", "package", "docTheme"]);
-
-// The rest of a co-author's prose copy (Review ▸ Combine…): Document Info three ways; the settings
-// they changed named, none taken. known: whether the version it was made from is (else what differs in
-// Document Info is only named). References come in apart (by paper: archivelink.py)
+// The rest of a co-author's prose copy (Review ▸ Combine…): Document Info three ways. known: whether the
+// version it was made from is (else what differs in it is only named). Its settings: sharedrest.js.
+// References come in apart (by paper: archivelink.py)
 export function restOfCopy({ base, ours, theirs, known = true }) {
-  const got = combineRest({ base, ours: { ...ours, references: [] }, theirs: { ...theirs, references: [] } });
-  const differ = [...got.taken.settings, ...got.clashes.settings].filter((k) => !OWN_SETTINGS.has(k));
+  const part = (x) => ({ meta: x.meta, settings: {}, references: [] }), got = combineRest({ base: part(base), ours: part(ours), theirs: part(theirs) });
   const meta = known ? got.meta : {};
   return { meta, settings: {}, references: [], taken: { meta: Object.keys(meta), settings: [] },
-    clashes: { meta: known ? got.clashes.meta : [], settings: [] }, differ: { meta: known ? [] : [...got.taken.meta, ...got.clashes.meta], settings: differ } };
+    clashes: { meta: known ? got.clashes.meta : [], settings: [] }, differ: { meta: known ? [] : [...got.taken.meta, ...got.clashes.meta], settings: [] } };
 }
 
 const NAMES = {

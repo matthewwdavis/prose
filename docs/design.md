@@ -153,7 +153,9 @@
     waiting stay waiting, comments deleted here stay deleted, and what's new in theirs is looked for
     in the result (`missing`). What `combineOne` says it left out (`said`, `lost`) is in the line's
     Details…. What isn't text is sorted in `sharedrest.js`: words about the paper come in, settings stay
-    and are listed, prose's own notes come in unsaid. `becomes` changes only what differs, so the cursor
+    and are listed, prose's own notes come in unsaid. The list, with Use Theirs and Back to Mine, is
+    `settingchoice.js`, shared with Review ▸ Combine's report and History's: each choice is a `ChoiceStep`
+    in the editor's history. `becomes` changes only what differs, so the cursor
     stays. It is one undo step, with a `SharedStep` in it that takes
     the settings, comments and the file's version back and forth too.
   - *Who has it open:* a file per person beside the document, `.<name>.<8 hex>.prose-open`, written
@@ -163,6 +165,11 @@
     removes it (after a crash, at the next start: `open-notes/` in the settings folder lists them).
   - *Looking:* the editor asks every 5 seconds (30 with the window hidden) and when the window
     comes back; no system's file watching is relied on.
+- **What Track Changes records** (the editor's `trackrecord.js`, `settle.js`): the suggest-changes library
+  records each edit; `recordChanges`, around the editor's dispatch, compares the result with what was asked
+  for and puts right what differs, in the same step. Accept and Reject (`settle.js`) read everything from
+  the marks: a paragraph break goes when the words on both sides of it are one change's (one id, one
+  person), or its marker, a character of no width, is there. A command that records itself uses `recorded`.
 - **Word import tidying** (`wordimport.py`): comment replies, which Word ties to their first
   comment in `commentsExtended.xml` and pandoc reads as separate comments, go back into threads.
   Each reply's own start marker would otherwise run to the end of the document. Empty headings

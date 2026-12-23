@@ -4031,6 +4031,8 @@ export async function runSelfTest(app) {
       // (a draft "Long version" with a paragraph of its own; Main changed on its own since)
       await call("history", "new_version", { doc: uid, name: "Combined draft" });
       endText("Only in the long version.");
+      const journal = app.settings.journal, other = journal === "cell" ? "nature" : "cell";
+      app.setJournal(other);
       await app.save(false);
       const vid = (await call("history", "list", { doc: uid })).current;
       await app.historyLoad(await call("history", "switch_version", { doc: uid, version: "v1" }));
@@ -4050,6 +4052,14 @@ export async function runSelfTest(app) {
       let said = null;
       await untilTrue(() => (said = topDialog()) !== dlg && /Combined/.test(said?.textContent || ""), 60000);
       r.report = /Combined draft/.test(said?.textContent || "") && /Undo Combine/.test(said.textContent);
+      // (the other draft's journal: offered, not taken)
+      const use = [...said.querySelectorAll(".shared-settings li")].find((x) => /^The journal: .* in “Combined draft”, .* here/.test(x.textContent))?.querySelector("button");
+      r.journalKept = app.settings.journal === journal && use?.textContent === "Use Theirs" || said.textContent;
+      use?.click();
+      r.journalUsed = app.settings.journal === other && use.textContent === "Back to Mine";
+      use?.click();
+      r.journalBack = app.settings.journal === journal;
+      app.dirty = false;
       clickIn(said, "OK");
       await untilTrue(() => topDialog() === dlg);
       r.combined = (textOf().includes("Main's own edit.") && /Only in the long version\./.test(tracked("Combined draft")) && !app.dirty) || JSON.stringify([textOf().slice(-120), tracked("Combined draft"), app.dirty]);
@@ -11696,7 +11706,7 @@ export async function runSelfTest(app) {
     } finally { await historySwitch(true); }
   });
 
-  await check("Combine with a co-author's prose copy: a paragraph they left out and a sentence they put in a Layout version of their own come in as tracked changes, and the version is added to this document's", async () => {
+  await check("Combine with a co-author's prose copy: a paragraph they left out and a sentence they put in a Layout version of their own come in as tracked changes, and the version is added to this document's; the settings they have otherwise (the journal, an abbreviation) stay as yours, each with Use Theirs, Back to Mine and a step of its own for ⌘Z", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
     await app.newDocument(true);
@@ -11711,6 +11721,8 @@ export async function runSelfTest(app) {
     // (Nora's copy: a file of its own)
     write([t("Irrigated trees grow tall. "), t("Leaves are green in spring.", TH)], [t("Roots spread wide in sandy soil.", LO)]);
     app.settings.versions = { list: [{ name: "Thesis", journal: null }], shown: null, all: null };
+    app.settings.journal = "cell";
+    app.settings.abbreviations = [{ short: "ROS", long: "reactive oxygen species" }];
     app.path = theirs;
     await app.save(false);
     await app.openPath(mine);
@@ -11723,12 +11735,24 @@ export async function runSelfTest(app) {
     let dlg = null;
     await untilTrue(() => (dlg = [...document.querySelectorAll("dialog[open]")].pop()) && dlg !== ask && /Nora/.test(dlg.textContent));
     r.report = (/2 changes/.test(dlg.textContent) && /“Thesis”/.test(dlg.textContent)) || dlg.textContent;
+    const items = () => [...dlg.querySelectorAll(".shared-settings li")], item = (word) => items().find((x) => x.textContent.includes(word))?.querySelector("button");
+    const abbr = () => (app.settings.abbreviations || []).map((x) => x.short).join();
+    r.kept = (app.settings.journal === "nature" && abbr() === "") || JSON.stringify([app.settings.journal, abbr()]);
+    r.offered = items().map((x) => x.textContent).sort().join(" / ") === "The abbreviations: ROS Use Theirs / The journal: Cell in Nora’s copy, Nature here Use Theirs" || items().map((x) => x.textContent).join(" / ");
+    item("The journal")?.click();
+    r.used = app.settings.journal === "cell" && item("The journal").textContent === "Back to Mine";
+    item("The journal")?.click();
+    r.back = app.settings.journal === "nature" && item("The journal").textContent === "Use Theirs";
+    item("The abbreviations")?.click();
+    r.words = abbr() === "ROS" || abbr();
     dlg?.querySelector(".dialog-buttons button.primary")?.click();
     await done;
     const at = (type, mark) => { let out = ""; v.state.doc.descendants((n) => { if (n.isText && n.marks.some((m) => m.type.name === type && m.attrs.author === "Nora") && n.marks.some((m) => m.type.name === mark)) out += n.text; return true; }); return out; };
     r.left = at("insertion", "leftout") === "Roots spread wide in sandy soil." || at("insertion", "leftout");
     r.version = at("insertion", "version") === "Leaves are green in spring." || at("insertion", "version");
     r.added = (app.settings.versions?.list || []).map((x) => x.name).join() === "Thesis";
+    app.run("undo");
+    r.undone = (abbr() === "" && at("insertion", "leftout") !== "") || abbr();   // (that choice only: their changes are there)
     app.dirty = false;
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });

@@ -556,6 +556,7 @@ export function versionsPlugin() {
 }
 
 // (drawn again for the version now shown)
+export function redrawVersions(app) { redraw(app); }
 function redraw(app) {
   const v = app.view;
   // (and the lists numbered again for it: leaveout.js)

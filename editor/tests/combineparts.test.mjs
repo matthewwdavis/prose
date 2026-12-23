@@ -228,11 +228,11 @@ test("a co-author's prose copy: Document Info three ways, the settings and refer
   const said = describeRest(rest, "Nora’s copy").join(" ");
   assert.match(said, /From Nora’s copy: the authors/);
   assert.match(said, /kept as this draft has it: the keywords/);
-  assert.match(said, /Different in Nora’s copy, and not brought in: the journal\./);
+  assert.doesNotMatch(said, /journal/);   // (its settings are listed one by one, to use or not: sharedrest.js)
   // (the version it was made from not known: Document Info isn't taken, only named)
   const blind = restOfCopy({ ...args, base: { meta: {}, settings: args.ours.settings }, known: false });
   assert.deepEqual(blind.meta, {});
-  assert.match(describeRest(blind, "Nora’s copy").join(" "), /not brought in: the authors, the keywords and the journal/);
+  assert.match(describeRest(blind, "Nora’s copy").join(" "), /not brought in: the authors and the keywords\./);
   const edited = editedReferences([ref()], [ref()], [ref({ volume: "4", abstract: "new" })]);
   assert.match(describeEdited(edited, "Nora"), /Nora changed the details of a reference, which stays as here: “A paper” \(volume\)/);
   assert.deepEqual(editedReferences([ref()], [ref({ volume: "4" })], [ref({ volume: "4" })]), []);

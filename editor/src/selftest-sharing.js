@@ -266,7 +266,7 @@ export async function sharingChecks({ check, app }) {
     return sayAll(r);
   }));
 
-  await check("Shared documents: settings only the co-author changed (the journal, the text's right edge) stay as yours, counted in the line and listed in its Details… with Use Theirs and Use Mine; what can't come in (a comment on words that are gone) is listed too; Undo puts back a setting taken there", () => fresh(async () => {
+  await check("Shared documents: settings only the co-author changed (the journal, the text's right edge) stay as yours, counted in the line and listed in its Details… with Use Theirs and Back to Mine, each a step ⌘Z takes back; what can't come in (a comment on words that are gone) is listed too; Undo puts back a setting taken there", () => fresh(async () => {
     const r = {};
     await paper(app, "Details");
     type(app, "under the ground", 0, "deep ");
@@ -284,7 +284,11 @@ export async function sharingChecks({ check, app }) {
     r.items = items.length === 2 && items.some((x) => /^The journal: Science in Dana’s version, Nature here Use Theirs$/.test(x.textContent)) || items.map((x) => x.textContent).join("|");
     const button = (word) => items.find((x) => x.textContent.includes(word)).querySelector("button");
     button("The journal").click();
-    r.used = app.settings.journal === "science" && button("The journal").textContent === "Use Mine" && app.dirty === true;
+    r.used = app.settings.journal === "science" && button("The journal").textContent === "Back to Mine" && app.dirty === true;
+    app.run("undo");
+    r.stepBack = app.settings.journal === "nature" && tracked(app, "insertion", "Dana").length === 1;
+    app.run("redo");
+    r.stepAgain = app.settings.journal === "science";
     button("The journal").click();
     r.back = app.settings.journal === "nature" && button("The journal").textContent === "Use Theirs";
     button("right edge").click();
@@ -293,7 +297,7 @@ export async function sharingChecks({ check, app }) {
     await until(() => !dialog());
     press("Undo");
     r.undone = await until(() => app.settings.raggedRight === was && !tracked(app, "insertion", "Dana").length);
-    app.run("redo");
+    for (let i = 0; i < 20 && app.settings.raggedRight === was; i++) app.run("redo");   // (the combine, then the settings chosen after it, a step each)
     r.redone = await until(() => app.settings.raggedRight === !was && tracked(app, "insertion", "Dana").length === 1);
     app.settings.raggedRight = was;   // (yours again: so her next save, no different in it, says nothing of it)
     await app.save(false);
