@@ -2204,7 +2204,7 @@ def word_submission(path: str, spacing: bool = True) -> None:
 # affiliations, abstract, headings, legends, table captions, references), line numbers and the page
 # number
 
-_LAYOUTS: dict | None = None
+_LAYOUTS: tuple[dict, dict] | None = None   # (the journal files they were made from, and the layouts)
 TWIPS_MM = 1440 / 25.4
 EMU_TWIP = 635
 
@@ -2212,10 +2212,11 @@ EMU_TWIP = 635
 def word_layouts() -> dict:
     """Every built-in journal's layout ({key: entry}: its journal file's word.layout)."""
     global _LAYOUTS
-    if _LAYOUTS is None:
-        from .journals import FILES
-        _LAYOUTS = {k: j["word"]["layout"] for k, j in FILES.items() if (j.get("word") or {}).get("layout")}
-    return _LAYOUTS
+    from .journals import FILES   # (another once a journal has been fetched: made again then)
+    made = _LAYOUTS
+    if made is None or made[0] is not FILES:
+        made = _LAYOUTS = (FILES, {k: j["word"]["layout"] for k, j in FILES.items() if (j.get("word") or {}).get("layout")})
+    return made[1]
 
 
 def word_page(key: str) -> dict:

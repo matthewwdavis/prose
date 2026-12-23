@@ -291,8 +291,9 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
             self._library_started = True   # (the journal library's list, read at most once a day, in the background)
             from .. import journallibrary
             journallibrary.refresh_in_background(self._library())
-        return {"version": __version__, "app": APP_NAME, "docExt": DOC_EXT, "docExts": list(DOC_EXTS), "mosaicExts": list(MOSAIC_EXTS), "journals": journals.refresh_user(),   # (your own journals read again: one added in mosaic since)
-                "journalsAway": journals.away(),   # (known, and not on this computer yet: listed, marked, and fetched when chosen)
+        listed = journals.lists(refresh=True)
+        return {"version": __version__, "app": APP_NAME, "docExt": DOC_EXT, "docExts": list(DOC_EXTS), "mosaicExts": list(MOSAIC_EXTS), "journals": listed["journals"],   # (your own journals read again: one added in mosaic since)
+                "journalsAway": listed["away"],   # (known, and not on this computer yet: listed, marked, and fetched when chosen)
                 "placeholders": journals.placeholders(),
                 "renamedJournals": dict(journals.RENAMED),   # (old journal ids, as they are now: editor/src/journalids.js)
                 "fonts": fonts.available(), "fontFallbacks": fonts.FALLBACKS, "sizes": fonts.SIZES, "prefs": self.prefs_get(), "platform": sys.platform,
@@ -2720,12 +2721,12 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
 
         def work(progress):
             got = journallibrary.get(self._library(), None if idents is None else [str(i) for i in idents], progress)
-            return {**got, "journals": journals.public(), "away": journals.away()}
+            return {**got, **journals.lists()}
         return self._background(work)
 
     def journals_now(self) -> dict:
         """{"journals", "away"} as they are now (after a stopped download, or one in another window)."""
-        return {"journals": journals.refresh_user(), "away": journals.away()}
+        return journals.lists(refresh=True)
 
     def document_journal(self, ident: str, version: str | None = None) -> dict:
         """A document set for a journal this computer doesn't list yet, as it opens: fetched from the
@@ -2737,7 +2738,8 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
                                                   online=not self._library_offline())
         except ValueError as exc:
             return {"key": None, "missing": str(exc)}
-        return {**got, "journals": journals.public() if got["key"] else None, "away": journals.away()}
+        now = journals.lists()
+        return {**got, "journals": now["journals"] if got["key"] else None, "away": now["away"]}
 
     def my_journal_folder(self, ident: str) -> bool:
         """A journal's folder shown (its wrapper, journal.latex, is a text file you may edit)."""

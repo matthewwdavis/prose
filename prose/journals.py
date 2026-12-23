@@ -12,7 +12,7 @@ bioRxiv, with General, the cover letter and the dissertation); the other built-i
 fetched from the journal library the first time each is used, kept by an update from a prose that had
 them, or come in a document (journallibrary.py). Their LaTeX and reference style files
 (templates/<key>/, templates/csl/) are in every copy: only facts about a journal are ever fetched.
-refresh_user() takes in one that has come.
+refresh_user() takes in one that has come, as new tables (_lock).
 
   publisher   for grouping the Journal menu: the shared table's (its "publisher", which mosaic
               groups its journal lists by too: the journal file's "group", else its "publisher");
@@ -575,8 +575,7 @@ def font_in_use(settings: dict | None, key: str | None = None) -> dict:
     return {"who": who, "font": normal.get("font"), "size": normal.get("size"), "journal": stated, "record": j.get("manuscript_font")}
 
 
-def _build_house(key: str) -> dict:
-    h = HOUSE[key]
+def _build_house(key: str, h: dict) -> dict:
     paper = h.get("paper", "letter")
     p = PAPERS[paper]
     margin = float(h.get("margin_mm", p["margin_mm"]))
@@ -648,7 +647,7 @@ def heading_numbering(settings: dict) -> tuple[bool, bool | None]:
 
 def _build(key: str) -> dict:
     if key in HOUSE:
-        return _build_house(key)
+        return _build_house(key, HOUSE[key])
     if key == GENERAL:
         g = FILES[GENERAL]
         name, publisher, paper, label, bar = g["name"], g.get("publisher", ""), g["page"]["paper"], g["captions"]["label"], g["captions"]["bar"]
@@ -692,10 +691,30 @@ def _build(key: str) -> dict:
 
 JOURNALS: dict = {}
 
+# The journal tables (JOURNALS, HOUSE, SETUP, LIMITS, FILES and the rest) are read from several threads
+# at once: a render, an export, a list for the window, a download that goes on a little after it was
+# stopped. So none is ever changed once it's in use: a journal that comes or goes makes new tables,
+# put in place whole (each name bound again, in one step). A loop over one never sees it change, and a
+# journal that stays is never missing for a moment, when journal() would give Nature's instead. Read
+# them as journals.JOURNALS (or import them inside the function that reads them): a module that keeps one
+# keeps the old one. Making them, and reading several that must agree, is done under _lock.
+_lock = threading.RLock()
+
+
+def _is_own(house: dict) -> bool:
+    """A journal of your own, or one fetched from the library (not one prose comes with)."""
+    return bool(house.get("_user") or house.get("_library"))
+
+
+def _in_order(built: dict, setup: dict, house: dict) -> dict:
+    """Journals' settings in the lists' order."""
+    return {k: built[k] for k in [*setup, *house, GENERAL] if k in built}
+
 
 def _build_all() -> None:
-    """Every journal's settings, in place (every part of prose holds JOURNALS), in the lists' order. A
-    fetched journal whose file prose can't use is left out, and said: it never stops prose."""
+    """Every journal's settings. A fetched journal whose file prose can't use is left out, and said: it
+    never stops prose."""
+    global JOURNALS, SETUP
     out = {}
     for k in [*SETUP, *HOUSE, GENERAL]:
         try:
@@ -704,78 +723,75 @@ def _build_all() -> None:
             if not _library.left_out(k):
                 raise
             print(f"{k} from the library couldn't be used: {exc!r}")
-    for k in [k for k in SETUP if k not in out]:
-        SETUP.pop(k)
-    JOURNALS.update(out)   # (never empty in between: a render may be reading it)
-    for k in [k for k in JOURNALS if k not in out]:
-        JOURNALS.pop(k, None)
+    JOURNALS = _in_order(out, SETUP, HOUSE)
+    SETUP = {k: v for k, v in SETUP.items() if k in out}
 
 
 _build_all()
 _built_from = _library.left_out_state()
-_reading = threading.RLock()
 
 
 def _read_built_in() -> None:
     """The built-in journals read again when one prose's download doesn't hold has come to this computer
-    (fetched, updated, or in a document): every table made from their files, in place."""
-    with _reading:   # (one window's fetch and another's list at once: the second waits for the first)
+    (fetched, updated, or in a document): every table made from their files."""
+    with _lock:   # (one window's fetch and another's list at once: the second waits for the first)
         state = _library.left_out_state()
         if state != _built_from:
             _take_in(state)
 
 
 def _take_in(state: tuple) -> None:
-    global _built_from
-    files = {j["id"]: j for j in _files.reload()}
+    global _built_from, FILES, MOSAIC, MANUSCRIPT_FONT
+    FILES = {j["id"]: j for j in _files.reload()}
     _figure_table.reload()
-    FILES.update(files)
-    for k in [k for k in FILES if k not in files]:
-        FILES.pop(k)
-    MOSAIC.update({j["name"]: {**j, "rules": _figure_table.RULES.get(j["name"], {})} for j in _figure_table.JOURNALS})
-    for name, table in _tables().items():
-        was = globals()[name]
-        if name == "HOUSE":   # (your own journals and the library's stay in it: refresh_user)
-            was.update(table)
-            continue
-        was.update(table)
-        for k in [k for k in was if k not in table]:
-            was.discard(k) if isinstance(was, set) else was.pop(k)
-    MANUSCRIPT_FONT.clear()
-    MANUSCRIPT_FONT.update({k: j["manuscript_font"] for k, j in FILES.items() if j.get("manuscript_font")})
-    from . import exporting
-    exporting._LAYOUTS = None   # (each journal's Word layout: made again from the files)
+    MOSAIC = {j["name"]: {**j, "rules": _figure_table.RULES.get(j["name"], {})} for j in _figure_table.JOURNALS}
+    MANUSCRIPT_FONT = {k: j["manuscript_font"] for k, j in FILES.items() if j.get("manuscript_font")}
+    tables = _tables()
+    # (your own journals and the library's stay: refresh_user reads those)
+    own = {k: h for k, h in HOUSE.items() if _is_own(h)}
+    tables["HOUSE"].update(own)
+    tables["LIMITS"].update({k: LIMITS[k] for k in own if k in LIMITS})
+    globals().update(tables)
     _build_all()
     _built_from = state
 
 
-def _user_limits() -> None:
+def _own_limits(own: dict) -> dict:
     from . import myjournals
-    for k, h in HOUSE.items():
-        if h.get("_user") or h.get("_library"):
-            got = myjournals.limits(h)
-            if got:
-                LIMITS[k] = got
+    got = {k: myjournals.limits(h) for k, h in own.items()}
+    return {k: v for k, v in got.items() if v}
 
 
-_user_limits()
+LIMITS.update(_own_limits({k: h for k, h in HOUSE.items() if _is_own(h)}))
+
+
+def _take_in_own() -> None:
+    global HOUSE, JOURNALS, LIMITS
+    own = _user_house()
+    before = {k for k, h in HOUSE.items() if _is_own(h)}
+
+    def rest(table: dict) -> dict:
+        return {k: v for k, v in table.items() if k not in before}
+    house = {**rest(HOUSE), **own}
+    built = {**rest(JOURNALS), **{k: _build_house(k, h) for k, h in own.items()}}
+    limits = {**rest(LIMITS), **_own_limits(own)}
+    HOUSE, LIMITS, JOURNALS = house, limits, _in_order(built, SETUP, house)
 
 
 def refresh_user() -> dict:
     """Your own journals read again (one added, changed or deleted, here or in mosaic), and the
-    built-in ones when one has been fetched: the lists every part of prose holds are changed in
-    place. Returns public()."""
-    _read_built_in()
-    for k in [k for k, h in HOUSE.items() if h.get("_user") or h.get("_library")]:
-        HOUSE.pop(k, None)
-        JOURNALS.pop(k, None)
-        LIMITS.pop(k, None)
-    mine = _user_house()
-    HOUSE.update(mine)
-    for k in mine:
-        JOURNALS[k] = _build(k)
-    _user_limits()
-    return public()
+    built-in ones when one has been fetched. Returns public()."""
+    with _lock:
+        _read_built_in()
+        _take_in_own()
+        return public()
+
+
+def lists(refresh: bool = False) -> dict:
+    """{"journals": public(), "away": away()} as they are at one moment (a journal that comes between
+    the two would be in neither); refresh: read again first (refresh_user)."""
+    with _lock:
+        return {"journals": refresh_user() if refresh else public(), "away": away()}
 
 
 def journal(key: str | None) -> dict:
@@ -930,14 +946,15 @@ def placeholders() -> list[str]:
     figures' and tables' captions."""
     import re
     out = {"Figure caption.", "Table caption."}
-    specs = [*STRUCTURE.values(), *(h.get("structure") or {} for h in HOUSE.values())]
+    with _lock:
+        specs = [*STRUCTURE.values(), *(h.get("structure") or {} for h in HOUSE.values())]
+        starters = [JOURNALS[key].get("starter") for key in HOUSE]
     for spec in specs:
         for part in ("front", "body", "back"):
             for entry in spec.get(part, []) or []:
                 if len(entry) > 2 and entry[2].get("hint"):
                     out.add(entry[2]["hint"])
-    for key in HOUSE:
-        starter = JOURNALS[key].get("starter")
+    for starter in starters:
         if not starter or not os.path.exists(starter):
             continue
         with open(starter, encoding="utf-8") as fh:
@@ -980,7 +997,8 @@ def mosaic_name(key: str) -> str | None:
     """The journal as mosaic names it (where mosaic draws its panel labels), or None: a house
     template (unless its house.json names one, "mosaic": bioRxiv's), a thesis, no journal."""
     key = current_key(key)
-    name = SETUP[key][0] if key in SETUP else (HOUSE.get(key) or {}).get("mosaic")
+    setup = SETUP.get(key)
+    name = setup[0] if setup else (HOUSE.get(key) or {}).get("mosaic")
     return name if name in MOSAIC else None
 
 
@@ -1077,15 +1095,17 @@ def away() -> list[dict]:
     """The journals prose knows of that aren't on this computer, for the journal lists: the built-in ones
     its download leaves out and the library's others, by name: [{"key", "name", "publisher" (the
     group they're listed under), "verified", "summary"}]."""
+    with _lock:
+        files, here = FILES, JOURNALS
     known = {e["id"]: e for e in _library.library_entries()}
     out = {}
     for item in _files.builtin_index()["journals"]:
-        if item["id"] not in FILES:
+        if item["id"] not in files:
             e = known.get(item["id"]) or {}
             out[item["id"]] = {"key": item["id"], "name": e.get("name") or item["name"], "publisher": e.get("group") or "From the library",
                                "verified": e.get("verified", ""), "summary": e.get("summary", "")}
     for i, e in known.items():
-        if i not in out and i not in JOURNALS and _library.current_id(i) == i and e["kind"] == "journal":
+        if i not in out and i not in here and _library.current_id(i) == i and e["kind"] == "journal":
             out[i] = {"key": i, "name": e["name"], "publisher": "From the library", "verified": e["verified"], "summary": e["summary"]}
     return sorted(out.values(), key=lambda j: j["name"].lower())
 
@@ -1098,8 +1118,9 @@ def public() -> dict:
             "numbered_headings", "thesis", "manuscript_font", "class_font")
     more = ("user", "user_id")   # (a journal of your own: Layout ▸ Journal ▸ My Journals edits it)
     lib = ("library", "library_version", "verified")   # (a journal from the library: its badge)
-    return {k: {**{f: v[f] for f in keep}, **{f: v.get(f) for f in more}, **{f: v[f] for f in lib if f in v}, "latex": has_latex(k), "latex_provisional": latex_provisional(k),
-                "starter": bool(v["starter"]), "word_limits": LIMITS.get(k), "mosaic_name": mosaic_name(k), "statements": statement_forms(k),
-                "citation_format": citation_format(v.get("csl")), "author_url": v.get("author_url"),
-                # (how it marks authors who contributed equally: authorblock.js equalPolicy)
-                "equal": equal_policy(k)} for k, v in JOURNALS.items()}
+    with _lock:   # (what's asked of each journal below comes from the same tables)
+        return {k: {**{f: v[f] for f in keep}, **{f: v.get(f) for f in more}, **{f: v[f] for f in lib if f in v}, "latex": has_latex(k), "latex_provisional": latex_provisional(k),
+                    "starter": bool(v["starter"]), "word_limits": LIMITS.get(k), "mosaic_name": mosaic_name(k), "statements": statement_forms(k),
+                    "citation_format": citation_format(v.get("csl")), "author_url": v.get("author_url"),
+                    # (how it marks authors who contributed equally: authorblock.js equalPolicy)
+                    "equal": equal_policy(k)} for k, v in JOURNALS.items()}

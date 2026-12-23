@@ -629,8 +629,9 @@ def template(journal: str, name: str) -> str:
     journal = current_key(journal)
     if journal.startswith("my_"):
         from .journals import JOURNALS
-        if journal in JOURNALS:
-            return os.path.join(JOURNALS[journal]["latex"], name)
+        own = JOURNALS.get(journal)
+        if own:
+            return os.path.join(own["latex"], name)
     return os.path.join(TEMPLATES, journal, name)
 
 

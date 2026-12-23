@@ -32,6 +32,7 @@ format 1 index; both are still read.
 """
 from __future__ import annotations
 
+import copy
 import os
 import re
 import tempfile
@@ -163,9 +164,12 @@ def find(source: str, query: str, limit: int = 30) -> list[dict]:
     publisher, issn, aliases, badge, verified, where ("built_in", "fetched", "mine", "library"),
     on_this_computer, summary, needs, version}], best match first."""
     from . import journals
-    got = _lib.search(query, limit=limit, cache=cache(), source=source, mine=_mine())
+    here = journals.JOURNALS
+    # (the built-in ones from prose's own table, never labapp's list, which is empty for a moment while a
+    # journal just fetched is taken in: journalfile.reload)
+    got = _lib.search(query, limit=limit, cache=cache(), source=source, mine=_mine(), builtin=copy.deepcopy(list(journals.FILES.values())))
     for g in got:
-        g["key"] = g["id"] if g["where"] == "mine" or g["id"] in journals.JOURNALS else None
+        g["key"] = g["id"] if g["where"] == "mine" or g["id"] in here else None
     return got
 
 
@@ -175,18 +179,19 @@ def use(source: str, ident: str, version: str | None = None) -> dict:
     when it needs a connection the first time."""
     from . import journals
     ident = _lib.current_id(ident)   # (an id a built-in journal had before: its id now)
-    if ident in journals.FILES:
-        return {"key": ident, "name": journals.FILES[ident]["name"], "version": journals.FILES[ident].get("version", "1.0.0"), "update": None}
+    file = journals.FILES.get(ident)
+    if file:
+        return {"key": ident, "name": file["name"], "version": file.get("version", "1.0.0"), "update": None}
     item = _lib.built_in_item(ident)
     if item:   # (one prose's download leaves out: listed in its usual place once it's here)
         where = official(source, ident)
         if closed(where):
             raise OfflineError(f"{item['name']} isn't on this computer yet, and the library can't be reached: it needs a connection the first time it's used.")
         j = _lib.fetch(ident, item.get("version"), source=where, cache=cache())
-        journals.refresh_user()
-        if ident not in journals.JOURNALS:
+        listed = journals.refresh_user().get(ident)
+        if listed is None:
             raise LibraryError(f"{j['name']}'s file from the library can't be used by this version of prose.")
-        return {"key": ident, "name": journals.JOURNALS[ident]["name"], "version": j.get("version", "1.0.0"), "update": None}
+        return {"key": ident, "name": listed["name"], "version": j.get("version", "1.0.0"), "update": None}
     j = _lib.fetch(ident, version, source=source, cache=cache())
     got = _lib.resolve(ident, version, source=source, cache=cache())
     styled = myjournals.library_style(j, folder(ident, got["version"]))
@@ -228,8 +233,9 @@ def resolve_document(source: str, key: str, version: str | None, online: bool = 
             except LibraryError as exc:
                 return {"key": None, "version": None, "update": None, "missing": str(exc)}
         return {"key": ident, "version": None, "update": None, "missing": None}
-    if not _lib.cached_versions(ident, cache()) and key in journals.JOURNALS:   # (it came in a document)
-        return {"key": key, "version": journals.JOURNALS[key].get("library_version"), "update": None, "missing": None}
+    here = journals.JOURNALS.get(key)
+    if here and not _lib.cached_versions(ident, cache()):   # (it came in a document)
+        return {"key": key, "version": here.get("library_version"), "update": None, "missing": None}
     got = _lib.resolve(ident, version or major, source=source, cache=cache(), online=online)
     if got["journal"] is None:
         return {"key": None, "version": None, "update": None, "missing": got["missing"]}
