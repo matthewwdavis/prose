@@ -10,6 +10,7 @@ import { fontStack } from "./fonts.js";
 import { Schema } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
 import { addSuggestionMarks } from "@handlewithcare/prosemirror-suggest-changes";
+import { NO_THREADS } from "./threads.js";
 import { TERM_NODE } from "./termnode.js";   // (a defined term's use: terms.js)
 
 const SUGGESTIONS = "insertion modification deletion";
@@ -42,7 +43,7 @@ const nodes = {
   // The Supplementary Information, where there is one, comes last: in the document (supplement), or
   // in a file of its own the document links to (supplement_link). A supplement's own file holds only it.
   // (info: Document Info as it stands, for the editor's history: app.commitInfo, authorblock.js)
-  doc: { content: "title? abstract? (block+ (supplement | supplement_link)? | supplement)", marks: BLOCK_MARKS, attrs: { info: { default: null }, credit: { default: null } } },
+  doc: { content: "title? abstract? (block+ (supplement | supplement_link)? | supplement)", marks: BLOCK_MARKS, attrs: { info: { default: null }, credit: { default: null }, comments: { default: NO_THREADS } } },   // (comments: their threads, threads.js)
 
   // The title and abstract sit at the top of the document but are written into its metadata
   title: {

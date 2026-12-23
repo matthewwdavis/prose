@@ -155,7 +155,7 @@ export async function sharingChecks({ check, app }) {
       v.dispatch(v.state.tr.addMark(at, at + 4, M.leftout.create()).setMeta("noDirty", false));
       v.dispatch(v.state.tr.insert(find(app, "protects"), N.citation.create({ keys: ["lee2020"] })));
       const slow = find(app, "slowly");
-      app.comments.threads["c-shared"] = { thread: [{ author: app.author(), date: new Date().toISOString(), text: "How slowly?" }], resolved: false };
+      app.comments.merge({ "c-shared": { thread: [{ author: app.author(), date: new Date().toISOString(), text: "How slowly?" }], resolved: false } });
       v.dispatch(v.state.tr.addMark(slow, slow + 6, M.comment.create({ id: "c-shared" })).addMark(slow, slow + 6, M.version.create({ names: ["Thesis"] })));
       const shot = await call("selftest_shared", "figure", app.path, { name: "Dana", caption: "Dana’s roots. Each point is a root." });
       r.hers = shot.ok === true;

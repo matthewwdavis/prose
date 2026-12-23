@@ -7,10 +7,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo, redo } from "prosemirror-history";
-import { Step } from "prosemirror-transform";
 import { suggestChanges, withSuggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "../src/schema.js";
-import { commentAnchorsPlugin, commentSpans, detachedOf, CommentsStep } from "../src/anchors.js";
+import { commentAnchorsPlugin, commentSpans, detachedOf } from "../src/anchors.js";
 import { outdatedQuestion, keepDoneTodos } from "../src/commentclear.js";
 
 class El {
@@ -131,12 +130,15 @@ for (const track of [false, true]) test(`deleted together, replies too, and one 
   assert.deepEqual(Object.keys(c.threads), Object.keys(before.comments), "in the order they were");
   assert.equal(detachedOf(view.state).get("c2").pos, place);
   assert.equal(c.threads.c2.thread.length, 2);
-  // (a reply since: kept through ⇧⌘Z and ⌘Z)
-  c.post("c2", "In mm, sorry");
   assert.ok(redo());
-  assert.deepEqual(Object.keys(c.threads).sort(), ["c1", "c3", "c5"]);
+  assert.deepEqual(Object.keys(c.threads).sort(), ["c1", "c3", "c5"], "⇧⌘Z");
   assert.ok(undo());
-  assert.equal(c.threads.c2.thread.length, 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(c.data())), before);
+  // (a reply since is a step like any other: what was taken back can't be made again after it)
+  c.post("c2", "In mm, sorry");
+  assert.equal(redo(), false);
+  assert.ok(undo());
+  assert.deepEqual(JSON.parse(JSON.stringify(c.data())), before, "the reply alone taken back");
 });
 
 // One comment deleted (its card's Delete, Review ▸ Delete): a step of the history like any other
@@ -224,18 +226,6 @@ test("to-dos marked done: kept while the box is ticked, one whose text was delet
   assert.equal(outdatedQuestion(keep), "Delete 2 comments? 1 whose text was deleted, 1 resolved. 2 to-dos marked done are kept.");
   assert.equal(outdatedQuestion(all), "Delete 4 comments? 2 whose text was deleted, 2 resolved.");
   assert.equal(outdatedQuestion({ deleted: [], resolved: [], kept: ["c1"] }), "Nothing to delete. 1 to-do marked done is kept.");
-});
-
-test("the step: its places follow changes before them, and it goes to JSON and back", () => {
-  const { view } = setup();
-  const step = new CommentsStep(["c2"], [["c2", { pos: 20, text: "wide", was: null }]]);
-  const moved = step.map(view.state.tr.insertText("New ", 9).mapping);
-  assert.equal(moved.detached[0][1].pos, 24);
-  const back = Step.fromJSON(schema, JSON.parse(JSON.stringify(step.invert())));
-  assert.ok(back instanceof CommentsStep && back.back);
-  assert.deepEqual(back.detached, step.detached);
-  const reply = Step.fromJSON(schema, JSON.parse(JSON.stringify(new CommentsStep([], [], false, { id: "c1", msgId: "m1" }).map(view.state.tr.mapping).invert())));
-  assert.deepEqual([reply.back, reply.message], [true, { id: "c1", msgId: "m1" }]);
 });
 
 test("a text-deleted comment's card: a click on its message, its name or its note opens it, inside another comment's words too; moving away closes it", () => {

@@ -1,6 +1,6 @@
 // Editing and deleting your own comments (comments.js draws the Edit and Delete links and the edit
-// box): whose a message is, an id for each message, an edit or a deletion made (and taken back),
-// and, for Combine, a co-author's older copy of a thread matched message by message, so an edited
+// box; commentsteps.js makes the changes): whose a message is, an id for each message, a message
+// edited, and, for Combine, a co-author's older copy of a thread matched message by message, so an edited
 // message's old text and a deleted reply don't come back. (Browser-free: the tests import it.)
 //
 // A message: {id, author, authorId?, date, text, image?, edited?, earlier?}
@@ -18,9 +18,8 @@
 export const said = (m) => String((m && typeof m === "object" ? m.text : m) || "").replace(/^\((?:was: .*?|text deleted: “.*?”)\) /s, "").replace(/\s+/g, " ").trim();
 
 // A fingerprint of a text (FNV-1a, 32 bits), as compared (said)
-export function textHash(m) {
-  const s = said(m);
-  let h = 0x811c9dc5;
+export const textHash = (m) => hash(said(m));
+function hash(s, h = 0x811c9dc5) {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(36);
 }
@@ -36,55 +35,41 @@ export function isMine(m, me = {}) {
   return !!nameKey(me.name) && nameKey(m.author) === nameKey(me.name);
 }
 
-export const newMessageId = () => `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+// Ids nobody else can make at the same moment: the time, and 60 random bits
+const randomTail = () => { const b = new Uint32Array(3); globalThis.crypto.getRandomValues(b); return [...b].map((x) => (x % 0x100000).toString(36).padStart(4, "0")).join(""); };
+export const newMessageId = () => `m${Date.now().toString(36)}${randomTail()}`;
+export const newCommentId = () => `c${Date.now().toString(36)}${randomTail()}`;
 
-// Every message given an id if it has none (kept from then on: saved with it). How many were given
+// Every message given an id if it has none (a document from before messages had them, a Word file's): made
+// from what the message says and which comment it's in, so the same message gets the same id on every
+// computer that opens it. How many were given
 export function ensureIds(threads) {
   let n = 0;
-  for (const t of Object.values(threads || {})) for (const m of (t && t.thread) || []) if (m && !m.id) { m.id = newMessageId(); n++; }
+  for (const [id, t] of Object.entries(threads || {})) n += withIds(id, (t && t.thread) || []);
+  return n;
+}
+
+// (taken: the ids and messages there already, where these are to join them)
+export function withIds(id, messages, taken = []) {
+  const ids = new Set([...taken, ...messages].map((m) => m && m.id).filter(Boolean));
+  let n = 0;
+  for (const m of messages) {
+    if (!m || m.id) continue;
+    let k = 0, made;
+    do { const s = JSON.stringify([id, m.author || "", m.date || "", m.text || "", m.image || "", k++]); made = `m${hash(s)}${hash(`${s}.`, 0x1000193)}`; } while (ids.has(made));
+    ids.add(m.id = made);
+    n++;
+  }
   return n;
 }
 
 export const findMessage = (thread, msgId) => ((thread && thread.thread) || []).find((m) => m.id === msgId) || null;
 
-// An edit: the message's text changed, marked edited (when), the old text's fingerprint kept.
-// Returns the message as it was (to take it back: putBack), or null if nothing changed
-export function editMessage(thread, msgId, text, now = new Date().toISOString()) {
-  const m = findMessage(thread, msgId);
-  if (!m || m.text === text) return null;
-  const before = { ...m, ...(m.earlier ? { earlier: [...m.earlier] } : {}) };
-  const h = textHash(m);
-  m.earlier = [...(m.earlier || []).filter((x) => x !== h), h];
-  m.text = text;
-  m.edited = now;
-  return before;
-}
-
-// A message put back as it was (an edit taken back), every field
-export function putBack(thread, before) {
-  const m = findMessage(thread, before.id);
-  if (!m) return false;
-  for (const k of Object.keys(m)) delete m[k];
-  Object.assign(m, before);
-  return true;
-}
-
-// A reply deleted (not the first message: that's the whole comment): {index, msg}, or null.
-// Its id and fingerprint kept on the thread (removed), for Combine
-export function removeMessage(thread, msgId) {
-  const list = (thread && thread.thread) || [];
-  const index = list.findIndex((m) => m.id === msgId);
-  if (index < 1) return null;
-  const [msg] = list.splice(index, 1);
-  thread.removed = [...(thread.removed || []), { id: msg.id, h: textHash(msg) }];
-  return { index, msg };
-}
-
-// A deleted reply put back where it was
-export function restoreMessage(thread, { index, msg }) {
-  thread.thread.splice(Math.min(index, thread.thread.length), 0, msg);
-  thread.removed = (thread.removed || []).filter((r) => r.id !== msg.id);
-  if (!thread.removed.length) delete thread.removed;
+// A message with new words: marked edited (when), the old words' fingerprint kept (earlier: others
+// known already). The message itself isn't changed
+export function editedMessage(m, text, now = new Date().toISOString(), earlier = []) {
+  const h = textHash(m), was = [...(m.earlier || []), ...(earlier || [])].filter((x, i, all) => x !== h && all.indexOf(x) === i);
+  return { ...m, text, edited: now, earlier: [...was, h].filter((x) => x !== textHash(text) || x === h) };
 }
 
 // Whether a co-author's first message is the same message as one of yours: the same id, or the
@@ -120,19 +105,6 @@ export function threadNews(ours, theirs) {
     messages.push({ ...m });
   });
   return { messages, edits };
-}
-
-// Their news put into your thread (Combine): new messages at the end, their edits made
-export function applyNews(thread, { messages = [], edits = [] } = {}) {
-  for (const e of edits) {
-    const m = findMessage(thread, e.msgId);
-    if (!m) continue;
-    const h = textHash(m);
-    m.earlier = [...new Set([...(m.earlier || []), ...e.earlier, h])].filter((x) => x !== textHash(e.text));
-    m.text = e.text;
-    m.edited = e.edited;
-  }
-  thread.thread.push(...messages);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

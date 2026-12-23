@@ -269,7 +269,7 @@ test("a comment card's reply box gets completion before its own keys (Escape, âŒ
     N.paragraph.create(null, [schema.text("Leaves ", [schema.marks.comment.create({ id: "c1" })]), schema.text("grow.")])]);
   const view = { state: EditorState.create({ doc: pm }), dom: { isConnected: true }, coordsAtPos: () => ({ top: 0, bottom: 10 }), focus() {} };
   const boxes = [];
-  const app = { view, docId: "x", author: () => "Malcolm", markDirty() {}, scroller: null,
+  const app = { view, docId: "x", author: () => "Malcolm", markDirty() {}, scroller: null, rawDispatch: (tr) => { view.state = view.state.apply(tr); },
     completion: { box: (ta) => boxes.push({ ta, keysBefore: (ta.listeners.keydown || []).length }) } };
   const c = new Comments(app, doc.createElement("div"));
   c.load({ comments: { c1: { thread: [{ author: "Ann", date: "", text: "Which trees?" }], resolved: false } } });

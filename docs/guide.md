@@ -1222,11 +1222,8 @@ Track Changes on doesn't flip tabs.
     (or press ⌘↩), or **Cancel** (or Escape) to leave them as they were. The box completes words
     with Tab and underlines misspellings, as the reply box does. Afterwards it says "edited" under
     its words (point at it to see when: "Edited 16 Nov 20:41"); the date stays the one it was
-    written on. ⌘Z straight after Save puts the old words back (⇧⌘Z: the new ones again); once
-    you've typed in the document, ⌘Z is the document's, and Edit again is the way back. Your
-    replies also have **Delete** beside Edit, to delete just that reply; to delete a whole comment,
-    use the card's Delete, as before. ⌘Z puts either back, even after you've typed since: a
-    comment with its replies, on its words (or where they were), resolved if it was; ⇧⌘Z deletes it again. Other people's comments
+    written on. Your replies also have **Delete** beside Edit, to delete just that reply; to delete a
+    whole comment, use the card's Delete, as before. Other people's comments
     and replies have neither: you can't change what someone else wrote. Yours are the ones under
     your name (Preferences ▸ Your name; capitals don't matter, so a Word file's comments under your
     name count), and the ones you typed in prose under an earlier name. A comment with no name on
@@ -1236,6 +1233,15 @@ Track Changes on doesn't flip tabs.
     no "edited" mark). Combine with a co-author's copy from before your edit doesn't bring the old
     words, or a reply you deleted, back, and doesn't add the comment twice; if they edited one of
     their own replies since, theirs comes in.
+  - **Undo in comments:** ⌘Z takes back what you did last, in the text or in a comment, one thing at a
+    time: a new comment (with its first words, if you posted them straight away), a reply, an edit, Resolve and
+    Reopen, a to-do ticked or unticked, a comment or reply deleted, Delete Outdated, Attach to
+    Selection. Type, resolve a comment, then type again, and three ⌘Z take back the typing, the
+    Resolve and the first typing. A deleted comment comes back with its replies, on its words (or
+    where they were), resolved if it was. ⇧⌘Z does it all again. The status bar says what was
+    taken back in a comment. While you're writing in a comment's box, ⌘Z is that box's own; in a
+    reply box with nothing typed in it, it's the document's. Track Changes doesn't record any of these:
+    they're not changes to the text.
   - **The comment you're in:** click in a comment's words and its card comes level with them,
     with a thick yellow edge, even far down a long document with more comments than fit beside the
     text (the cards that don't fit above it are stacked at the top). Resolve on a card resolves

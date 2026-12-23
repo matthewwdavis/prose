@@ -7,9 +7,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
-import { history, undo } from "prosemirror-history";
+import { history, undo, redo } from "prosemirror-history";
 import { schema } from "../src/schema.js";
-import { isMine, ensureIds, editMessage, textHash, threadNews, editedWhen } from "../src/commentedit.js";
+import { isMine, ensureIds, editedMessage, textHash, threadNews, editedWhen } from "../src/commentedit.js";
 import { combineOne } from "../src/combine.js";
 import { commentSections } from "../src/response.js";
 import { docToPandoc } from "../src/pandoc.js";
@@ -131,10 +131,12 @@ test("Edit only on your own messages; the edit box saves with Save or ⌘↩, th
   box.value = "Which leaves, the young or the old?";
   box.fire("input");
   card("c1").querySelector(".edit-save").click();
-  assert.equal(mine.text, "Which leaves, the young or the old?");
-  assert.equal(mine.date, "2026-11-10T09:00:00Z", "the date stays the original");
-  assert.ok(mine.edited && !Number.isNaN(Date.parse(mine.edited)), "edited: when");
-  assert.deepEqual(mine.earlier, [textHash("Which leaves?")], "the old text's fingerprint only");
+  const now = msgs("c1")[0], said = () => msgs("c1")[2];
+  assert.equal(now.id, mine.id);
+  assert.equal(now.text, "Which leaves, the young or the old?");
+  assert.equal(now.date, "2026-11-10T09:00:00Z", "the date stays the original");
+  assert.ok(now.edited && !Number.isNaN(Date.parse(now.edited)), "edited: when");
+  assert.deepEqual(now.earlier, [textHash("Which leaves?")], "the old text's fingerprint only");
   assert.ok(!JSON.stringify(c.data()).includes("Which leaves?\""), "the old words aren't kept in the file");
   assert.ok(dirty() > 0);
   assert.equal(card("c1").querySelector(".comment-edit-box"), null, "the box closed");
@@ -144,22 +146,22 @@ test("Edit only on your own messages; the edit box saves with Save or ⌘↩, th
   const b2 = card("c1").querySelector(".comment-edit-box");
   b2.value = "Thanks, Nora.";
   b2.fire("keydown", { key: "Enter", metaKey: true });
-  assert.equal(reply.text, "Thanks, Nora.");
+  assert.equal(said().text, "Thanks, Nora.");
   c.startEdit("c1", reply.id);
   const b3 = card("c1").querySelector(".comment-edit-box");
   b3.value = "Something else";
   b3.fire("keydown", { key: "Escape" });
-  assert.equal(reply.text, "Thanks, Nora.", "Escape: nothing changed");
+  assert.equal(said().text, "Thanks, Nora.", "Escape: nothing changed");
   assert.equal(c.editing.size, 0);
   // Saved unchanged: no edited mark
   c.startEdit("c1", reply.id);
-  const edited = reply.edited;
+  const edited = said().edited;
   c.saveEdit("c1");
-  assert.equal(reply.edited, edited);
+  assert.equal(said().edited, edited);
   // Empty: refused (Delete is for that)
   c.startEdit("c1", reply.id);
   assert.equal(c.saveEdit("c1", "  "), false);
-  assert.equal(reply.text, "Thanks, Nora.");
+  assert.equal(said().text, "Thanks, Nora.");
   c.cancelEdit("c1");
 });
 
@@ -185,27 +187,28 @@ test("an unsaved edit survives another card being made active and the cards draw
   assert.ok(!card("c1").classList.contains("has-edit-draft"));
 });
 
-test("⌘Z straight after Save puts the old text back, ⇧⌘Z makes the edit again; not once the text's been changed", () => {
-  const { c, view, click, msgs } = setup();
+test("⌘Z puts the old text back in its turn, after typing in the text too; ⇧⌘Z makes the edit again; the status bar says so", () => {
+  const { c, view, click, msgs, flashes } = setup();
   click("Leaves");
-  const m = msgs("c1")[0];
-  c.startEdit("c1", m.id);
+  const before = JSON.stringify(c.data()), m = () => msgs("c1")[0], text = view.state.doc.textContent;
+  c.startEdit("c1", m().id);
   c.saveEdit("c1", "Which leaves now?");
-  assert.equal(c.undoLast(), true);
-  assert.equal(m.text, "Which leaves?");
-  assert.equal(m.edited, undefined, "no edited mark: as it was");
-  assert.equal(c.redoLast(), true);
-  assert.equal(m.text, "Which leaves now?");
-  assert.ok(m.edited);
-  assert.equal(c.undoLast(), true);
-  assert.equal(c.undoLast(), false, "once only: the next ⌘Z is the text's");
-  // After typing in the text, ⌘Z is the text's
-  c.redoLast();
-  c.startEdit("c1", m.id);
+  c.startEdit("c1", m().id);
   c.saveEdit("c1", "Which leaves, then?");
   view.dispatch(view.state.tr.insertText("x", view.state.doc.content.size - 2));
-  assert.equal(c.undoLast(), false);
-  assert.equal(m.text, "Which leaves, then?");
+  const z = () => undo(view.state, view.dispatch), again = () => redo(view.state, view.dispatch);
+  assert.ok(z());
+  assert.equal(view.state.doc.textContent, text, "the typing first");
+  assert.equal(m().text, "Which leaves, then?");
+  assert.ok(z());
+  assert.equal(m().text, "Which leaves now?", "then one edit");
+  assert.match(flashes.at(-1), /Edit to your comment undone/);
+  assert.ok(z());
+  assert.equal(JSON.stringify(c.data()), before, "then the other: as it was, no edited mark");
+  assert.equal(z(), false);
+  assert.ok(again() && again());
+  assert.equal(m().text, "Which leaves, then?");
+  assert.ok(m().edited);
 });
 
 test("your reply deleted on its own (⌘Z puts it back); others' can't be; the first message deletes the comment, as the card's Delete", () => {
@@ -217,7 +220,6 @@ test("your reply deleted on its own (⌘Z puts it back); others' can't be; the f
   assert.deepEqual(msgs("c1").map((m) => m.text), ["Which leaves?", "The young ones."]);
   assert.deepEqual(c.threads.c1.removed, [{ id: reply.id, h: textHash("Thanks.") }]);
   assert.match(flashes.at(-1), /(⌘|Ctrl\+)Z/);
-  assert.equal(c.undoLast(), false, "a step in the text's own history");
   assert.ok(undo(view.state, view.dispatch));
   assert.deepEqual(msgs("c1").map((m) => m.text), ["Which leaves?", "The young ones.", "Thanks."], "back where it was");
   assert.equal(c.threads.c1.removed, undefined);
@@ -228,7 +230,8 @@ test("your reply deleted on its own (⌘Z puts it back); others' can't be; the f
 test("each message's id is kept: saved, opened again, the same; a reply you post has one, with this prose's id", () => {
   const { c, app, msgs } = setup();
   const ids = msgs("c1").map((m) => m.id);
-  const again = new Comments(app, new El("div"));
+  const view = { state: EditorState.create({ doc: app.view.state.doc.type.create(null, app.view.state.doc.content) }) };
+  const again = new Comments({ ...app, view, rawDispatch: (tr) => { view.state = view.state.apply(tr); } }, new El("div"));
   again.load(JSON.parse(JSON.stringify(c.data())));
   assert.deepEqual(again.threads.c1.thread.map((m) => m.id), ids);
   c.post("c1", "One more.");
@@ -270,7 +273,7 @@ test("Combine with a co-author's older copy: your edited message's old text and 
     { id: "m3", author: "Malcolm", date: "2026-11-10T12:00:00Z", text: "Measured how?" }], resolved: false } };
   // Yours since: the first edited, your reply deleted
   const ours = JSON.parse(JSON.stringify(sent));
-  editMessage(ours.c1, "m1", "How tall, on average?", "2026-11-12T10:00:00Z");
+  ours.c1.thread[0] = editedMessage(ours.c1.thread[0], "How tall, on average?", "2026-11-12T10:00:00Z");
   ours.c1.thread.splice(2, 1);
   ours.c1.removed = [{ id: "m3", h: textHash("Measured how?") }];
   const base = doc(p(t("Trees grow "), t("tall", [M.comment.create({ id: "c1" })]), t(".")));
@@ -283,10 +286,13 @@ test("Combine with a co-author's older copy: your edited message's old text and 
   assert.deepEqual(res.replies.map((r) => r.messages.map((m) => m.text)), [["With a laser."]], "only their new reply");
   assert.deepEqual(res.replies[0].edits.map((e) => [e.msgId, e.text]), [["m2", "About 4.2 m."]]);
   // Applied (Comments.mergeReplies): the edited first message stays yours
-  const app = { view: null, author: () => "Malcolm", markDirty() {} };
+  const view = { state: EditorState.create({ doc: base }) };
+  const app = { view, author: () => "Malcolm", markDirty() {}, rawDispatch: (tr) => { view.state = view.state.apply(tr); } };
   const c = new Comments(app, null);
-  c.threads = JSON.parse(JSON.stringify(ours));
-  for (const r of res.replies) c.mergeReplies(r);
+  c.load({ comments: ours });
+  const tr = view.state.tr;
+  for (const r of res.replies) c.mergeReplies(r, tr);
+  app.rawDispatch(tr);
   assert.deepEqual(c.threads.c1.thread.map((m) => m.text), ["How tall, on average?", "About 4.2 m.", "With a laser."]);
   // (a Word copy: Word's own comment numbers, no message ids: matched by the old words' fingerprint)
   const word = doc(p(t("Trees grow "), t("tall", [M.comment.create({ id: "0" })]), t(".")));

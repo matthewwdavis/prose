@@ -772,7 +772,7 @@ export async function scene(app, which) {
     const notes = [["Leaves", "Which leaves: the first flush or all of them?", "Both flushes, I think."], ["Shoots", "Irrigated trees branch more.", null], ["Seeds", "Is this from the 2024 harvest?", null], ["Clones", "Say which clones.", "SFL-1 and SFL2."]];
     for (const [w, say, reply] of notes) {
       const id = `zoomshot${w}`;
-      app.comments.threads[id] = { thread: [{ author: "Nora", date: new Date().toISOString(), text: say }, ...(reply ? [{ author: "Self-test", date: new Date().toISOString(), text: reply }] : [])], resolved: false };
+      app.comments.merge({ [id]: { thread: [{ author: "Nora", date: new Date().toISOString(), text: say }, ...(reply ? [{ author: "Self-test", date: new Date().toISOString(), text: reply }] : [])], resolved: false } });
       v.dispatch(v.state.tr.addMark(at(w), at(w) + w.length, schema.marks.comment.create({ id })));
     }
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at("Shoots") + 2)));
@@ -805,7 +805,7 @@ export async function scene(app, which) {
     const at = (w) => { let p = null; v.state.doc.descendants((n, pos) => { if (p === null && n.isText && n.text.includes(w)) p = pos + n.text.indexOf(w); return p === null; }); return p; };
     for (const [w, say] of [["Leaves", "Which leaves: the first flush or all of them?"], ["Shoots", "Irrigated trees branch more."], ["Seeds", "Is this from the 2024 harvest?"]]) {
       const id = `narrowshot${w}`;
-      app.comments.threads[id] = { thread: [{ author: "Nora", date: new Date().toISOString(), text: say }], resolved: false };
+      app.comments.merge({ [id]: { thread: [{ author: "Nora", date: new Date().toISOString(), text: say }], resolved: false } });
       v.dispatch(v.state.tr.addMark(at(w), at(w) + w.length, schema.marks.comment.create({ id })));
     }
     app.zoomTo(pct / 100);
@@ -938,8 +938,8 @@ export async function scene(app, which) {
     still.textContent = ".comment-card { transition: none !important; }";
     document.head.append(still);
     const t = (x, marks) => schema.text(x, marks);
-    app.comments.threads.hl1 = { thread: [{ author: "Nora", date: new Date().toISOString(), text: "Which shoots: this year's or all of them?" }], resolved: false };
-    app.comments.threads.hl2 = { thread: [{ author: "Nora", date: new Date().toISOString(), text: "Say how the shoots were counted." }], resolved: false };
+    app.comments.merge({ hl1: { thread: [{ author: "Nora", date: new Date().toISOString(), text: "Which shoots: this year's or all of them?" }], resolved: false } });
+    app.comments.merge({ hl2: { thread: [{ author: "Nora", date: new Date().toISOString(), text: "Say how the shoots were counted." }], resolved: false } });
     const c = (id) => [schema.marks.comment.create({ id })];
     v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses mark leaf area in sunflower")),
       N.heading.create({ level: 1 }, t("Results")),
@@ -1166,7 +1166,7 @@ export async function scene(app, which) {
       ids.push(app.comments.active);
       app.comments.post(app.comments.active, say);
     }
-    app.comments.threads[ids[0]].thread.push({ author: "Nora", date: new Date().toISOString(), text: "Both flushes, I think." });
+    app.comments.change({ do: "say", id: ids[0], msg: { id: "m-nora", author: "Nora", date: new Date().toISOString(), text: "Both flushes, I think." } });
     app.comments.post(ids[0], "Thanks: I'll say so.");
     const m0 = app.comments.threads[ids[0]].thread[0];
     app.comments.startEdit(ids[0], m0.id);
@@ -1709,7 +1709,7 @@ export async function runSelfTest(app) {
     for (let k = 0; k < 41; k++) {
       const id = `cstack${k}`;
       ids.push(id);
-      app.comments.threads[id] = { thread: [{ author: "Self-test", date: "", text: `Note ${k}: long enough to take two lines in its card, or three.` }], resolved: false };
+      app.comments.merge({ [id]: { thread: [{ author: "Self-test", date: "", text: `Note ${k}: long enough to take two lines in its card, or three.` }], resolved: false } });
       paras.push(N.paragraph.create(null, [schema.text("Line "), schema.text(`word${k}`, [schema.marks.comment.create({ id })]), schema.text(" ends.")]));
     }
     v.dispatch(v.state.tr.insert(start, paras));
@@ -2998,7 +2998,7 @@ export async function runSelfTest(app) {
   await check("a resolved comment stays resolved when its words are typed over: no highlight, no card; saved and opened again, still resolved", async () => {
     const path = app.path, id = "cresolvedmove";
     v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create(null, [schema.text("Clones are "), schema.text("denser", [schema.marks.comment.create({ id })]), schema.text(" in vitro.")])));
-    app.comments.threads[id] = { thread: [{ author: "Self-test", date: "", text: "Pull the data." }], resolved: false };
+    app.comments.merge({ [id]: { thread: [{ author: "Self-test", date: "", text: "Pull the data." }], resolved: false } });
     const a = app.comments.anchors(v.state.doc).get(id);
     v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, a.from + 2)));
     app.comments.render();
@@ -5064,7 +5064,7 @@ export async function runSelfTest(app) {
     const was = { comment: app.prefs.commentColour ?? null, find: app.prefs.findColour ?? null };
     await app.setTheme({ commentColour: null, findColour: null });
     const id = "markcolours";
-    app.comments.threads[id] = { thread: [{ author: "Self-test", date: "", text: "Which leaves?" }], resolved: false };
+    app.comments.merge({ [id]: { thread: [{ author: "Self-test", date: "", text: "Which leaves?" }], resolved: false } });
     const end = v.state.doc.content.size;
     v.dispatch(v.state.tr.insert(end, N.paragraph.create(null, [schema.text("Leaf shape and "), schema.text("leaf size", [schema.marks.comment.create({ id })]), schema.text(" of a shoot.")])));
     app.comments.render();
@@ -5101,7 +5101,7 @@ export async function runSelfTest(app) {
     got.ticked = !menus || JSON.stringify(menus).includes('"commentColour_purple","check":true');
     // (as they were)
     app.closeFind();
-    delete app.comments.threads[id];
+    app.comments.clear([id]);
     await app.setTheme({ commentColour: was.comment, findColour: was.find });
     app.dirty = false;
     return Object.values(got).every(Boolean) || JSON.stringify(got);
@@ -5515,7 +5515,7 @@ export async function runSelfTest(app) {
       let at = null;
       v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.includes(w)) at = pos + n.text.indexOf(w); return at === null; });
       const id = `zoomc${w}`;
-      app.comments.threads[id] = { thread: [{ id: `m${w}`, author: "Self-test", date: "", text: `A note on ${w}.` }], resolved: false };
+      app.comments.merge({ [id]: { thread: [{ id: `m${w}`, author: "Self-test", date: "", text: `A note on ${w}.` }], resolved: false } });
       v.dispatch(v.state.tr.addMark(at, at + w.length, schema.marks.comment.create({ id })));
       ids.push(id);
     }
@@ -10759,7 +10759,7 @@ export async function runSelfTest(app) {
       N.paragraph.create(null, [t("Plain then "), t("noted", [M.comment.create({ id: "cRibbon" })]), t(" and "), t("theirs", [M.insertion.create({ id: 901, author: "Nora" })]), t(" end.")]),
       N.paragraph.create(null, [t("As in "), N.xref.create({ target: "sec-intro" }), t(".")]),
       N.code_block.create({ lang: "bash" }, t("ls -l\ncd .."))]));
-    app.comments.threads.cRibbon = { thread: [{ author: "Nora", date: "", text: "Check this" }], resolved: false };
+    app.comments.merge({ cRibbon: { thread: [{ author: "Nora", date: "", text: "Check this" }], resolved: false } });
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
     cmd.insertFigure(await call("selftest_figure", app.docId))(v.state, v.dispatch);
     v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
@@ -10885,7 +10885,7 @@ export async function runSelfTest(app) {
     delete app.prefs.ribbonAuto;
     await click(cursor(find()["Plain then "] + 2));
     app.ribbon.select("home");
-    delete app.comments.threads.cRibbon;
+    app.comments.clear(["cRibbon"]);
     app.dirty = false;
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, figSeen, current: app.ribbon.current, tabs: tabs(), box: [Math.round(box.left), Math.round(box.top), Math.round(box.height)] });
   });
@@ -12728,7 +12728,7 @@ export async function runSelfTest(app) {
       app.comments.post(app.comments.active, `Which ${w.toLowerCase()}?`);
     }
     // (a co-author's reply, as Combine or a Word file brings one)
-    app.comments.threads[ids[0]].thread.push({ author: "Nora", date: new Date().toISOString(), text: "The young ones." });
+    app.comments.change({ do: "say", id: ids[0], msg: { id: "m-nora", author: "Nora", date: new Date().toISOString(), text: "The young ones." } });
     app.comments.render();
     const card = (id) => document.querySelector(`.comment-card[data-id="${id}"]`);
     const seen = (el) => !!el && el.offsetWidth > 0 && el.offsetHeight > 0;
@@ -13024,6 +13024,53 @@ export async function runSelfTest(app) {
       r.replyBack = await untilTrue(() => saved() === before && /Mine/.test(cardOf(todo)?.textContent || ""));
     } finally {
       if (isSuggestChangesEnabled(v.state)) app.run("trackToggle");
+      app.dirty = false;
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("Every comment action is taken back with ⌘Z in its turn among the typing: a new comment with its words, a reply (from its emptied box), an edit, To-do, Resolve and Reopen; Redo makes them again", async () => {
+    const { id, at, card } = await commentedDoc("Undo comments");
+    const c = app.comments, r = {};
+    const press = (key, more = {}) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, code: "KeyZ", ...(IS_MAC ? { metaKey: true } : { ctrlKey: true }), ...more, bubbles: true, cancelable: true }));
+    const now = () => JSON.stringify([c.data(), v.state.doc.textContent]);
+    const type = (x) => v.dispatch(v.state.tr.insertText(x, at("A second")));
+    const open = async () => { c.goTo(id); c.render(); return untilTrue(() => !!card()?.classList.contains("active")); };
+    try {
+      const looks = [now()];
+      const did = async (name, act) => { await act(); r[name] = await untilTrue(() => now() !== looks.at(-1)); looks.push(now()); };
+      await did("typed", () => type("Now "));
+      await did("made", () => {
+        v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at("paragraph"), at("paragraph") + 9)));
+        c.add();
+        c.post(c.active, "Which one?");
+      });
+      await open();
+      await did("todo", () => card().querySelector(".comment-todo-box input").click());
+      await did("typedAgain", () => type("And "));
+      await open();
+      await did("resolved", () => card().querySelector(".resolve").click());
+      r.keys = await untilTrue(() => v.hasFocus());
+      await did("reopened", () => c.resolve(id, false));
+      await open();
+      await did("edited", async () => {
+        const m = c.threads[id].thread[0];
+        c.startEdit(id, m.id);
+        c.saveEdit(id, "How tall, on average?");
+      });
+      await open();
+      await did("replied", () => {
+        const box = card().querySelector(".comment-reply");
+        box.focus();
+        document.execCommand("insertText", false, "In metres");
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ...(IS_MAC ? { metaKey: true } : { ctrlKey: true }), bubbles: true, cancelable: true }));
+      });
+      // (straight after posting, wherever the keyboard is; then in the text)
+      press("z");
+      r.replyBack = await untilTrue(() => now() === looks.at(-2));
+      for (let k = looks.length - 3; k >= 0; k--) { v.focus(); press("z"); r[`back${k}`] = await untilTrue(() => now() === looks[k]); }
+      for (let k = 1; k < looks.length; k++) { app.run("redo"); r[`again${k}`] = await untilTrue(() => now() === looks[k]); }
+    } finally {
       app.dirty = false;
     }
     return Object.values(r).every(Boolean) || JSON.stringify(r);

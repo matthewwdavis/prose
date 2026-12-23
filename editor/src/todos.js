@@ -12,15 +12,6 @@ export const isTodo = (t) => !!(t && t.todo);
 export const isOpenTodo = (t) => !!(t && t.todo && !t.resolved && t.thread && t.thread.length);
 export const isDoneTodo = (t) => !!(t && t.todo && t.resolved && t.thread && t.thread.length);
 
-// Ticked or unticked as a to-do (the thread changed in place); whether it changed
-export function setTodo(threads, id, on) {
-  const t = threads[id];
-  if (!t || !!t.todo === !!on) return false;
-  if (on) t.todo = true;
-  else delete t.todo;
-  return true;
-}
-
 // The to-dos, open or done (which), in the order they come in the document: [{id, pos, words, text,
 // author, date, detached}]. places: id -> {from, to, detached} (comments.js places); doc: for the
 // words each is on

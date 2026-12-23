@@ -19,7 +19,7 @@ async function colourPage(app) {
   app.dirty = false;
   await app.newDocument(true);
   const words = (marks) => [null, ...FONT_COLORS].map((c) => schema.text(c ? `${c[1]} ` : "Automatic ", c ? [...marks, M.color.create({ color: c[0] })] : marks));
-  app.comments.threads[id] = { thread: [{ author: "Self-test", date: "", text: "Which shade?" }], resolved: false };
+  app.comments.merge({ [id]: { thread: [{ author: "Self-test", date: "", text: "Which shade?" }], resolved: false } });
   const comment = M.comment.create({ id });
   const paras = [N.paragraph.create(null, [schema.text("Page: "), ...words([])]), N.paragraph.create(null, [schema.text("Comment: "), ...words([comment])]),
     ...HIGHLIGHTS.map(([name, label]) => N.paragraph.create(null, [schema.text(`${label}: `), ...words([M.highlight.create({ color: name })])]))];
@@ -91,7 +91,7 @@ export async function colourChecks(app, check) {
       r.light = !!red && hex(getComputedStyle(red).color) === "#c00000";
     } finally {
       app.closeFind();
-      if (id) delete app.comments.threads[id];
+      if (id) app.comments.clear([id]);
       await app.setTheme(was);
     }
     app.dirty = false;

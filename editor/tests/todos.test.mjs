@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { schema } from "../src/schema.js";
 import { checkDocument } from "../src/check.js";
-import { setTodo, todoList, todoIssues, openLine, isOpenTodo } from "../src/todos.js";
+import { todoList, todoIssues, openLine, isOpenTodo } from "../src/todos.js";
 
 
 class El {
@@ -100,8 +100,8 @@ test("A comment ticked To-do: in the list while open, in the document's order; D
   assert.equal(list().length, 2, "Reopen: open again");
   c.setTodo("c2", false);
   assert.equal(c.threads.c2.todo, undefined, "not a to-do: nothing kept for it");
-  assert.equal(setTodo(c.threads, "c2", false), false, "nothing changed");
-  assert.equal(setTodo(c.threads, "nope", true), false);
+  assert.equal(c.setTodo("c2", false), false, "nothing changed");
+  assert.equal(c.setTodo("nope", true), false);
   // (a new comment, not written yet, isn't a to-do to list)
   assert.equal(isOpenTodo({ todo: true, thread: [], resolved: false }), false);
   assert.equal(openLine(1), "1 to-do still open");

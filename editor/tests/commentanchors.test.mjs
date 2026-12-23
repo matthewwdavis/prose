@@ -324,9 +324,9 @@ test("Word export: a moved comment on its new words, \"(was: …)\" at the start
   s.raw(s.state.tr.addMark(b, b + 6, M.comment.create({ id: "c2" })));
   s.select(b, b + 7);
   deleteSelection(s.state, s.dispatch);
-  const app = { view: { get state() { return s.state; } } };
+  const app = { view: { get state() { return s.state; } }, rawDispatch: (tr) => s.raw(tr) };
   const comments = new Comments(app, null);
-  comments.threads = { c1: { thread: [{ author: "Ana", text: "Sure?" }, { author: "Ben", text: "Yes." }], resolved: false }, c2: { thread: [{ author: "Ana", text: "Which?" }], resolved: false } };
+  comments.load({ comments: { c1: { thread: [{ author: "Ana", text: "Sure?" }, { author: "Ben", text: "Yes." }], resolved: false }, c2: { thread: [{ author: "Ana", text: "Which?" }], resolved: false } } });
   assert.equal(comments.threadFor("c1").messages[0].text, "(was: very tall) Sure?");
   assert.equal(comments.threadFor("c1").messages[1].text, "Yes.", "only the first comment");
   assert.equal(comments.threadFor("c2").messages[0].text, "(text deleted: “Second”) Which?");
@@ -338,9 +338,9 @@ test("Word export: a moved comment on its new words, \"(was: …)\" at the start
   const t = make();
   t.select(a, a + 9);
   deleteSelection(t.state, t.dispatch);
-  const app2 = { view: { get state() { return t.state; } } };
+  const app2 = { view: { get state() { return t.state; } }, rawDispatch: (tr) => t.raw(tr) };
   const c2 = new Comments(app2, null);
-  c2.threads = { c1: { thread: [{ author: "Ana", text: "Sure?" }], resolved: false } };
+  c2.load({ comments: { c1: { thread: [{ author: "Ana", text: "Sure?" }], resolved: false } } });
   const pd2 = docToPandoc(t.state.doc, {}, { commentThread: (id) => c2.threadFor(id), detachedComments: c2.detachedAt(t.state.doc) });
   assert.equal(flat(pd2.blocks[0].c), "The trees are [comment-start:c1][comment-end:c1] in May.");
   // (the saved document: no detached comment in its text, and none without detachedComments)
@@ -348,7 +348,7 @@ test("Word export: a moved comment on its new words, \"(was: …)\" at the start
   // What's saved beside the text
   const saved = c2.data().comments.c1;
   assert.equal(saved.detached.text, "very tall");
-  assert.deepEqual(saved.thread, [{ author: "Ana", text: "Sure?" }]);
+  assert.deepEqual(saved.thread.map(({ id, ...m }) => m), [{ author: "Ana", text: "Sure?" }]);
   assert.equal(comments.data().comments.c1.was, "very tall");
   // Check for Submission: each detached comment, where it is
   const list = c2.detachedList();
@@ -381,7 +381,6 @@ test("Word import: a comment on no words comes in as a detached comment where it
   const app = { view: { get state() { return state; } }, rawDispatch: (tr) => { state = state.apply(tr); } };
   const c = new Comments(app, null);
   c.load({ comments: {} }, comments);
-  c.restore();
   const d = c.detached();
   assert.deepEqual([...d.keys()], ["0"]);
   assert.equal(d.get("0").pos, find(state.doc, "tall"), "where it was, before “tall”");
