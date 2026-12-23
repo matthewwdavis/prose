@@ -7,6 +7,9 @@ prose/templates/nature/sn-nature.bst -text
 *.bat text eol=crlf
 *.command text eol=lf
 *.sh text eol=lf
+# The relay for writing together runs on a server, not in prose: in the repository, not in a release's ZIP
+relay export-ignore
+relay/** export-ignore
 # Journals outside the starter set: not in a release's ZIP, fetched from the journal library when first used
 prose/_labapp/builtin_journals/g3.json export-ignore
 prose/_labapp/builtin_journals/genetics.json export-ignore
