@@ -21,7 +21,7 @@ import { KINDS_THAT_WAIT, COMMANDS_THAT_WAIT, commandWaits, inSession } from "..
 import { stepReceived, stepToSend } from "../src/livesteps.js";
 import { SharedStep } from "../src/sharedmerge.js";
 import { orderSections } from "../src/structure.js";
-import { rejectAll } from "../src/settle.js";
+import { MARKER, rejectAll } from "../src/settle.js";
 import { settled } from "./together.mjs";
 import { saysTracked } from "../src/selftest-tracked.js";
 
@@ -462,6 +462,17 @@ test("crossed-out words alone, pasted: nothing's put in, and the cursor and the 
   assert.equal(ann.state.doc.lastChild.attrs.align, "center");
   assert.equal(ann.state.selection.from, from);
   assert.deepEqual(ann.said.filter((x) => /not tracked/.test(x)), []);
+}));
+
+test("your own new empty paragraph deleted, with the marks beside it that show as nothing: tracked, and the cursor in the one before", () => pair({ comments: {}, settings: {}, track: true,
+  doc: doc("One.", ...[2, 1].map((n) => p(schema.text(MARKER.repeat(n), [schema.marks.insertion.create({ id: 7, author: "Ann", date: "2027-01-15T08:00:00.000Z" })])))) }, async ({ ann }) => {
+  const size = ann.state.doc.content.size, { tr } = ann.state;
+  ann.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, size - 4, size - 1)));
+  ann.view.dispatch(ann.state.tr.deleteSelection());
+  assert.deepEqual(ann.said.filter((x) => /not tracked/.test(x)), []);
+  assert.equal(ann.state.doc.childCount, 3, "the title, One. and the empty one before");
+  assert.equal(ann.state.selection.$from.parent, ann.state.doc.lastChild);
+  ann.state.doc.check();
 }));
 
 // 5. What replaces much of the document says no more than what's different

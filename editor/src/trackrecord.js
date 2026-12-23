@@ -633,7 +633,10 @@ function mendBreaks(rec, doc, cuts) {
     let x = 0, y = 0;
     while (x < l.length && l[l.length - 1 - x] === MARKER) x++;
     while (y < r.length && r[y] === MARKER) y++;
-    rec.do((t) => t.delete(b.a - x, b.b + y));
+    // (the marks beside it that weren't asked for: what comes after is that much earlier here)
+    const from = b.a - x, to = b.b + y, less = rec.kept.reduce((n, [p, q]) => n - Math.max(0, Math.min(q, to) - Math.max(p, from)), to - from);
+    rec.do((t) => t.delete(from, to));
+    if (less > 0) rec.left.push([from, less]);
   }
   // (this change's mark for a break: the number it gave what it deleted)
   const newest = () => { let got = null; const { from, to } = there(); tr.doc.nodesBetween(from, to, (n) => { for (const m of n.marks) if (used.has(m.attrs.id) && m.attrs.author === author && m.type === M.deletion) got = m; return true; }); return got; };
