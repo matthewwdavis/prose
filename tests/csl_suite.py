@@ -441,21 +441,13 @@ _MARK = re.compile(r"^(?:>>|\.\.)\[\d+\]\s?")
 
 # Running ------------------------------------------------------------------------------------------------
 
-def run(fx: dict, pipeline: bool = False) -> dict:
-    """{"status": "pass" | "fail" | "skip", "reason", "expected", "printed"} for one fixture."""
+def _pandoc(fx: dict, doc: dict, pipeline: bool) -> str:
+    """pandoc's HTML for a fixture's document: plain citeproc, or prose's pipeline (refprep.for_style
+    with a neutral style id, then pandoc_io.citation_args: the citation filters either side)."""
     from prose import pandoc_io, refprep
-    why = not_applicable(fx)
-    if why:
-        return {"status": "skip", "reason": why, "expected": fx["result"], "printed": ""}
-    doc, n = document(fx, typed=pipeline)
     with tempfile.TemporaryDirectory(prefix="prose-csl-suite-") as tmp:
         refs, style = os.path.join(tmp, "refs.json"), os.path.join(tmp, "style.csl")
-        items = fx["input"]
-        if pipeline:
-            try:
-                items = refprep.for_style(items, None, None)   # (a neutral style id: no style's own form)
-            except Exception as e:   # noqa: BLE001 (a record prose's preparation can't read: a finding)
-                return {"status": "fail", "reason": f"refprep.for_style raised {type(e).__name__}: {e}", "expected": fx["result"], "printed": ""}
+        items = refprep.for_style(fx["input"], None, None) if pipeline else fx["input"]
         with open(refs, "w", encoding="utf-8") as fh:
             json.dump(items, fh)
         with open(style, "w", encoding="utf-8") as fh:
@@ -469,11 +461,27 @@ def run(fx: dict, pipeline: bool = False) -> dict:
         # (--wrap=preserve: a line break citeproc gives, a newline in a style's delimiter, written as one)
         args = ["-f", "json", "-t", "html", "--wrap=preserve"]
         args += pandoc_io.citation_args(refs, style) if pipeline else ["--citeproc", f"--bibliography={refs}", f"--csl={style}"]
-        try:
-            out = pandoc_io.run(args + extra, json.dumps(doc)).decode("utf-8")
-        except pandoc_io.PandocError as e:
-            return {"status": "fail", "reason": f"pandoc: {str(e).splitlines()[0][:200] if str(e) else 'failed'}",
-                    "expected": fx["result"], "printed": ""}
+        return pandoc_io.run(args + extra, json.dumps(doc)).decode("utf-8")
+
+
+def run(fx: dict, pipeline: bool = False) -> dict:
+    """{"status": "pass" | "fail" | "skip", "reason", "expected", "printed", "output"} for one fixture
+    (output: pandoc's whole HTML)."""
+    from prose import pandoc_io
+    why = not_applicable(fx)
+    if why:
+        return {"status": "skip", "reason": why, "expected": fx["result"], "printed": "", "output": ""}
+    doc, n = document(fx, typed=pipeline)
+    try:
+        out = _pandoc(fx, doc, pipeline)
+    except pandoc_io.PandocError as e:
+        return {"status": "fail", "reason": f"pandoc: {str(e).splitlines()[0][:200] if str(e) else 'failed'}",
+                "expected": fx["result"], "printed": "", "output": ""}
+    except Exception as e:   # noqa: BLE001 (a record prose's preparation can't read: a finding)
+        if not pipeline:
+            raise
+        return {"status": "fail", "reason": f"refprep.for_style raised {type(e).__name__}: {e}", "expected": fx["result"],
+                "printed": "", "output": ""}
     if fx["mode"] == "citation":
         lines = fx["result"].split("\n")
         if fx.get("citations") is not None:
@@ -485,7 +493,23 @@ def run(fx: dict, pipeline: bool = False) -> dict:
         expected, printed = fx["result"], as_list(got)
         same = canonical(expected) == canonical(printed) if want is None else \
             [canonical(e) for e in want] == [canonical(g) for g in got]
-    return {"status": "pass" if same else "fail", "reason": "", "expected": expected, "printed": printed}
+    return {"status": "pass" if same else "fail", "reason": "", "expected": expected, "printed": printed, "output": out}
+
+
+def pipeline_output_anyway(fx: dict) -> str | None:
+    """The pipeline's whole output for a fixture run() skips, its document built as far as the adapter
+    can (what it can't express left out): for the stand-in guard; None where nothing can be built (no
+    references, a section that isn't JSON)."""
+    if fx.get("broken") or not fx.get("input"):
+        return None
+    try:
+        doc, _ = document(fx, typed=True)
+        return _pandoc(fx, doc, True)
+    except Exception:   # noqa: BLE001 (a fixture the adapter can't build at all)
+        return None
+
+
+STAND_INS = ("PROSECITE", "prose-cf")   # (citeforms.lua's stand-ins and classes: never printed)
 
 
 def run_all(paths: list[str], workers: int | None = None) -> dict:
@@ -563,8 +587,8 @@ def reason(fx: dict) -> str:
     if "DOI" in fields:
         out.append("refprep: a DOI stored as an address reaches the style bare, so it prints once (the fixture expects it twice)")
     if names & set(fields):
-        out.append("refprep: a name keeps only its text and numbers: a true/false part (comma-suffix, static-ordering, "
-                   "parse-names) is dropped, and a number becomes text")
+        out.append("refprep: a name list as citeproc can read it (a number in a name's text part as its text, a part that "
+                   "is neither text, a number nor true/false left out, a list cut short ending in \"others\")")
     other = [f for f in fields if f not in names | {"page", "DOI"}]
     if other:
         out.append("refprep changes " + ", ".join(other))
@@ -572,9 +596,11 @@ def reason(fx: dict) -> str:
     if any(i.get("locator") not in (None, "") for i in cites):
         out.append("citeforms.lua: the text after a citation prints as typed, so citeproc gets no locator (no label plurals, "
                    "page-range form, ibid-with-locator, collapsing across it, locator inside a number's bracket)")
-    elif any(i.get("prefix") or i.get("suffix") for i in cites):
-        out.append("citeforms.lua: a reference's own text in a citation of several, in a style it takes for numbered "
-                   "(no citation-format=\"author-date\"): its marker for \"; \" moves punctuation or prints")
+    elif any(i.get("suffix") for i in cites):
+        out.append("citeforms.lua: the text after a citation is held back from citeproc and printed as typed, so the "
+                   "locale's punctuation in quote doesn't reach the quotes in it")
+    elif any(i.get("prefix") for i in cites):
+        out.append("citeforms.lua: a reference's own text before it, in a citation of several")
     return "; ".join(out) or "to be explained"
 
 

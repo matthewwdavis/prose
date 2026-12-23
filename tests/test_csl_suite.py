@@ -82,6 +82,9 @@ def test_the_adapter_on_made_up_fixtures(name, plain, pipeline):
     got = cs.run(fx), cs.run(fx, pipeline=True)
     assert (got[0]["status"], got[1]["status"]) == (plain, pipeline), got
     assert cs.pipeline_differs({"plain": got[0], "pipeline": got[1]}) == (name == "madeup_DoiStoredAsAddress")
+    # (and no stand-in of the citation filter's printed: the whole output, a skipped fixture's built anyway)
+    out = got[1]["output"] if got[1]["status"] != "skip" else cs.pipeline_output_anyway(fx)
+    assert out and not any(s in out for s in cs.STAND_INS)
 
 
 def test_the_made_up_fixtures_are_all_here():
@@ -134,3 +137,22 @@ def test_prose_prints_differently_only_where_pinned():
     results, baseline = suite_run()
     lines = cs.differences(results, baseline)["pipeline"]
     assert not lines, changed("fixtures through prose's pipeline", lines)
+
+
+@pytest.mark.slow
+def test_no_stand_in_prints_for_any_fixture():
+    """The last line of defence, over the whole suite: prose's pipeline never prints the citation
+    filter's stand-ins (PROSECITEDELIMX, PROSECITESFX…) or its classes, in any fixture's whole output,
+    the fixtures the adapter skips included (their documents built as far as it can; test_citeforms.py:
+    the same over every shipped style and the made-up corpus)."""
+    import concurrent.futures
+    results, _ = suite_run()
+    by_name = {cs.load(p)["name"]: p for p in FETCH.suite_fixtures()}
+    skipped = [by_name[n] for n, r in results.items() if r["pipeline"]["status"] == "skip"]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, os.cpu_count() or 2)) as pool:
+        extra = dict(zip(skipped, pool.map(lambda p: cs.pipeline_output_anyway(cs.load(p)), skipped)))
+    outputs = {n: r["pipeline"]["output"] for n, r in results.items()}
+    outputs.update({cs.load(p)["name"]: out for p, out in extra.items() if out})
+    assert sum(1 for o in outputs.values() if o) >= 800
+    bad = sorted(n for n, o in outputs.items() if o and any(s in o for s in cs.STAND_INS))
+    assert not bad, f"{len(bad)} fixtures print a stand-in through prose's pipeline: " + ", ".join(bad)

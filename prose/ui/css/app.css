@@ -1383,6 +1383,9 @@ body.dropping::after { content: "Drop a Word or prose document to open it, or a 
 .ProseMirror .jump-flash:not(span) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ref-list .csl-left-margin, .rp-text .csl-left-margin { display: inline; margin-right: .35em; }
 .ref-list .csl-right-inline, .rp-text .csl-right-inline { display: inline; }
+/* (an italic inside an italic, as pandoc's HTML nests it: upright, as the pages print it; a third italic again) */
+.ref-list em em, .rp-text em em, .cp-text em em { font-style: normal; }
+.ref-list em em em, .rp-text em em em, .cp-text em em em { font-style: italic; }
 .ref-list .ref-empty { margin: 0; color: var(--ink-2); font: 13px var(--ui); }
 #refpane { width: 340px; flex: none; overflow-y: auto; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
 body.show-refs #refpane { display: block; }

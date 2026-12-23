@@ -258,3 +258,152 @@ print(pandoc.json.encode(out))
     got = subprocess.run([pandoc_io.pandoc_path(), "lua", str(script)], capture_output=True, text=True, check=True)
     assert json.loads(got.stdout) == want
 
+
+
+# Made-up papers and styles: whether a style numbers its citations, and the set-apart marker -----------
+
+MADE_UP = [{"id": "alder2001", "type": "article-journal", "title": "Leaf curl", "container-title": "Journal of Leaf Curl",
+            "issued": {"date-parts": [[2001]]}, "author": [{"family": "Alder", "given": "Ann"}]},
+           {"id": "quill1999", "type": "article-journal", "title": "Bark beetles", "container-title": "Bark Notes",
+            "issued": {"date-parts": [[1999]]}, "author": [{"family": "Quill", "given": "Bo"}]}]
+
+
+def _style(tmp_path, name, cls, category, citation, macros=""):
+    """A made-up style (CSL 1.0): its class, its category's citation-format ("" none), its citation."""
+    cat = f'<category citation-format="{category}"/>' if category else ""
+    text = (f'<?xml version="1.0" encoding="utf-8"?>\n<style xmlns="http://purl.org/net/xbiblio/csl" class="{cls}" version="1.0">'
+            f'<info><title>Made-up {name}</title><id>made-up-{name}</id>{cat}<updated>2026-01-01T00:00:00+00:00</updated></info>'
+            f'{macros}<citation>{citation}</citation><bibliography><layout><names variable="author"><name/></names>'
+            f'<text variable="title" prefix=". "/></layout></bibliography></style>')
+    p = tmp_path / f"{name}.csl"
+    p.write_text(text, encoding="utf-8")
+    return str(p)
+
+
+NUMBERS = '<layout prefix="[" suffix="]" delimiter=","><text macro="the-number"/></layout>'
+NUMBER_MACRO = '<macro name="the-number"><text variable="citation-number"/></macro>'
+AUTHOR_YEAR = ('<sort><key variable="citation-number"/></sort><layout prefix="(" suffix=")" delimiter="; "><group delimiter=" ">'
+               '<names variable="author"><name form="short"/></names><date variable="issued"><date-part name="year"/></date></group></layout>')
+AUTHOR_ONLY = '<layout prefix="(" suffix=")" delimiter="; "><names variable="author"><name form="short"/></names></layout>'
+NOTE = '<layout suffix="." delimiter="; "><group delimiter=", "><names variable="author"><name form="short"/></names><text variable="title"/></group></layout>'
+SEE_ALSO = {"keys": ["alder2001", "quill1999"], "each": {"quill1999": {"prefix": "see also"}}}
+
+
+@pytest.mark.parametrize("journal,want", [("plos_genetics", "[1; see also 2]"), ("nature", "<sup>1; see also 2</sup>")])
+def test_the_set_apart_marker_never_prints_without_a_text_after(tmp_path, journal, want):
+    """A numbered journal's citation of two papers, the second with its own text before and no paper
+    with a text after: "[1; see also 2]", never the filter's marker ("[1,PROSECITEDELIMX see also 2]"),
+    in the editor's text and on the pages, with no other citation in the document."""
+    csl = journals.journal(journal)["csl"]
+    assert pandoc_io.citation_texts([SEE_ALSO], MADE_UP, csl) == [want]
+    refs = pandoc_io.write_style_references(str(tmp_path / "refs.json"), MADE_UP, csl)
+    blocks = [{"t": "Para", "c": [S("J:"), SP, pandoc_io.cite_inline(SEE_ALSO["keys"], "normal", "", "", SEE_ALSO["each"]), SP, S("end.")]}]
+    typ = pandoc_io.json_to_typst(_doc(blocks), journal, {}, refs_path=refs, csl=csl)
+    assert "PROSECITE" not in typ
+    got = re.search(r"J:\s?(.*?)\s*end\.", typ).group(1).replace("\\", "")
+    assert got == (f"#super[{re.sub(r'</?sup>', '', want)}]" if journal == "nature" else want), got
+
+
+def test_a_style_with_no_category_numbers_from_its_citation(tmp_path):
+    """A style without a citation-format category: numbered when its citation prints a citation number
+    (here through a macro), author and year when it prints those (a sort on the citation number is no
+    number printed); never numbered by default."""
+    numbered = _style(tmp_path, "numbers", "in-text", "", NUMBERS, NUMBER_MACRO)
+    author_year = _style(tmp_path, "author-year", "in-text", "", AUTHOR_YEAR)
+    intext = {"keys": ["alder2001"], "form": "intext"}
+    assert pandoc_io.citation_texts([SEE_ALSO, intext], MADE_UP, numbered) == ["[1; see also 2]", "Alder [1]"]
+    assert pandoc_io.citation_texts([SEE_ALSO, intext], MADE_UP, author_year) == ["(Alder 2001; see also Quill 1999)", "Alder (2001)"]
+
+
+def test_an_author_style_and_a_note_style_are_not_numbered(tmp_path):
+    """A style whose category says "author" cites as citeproc writes it (never "Alder (Alder)"); a note
+    style's year only is its footnote, never "(2001)" in the sentence, whatever its category says."""
+    author = _style(tmp_path, "author", "in-text", "author", AUTHOR_ONLY)
+    assert pandoc_io.citation_texts([SEE_ALSO, {"keys": ["alder2001"], "form": "intext"}], MADE_UP, author) == \
+        ["(Alder; see also Quill)", "Alder"]
+    for category in ("note", "numeric", ""):
+        note = _style(tmp_path, f"note-{category or 'none'}", "note", category, NOTE)
+        year = pandoc_io.citation_texts([{"keys": ["alder2001"], "form": "year"}], MADE_UP, note)[0]
+        assert "(2001)" not in year and "footnote-ref" in year, (category, year)
+
+
+def _corpus_records() -> list:
+    """The made-up reference corpus's records (tests/data/reference_corpus), each with its own id."""
+    import glob
+    import os
+    from prose import bibtexin
+    out = {}
+    for path in sorted(glob.glob(os.path.join(os.path.dirname(__file__), "data", "reference_corpus", "*.json"))):
+        with open(path, encoding="utf-8") as fh:
+            for e in json.load(fh)["entries"]:
+                for r in (bibtexin.read(e["bibtex"]) if "bibtex" in e else [e["csl"]]):
+                    r = dict(r, id=f"corpus{len(out) + 1}")
+                    out[r["id"]] = r
+    return list(out.values())
+
+
+def _every_combination(keys: list, with_after: bool) -> list:
+    """Citations of two papers each (the corpus's, in turn) in every form, with every combination of
+    text before and after: the citation's own and each paper's; with_after False: none after anywhere."""
+    import itertools
+    out, n = [], 0
+    for form in ("normal", "intext", "year", "author"):
+        for pre, post, pre1, post1, pre2, post2 in itertools.product((0, 1), repeat=6):
+            if not with_after and (post or post1 or post2):
+                continue
+            a, b = keys[n % len(keys)], keys[(n + 1) % len(keys)]
+            n += 1
+            each = {}
+            if pre1 or post1:
+                each[a] = {"prefix": "compare" if pre1 else "", "suffix": "p. 3" if post1 else ""}
+            if pre2 or post2:
+                each[b] = {"prefix": "see also" if pre2 else "", "suffix": "Fig. 2" if post2 else ""}
+            out.append({"keys": [a, b], "form": form, "prefix": "e.g." if pre else "", "suffix": "and references therein" if post else "",
+                        "each": each})
+    return out
+
+
+def test_no_stand_in_prints_for_any_style_or_combination(tmp_path):
+    """The last line of defence: whatever the text before and after, in any form, in every style prose
+    ships, the filter's stand-ins (PROSECITEDELIMX, PROSECITESFX…) and its classes never print, in the
+    editor's text or on the pages (tests/test_csl_suite.py: the same over the CSL processor suite)."""
+    import glob
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+    records = _corpus_records()
+    keys = [r["id"] for r in records]
+    styles = sorted(glob.glob(os.path.join(os.path.dirname(pandoc_io.CITEFORMS), "..", "templates", "csl", "*.csl")))
+    assert len(styles) >= 18 and len(records) >= 40
+
+    def check(csl):
+        bad = []
+        for with_after in (False, True):
+            cits = _every_combination(keys, with_after)
+            texts = pandoc_io.citation_texts(cits, records, csl)
+            bad += [(os.path.basename(csl), "editor", c, t) for c, t in zip(cits, texts) if "PROSECITE" in t or "prose-cf" in t]
+            refs = pandoc_io.write_style_references(str(tmp_path / f"{os.path.basename(csl)}-{with_after}.json"), records, csl)
+            blocks = [{"t": "Para", "c": [pandoc_io.cite_inline(c["keys"], c["form"], c["prefix"], c["suffix"], c["each"])]} for c in cits]
+            typ = pandoc_io.json_to_typst(_doc(blocks), "plos_genetics", {}, refs_path=refs, csl=csl)
+            if "PROSECITE" in typ or "prose-cf" in typ:
+                bad.append((os.path.basename(csl), "pages", with_after, re.findall(r".{0,40}PROSECITE.{0,40}|.{0,40}prose-cf.{0,40}", typ)[:3]))
+        return bad
+
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2)) as pool:
+        bad = [b for found in pool.map(check, styles) for b in found]
+    assert not bad, bad[:5]
+
+
+def test_a_text_after_a_quoted_title_in_a_punctuation_in_quote_locale(tmp_path):
+    """A style that quotes the title in its citation, in a locale that puts punctuation inside quotes
+    (en-US): the comma citeproc writes before the held-back text after goes inside the quote, and is
+    taken out from there when the text after brings its own punctuation, a full stop moving in as
+    citeproc moves it: "“Leaf curl.” And so on.", "“Leaf curl”; also elsewhere.", never "“Leaf curl,”.";
+    a text after that starts with a comma keeps the comma inside ("“Leaf curl,” 23.")."""
+    quoted = ('<layout delimiter="; " suffix="."><group delimiter=", "><names variable="author"><name form="short"/></names>'
+              '<text variable="title" quotes="true"/></group></layout>')
+    csl = _style(tmp_path, "quoted", "note", "note", quoted)
+    want = {". And so on": "Alder, “Leaf curl.” And so on.", "; also elsewhere": "Alder, “Leaf curl”; also elsewhere.",
+            ", 23": "Alder, “Leaf curl,” 23."}
+    texts = pandoc_io.citation_texts([{"keys": ["alder2001"], "suffix": s} for s in want], MADE_UP, csl)
+    notes = [re.sub(r"<[^>]+>|↩︎", "", t) for t in texts if "footnote-back" in t]
+    assert notes == list(want.values()), notes

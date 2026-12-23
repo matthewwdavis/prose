@@ -49,6 +49,16 @@ The corrections (prose's notes of 21 Dec 2026, on a co-author's list of errors i
      or with a full stop after it reaches the style bare (bare_doi), so it prints once and as itself
      ("https://doi.org/10.…" in Nature's list, not "https://doi.org/https://doi.org/10.…"); the exports
      write it the same way (refexport), and the audit offers to store it bare.
+  9. A registry's markup (rich_text). A text that prints (title, journal, series, publisher …) holding a
+     registry's tags (Crossref's JATS "<jats:italic>", a publisher's "<em>", "<scp>", MathML) reaches the
+     style in citeproc's own markup (<i>, <b>, <sub>, <sup>, small capitals as a span), so it prints
+     as italics and the rest, never as tags; any other tag (MathML's, JATS's named content) goes and
+     its text stays, once (an alttext, a formula's TeX given beside its MathML, never doubles it), the
+     spaces collapsed. The audit compares the same text (labapp verify._registry_title) and notes a
+     stored title whose markup differs from the registry's ("form-only", "italics or other markup").
+  10. Names. A name's switches (comma-suffix, static-ordering, parse-names: true/false or a number)
+     reach the style as they are ("John Doe, Jr."); a number in a name's text part (NAME_TEXT, where
+     citeproc refuses one) becomes its text.
 """
 from __future__ import annotations
 
@@ -226,20 +236,105 @@ def _cut_short(n) -> bool:
     return _fmt.is_et_al(n)
 
 
+# A registry's markup, as citeproc reads it (correction 9) ---------------------------------------------
+
+# citeproc's own markup in a CSL JSON text, exactly as it reads it (any other tag prints as text, "<em>")
+_CSL_TAGS = frozenset(("<i>", "</i>", "<b>", "</b>", "<sub>", "</sub>", "<sup>", "</sup>", "<sc>", "</sc>", "<u>", "</u>",
+                       '<span class="nocase">', '<span class="nodecor">', '<span style="font-variant:small-caps;">', "</span>"))
+_SMALL_CAPS = '<span style="font-variant:small-caps;">'
+# A registry's tag (JATS, HTML), its name in lower case, as one of citeproc's: (opening, closing)
+_AS_CSL = {name: tags for names, tags in (
+    (("i", "em", "italic", "jats:italic"), ("<i>", "</i>")),
+    (("b", "strong", "bold", "jats:bold"), ("<b>", "</b>")),
+    (("sub", "inf", "jats:sub", "jats:inf"), ("<sub>", "</sub>")),
+    (("sup", "jats:sup"), ("<sup>", "</sup>")),
+    (("sc", "scp", "smallcaps", "jats:sc", "jats:scp"), (_SMALL_CAPS, "</span>")),
+    (("u",), ("<u>", "</u>"))) for name in names}
+_TAG = re.compile(r"<(/?)([A-Za-z][\w:.-]*)((?:\s[^<>]*?)?)(/?)>")
+# (JATS's alternatives: a formula as TeX beside its MathML, or a picture of it: the MathML's text only)
+_ALTERNATIVES = re.compile(r"<((?:jats:)?alternatives)\b[^>]*>(.*?)</\1>", re.S | re.I)
+_TEX_OR_PICTURE = re.compile(r"<((?:jats:)?tex-math)\b[^>]*>.*?</\1>|<(?:jats:)?inline-graphic\b[^>]*>(?:\s*</(?:jats:)?inline-graphic>)?", re.S | re.I)
+# (left out with their text: MathML's annotations, a formula's TeX written beside it)
+_SILENT = ("annotation", "annotation-xml")
+# The texts that print, that may hold a registry's markup (not identifiers, addresses, an abstract)
+_NOT_MARKUP = frozenset(("id", "type", "DOI", "URL", "ISBN", "ISSN", "PMID", "PMCID", "citation-key", "language", "abstract"))
+
+
+def rich_text(text: str) -> str:
+    """A text with a registry's markup in citeproc's own (correction 9): unchanged when it has none
+    but citeproc's."""
+    if "<" not in text:
+        return text
+    tags = [m.group(0) for m in _TAG.finditer(text)]
+    if not tags or all(t in _CSL_TAGS for t in tags):
+        return text
+
+    def one_alternative(m):
+        inner = m.group(2)
+        return _TEX_OR_PICTURE.sub("", inner) if re.search(r"<(?:mml:)?math\b", inner, re.I) else inner
+    text = _ALTERNATIVES.sub(one_alternative, text)
+    out, open_, silent, at = [], [], 0, 0   # (open_: [(name, its closing tag or "")])
+    for m in _TAG.finditer(text):
+        if not silent:
+            out.append(text[at:m.start()])
+        at = m.end()
+        closing, name, attrs, void = m.group(1) == "/", m.group(2).lower(), m.group(3), m.group(4) == "/"
+        if void:
+            continue
+        if name.split(":")[-1] in _SILENT:
+            silent = max(0, silent + (-1 if closing else 1))
+            continue
+        if closing:
+            for j in range(len(open_) - 1, -1, -1):
+                if open_[j][0] == name:
+                    if not silent:
+                        out.extend(close for _, close in reversed(open_[j:]) if close)
+                    del open_[j:]
+                    break
+            continue
+        if name == "span":
+            whole = m.group(0)
+            tags = (whole, "</span>") if whole in _CSL_TAGS else \
+                (_SMALL_CAPS, "</span>") if re.search(r"font-variant\s*:\s*small-caps", attrs, re.I) else ("", "")
+        else:
+            tags = _AS_CSL.get(name, ("", ""))
+        open_.append((name, tags[1]))
+        if not silent:
+            out.append(tags[0])
+    if not silent:
+        out.append(text[at:])
+    out.extend(close for _, close in reversed(open_) if close)
+    return re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def _markup(item: dict) -> None:
+    for k, v in list(item.items()):
+        if isinstance(v, str) and k not in _NOT_MARKUP and "<" in v:
+            item[k] = rich_text(v)
+
+
+# A name's text parts in CSL: text only (citeproc refuses a number there); its other parts (comma-suffix,
+# static-ordering, parse-names: true/false or a number, "John Doe, Jr."; a manager's own) as they are
+NAME_TEXT = ("family", "given", "literal", "suffix", "dropping-particle", "non-dropping-particle")
+
+
 def printable_name(n) -> dict | None:
-    """A name entry as it can be printed, whatever it holds: a name with text parts as it is; a part
-    that isn't text (a number) as its text; an entry that isn't a name (a string, a number) as written,
-    whole (an organisation's way); nothing (None, an empty entry) left out. The audit names such an
-    entry (labapp's name-unreadable, never settled); until it is fixed the list still prints, and one
-    odd record never stops the whole list from printing (citeproc refuses a name part that isn't text)."""
+    """A name entry as it can be printed, whatever it holds: a name with text parts as it is; a number
+    in a text part as its text; its other parts' true/false and numbers as they are (NAME_TEXT); an
+    entry that isn't a name (a string, a number) as written, whole (an organisation's way); nothing
+    (None, an empty entry, one with no text) left out. The audit names such an entry (labapp's
+    name-unreadable, never settled); until it is fixed the list still prints, and one odd record never
+    stops the whole list from printing."""
     if isinstance(n, dict):
         out = {}
         for k, v in n.items():
             if isinstance(v, str):
                 out[k] = v
-            elif isinstance(v, (int, float)) and not isinstance(v, bool):
+            elif k in NAME_TEXT and isinstance(v, (int, float)) and not isinstance(v, bool):
                 out[k] = str(v)
-        return out or None
+            elif k not in NAME_TEXT and isinstance(v, (bool, int, float)):
+                out[k] = v
+        return out if any(isinstance(v, str) for v in out.values()) else None
     if isinstance(n, str):
         return {"literal": n} if n.strip() else None
     if isinstance(n, (int, float)) and not isinstance(n, bool):
@@ -759,6 +854,7 @@ def prepare(item: dict, form: str | None = None, names: str | None = None, full:
     out = copy.deepcopy(item)
     if not isinstance(out, dict):
         return out
+    _markup(out)
     _doi(out)
     _authors(out)
     _software(out)
