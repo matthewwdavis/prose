@@ -24,6 +24,7 @@ import hmac
 import ipaddress
 import json
 import os
+import queue
 import re
 import signal
 import sqlite3
@@ -42,8 +43,79 @@ BUFFER_MOST = 8 * 1024 * 1024   # bytes waiting for a member that doesn't read: 
 SINCE_COST = 10                 # a "since" counts as this many messages
 
 
+class Lines:
+    """The relay's log, written by a thread of its own. Whatever reads standard output may stop reading (a paused
+    terminal, a stuck log collector, a pipe nobody empties: 4 KB fill one on Windows, 64 KB elsewhere), and
+    then a write waits, for ever if need be. The people writing together mustn't wait with it: past `most`
+    waiting lines the newest are left out, and the log says how many once there's room again. If its reader has
+    gone, the relay goes on without a log."""
+
+    def __init__(self, fd: int | None, most: int = 10000):
+        self.fd, self.lost = fd, 0
+        self.lines: queue.Queue = queue.Queue(most)
+        self.thread = threading.Thread(target=self._write, daemon=True)
+        if fd is not None:
+            self.thread.start()
+
+    def add(self, line: str) -> None:   # (called by the relay's one thread only)
+        if self.fd is None:
+            return
+        try:
+            if self.lost:
+                self.lines.put_nowait(entry("log-lines-lost", {"lines": self.lost}))
+                self.lost = 0
+            self.lines.put_nowait(line)
+        except queue.Full:
+            self.lost += 1
+
+    def _write(self) -> None:
+        # (os.write, not print: a thread stuck in print holds sys.stdout's lock, which Python wants as it stops)
+        while (line := self.lines.get()) is not None:
+            data = (line + "\n").encode()
+            try:
+                while data:
+                    data = data[os.write(self.fd, data):]
+            except OSError:
+                self.fd = None
+                return
+
+    def finish(self, wait: float = 2) -> None:
+        """Give what's left the time to be written, but not for ever."""
+        if self.fd is not None:
+            with contextlib.suppress(queue.Full):
+                self.lines.put(None, timeout=wait)
+                self.thread.join(wait)
+
+
+def entry(event: str, more: dict) -> str:
+    return json.dumps({"at": round(time.time(), 3), "event": event, **more})
+
+
+def standard_output() -> int | None:
+    try:
+        return sys.stdout.fileno()
+    except (AttributeError, OSError, ValueError):   # (started without one)
+        return None
+
+
+log: Lines | None = None
+
+
 def say(event: str, **more) -> None:
-    print(json.dumps({"at": round(time.time(), 3), "event": event, **more}), flush=True)
+    global log
+    if log is None:
+        log = Lines(standard_output())
+    log.add(entry(event, more))
+
+
+def fault(about: dict) -> str:
+    error = about.get("exception")
+    if error is None:
+        return str(about.get("message"))
+    at = error.__traceback__
+    while at is not None and at.tb_next is not None:
+        at = at.tb_next
+    return type(error).__name__ + (f" at {os.path.basename(at.tb_frame.f_code.co_filename)}:{at.tb_lineno}" if at else "")
 
 
 def label(sid: str) -> str:
@@ -583,6 +655,9 @@ class Relay:
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
         stop = asyncio.Event()
+        # (a fault of the relay's own, said where the rest is said and as briefly: asyncio would print it with a
+        # trace on standard error, which can be full as well)
+        loop.set_exception_handler(lambda _, about: say("error", why=fault(about)))
 
         def quit(*_):
             loop.call_soon_threadsafe(stop.set)
@@ -607,6 +682,7 @@ class Relay:
                 await asyncio.wait(list(self.tasks), timeout=5)
             self.store.close()
             say("stopped")
+            log.finish()
 
 
 def options(argv: list[str] | None = None) -> argparse.Namespace:
@@ -644,3 +720,5 @@ def options(argv: list[str] | None = None) -> argparse.Namespace:
 
 if __name__ == "__main__":
     asyncio.run(Relay(options()).run())
+    if log is not None and log.fd is not None and log.thread.is_alive():
+        os._exit(0)   # (its reader is stuck, and everything else is done and closed: don't wait for that write)

@@ -68,7 +68,8 @@ WantedBy=multi-user.target
 with `RELAY_CODE=…` in `/etc/prose-relay.env` (readable by root only), then `systemctl enable --now prose-relay`.
 
 **Looking after it.** `GET /health` answers `{"ok": true, …}`. Each event is a line of JSON on standard output, with
-no message, token or address in it. To update, replace `relay.py` and restart the service: sessions are on disk,
+no message, token or address in it. If whatever reads those lines stops, lines are left out (and counted), and the relay
+goes on. To update, replace `relay.py` and restart the service: sessions are on disk,
 every message before anyone is told of it, and prose comes back by itself. One relay at a time can use a data folder.
 A relay that is stopped, killed or loses its power loses nothing it has confirmed.
 
