@@ -923,7 +923,8 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         elif first and on:
             self._keep_first(settings["id"], path, name)
         markdown = pandoc_io.json_to_md(payload["pandoc"])
-        saved = track.next(self._saved_by(settings["id"]))
+        by = self._saved_by(settings["id"])
+        saved = track.next(by)
 
         def still() -> None:
             if datalinks.stamp(path) != seen:
@@ -934,7 +935,7 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
                 with shared.saving(path):
                     wrote = docfile.save(path, markdown, payload.get("review") or {"comments": {}}, payload.get("references") or [],
                                          settings, ws.assets, payload.get("assets") or [], payload["pandoc"], saved=saved,
-                                         check=still if guarded else None)
+                                         check=still if guarded else None, nameless=None if by else self._history_author())
                 break
             except docfile.Changed:   # (a co-author's save came in while this one was being made: theirs is left as it is)
                 now = self._state(ws, path, None, None if outside else base)
@@ -944,6 +945,7 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
                 if now["state"] in ("same", "gone"):   # (it won't hold still, or it was moved just then)
                     now = {"state": "arriving", "why": "changing"}
                 return self._conflict(path, now)
+        saved = wrote["saved"]   # (the file's own from before, when nothing in it changed)
         track.has(saved)
         kept = track.keep({**payload, "settings": settings}, wrote["mark"], saved)
         self._remember(path)

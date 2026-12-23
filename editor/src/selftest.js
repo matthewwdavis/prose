@@ -12512,8 +12512,9 @@ export async function runSelfTest(app) {
     // The save, and the same file saved from elsewhere in between
     app.path = `${dir}/conflict.prose`;
     await app.save(false);
-    const payload = { ...app.payload(v.state.doc), settings: { ...app.settings } };
-    await call("save_document", app.docId, payload, app.path, false);   // (another window's save)
+    // (another window's save, with words of its own: one with nothing changed leaves the same file, and nothing to ask)
+    const payload = { ...app.payload(v.state.tr.insertText(" Typed elsewhere.", v.state.doc.content.size - 1).doc), settings: { ...app.settings } };
+    await call("save_document", app.docId, payload, app.path, false);
     v.dispatch(v.state.tr.insertText(" More.", v.state.doc.content.size - 1));
     app.prefs.combineAtSave = false;   // (the question itself; combined by itself: selftest-sharing.js)
     const saving = app.save(false);

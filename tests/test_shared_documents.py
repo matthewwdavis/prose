@@ -4,6 +4,7 @@ co-author's, whenever it comes in; a file that isn't all there is never read as 
 sides started from a version that's kept, through a crash too, or nothing is guessed; the "conflicted copy"
 files a sync service makes are found, and only those of this document."""
 import json
+import io
 import os
 import subprocess
 import sys
@@ -236,6 +237,54 @@ def test_a_replace_windows_refuses_is_tried_again_and_looked_at_again(tmp_path, 
     monkeypatch.setattr(docfile.os, "replace", refuse)
     docfile._put(str(tmp_path / "new"), str(tmp_path / "old"), lambda: looks.append(1))
     assert (tmp_path / "old").read_text() == "new" and len(looks) == len(tries) == 4
+
+
+def test_a_save_with_nothing_changed_is_the_same_file_and_no_change_to_anyone(paper):
+    me, dana = Person("Robin", paper), Person("Dana", paper)
+    dana.save("Leaves grow fast.")
+    me.combine("Leaves grow fast.")
+    with open(paper, "rb") as fh:
+        was = fh.read()
+    said = docfile.load(paper, None)["saved"]
+    os.utime(paper, (time.time() - 60, time.time() - 60))
+    me.open()
+    assert not me.save("Leaves grow fast.").get("conflict")
+    got = docfile.load(paper, None)["saved"]
+    assert (got, got["by"]) == (said, "Dana"), "still the version Dana saved, when she did"
+    with zipfile.ZipFile(paper) as z, zipfile.ZipFile(io.BytesIO(was)) as old:
+        assert {i.filename: i.CRC for i in z.infolist()} == {i.filename: i.CRC for i in old.infolist()}
+    assert dana.look()["state"] == "same"
+    # (something changed: a version of its own, after it)
+    me.save("Leaves grow very fast.")
+    new = docfile.load(paper, None)["saved"]
+    assert new["id"] != said["id"] and new["line"][0] == said["id"] and new["by"] == "Robin"
+    assert dana.look()["state"] == "changed"
+
+
+def test_which_layout_version_shows_is_no_change_to_a_coauthor(paper):
+    me, dana = Person("Robin", paper), Person("Dana", paper)
+    v = {"list": [{"name": "Short", "journal": "cell"}], "shown": None, "all": None}
+    me.settings = {**me.settings, "journal": "nature", "versions": v}
+    me.save("Leaves grow.")
+    dana.open()
+    said = docfile.load(paper, None)["saved"]
+    me.settings = {**me.settings, "journal": "cell", "versions": {**v, "shown": "Short", "all": "nature"}}
+    me.save("Leaves grow.")
+    got = docfile.load(paper, None)
+    assert got["saved"] == said and got["settings"]["versions"]["shown"] == "Short", "kept in the file all the same"
+    assert dana.look()["state"] == "same"
+    me.settings = {**me.settings, "versions": {**v, "shown": "Short", "all": "science"}}   # (the document's own journal is another)
+    me.save("Leaves grow.")
+    assert docfile.load(paper, None)["saved"] != said and dana.look()["state"] == "changed"
+
+
+def test_names_switched_off_take_yours_off_a_file_nothing_else_changed_in(paper):
+    me = Person("Robin", paper)
+    me.save("Leaves grow fast.")
+    said = docfile.load(paper, None)["saved"]
+    me.api.prefs_set({"openNotes": False})
+    me.save("Leaves grow fast.")
+    assert docfile.load(paper, None)["saved"] == {k: v for k, v in said.items() if k != "by"}
 
 
 def test_a_file_only_touched_is_no_change(paper):

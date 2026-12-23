@@ -21,7 +21,7 @@ import { describeRest, editedReferences, describeEdited, describeVersions } from
 import { describeLost, describeYours } from "./combineparts.js";
 import { tookJournals } from "./journalsearch.js";
 import { combineShared, relabel, SharedStep } from "./sharedmerge.js";
-import { sharedRest, keptLine } from "./sharedrest.js";
+import { sharedRest, keptLine, like } from "./sharedrest.js";
 import { UNDOABLE_SETTINGS, settingsChange } from "./docstyles.js";
 import { openLine, savedLine, copyLine, combinedLine, timeOf, atTime, plural, tidy, UNKNOWN, NOBODY } from "./sharedtext.js";
 
@@ -420,7 +420,7 @@ export class Sharing {
       app.applyCombined(res, by, { step: new SharedStep(id), sent: (tr) => { this.group = tr; } });
       for (const [k, v] of Object.entries(res.resolved)) if (app.comments.threads[k]) app.comments.threads[k] = { ...app.comments.threads[k], resolved: v };
       const oursThreads = structuredClone(app.comments.threads);
-      const mine = { meta: app.meta, settings: app.settings, references: app.references };
+      const mine = { meta: app.meta, settings: like(app.settings, app.settings), references: app.references };
       // (its settings stay as you have them; one said before, no different since, isn't said again)
       const told = [...this.merges.values()].filter((x) => x !== m && x.on).flatMap((x) => x.settings || []);
       const { rest, kept } = sharedRest({ told, base: { meta: base.meta, settings: like(base.settings, app.settings) }, ours: mine,
@@ -547,6 +547,8 @@ export class Sharing {
 
   useSetting(item, theirs) {
     const app = this.app, to = theirs ? item.theirs : item.mine, keys = Object.keys(to);
+    const vs = app.settings.versions;
+    if (item.key === "journal" && vs && vs.shown) { vs.all = to.journal; app.markDirty(); return; }   // (a version shows, in its own journal: the document's is the one beside it)
     if (item.key === "journal") { app.setJournal(to.journal, { view: true }); app.markDirty(); return; }
     if (keys.every((k) => UNDOABLE_SETTINGS.includes(k))) {
       const tr = settingsChange(app.view.state, app.settings, to);
@@ -595,16 +597,6 @@ export class Sharing {
     app.view.dispatch(app.view.state.tr.setSelection(TextSelection.near(app.view.state.doc.resolve(Math.min(at + 1, app.view.state.doc.content.size)))).scrollIntoView());
     app.view.focus();
   }
-}
-
-// Settings as they'd be in the editor: what a file leaves out and the editor has as nothing are the same;
-// and which Layout version shows is yours, not the document's
-function like(theirs, ours) {
-  const out = { ...(theirs || {}) };
-  const nothing = (v) => v === null || v === undefined || v === false || (typeof v === "object" && !Object.keys(v).length);
-  for (const k of new Set([...Object.keys(ours), ...Object.keys(out)])) if (nothing(out[k]) && nothing(ours[k])) out[k] = ours[k];
-  if (out.versions && ours.versions) out.versions = { ...out.versions, shown: ours.versions.shown, all: ours.versions.all };
-  return out;
 }
 
 const dayTime = (t) => { const s = timeOf(t); return s.includes(" at ") ? s : `today ${atTime(t)}`; };

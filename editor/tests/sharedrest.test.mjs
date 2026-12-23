@@ -1,7 +1,7 @@
 // A co-author's save besides its text: what comes in, and the settings that stay as yours (sharedrest.js)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sharedRest, keptLine, WORDS, QUIET } from "../src/sharedrest.js";
+import { sharedRest, keptLine, like, WORDS, QUIET } from "../src/sharedrest.js";
 
 const go = (b, o, t, more = {}) => sharedRest({ base: { meta: {}, settings: b }, ours: { meta: {}, settings: o, references: [] }, theirs: { meta: {}, settings: t, references: [] }, ...more });
 const was = { journal: "nature", raggedRight: false, styles: {}, font: null };
@@ -44,4 +44,12 @@ test("a theme is one thing with its look", () => {
   const { kept } = go({}, {}, { look: { a: 1 }, docTheme: "calm" });
   assert.deepEqual(kept.map((x) => [x.key, Object.keys(x.theirs)]), [["look", ["look", "docTheme"]]]);
   assert.deepEqual(go({}, {}, { docTheme: "calm" }).kept.map((x) => x.key), ["docTheme"]);
+});
+
+test("which Layout version shows, on either side, is no setting changed: the document's own journal counts", () => {
+  const list = [{ id: "v1", journal: "cell" }], doc = { ...was, versions: { list, shown: null } };
+  const shown = { ...was, journal: "cell", journalName: "Cell", versions: { list, shown: "v1", all: "nature" } };
+  for (const [ours, theirs] of [[doc, shown], [shown, doc], [shown, shown]]) assert.deepEqual(go(like(doc, ours), like(ours, ours), like(theirs, ours)).kept, []);
+  const { kept } = go(like(doc, shown), like(shown, shown), like({ ...doc, journal: "pnas" }, shown));
+  assert.deepEqual(kept.map((x) => [x.key, x.theirs.journal, x.mine.journal]), [["journal", "pnas", "nature"]]);
 });

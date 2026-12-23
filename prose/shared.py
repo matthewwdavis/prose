@@ -9,7 +9,9 @@ Each file prose saves says which version it is, in its settings.json: "saved": {
 "line" (the ids of the versions it was made from, newest first), "t" (when), "by" (who, the name from Your
 Details, left out while Settings ▸ Shared documents ▸ who has it open is off)}. An earlier prose ignores it
 and saves without it. It's taken out of the settings as the file is read (docfile.load) and never reaches
-the editor or History.
+the editor or History. A save that changes nothing in the file is no new version: the file goes on saying what
+it said (docfile.save, same_version), and nobody is told of a change. Which Layout version shows is no
+change either.
 
 The version both sides started from ("base"): the document as this prose opened it, last saved it or last
 combined it, kept in its working folder (Track), and with its recovery copy, so it's there after a crash.
@@ -86,9 +88,37 @@ def fetch(path: str) -> None:
 
 def mark_of(z: zipfile.ZipFile) -> str:
     """A document file's contents in a few letters: the same for the same contents, whatever the
-    file's time says (a sync service can set another)."""
-    names = sorted((i.filename, i.CRC, i.file_size) for i in z.infolist())
-    return hashlib.sha256(json.dumps(names).encode()).hexdigest()[:24]
+    file's time says (a sync service can set another), whichever Layout version shows in it, and whichever
+    save it says it is."""
+    names = sorted((i.filename, i.CRC, i.file_size) for i in z.infolist() if i.filename != "settings.json")
+    try:
+        own = settings_of_work(json.loads(z.read("settings.json")))
+    except (KeyError, ValueError):   # (none, or not as prose writes them: as they are)
+        own = [(i.CRC, i.file_size) for i in z.infolist() if i.filename == "settings.json"]
+    return hashlib.sha256(json.dumps([names, own], sort_keys=True).encode()).hexdigest()[:24]
+
+
+def settings_of_work(settings: dict) -> dict:
+    """A document's settings without what's no change to it: which save it is, and which of its Layout
+    versions shows (a view, saved so it opens as it was; the pages are then in that one's journal, the
+    document's own kept as "all": editor/src/versions.js)."""
+    out = {k: v for k, v in settings.items() if k not in ("saved", "journalName", "journalVersion")}
+    v = out.get("versions")
+    if isinstance(v, dict):
+        if v.get("shown") and v.get("all"):
+            out["journal"] = v["all"]
+        out["versions"] = {k: x for k, x in v.items() if k not in ("shown", "all")}
+    return out
+
+
+def same_version(path: str, mark: str) -> dict | None:
+    """What the file at `path` says of itself, when a save about to replace it changes nothing in it
+    (mark: the new file's); else None. A save like that isn't a new version: nobody is told of it."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return clean_saved(json.loads(z.read("settings.json")).get("saved")) if mark_of(z) == mark else None
+    except (KeyError, OSError, ValueError, zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError):
+        return None
 
 
 def examine(path: str) -> dict:

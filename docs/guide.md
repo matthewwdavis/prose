@@ -2372,7 +2372,7 @@ wait, and nobody's changes are written over.
   for ten minutes: it may have stopped, or her computer be asleep or offline.
 - **A co-author saves while you write:** a line above the status bar says "Dana saved changes at
   14:32". Her changes come in when you save. **Bring In Now** brings them in straight away, with
-  nothing saved yet; × closes the line.
+  nothing saved yet; × closes the line. (A save of hers with nothing changed isn't mentioned.)
 - **You save after she did:** prose combines the two and saves. Her changes are in your document as
   tracked changes under her name, yours are as you wrote them, and the line says "Combined with Dana's
   changes from 14:32: 6 changes to review". **Review** goes to the first; accept or reject them as any

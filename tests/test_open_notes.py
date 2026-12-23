@@ -116,7 +116,7 @@ def test_an_old_note_is_stale_when_first_seen(tmp_path, folder):
     assert prose(tmp_path, "ben", c).others(doc) == []
 
 
-def test_a_note_not_all_there_changes_nothing(tmp_path, folder):
+def test_a_note_not_all_there_changes_nothing(tmp_path, folder, windows_hidden):
     c = Clocks()
     dana, me, doc = prose(tmp_path, "dana", c), prose(tmp_path, "me", c), str(folder / "Leaf paper.pwf")
     dana.enter("d", doc, "Dana")
@@ -124,7 +124,9 @@ def test_a_note_not_all_there_changes_nothing(tmp_path, folder):
     seen = me.others(doc)
     whole = (folder / note).read_bytes()
     for part in (b"", whole[:20], b"{}", b'{"since": "x", "at": 1}', b"\xff\xfe"):
-        (folder / note).write_bytes(part)
+        with open(folder / note, "r+b") as fh:   # (written into, as a service that brings it bit by bit does)
+            fh.write(part)
+            fh.truncate()
         assert me.others(doc) == seen, "as it was"
         assert prose(tmp_path, "ben", c).others(doc) == [], "never seen whole: nothing said"
 

@@ -124,14 +124,17 @@ class SharedApi:
         track = self._track(ws)
         uid = (payload.get("settings") or {}).get("id")
         src = os.path.abspath(copy or path)
-        look = shared.examine(src)
-        if look["state"] != "whole":
-            return {"state": look["state"], "why": look.get("why")}
-        try:
-            got = docfile.load(src, ws.assets)
-        except (docfile.DocumentError, OSError, ValueError) as exc:
-            return {"state": "arriving", "why": str(exc)}
-        if got["mark"] != look["mark"]:   # (changed between the two looks)
+        for _ in range(5):   # (saved again between the two looks: both once more)
+            look = shared.examine(src)
+            if look["state"] != "whole":
+                return {"state": look["state"], "why": look.get("why")}
+            try:
+                got = docfile.load(src, ws.assets)
+            except (docfile.DocumentError, OSError, ValueError) as exc:
+                return {"state": "arriving", "why": str(exc)}
+            if (got["mark"], got["saved"]) == (look["mark"], look["saved"]):
+                break
+        else:
             return {"state": "arriving", "why": "changing"}
         if uid and got["settings"].get("id") != uid:
             return {"state": "other"}

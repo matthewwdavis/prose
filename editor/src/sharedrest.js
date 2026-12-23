@@ -52,3 +52,15 @@ export function keptLine(item, who, journalName = (k) => k) {
   const a = say(there, item.theirs), b = say(here, item.mine);
   return a === null ? `${name}${both}` : `${name}: ${a} in ${who} version, ${b} here${both}`;
 }
+
+// Settings as they'd be in the editor: what a file leaves out and the editor has as nothing are the same;
+// and which Layout version shows is yours, not the document's
+export function like(theirs, ours) {
+  const out = { ...(theirs || {}) };
+  const nothing = (v) => v === null || v === undefined || v === false || (typeof v === "object" && !Object.keys(v).length);
+  for (const k of new Set([...Object.keys(ours), ...Object.keys(out)])) if (nothing(out[k]) && nothing(ours[k])) out[k] = ours[k];
+  // (their file with one version shown is in that one's journal: the document's own is kept beside it)
+  if (out.versions && out.versions.shown && out.versions.all) { out.journal = out.versions.all; for (const k of ["journalName", "journalVersion"]) delete out[k]; }
+  if (out.versions && ours.versions) out.versions = { ...out.versions, shown: ours.versions.shown, all: ours.versions.all };
+  return out;
+}

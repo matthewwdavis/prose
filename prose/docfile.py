@@ -68,11 +68,15 @@ def _keep_attributes(old: str, new: str) -> None:
 
 
 def save(path: str, markdown: str, review: dict, references: list, settings: dict, assets_dir: str,
-         used_assets: list[str], pandoc: dict | None = None, saved: dict | None = None, check=None) -> dict:
+         used_assets: list[str], pandoc: dict | None = None, saved: dict | None = None, check=None, nameless: str | None = None) -> dict:
     """Write a document; only the figures it still uses go in. saved: which version of the file this is
     (shared.py). check(): called straight before the new file goes in place of the old; when it raises
-    (Changed: a co-author's save came in meanwhile), the file there is left as it is. {"stamp", "mark"}:
-    the file just written, as shared.py tells one version of it from another."""
+    (Changed: a co-author's save came in meanwhile), the file there is left as it is. {"stamp", "mark",
+    "saved"}: the file just written, as shared.py tells one version of it from another; one with nothing
+    changed in it goes on being the version it was (nameless: yours, whose name, is taken off it)."""
+    from . import shared
+    from ._labapp import kept
+    from .datalinks import stamp
     settings = {**{k: v for k, v in settings.items() if k != "saved"}, "format": FORMAT_VERSION, "markdown_sha256": _sha(markdown),
                 **({"saved": saved} if saved else {})}
     if settings.get("journalWanted"):   # (one not on this computer, shown as General until it is: still the document's)
@@ -80,10 +84,13 @@ def save(path: str, markdown: str, review: dict, references: list, settings: dic
     path = os.path.realpath(path)   # (an alias, a symbolic link, keeps pointing at the document)
     carried = _journals_along(path, settings)
     folder = os.path.dirname(path) or "."
-    # (made as any new file is, so it has the usual permissions: mkstemp's are the owner's only)
-    tmp = os.path.join(folder, f".prose-{uuid.uuid4().hex[:12]}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
-    try:
+    made = []
+
+    def write() -> tuple[str, str]:
+        tmp = os.path.join(folder, f".prose-{uuid.uuid4().hex[:12]}.tmp")
+        made.append(tmp)
+        # (made as any new file is, so it has the usual permissions: mkstemp's are the owner's only)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
         with os.fdopen(fd, "wb") as fh, zipfile.ZipFile(fh, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("document.md", markdown)
             if pandoc is not None:
@@ -101,17 +108,24 @@ def save(path: str, markdown: str, review: dict, references: list, settings: dic
             z.close()
             fh.flush()
             os.fsync(fh.fileno())
-        _keep_attributes(path, tmp)
-        from .datalinks import stamp
-        from .shared import mark_of
         with zipfile.ZipFile(tmp) as z:
-            wrote = {"stamp": stamp(tmp), "mark": mark_of(z)}
+            return tmp, shared.mark_of(z)
+    try:
+        tmp, mark = write()
+        was = shared.same_version(path, mark) if saved else None
+        if was:   # (nothing changed: the same version still, so the same file)
+            if nameless and was.get("by") == nameless:
+                was.pop("by")
+            settings["saved"] = saved = was
+            tmp, mark = write()
+        _keep_attributes(path, tmp)
+        wrote = {"stamp": stamp(tmp), "mark": mark, "saved": saved}
         _put(tmp, path, check)
         return wrote
-    except BaseException:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-        raise
+    finally:
+        for tmp in made:
+            if os.path.exists(tmp):
+                kept.discard(tmp, wait=0.5)   # (Windows: a scanner may have it open for a moment)
 
 
 def _put(tmp: str, path: str, check=None, wait: float = 2.0) -> None:
