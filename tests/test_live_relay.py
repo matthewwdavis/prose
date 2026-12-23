@@ -3,6 +3,7 @@ connections, wrong tokens, the limits, forgetting, and stopping. What two copies
 editor/tests/livetransport.test.mjs. Each relay here is a process of its own, on a port that was free."""
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import socket
@@ -10,6 +11,7 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -23,48 +25,74 @@ WAIT = 60   # s, for a slow machine: only reached when what's waited for never c
 
 
 class Relay:
-    def __init__(self, folder, *more, env=None):
-        self.folder, self.more, self.env = str(folder), more, {**os.environ, **(env or {})}
-        self.start()
+    """read=False: its log isn't read after the first line, as when whatever reads it is stuck."""
 
-    def start(self):
-        self.p = subprocess.Popen([sys.executable, RELAY, "--port", "0", "--data", self.folder, "--with-parent", *self.more],
-                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env)
+    def __init__(self, folder, *more, env=None, read=True):
+        self.folder, self.lines, self.errors = str(folder), [], []
+        self.p = subprocess.Popen([sys.executable, RELAY, "--port", "0", "--data", self.folder, "--with-parent", *more],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**os.environ, **(env or {})})
         first = self.p.stdout.readline()
         assert first, self.p.stderr.read()
         self.port = json.loads(first)["port"]
+        self.readers = [threading.Thread(target=self._read, args=(self.p.stderr, self.errors), daemon=True)]
+        if read:
+            self.readers.append(threading.Thread(target=self._read, args=(self.p.stdout, self.lines), daemon=True))
+        for t in self.readers:
+            t.start()
+
+    @staticmethod
+    def _read(pipe, into):
+        for text in pipe:
+            into.append(text)
 
     def stop(self):
         """Its log and what it said on standard error."""
-        if self.p.stdin.closed:
-            return [], ""
-        out, err = self.p.communicate(timeout=WAIT)
-        return [json.loads(line) for line in out.splitlines()], err
+        if not self.p.stdin.closed:
+            self.p.stdin.close()
+            assert self.p.wait(WAIT) == 0, self.state()
+            for t in self.readers:
+                t.join(WAIT)
+            self.lines.extend(self.p.stdout if len(self.readers) == 1 else [])
+            self.p.stdout.close()
+            self.p.stderr.close()
+        return [json.loads(line) for line in self.lines], "".join(self.errors)
+
+    def state(self):
+        """For a failure's message: is it running, and what did it say last?"""
+        code = self.p.poll()
+        return (f"the relay {'is running' if code is None else f'ended with {code}'}; the end of its log ({len(self.lines)} lines):\n"
+                + "".join(self.lines[-12:]) + "standard error:\n" + "".join(self.errors[-30:]))
 
 
 @pytest.fixture
 def relays(tmp_path):
     made = []
 
-    def make(*more, folder="data", env=None):
-        made.append(Relay(tmp_path / folder, *more, env=env))
+    def make(*more, folder="data", **how):
+        made.append(Relay(tmp_path / folder, *more, **how))
         return made[-1]
     yield make
     for r in made:
-        _, err = r.stop()
-        assert "Traceback" not in err, err
+        log, err = r.stop()
+        assert not err and not [e for e in log if e["event"] in ("error", "disk")], r.state()
 
 
 class Line:
     """A WebSocket made by hand, so that it can also be made wrongly."""
 
     def __init__(self, relay, path="/v1/" + "ab" * 16, headers=None):
+        self.relay = relay
         self.s = socket.create_connection(("127.0.0.1", relay.port), timeout=WAIT)
         self.f = self.s.makefile("rb")
         h = {"Host": "relay", "Upgrade": "websocket", "Connection": "keep-alive, Upgrade", "Sec-WebSocket-Version": "13",
              "Sec-WebSocket-Key": base64.b64encode(b"0123456789abcdef").decode(), **(headers or {})}
         self.s.sendall((f"GET {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in h.items() if v is not None) + "\r\n").encode())
-        self.status = int(self.f.readline().split()[1])
+        try:
+            first = self.f.readline()
+        except TimeoutError:
+            pytest.fail(f"no answer to the handshake in {WAIT} s; {relay.state()}")
+        assert first, f"hung up before answering the handshake; {relay.state()}"
+        self.status = int(first.split()[1])
         self.headers = {}
         while (line := self.f.readline().strip()):
             k, _, v = line.decode().partition(": ")
@@ -83,7 +111,8 @@ class Line:
         self.send(json.dumps(m))
 
     def get(self):
-        """The next message: a dict, bytes, or ("closed", code)."""
+        """The next message: a dict, bytes, or ("closed", code); code None: hung up with no goodbye. No answer at
+        all is neither, and fails here."""
         while True:
             try:
                 a, b = self.f.read(1), self.f.read(1)
@@ -92,7 +121,9 @@ class Line:
                 n = b[0]
                 n = struct.unpack("!H", self.f.read(2))[0] if n == 126 else struct.unpack("!Q", self.f.read(8))[0] if n == 127 else n
                 data = self.f.read(n)
-            except OSError:
+            except TimeoutError:
+                pytest.fail(f"no answer in {WAIT} s, and not hung up; {self.relay.state()}")
+            except OSError:   # (reset)
                 return ("closed", None)
             op = a[0] & 15
             if op == 9:
@@ -158,7 +189,7 @@ def test_messages_that_break_the_rules_end_the_connection_and_only_that(relays, 
         while not isinstance(got[-1], tuple):
             got.append(x.get())
         x.close()
-        assert got[-1][1] in (code, None), got
+        assert got[-1][1] in (code, None), f"{got}; {r.state()}"
         return got[0]
     wrong(lambda x: x.send("{}", mask=False), 1002)
     wrong(lambda x: x.send("{}", rsv=4), 1002)
@@ -172,10 +203,10 @@ def test_messages_that_break_the_rules_end_the_connection_and_only_that(relays, 
     wrong(lambda x: x.send("", op=8), 1000)
     for text in ("", "[]", "{", "null", '{"t": 1}', '{"t": "nothing"}', '{"t": "since"}', '{"t": "since", "n": -1, "q": 1}', "[" * 4000,
                  '{"t": "since", "n": 1e400, "q": 1}', '{"t": "since", "n": true, "q": 1}', "x" * 5000):
-        assert wrong(lambda x: x.send(text), 4400) == {"t": "error", "code": "bad"}, text
+        assert wrong(lambda x: x.send(text), 4400) == {"t": "error", "code": "bad"}, f"{text[:60]}; {r.state()}"
     for f in (b"", b"\x01", frame(1, size=305), frame(1, sender="22" * 16), frame(0), frame(1, kind=3), b"\x02" + frame(1)[1:],
               frame(0, kind=2, size=17000)):
-        assert wrong(lambda x: x.send(f), 4400) == {"t": "error", "code": "bad"}, f[:40]
+        assert wrong(lambda x: x.send(f), 4400) == {"t": "error", "code": "bad"}, f"{f[:40]}; {r.state()}"
     for hello in ({}, {"t": "since", "n": 0, "q": 1}, {"t": "hello"}, {"t": "hello", "versions": [1], "auth": "é" * 43, "sender": "11" * 16},
                   {"t": "hello", "versions": 1, "auth": "A" * 43, "sender": "11" * 16}, {"t": "hello", "versions": [1], "auth": "A" * 43, "sender": "11"}):
         assert wrong(lambda x: x.say(**hello), 4400, joined=False)["code"] == "bad", hello
@@ -204,6 +235,67 @@ def test_a_message_in_parts_and_bytes_that_mean_nothing(relays, line):
         y.close()
     x.say(t="ping")
     assert x.get() == {"t": "pong"}
+
+
+def test_a_log_nobody_reads_holds_nobody_up(relays, line):
+    r = relays(read=False)
+    x = line(r)
+    x.join()
+    times = 700   # (two lines each, some 130 KB: more than the pipe to a reader that has stopped holds anywhere)
+    for i in range(times):
+        y = line(r)
+        assert y.join(sender="22" * 16)["t"] == "welcome", i
+        y.send("", op=8)
+        assert y.get() == ("closed", 1000), i
+        y.close()
+    x.say(t="ping")
+    assert x.get() == {"t": "pong"}
+    # (asked to stop, it doesn't wait for the reader for ever either: stop() reads only what's left once it has ended)
+    log, _ = r.stop()
+    assert log and len(log) < 2 * times
+
+
+def test_a_log_whose_reader_has_gone_is_done_without(relays, line):
+    r = relays(read=False)
+    r.p.stdout.close()
+    for _ in range(3):
+        x = line(r)
+        assert x.join()["t"] == "welcome"
+        x.close()
+    x = line(r)
+    x.join()
+    x.say(t="ping")
+    assert x.get() == {"t": "pong"}
+    x.close()
+    r.p.stdin.close()
+    assert r.p.wait(WAIT) == 0
+
+
+def test_the_log_says_how_many_lines_it_left_out():
+    spec = importlib.util.spec_from_file_location("relay_itself", RELAY)
+    relay = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(relay)
+    out, into = os.pipe()
+    log = relay.Lines(into, most=5)
+    text = "x" * 1000
+    for i in range(500):   # (500 KB, into a pipe that nobody reads yet)
+        log.add(json.dumps({"event": "a line", "n": i, "text": text}))
+    assert log.lost > 100
+    got = []
+    reader = threading.Thread(target=lambda: got.extend(open(out, encoding="utf-8")), daemon=True)
+    reader.start()
+    end = time.monotonic() + WAIT
+    while log.lines.qsize():
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    log.add(json.dumps({"event": "the last"}))
+    log.finish(WAIT)
+    os.close(into)
+    reader.join(WAIT)
+    got = [json.loads(line) for line in got]
+    kept = [e["n"] for e in got if e["event"] == "a line"]
+    assert kept == list(range(len(kept)))
+    assert [e.get("lines") for e in got[-2:]] == [500 - len(kept), None] and got[-1]["event"] == "the last"
 
 
 def test_the_order_is_the_first_to_arrive_and_the_other_has_the_next_number(relays, line):
