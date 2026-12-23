@@ -3,14 +3,15 @@
 // resolved ones, each with its replies). The app asks first for Delete Outdated, with how many of
 // each and whether to keep the to-dos marked done (app.js deleteOutdated).
 //
-// Each is a step in the editor's history (CommentsStep, anchors.js), so one ⌘Z puts it back, as a
-// comment's thread is kept beside the text, not in it: comments.js takes the threads or the reply
-// away, or puts them back, as the step goes past (Comments.follow). (Browser-free: the tests import it.)
+// Each is a step of the document's history (commentsteps.js), so one ⌘Z puts it back.
+// (Browser-free: the tests import it.)
 
 import { closeHistory } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
-import { schema } from "./schema.js";
-import { anchorsKey, detachedComments, detachedOf, CommentsStep } from "./anchors.js";
+import { anchorsKey, detachedComments, detachedOf, placeOf } from "./anchors.js";
+import { CommentStep, seen } from "./commentsteps.js";
+import { findMessage } from "./commentedit.js";
+import { threadsOf } from "./threads.js";
 import { isDoneTodo } from "./todos.js";
 
 // A detached comment's text was deleted: not a Word file's own comment on a spot ("Not on any
@@ -46,21 +47,22 @@ export function outdatedQuestion({ deleted, resolved, kept = [] }) {
   return (n ? `Delete ${n} comment${n === 1 ? "" : "s"}? ${parts.join(", ")}.` : "Nothing to delete.") + left;
 }
 
-// The transaction that deletes these comments: their marks off the text and the step that takes
-// their threads, one ⌘Z (never joined to the typing before it, nor tracked as a change)
-export function clearComments(state, ids) {
-  const gone = new Set(ids), tr = state.tr;
-  state.doc.descendants((node, pos) => {
-    for (const m of node.marks) if (m.type === schema.marks.comment && gone.has(m.attrs.id)) tr.removeMark(pos, pos + node.nodeSize, m);
-    return true;
-  });
-  tr.step(new CommentsStep([...gone], [...detachedOf(state)].filter(([id]) => gone.has(id))));
+// The transaction that deletes these comments, with their marks and replies, one ⌘Z. outdated: by
+// Delete Outdated, which leaves one that someone else has reopened meanwhile
+export function clearComments(state, ids, { outdated = false, tr = state.tr } = {}) {
+  const live = threadsOf(state.doc).live;
+  for (const id of new Set(ids)) {
+    const t = live[id];
+    tr.step(new CommentStep({ do: "remove", id, only: t ? t.thread.map(seen) : [], ...(outdated && t && t.resolved ? { still: true } : {}), place: placeOf(state, id) }));
+  }
   return ownStep(tr);
 }
 
 // The same for one reply of a comment (not its first message: that's the comment)
 export function clearReply(state, id, msgId) {
-  return ownStep(state.tr.step(new CommentsStep([], [], false, { id, msgId })));
+  const m = findMessage(threadsOf(state.doc).live[id], msgId);
+  return ownStep(state.tr.step(new CommentStep({ do: "unsay", id, msgId, how: "deleted", edited: (m && m.edited) || null, place: placeOf(state, id) })));
 }
 
-const ownStep = (tr) => closeHistory(tr).setMeta(anchorsKey, { fresh: null, undoable: null }).setMeta(suggestChangesKey, { skip: true });
+// A change to the comments as a step of its own: never joined to the typing before it, nor tracked
+export const ownStep = (tr) => closeHistory(tr).setMeta(anchorsKey, { fresh: null, undoable: null }).setMeta(suggestChangesKey, { skip: true });

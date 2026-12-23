@@ -37,7 +37,9 @@ import { equationDialog } from "./mathdialog.js";
 import * as cmd from "./commands.js";
 import * as track from "./track.js";
 import { Comments } from "./comments.js";
-import { commentAnchorsPlugin, undoMove, anchorsKey, restoreAnchors } from "./anchors.js";
+import { commentAnchorsPlugin, undoMove, noteWas } from "./anchors.js";
+import { CommentStep } from "./commentsteps.js";
+import { newCommentId } from "./commentedit.js";
 import { placeOf, withPlace, placeText, placeLimits, hereWhy, hereTr, whereChoices, columnChoices, positionDialog } from "./figureplace.js";
 import { SheetFigureDrag } from "./figuredrag.js";
 import { pagesPlugin, pagesKey, pageAt, equalizeSheets, awayNow, bandPageAt, startPos } from "./pages.js";
@@ -63,7 +65,7 @@ import { PARTS, countParts, countRangeFull, limitsFor, methodsInMain, overLimits
 import { sectionAt, sectionLabel, charsText } from "./sectioncount.js";
 import { compareDocs } from "./compare.js";
 import { SideBySide } from "./sidebyside.js";
-import { outdatedQuestion, keepDoneTodos } from "./commentclear.js";
+import { outdatedQuestion, keepDoneTodos, clearComments } from "./commentclear.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
 // (AI agents: the ribbon's AI Agents tab, the chat pane and Settings ▸ AI agents, only while that's on:
@@ -716,7 +718,7 @@ export class App {
     const state = this.view.state.apply(tr);
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
-    if (tr.docChanged) this.comments?.follow(tr);   // (comments deleted, or put back by ⌘Z: commentclear.js)
+    if (tr.docChanged) this.comments?.follow(tr);   // (a change to a comment taken back or made again, by ⌘Z or ⇧⌘Z)
     if (tr.docChanged) this.sharing?.follow(tr);   // (a combine taken back or done again: sharing.js)
     if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
     keepPlace(this.view, this.scroller, tr.scrolledIntoView);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
@@ -740,7 +742,8 @@ export class App {
       if (this.inflight) this.inflight.push({ mapping: tr.mapping, lean });
       addChange(this.pageMap, tr.mapping);   // (the pages on screen: their places carried through the change)
       if (!tr.getMeta("noDirty")) { this.markDirty(); this.touched = true; }
-      this.scheduleRender();
+      // (a reply, a comment resolved: no word or mark of the text is any different, so nor are the pages)
+      if (!tr.steps.every((step) => step instanceof CommentStep) || tr.before.content !== tr.doc.content) this.scheduleRender();
       this.docChangedSoon();
       this.bibliographySoon();
       this.grammar?.soon();
@@ -940,7 +943,7 @@ export class App {
       call("prefs_set", { keepDoneTodos: got.keep }).then((p) => { this.prefs = p; }).catch(() => {});
     }
     const ids = idsOf(got.keep ? keeping : found);
-    this.comments.clear(ids);
+    this.comments.clear(ids, true);
     this.view.focus();
     return this.flash(`${ids.length} comment${ids.length === 1 ? "" : "s"} deleted (${keyLabel("⌘Z")} puts ${ids.length === 1 ? "it" : "them"} back)`);
   }
@@ -1041,8 +1044,7 @@ export class App {
       // in text these keys stay the cursor's)
       "Alt-ArrowUp": (state, dispatch) => state.selection instanceof NodeSelection && moveItem(-1)(state, dispatch),
       "Alt-ArrowDown": (state, dispatch) => state.selection instanceof NodeSelection && moveItem(1)(state, dispatch),
-      // (straight after a comment edited, ⌘Z takes that back first: comments.js)
-      "Mod-z": (s, d) => this.comments.undoLast() || undo(s, d), "Mod-Shift-z": (s, d) => this.comments.redoLast() || redo(s, d), "Mod-y": (s, d) => this.comments.redoLast() || redo(s, d),
+      "Mod-z": undo, "Mod-Shift-z": redo, "Mod-y": redo,
       "Shift-Enter": chainCommands(exitCode, (state, dispatch) => {
         if (dispatch) dispatch(state.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView());
         return true;
@@ -1080,7 +1082,7 @@ export class App {
       combineCopy: () => this.historyCombineCopy(), exportWithHistory: () => this.exportWithHistory(), restoreBackup: () => this.restoreFromBackup(),
       historySettings: () => this.openHistorySettings(),
       importWord: () => this.importWord(), exportPdf: () => this.exportAs("pdf"), exportWord: () => this.exportAs("docx"),
-      exportLatex: () => this.exportAs("latex"), exportReferenceFile: () => this.exportReferenceFile(), undo: () => this.comments.undoLast() || d(undo), redo: () => this.comments.redoLast() || d(redo),
+      exportLatex: () => this.exportAs("latex"), exportReferenceFile: () => this.exportReferenceFile(), undo: () => d(undo), redo: () => d(redo),
       bold: () => d(cmd.format.bold), italic: () => d(cmd.format.italic), underline: () => d(cmd.format.underline),
       strike: () => d(cmd.format.strike), superscript: () => d(cmd.format.superscript), subscript: () => d(cmd.format.subscript),
       clearFormatting: () => d(cmd.clearFormatting),
@@ -1629,9 +1631,10 @@ export class App {
     const have = new Set(this.references.map((x) => x.id));
     for (const ref of r.references || []) if (!have.has(ref.id)) { this.references.push(ref); have.add(ref.id); }
     // (moved comments' "was:" notes kept: the document read back has its comments without them)
-    const notes = Object.fromEntries(Object.entries(this.comments.data().comments).filter(([, t]) => t.was).map(([id, t]) => [id, { was: t.was }]));
-    this.rawDispatch(this.view.state.tr.replaceWith(0, this.view.state.doc.content.size, doc.content));
-    if (Object.keys(notes).length) this.rawDispatch(restoreAnchors(this.view.state, notes));
+    const notes = Object.entries(this.comments.data().comments).filter(([, t]) => t.was);
+    const tr = this.view.state.tr.replaceWith(0, this.view.state.doc.content.size, doc.content);
+    for (const [id, t] of notes) noteWas(tr, id, t.was);
+    this.rawDispatch(tr);
     return r.paperpile.converted;
   }
 
@@ -1742,7 +1745,6 @@ export class App {
     this.applyJournalStyle();
     this.applyThesis();
     this.references = references || [];
-    this.comments.load(review, imported);
     this.infoSeen = null;
     this.creditSeen = null;
     // (every author with an id of their own, which their ticked CRediT roles follow: credit.js; ticks
@@ -1753,7 +1755,7 @@ export class App {
       if (roles) this.meta.statements = { ...(this.meta.statements || {}), contributions: roles };
     }
     this.view.updateState(this.createState(doc));
-    this.comments.restore();
+    this.comments.load(review, imported);
     // (an older document's panel letters after its figure references taken into them: nothing to save)
     const own = absorbRange(this.view.state.tr, 0, doc.content.size, null, { settled: true });
     if (own.docChanged) this.rawDispatch(own.setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
@@ -2616,13 +2618,13 @@ export class App {
       let from = 1, to = 1;
       doc.descendants((n, pos) => { if (to === 1 && n.isTextblock && n.content.size) { from = pos + 1; to = pos + 1 + n.content.size; } return to === 1; });
       for (const n of res.unplaced) {
-        const cid = `c${Math.random().toString(36).slice(2, 10)}`;
+        const cid = newCommentId();
         const where = `(On page ${n.page}${n.marked ? `, at “${n.marked.slice(0, 60)}”` : ""}: prose couldn't find the place.) `;
         unplacedThreads[cid] = { thread: [{ author: n.author || "Reviewer", date: n.date || new Date().toISOString(), text: where + (n.text || n.words || n.replaces_with || ""), ...(n.image ? { image: n.image } : {}) }], resolved: false };
         if (to > from) res.tr.addMark(from, to, schema.marks.comment.create({ id: cid }));
       }
     }
-    Object.assign(this.comments.threads, res.threads, unplacedThreads);
+    for (const [id, thread] of Object.entries({ ...res.threads, ...unplacedThreads })) this.comments.addStep(res.tr, id, thread);
     this.view.dispatch(res.tr.setMeta(suggestChangesKey, { skip: true }).scrollIntoView());
     this.markDirty();
     this.comments.render();
@@ -4716,15 +4718,11 @@ export class App {
   applyCombined(res, author, { step = null, sent = null } = {}) {
     const tr = step ? becomes(closeHistory(this.view.state.tr), res.doc).step(step) : this.view.state.tr.replaceWith(0, this.view.state.doc.content.size, res.doc.content);
     const now = new Date().toISOString();
-    const add = (from, to, thread) => {
-      const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      tr.addMark(from, to, schema.marks.comment.create({ id }));
-      this.comments.threads[id] = thread;
-    };
+    const add = (from, to, thread) => this.comments.addStep(tr, newCommentId(), thread, { on: [[from, to, null]], pos: from, text: tr.doc.textBetween(from, to, " ", " "), was: null });
     for (const c of res.comments) add(c.from, c.to, { thread: (c.thread.thread || []).map((m) => ({ ...m })), resolved: !!c.thread.resolved, ...(c.thread.todo ? { todo: true } : {}) });
     // (their replies to your comments, in your threads: combine.js)
-    for (const r of res.replies || []) this.comments.mergeReplies(r);
-    for (const k of res.notes || []) this.comments.threads[k.id] = { thread: [{ author: "prose", date: now, text: k.text }], resolved: false };
+    for (const r of res.replies || []) this.comments.mergeReplies(r, tr);
+    for (const k of res.notes || []) this.comments.addStep(tr, k.id, { thread: [{ author: "prose", date: now, text: k.text }], resolved: false });
     tr.setMeta(suggestChangesKey, { skip: true });
     if (sent) sent(tr);
     this.view.dispatch(step ? tr : tr.scrollIntoView());
@@ -5413,8 +5411,8 @@ export class App {
     const sameFolder = dirName(res.path) === dirName(this.path);
     const file = sameFolder ? baseName(res.path) : res.path;
     const items = itemIndex(siDoc);
-    // (its comments went with it: not detached here)
-    this.view.dispatch(this.view.state.tr.replaceWith(s.pos, s.pos + s.node.nodeSize, N.supplement_link.create({ file, docId: res.id, items })).setMeta(anchorsKey, { keep: true }));
+    // (its comments went with it: they aren't here any more, until ⌘Z)
+    this.view.dispatch(clearComments(this.view.state, Object.keys(comments)).setMeta(suggestChangesKey, undefined).replaceWith(s.pos, s.pos + s.node.nodeSize, N.supplement_link.create({ file, docId: res.id, items })));
     this.linkStamp = null;
     this.flash(`${labelStyle.supp.title} saved as “${res.name}”, linked to this document: cross-references still number from it, and exports and the Submission Package include it`, 9000);
     return res;
@@ -5448,10 +5446,9 @@ export class App {
     const inner = got && supplementOf(got.doc);
     if (!inner || inner.linked) return message("Couldn't bring it back in", `prose couldn't read “${s.node.attrs.file}” beside this document: it may have been moved or renamed.`);
     const now = supplementOf(this.view.state.doc);
-    this.view.dispatch(this.view.state.tr.replaceWith(now.pos, now.pos + now.node.nodeSize, inner.node));
+    const tr = this.view.state.tr.replaceWith(now.pos, now.pos + now.node.nodeSize, inner.node);
+    this.view.dispatch(this.comments.merge((got.review && got.review.comments) || {}, tr));
     for (const r of got.references) if (!this.references.some((x) => x.id === r.id)) this.references.push(r);
-    const threads = (got.review && got.review.comments) || {};
-    if (Object.keys(threads).length) this.comments.merge?.(threads);
     this.refreshBibliography(true);
     this.flash(`${labelStyle.supp.title} is back at the end of this document. Its own file is still where it was: delete it in ${FILES_APP} when you no longer need it.`, 9000);
     return true;
@@ -9269,7 +9266,7 @@ export class App {
       if (action === "selectAll") { this.view.dispatch(this.view.state.tr.setSelection(new AllSelection(this.view.state.doc))); return false; }
       return true;   // the web view's own: ProseMirror handles the clipboard events
     }
-    if (inField) return true;
+    if (inField && !(["undo", "redo"].includes(action) && this.comments.undoIsTexts(el))) return true;
     this.run(action);
     return false;
   }

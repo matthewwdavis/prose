@@ -1,5 +1,7 @@
-// Comments: marks on the text (each with an id) and their threads, kept beside the text
-// (review.json in the .prose file). Shown as cards in the margin, level with what they're about.
+// Comments: marks on the text (each with an id) and their threads, which are part of the document
+// (threads.js; review.json in the .prose file). Shown as cards in the margin, level with what they're
+// about. Every change to one is a step of the document's history (commentsteps.js), so ⌘Z takes it back
+// in its turn.
 // A comment keeps its place when its words change (anchors.js): typed over, it moves onto the new
 // words, its card saying what it was on ("was: …"); its words deleted, it's detached: a card of its
 // own where they were, until it's attached to other words (Attach to Selection) or deleted.
@@ -7,14 +9,14 @@
 // deleted; other people's can't (commentedit.js: whose a message is).
 
 import { TextSelection } from "prosemirror-state";
-import { schema } from "./schema.js";
 import { assetUrl } from "./rpc.js";
 import { columnPlaces } from "./cardlayout.js";
 import { BoxGrow } from "./boxgrow.js";
-import { commentSpans, detachedComments, attachComment, restoreAnchors, savedAnchor, commentAt, detachedOf, CommentsStep } from "./anchors.js";
-import { outdatedComments, clearComments, clearReply } from "./commentclear.js";
-import { isMine, ensureIds, newMessageId, findMessage, editMessage, putBack, removeMessage, restoreMessage, applyNews, editedWhen } from "./commentedit.js";
-import { setTodo } from "./todos.js";
+import { commentSpans, detachedComments, attachComment, restoreAnchors, savedAnchor, savedPlace, noteWas, placeOf, commentAt, detachedOf } from "./anchors.js";
+import { CommentStep, piecesOf } from "./commentsteps.js";
+import { Threads, threadsOf } from "./threads.js";
+import { outdatedComments, clearComments, clearReply, ownStep } from "./commentclear.js";
+import { isMine, ensureIds, withIds, newMessageId, newCommentId, findMessage, editedWhen } from "./commentedit.js";
 import { keyLabel } from "./keys.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -23,12 +25,8 @@ export class Comments {
   constructor(app, el) {
     this.app = app;
     this.el = el;
-    this.threads = {};
     this.active = null;
-    // (the threads and the replies deleted, for ⌘Z: follow; the detached comment whose card was clicked
-    // last, {id, pos}: goTo, pickedAt)
-    this.gone = new Map();
-    this.goneReplies = new Map();
+    // (the detached comment whose card was clicked last, {id, pos}: goTo, pickedAt)
     this.picked = null;
     // (messages being edited, by comment: id -> {msgId, value, focused, start, end}; kept when
     // another card is made active, as a reply being typed is)
@@ -40,55 +38,72 @@ export class Comments {
     this.grow = new BoxGrow(() => this.placeGrown());
   }
 
-  // (a moved comment's note and a detached comment's place, as saved: kept apart from the threads,
-  // put back on the document once it's in the editor: restore)
+  // The document's comments, {id: {thread: [messages], resolved, todo…}}. Never changed in place (they
+  // can't be: threads.js): a change is a step (change)
+  get threads() {
+    return this.app.view ? threadsOf(this.app.view.state.doc).live : {};
+  }
+
+  // A document just opened, in the editor already: its threads (review.json) put on it, a moved comment's
+  // note on its words, a detached one where it was. Nothing to undo, nothing to save
   load(review, imported = {}) {
-    this.threads = JSON.parse(JSON.stringify(review?.comments || {}));
-    this.saved = {};
-    for (const [id, t] of Object.entries(this.threads)) {
-      if (t.was || t.detached) this.saved[id] = { was: t.was || null, detached: t.detached || null };
+    const threads = JSON.parse(JSON.stringify(review?.comments || {})), saved = {};
+    for (const [id, t] of Object.entries(threads)) {
+      if (t.was || t.detached) saved[id] = { was: t.was || null, detached: t.detached || null };
       delete t.was;
       delete t.detached;
     }
     // Comments from a Word file become threads
     for (const [id, c] of Object.entries(imported)) {
-      if (this.threads[id]) continue;
-      this.threads[id] = { thread: [{ author: c.author || "Word", date: c.date || "", text: c.text || "" }], resolved: false };
+      if (threads[id]) continue;
+      threads[id] = { thread: [{ author: c.author || "Word", date: c.date || "", text: c.text || "" }], resolved: false };
       // (one on no words: a detached comment's card where it was, to attach to words: pandoc.js pandocToDoc)
-      if (c.at) this.saved[id] = { was: null, detached: { text: "", at: c.at } };
+      if (c.at) saved[id] = { was: null, detached: { text: "", at: c.at } };
     }
     // (each message an id of its own, kept from then on: commentedit.js)
-    ensureIds(this.threads);
+    ensureIds(threads);
     this.editing = new Map();
-    this.gone = new Map();
-    this.goneReplies = new Map();
     this.picked = null;
-    this.forget();
+    this.made = null;
+    const { state } = this.app.view;
+    if (!Object.keys(threads).length && !threadsOf(state.doc).size) return;
+    this.app.rawDispatch(restoreAnchors(state, saved, state.tr.step(new CommentStep({ do: "open", state: Threads.from(threads).toJSON() }))));
   }
 
-  // The document just opened: its moved comments' notes and its detached comments put back
-  restore() {
-    const saved = this.saved || {};
-    this.saved = {};
-    if (!Object.keys(saved).length || !this.app.view) return;
-    this.app.rawDispatch(restoreAnchors(this.app.view.state, saved));
-  }
-
-  // Threads from another file (the supplement brought back in): added, with their notes and places
-  merge(threads) {
-    const saved = {};
+  // Threads from another file (the supplement brought back in, their words in this transaction): added,
+  // with their notes and places
+  merge(threads, tr = null) {
+    const own = tr || this.app.view.state.tr, live = threadsOf(own.doc).live;
     for (const [id, t0] of Object.entries(threads || {})) {
-      if (this.threads[id]) continue;
-      const t = JSON.parse(JSON.stringify(t0));
-      if (t.was || t.detached) saved[id] = { was: t.was || null, detached: t.detached || null };
-      delete t.was;
-      delete t.detached;
-      this.threads[id] = t;
+      if (live[id]) continue;
+      const { was, detached, ...t } = JSON.parse(JSON.stringify(t0));
+      this.addStep(own, id, t, detached ? { on: [], ...savedPlace(own.doc, detached) } : null);
+      if (was) noteWas(own, id, was);
     }
-    ensureIds(this.threads);
-    if (Object.keys(saved).length && this.app.view) this.app.rawDispatch(restoreAnchors(this.app.view.state, saved));
+    if (tr) return tr;
+    this.app.rawDispatch(ownStep(own).setMeta("addToHistory", false));
     this.app.markDirty?.();
     this.render();
+    return own;
+  }
+
+  // A new comment's step on a transaction. place: null where its marks are on the text already
+  addStep(tr, id, thread, place = null) {
+    withIds(id, thread.thread);
+    return tr.step(new CommentStep({ do: "add", id, thread, rank: threadsOf(tr.doc).nextRank(), place }));
+  }
+
+  // The comments changed ({do, …}: commentsteps.js), a step of their own for ⌘Z; after: the transaction
+  // this goes with (one ⌘Z for both)
+  change(ops, after = null) {
+    const tr = this.app.view.state.tr;
+    for (const op of [ops].flat()) tr.step(new CommentStep(op));
+    ownStep(tr);
+    if (after) tr.setMeta("closeHistory$", false).setMeta("appendedTransaction", after);
+    this.app.rawDispatch(tr);
+    this.app.markDirty();
+    this.render();
+    return tr;
   }
 
   // What's saved (review.json): each thread, with a moved comment's note (was) or a detached one's
@@ -184,8 +199,8 @@ export class Comments {
     return { author: first.author, date: first.date, text };
   }
 
-  // 1. New comment on the selection (or the word at the cursor)
-  add() {
+  // 1. New comment on the selection (or the word at the cursor); todo: ticked as a to-do
+  add(todo = false) {
     const view = this.app.view;
     let { from, to, empty } = view.state.selection;
     if (empty) {
@@ -197,28 +212,29 @@ export class Comments {
       if (s === e) return false;
       from = $p.start() + s; to = $p.start() + e;
     }
-    const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-    this.threads[id] = { thread: [], resolved: false };
-    this.app.rawDispatch(view.state.tr.addMark(from, to, schema.marks.comment.create({ id })));
+    const id = newCommentId(), text = view.state.doc.textBetween(from, to, " ", " ");
+    const tr = this.addStep(view.state.tr, id, { thread: [], resolved: false, ...(todo ? { todo } : {}) }, { on: [[from, to, null]], pos: from, text, was: null });
+    if (!piecesOf(tr.doc, id).length) return false;   // (nothing there a comment can be on)
+    this.app.rawDispatch(ownStep(tr));
+    this.made = { id, tr, doc: view.state.doc };
     this.active = id;
     this.app.markDirty();
     this.render(true);
     return true;
   }
 
+  // (a new comment's first words, straight after New Comment: one ⌘Z for both)
   post(id, text) {
-    if (!text.trim()) return;
+    if (!text.trim() || !this.threads[id]) return;
     // (posted: no draft left, and the card's reply box emptied first, or render would keep what's
     // in it as a draft and put the posted words back in the new box)
     if (this.drafts) this.drafts.delete(id);
     const card = [...this.el.querySelectorAll(".comment-card")].find((c) => c.dataset.id === id);
     const box = card && replyBox(card);
     if (box) box.value = "";
-    const me = this.me();
-    this.threads[id].thread.push({ id: newMessageId(), author: this.app.author(), ...(me.id ? { authorId: me.id } : {}), date: new Date().toISOString(), text: text.trim() });
-    this.forget();
-    this.app.markDirty();
-    this.render();
+    const me = this.me(), state = this.app.view.state, made = this.made && this.made.id === id && this.made.doc === state.doc ? this.made.tr : null;
+    this.made = null;
+    this.change({ do: "say", id, msg: { id: newMessageId(), author: this.app.author(), ...(me.id ? { authorId: me.id } : {}), date: new Date().toISOString(), text: text.trim() }, place: placeOf(state, id) }, made);
   }
 
   // You, as your messages are known: your name (Preferences) and this prose's own id
@@ -253,27 +269,20 @@ export class Comments {
     this.app.view?.focus();
   }
 
-  // Saved: the text changed and marked edited (the date stays the one it was written on); ⌘Z
-  // straight after puts the old text back (undoLast)
+  // Saved: the text changed and marked edited (the date stays the one it was written on)
   saveEdit(id, text = undefined) {
     const e = this.editing.get(id);
     if (!e) return false;
     const box = this.editBox(id);
     const value = String(text ?? (box ? box.value : e.value)).trim();
-    const t = this.threads[id];
-    const m = findMessage(t, e.msgId);
+    const m = findMessage(this.threads[id], e.msgId);
     if (!m || !this.mine(m)) { this.cancelEdit(id); return false; }
     if (!value && !m.image) { this.app.flash?.("A comment can’t be empty: to remove a reply, use its Delete"); return false; }
     this.editing.delete(id);
-    const before = editMessage(t, e.msgId, value);
-    if (before) {
-      this.undo = { id, before, after: { ...m, earlier: [...(m.earlier || [])] }, doc: this.app.view?.state.doc };
-      this.redo = null;
-      this.app.markDirty();
-    }
     this.builtKey = null;
-    this.render();
-    this.app.view?.focus();
+    if (value !== m.text) this.change({ do: "edit", id, msgId: m.id, from: m.text ?? "", text: value, edited: new Date().toISOString(), place: placeOf(this.app.view.state, id) });
+    else this.render();
+    this.app.view.focus();
     return true;
   }
 
@@ -292,48 +301,19 @@ export class Comments {
     return true;
   }
 
-  // ⌘Z straight after an edit (nothing typed in the text since): taken back.
-  // false when there's none to take back (the text's own Undo then)
-  undoLast() {
-    const u = this.undo;
-    this.undo = null;
-    if (!u || !this.app.view || u.doc !== this.app.view.state.doc || !this.threads[u.id]) return false;
-    const t = this.threads[u.id];
-    if (!putBack(t, u.before)) return false;
-    this.redo = u;
-    this.app.markDirty();
-    this.render();
-    this.app.flash?.("Edit to your comment undone");
-    return true;
-  }
-
-  // ⇧⌘Z straight after: made again
-  redoLast() {
-    const u = this.redo;
-    this.redo = null;
-    if (!u || !this.app.view || u.doc !== this.app.view.state.doc || !this.threads[u.id]) return false;
-    const t = this.threads[u.id];
-    if (!putBack(t, u.after)) return false;
-    this.undo = u;
-    this.app.markDirty();
-    this.render();
-    return true;
-  }
-
-  // (anything else done to the comments: an edit is no longer the last thing to take back)
-  forget() {
-    this.undo = null;
-    this.redo = null;
-  }
-
   // Combine: a co-author's replies to one of your comments, and their edits to their own messages
-  // in it (combine.js, matched message by message)
-  mergeReplies(r) {
-    const t = this.threads[r.id];
-    if (!t) return;
-    applyNews(t, r);
-    ensureIds(this.threads);
-    this.forget();
+  // in it (combine.js, matched message by message), as steps on the combine's transaction (tr)
+  mergeReplies(r, tr) {
+    const t = threadsOf(tr.doc).live[r.id];
+    if (!t) return tr;
+    for (const e of r.edits || []) {
+      const m = findMessage(t, e.msgId);
+      if (m) tr.step(new CommentStep({ do: "edit", id: r.id, msgId: m.id, from: m.text ?? "", text: e.text, edited: e.edited, earlier: e.earlier }));
+    }
+    const messages = (r.messages || []).map((m) => ({ ...m }));
+    withIds(r.id, messages, t.thread);
+    for (const msg of messages) tr.step(new CommentStep({ do: "say", id: r.id, msg }));
+    return tr;
   }
 
   // The box a message is being edited in
@@ -342,26 +322,21 @@ export class Comments {
     return card ? card.querySelector(".comment-edit-box") : null;
   }
 
-  resolve(id, resolved = true) {
-    if (!this.threads[id]) return;
-    this.forget();
-    this.threads[id].resolved = resolved;
-    this.app.markDirty();
-    this.render();
-  }
+  resolve(id, resolved = true) { this.set({ [id]: resolved }, "resolved"); }
 
   // To-dos (todos.js): a comment ticked as To-do on its card, or made as one (Review ▸ New To-do);
   // done = resolved, so Done and Reopen work as Resolve does
-  setTodo(id, on) {
-    if (!setTodo(this.threads, id, on)) return;
-    this.forget();
-    this.app.markDirty();
-    this.render();
+  setTodo(id, on) { return this.set({ [id]: on ? true : null }, "todo"); }
+
+  // {id: value}: those that differ, one step for ⌘Z; whether any did
+  set(values, key) {
+    const live = this.threads, ops = Object.entries(values).filter(([id, v]) => live[id] && (live[id][key] || null) !== (v || null)).map(([id, to]) => ({ do: "set", id, key, to }));
+    if (ops.length) this.change(ops);
+    return ops.length > 0;
   }
 
   addTodo() {
-    if (!this.add()) { this.app.flash?.("Select the words the to-do is about first"); return false; }
-    this.setTodo(this.active, true);
+    if (!this.add(true)) { this.app.flash?.("Select the words the to-do is about first"); return false; }
     return true;
   }
 
@@ -394,53 +369,21 @@ export class Comments {
     return outdatedComments(state, this.threads);
   }
 
-  clear(ids) {
+  clear(ids, outdated = false) {
     if (!ids.length) return;
-    this.app.rawDispatch(clearComments(this.app.view.state, ids));
+    this.app.rawDispatch(clearComments(this.app.view.state, ids, { outdated }));
     this.app.markDirty();
     this.render();
   }
 
-  // Every change to the document comes past (app.js baseDispatch): comments deleted, or put back
-  // by ⌘Z, have their threads (or the one reply) taken or put back, as they were when they went
+  // Every change to the document comes past (app.js baseDispatch): a message being edited that isn't
+  // there any more; and ⌘Z or ⇧⌘Z of a change to a comment says so, as its card may be out of sight
   follow(tr) {
-    for (const step of tr.steps) {
-      if (!(step instanceof CommentsStep)) continue;
-      if (step.message) this.followReply(step.message, step.back);
-      for (const id of step.ids) {
-        if (step.back) { this.putThread(id); continue; }
-        if (!this.threads[id]) continue;
-        const all = Object.keys(this.threads);
-        this.gone.set(id, { thread: this.threads[id], next: all.slice(all.indexOf(id) + 1) });
-        delete this.threads[id];
-        this.editing.delete(id);
-      }
-      this.forget();
-    }
-  }
-
-  // A deleted comment's thread back among the others where it was, before the first still there of
-  // those that came after it: the saved file is then the one it was, not the same comments in another
-  // order
-  putThread(id) {
-    const gone = this.gone.get(id);
-    if (!gone || this.threads[id]) return;
-    const all = Object.keys(this.threads), at = all.findIndex((k) => gone.next.includes(k));
-    this.threads[id] = gone.thread;
-    for (const k of at < 0 ? [] : all.slice(at)) { const t = this.threads[k]; delete this.threads[k]; this.threads[k] = t; }
-  }
-
-  followReply({ id, msgId }, back) {
-    const t = this.threads[id];
-    if (!t) return;
-    if (back) {
-      const gone = this.goneReplies.get(msgId);
-      if (gone && !findMessage(t, msgId)) restoreMessage(t, gone);
-      return;
-    }
-    const gone = removeMessage(t, msgId);
-    if (gone) this.goneReplies.set(msgId, gone);
-    if (this.editing.get(id)?.msgId === msgId) this.editing.delete(id);
+    const ops = tr.steps.filter((s) => s instanceof CommentStep).map((s) => s.op);
+    if (!ops.length) return;
+    for (const [id, e] of this.editing) if (!findMessage(this.threads[id], e.msgId)) this.editing.delete(id);
+    const history = ops.length === tr.steps.length && tr.getMeta("history$");
+    if (history) { const line = undoneLine(ops, history.redo); if (line) this.app.flash?.(line); }
   }
 
   // A card clicked: its words selected and scrolled to the middle of the window (the card then
@@ -468,6 +411,12 @@ export class Comments {
     view.focus();
     this.centre(a.from);
     this.app.showObjectTab?.("review");   // (a comment selected: Review, ribbonctx.js)
+  }
+
+  // ⌘Z in a reply box nothing has been typed in since its card was drawn (straight after Reply): the
+  // document's, as there's nothing of the box's own to take back
+  undoIsTexts(el) {
+    return !!el && !!el.classList && el.classList.contains("comment-reply") && !el.value && !el.typedIn;
   }
 
   // An inactive card's Reply (shown on hover): it made the active one, its reply box focused
@@ -567,8 +516,6 @@ export class Comments {
     if (!this.app.view.dom.isConnected) return;
     const visible = [...anchors.entries()].filter(([id]) => this.threads[id] && (!this.threads[id].resolved || this.showResolved));
     const resolvedCount = Object.values(this.threads).filter((t) => t.resolved).length;
-    // (messages added since without an id of their own, from Combine or a PDF: given one)
-    for (const [id] of visible) for (const m of this.threads[id].thread) if (!m.id) m.id = newMessageId();
     const me = this.me();
     const key = JSON.stringify([visible.map(([id, p]) => [id, this.threads[id], p.was || null, p.detached ? [p.detached.text, p.detached.was] : null]), !!this.showResolved, resolvedCount,
       [me.name, me.id], [...this.editing].map(([id, e]) => [id, e.msgId])]);
@@ -671,7 +618,7 @@ export class Comments {
       // (a reply typed but not posted: kept when another card is clicked, and the card says so)
       const marked = () => { const d = !!ta.value.trim(); if (d !== card.classList.contains("has-draft")) card.classList.toggle("has-draft", d); };
       marked();
-      ta.addEventListener("input", marked);
+      ta.addEventListener("input", () => { ta.typedIn = true; marked(); });
       // (its box clicked into without its words or the card first, as a new comment's box can be
       // after clicking away: that card the active one, so it's on top of its neighbours and the cards
       // under it make room as it grows. An inactive card typed in grew under the next one, whose
@@ -683,13 +630,15 @@ export class Comments {
       ta.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.post(id, ta.value); }
         if (e.key === "Escape") { e.preventDefault(); if (!t.thread.length) this.remove(id); else this.app.view.focus(); }
+        const undo = (e.metaKey || e.ctrlKey) && !e.altKey && this.undoIsTexts(ta) && ({ z: e.shiftKey ? "redo" : "undo", y: "redo" }[String(e.key).toLowerCase()]);
+        if (undo && this.app.run) { e.preventDefault(); this.app.run(undo); }
       });
       const res = card.querySelector(".resolve");
       // (this card's own comment, as it is when clicked)
-      if (res) res.onclick = () => this.resolve(id, !this.threads[id]?.resolved);
+      if (res) res.onclick = () => { this.resolve(id, !this.threads[id]?.resolved); this.app.view.focus(); };   // (⌘Z is the text's: remove)
       card.querySelector(".delete").onclick = () => this.remove(id);
       const todoBox = card.querySelector(".comment-todo-box input");
-      if (todoBox) todoBox.onchange = () => this.setTodo(id, todoBox.checked);
+      if (todoBox) todoBox.onchange = () => { this.setTodo(id, todoBox.checked); this.app.view.focus(); };
       for (const b of card.querySelectorAll(".comment-msg-edit")) b.onclick = () => this.startEdit(id, b.dataset.msg);
       for (const b of card.querySelectorAll(".comment-msg-delete")) b.onclick = () => this.deleteMessage(id, b.dataset.msg);
       const eb = edit && card.querySelector(".comment-edit-box");
@@ -824,6 +773,21 @@ export class Comments {
     clearTimeout(this.placeTimer);
     this.placeTimer = setTimeout(() => this.place(), 200);
   }
+}
+
+// What ⌘Z took back, or ⇧⌘Z made again, where that was a change to a comment
+export function undoneLine(ops, redo = false) {
+  const n = (what) => ops.filter((op) => op.do === what).length, s = (k) => (k === 1 ? "Comment" : `${k} comments`);
+  const set = ops.find((op) => op.do === "set");
+  if (n("restore")) return `${s(n("restore"))} put back`;
+  if (n("remove")) return `${s(n("remove"))} ${redo ? "deleted again" : "taken back"}`;
+  if (n("resay")) return "Reply put back";
+  if (n("unsay")) return redo ? "Reply deleted again" : "Reply taken back";
+  if (n("put")) return `Edit to your comment ${redo ? "made again" : "undone"}`;
+  if (set && set.key === "todo") return set.to ? "To-do ticked again" : "To-do unticked again";
+  if (set) return set.to ? "Comment resolved again" : "Comment open again";
+  if (n("anchor")) return redo ? "Comment attached again" : "Comment back where it was";
+  return "";
 }
 
 // A card's reply box (not a message's edit box)

@@ -17,6 +17,14 @@
   - comments are `Span.comment-start/end`
   - tracked changes are `Span.insertion/deletion` with author and date
   - cross-references are citations with keys `fig-`, `tbl-` and `eq-`
+- **Comments' threads are on the document while it's open** (`threads.js`: the document node's
+  `comments` attribute; the words a comment is on are its marks), and every change to one is a step of
+  the document's history (`commentsteps.js`: a reply, an edit, Resolve, Delete…, each saying only what
+  changed), so Undo takes them back in order with the typing. A deleted comment's place is worked
+  out from the steps alone (`anchors.js`). They're saved apart, in `review.json` (Files, below), as
+  they always were: opening puts them on the document in one step with nothing to undo. Nothing
+  changes a thread in place (`app.comments.threads` is frozen): `comments.change({do: …})`, or
+  `addStep` on a transaction of your own.
 - **One pandoc filter (`prose/filters/prose.lua`) does what differs per output:**
   - numbering and references
   - figures at true size, with their crop

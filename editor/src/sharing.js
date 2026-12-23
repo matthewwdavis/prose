@@ -418,7 +418,7 @@ export class Sharing {
     this.group = null;
     try {
       app.applyCombined(res, by, { step: new SharedStep(id), sent: (tr) => { this.group = tr; } });
-      for (const [k, v] of Object.entries(res.resolved)) if (app.comments.threads[k]) app.comments.threads[k] = { ...app.comments.threads[k], resolved: v };
+      app.comments.set(res.resolved, "resolved");
       const oursThreads = structuredClone(app.comments.threads);
       const mine = { meta: app.meta, settings: like(app.settings, app.settings), references: app.references };
       // (its settings stay as you have them; one said before, no different since, isn't said again)
@@ -461,7 +461,7 @@ export class Sharing {
   // What a combine changes that isn't in the text
   parts() {
     const app = this.app;
-    return { settings: { ...app.settings }, meta: { ...app.meta }, threads: { ...app.comments.threads }, base: this.base, stamp: app.fileStamp };
+    return { settings: { ...app.settings }, meta: { ...app.meta }, base: this.base, stamp: app.fileStamp };
   }
 
   // (every change made while a combine is going in place joins its undo step: app.js baseDispatch)
@@ -480,12 +480,12 @@ export class Sharing {
       m.on = step.on;
       m.settled = false;
       const [from, to] = step.on ? [m.before, m.now] : [m.now, m.before];
-      for (const part of ["settings", "meta", "threads"]) {
-        const live = part === "threads" ? app.comments.threads : app[part];
+      for (const part of ["settings", "meta"]) {
+        const live = app[part];
         for (const k of new Set([...Object.keys(from[part]), ...Object.keys(to[part])])) {
           if (part === "meta" && INFO_KEYS.includes(k)) continue;   // (Document Info is in the text's own history)
           if (json(from[part][k]) === json(to[part][k]) || json(live[k]) !== json(from[part][k])) continue;
-          if (to[part][k] === undefined) { if (part !== "threads") delete live[k]; } else live[k] = to[part][k];
+          if (to[part][k] === undefined) delete live[k]; else live[k] = to[part][k];
         }
       }
       if (!m.kept && this.base === from.base) {   // (never saved: the document holds the version of before again)

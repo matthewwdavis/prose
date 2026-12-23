@@ -55,6 +55,7 @@ import { markVersion, readNames, resolveVersion } from "./versionmarks.js";
 import { indexWrappers } from "./indexentries.js";
 import { Transform } from "prosemirror-transform";
 import { commentSpans, locate } from "./anchors.js";
+import { sorted } from "./commentsteps.js";   // (comments on the same words, in one order)
 
 export const API_VERSION = [1, 23, 1];
 const XREF = /^(fig|tbl|eq|sfig|stbl|seq|sdata|snote|sec)-/;
@@ -1271,6 +1272,6 @@ export function pandocToDoc(pd) {
     }
     delete meta["prose-equal"];
   }
-  const doc = placeWordless(schema.nodes.doc.createChecked(null, content), ctx.comments);
+  const doc = sorted(placeWordless(schema.nodes.doc.createChecked(null, content), ctx.comments));
   return { doc, meta, comments: ctx.comments, nextSuggestion: ctx.nextSuggestion };
 }

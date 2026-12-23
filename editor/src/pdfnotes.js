@@ -7,6 +7,7 @@
 // pictures (handwriting, drawings) in their comments. (Browser-free: the tests import it.)
 
 import { schema } from "./schema.js";
+import { newCommentId } from "./commentedit.js";
 
 const N = schema.nodes, M = schema.marks;
 const LIG = { "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st" };
@@ -109,7 +110,7 @@ export function locate(dt, norm, { marked = "", before = "", after = "" }) {
 
 // 3. The notes made: comments (with replies, pictures), deletions, insertions, replacements;
 // {tr, threads (new comment threads by id), counts, unplaced}
-export function applyNotes(state, notes, { firstId = 1, now = new Date().toISOString(), commentId = () => `c${Math.random().toString(36).slice(2, 10)}` } = {}) {
+export function applyNotes(state, notes, { firstId = 1, now = new Date().toISOString(), commentId = newCommentId } = {}) {
   const dt = docText(state.doc);
   const norm = normalize(dt.text);
   const tr = state.tr;

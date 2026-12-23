@@ -108,7 +108,6 @@ function make({ track = false, para = null } = {}) {
     reopen() {
       const saved = JSON.parse(JSON.stringify(c.data()));
       c.load(saved);
-      c.restore();
       c.render();
     },
   };

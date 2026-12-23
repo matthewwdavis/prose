@@ -12,12 +12,17 @@
 //   the words were, shown as a card of its own until it's attached to other words or deleted.
 //   Cutting and pasting the words carries the comment with them (the clipboard keeps it).
 // - A comment only partly covered by what's typed over keeps the words it has left.
+//
+// All of it is steps of the document (commentsteps.js), or worked out from the steps alone, so another
+// copy of the document given the same steps has every comment in the same place.
 
 import { Plugin, PluginKey, Selection } from "prosemirror-state";
-import { Mapping, Step, StepResult, StepMap } from "prosemirror-transform";
+import { Mapping } from "prosemirror-transform";
 import { closeHistory } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { CommentStep, piecesOf } from "./commentsteps.js";
+import { threadsOf } from "./threads.js";
 
 export const anchorsKey = new PluginKey("commentAnchors");
 
@@ -190,54 +195,73 @@ function extraAround(oldDoc, newDoc, mapping, from, to, limit) {
   return { n, within, from: l, to: r };
 }
 
-// Comments deleted (one, or together by Review ▸ Delete Outdated: commentclear.js), as a step in the
-// editor's history, so ⌘Z puts them back and ⇧⌘Z takes them again. The text is untouched. ids: the
-// comments; detached: [[id, {pos, text, was}]], where those with no words were; back: put back, not
-// deleted; message: {id, msgId}, one reply of a comment instead of whole ones.
-// (Their threads are kept by comments.js, which follows the step)
-export class CommentsStep extends Step {
-  constructor(ids, detached = [], back = false, message = null) {
-    super();
-    this.ids = ids;
-    this.detached = detached;
-    this.back = back;
-    this.message = message;
-  }
-  apply(doc) { return StepResult.ok(doc); }
-  getMap() { return StepMap.empty; }
-  invert() { return new CommentsStep(this.ids, this.detached, !this.back, this.message); }
-  map(mapping) { return new CommentsStep(this.ids, this.detached.map(([id, d]) => [id, { ...d, pos: mapping.map(d.pos, -1) }]), this.back, this.message); }
-  toJSON() { return { stepType: "proseComments", ids: this.ids, detached: this.detached, back: this.back, ...(this.message ? { message: this.message } : {}) }; }
-  static fromJSON(schema, json) { return new CommentsStep(json.ids, json.detached, json.back, json.message || null); }
+// A comment's place, as its steps carry it (commentsteps.js): the words it's on, or where they were
+export function placeOf(state, id) {
+  const on = piecesOf(state.doc, id), d = on.length ? null : detachedOf(state).get(id);
+  if (d) return { on, pos: d.pos, text: d.text, was: d.was };
+  const s = on.length ? commentSpans(state.doc).get(id) : null;
+  return { on, pos: s ? s.from : 0, text: s ? s.text : "", was: s ? s.was : null };
 }
-Step.jsonID("proseComments", CommentsStep);
+
+// The detached comments after a step, before → after: those there were, moved with the text; a comment
+// that lost the last of its words in it, where they were; a comment put on no words by the step itself
+// (commentsteps.js place). Nothing but the step and the document counts, so it's the same on every computer
+function detachedAfter(detached, step, before, after) {
+  const map = step.getMap(), place = step instanceof CommentStep && step.op.do !== "none" ? step.op.place : null;
+  let next = detached;
+  const change = () => (next === detached ? (next = new Map(detached)) : next);
+  if (map.ranges.length) for (const [id, d] of detached) change().set(id, { ...d, pos: map.map(d.pos, -1) });
+  const ids = step instanceof CommentStep ? (step.op.id ? [step.op.id] : []) : [...lostIn(step, before), ...(detached.size ? broughtBy(step) : [])];
+  if (!ids.length) return next;
+  const words = commentSpans(after), threads = threadsOf(after);
+  let was = null;
+  for (const id of ids) {
+    const t = threads.get(id);
+    if (words.has(id) || (t && t.gone)) { if (next.has(id)) change().delete(id); continue; }
+    if (place && (step.op.do === "anchor" || !next.has(id))) { change().set(id, { pos: textPos(after, place.pos), text: place.text, was: place.was || null }); continue; }
+    const s = (was ||= commentSpans(before)).get(id);
+    if (s) change().set(id, { pos: textPos(after, map.map((s.live || s.held).from, -1)), text: s.text, was: s.was });
+  }
+  return next;
+}
+
+// The comments a step takes words from
+function lostIn(step, doc) {
+  const ids = new Set(), look = (f, t) => { if (t > f) doc.nodesBetween(f, t, (node) => { for (const m of node.marks) if (isComment(m)) ids.add(m.attrs.id); return true; }); };
+  const marks = (step.steps || [step]).filter((s) => s.jsonID === "removeMark");
+  if (marks.length) { for (const s of marks) if (isComment(s.mark)) ids.add(s.mark.attrs.id); } else step.getMap().forEach((from, to) => look(from, to));
+  return ids;
+}
+
+// The comments on the words a step brings in: back on them (a cut taken back, or pasted)
+function broughtBy(step) {
+  const ids = new Set(), look = (node) => { for (const m of node.marks) if (isComment(m)) ids.add(m.attrs.id); return true; };
+  if (step.slice) step.slice.content.descendants(look);
+  for (const s of step.steps || [step]) if (s.jsonID === "addMark" && isComment(s.mark)) ids.add(s.mark.attrs.id);
+  return ids;
+}
 
 // 4. The plugin: comments moved onto what's typed over them, detached when their words go
 export function commentAnchorsPlugin() {
   return new Plugin({
     key: anchorsKey,
     state: {
-      init: () => ({ detached: new Map(), fresh: null, undoable: null }),
+      init: () => ({ detached: new Map(), fresh: null, undoable: null, trail: [] }),
       apply(tr, prev, oldState, newState) {
         const meta = tr.getMeta(anchorsKey) || {};
-        let { detached, fresh, undoable } = prev;
-        if (tr.docChanged && detached.size) {
-          const moved = new Map();
-          for (const [id, d] of detached) moved.set(id, { ...d, pos: tr.mapping.map(d.pos, -1) });
-          detached = moved;
-        }
+        let { detached, fresh, undoable, trail } = prev;
+        // (with someone else writing in the document too, their steps come before your own not yet sent: yours
+        // are taken back first and made again after theirs (`rebased`: how many), and the detached comments go
+        // back to where they were before yours: trail, one for each)
+        const together = !!oldState["collab$"], back = tr.getMeta("rebased") || 0;
+        if (back && trail.length >= back) { detached = trail[trail.length - back]; trail = trail.slice(0, trail.length - back); }
         tr.steps.forEach((step, i) => {
-          if (!(step instanceof CommentsStep)) return;
-          detached = new Map(detached);
-          if (step.back) for (const [id, d] of step.detached) detached.set(id, { ...d, pos: tr.mapping.slice(i + 1).map(d.pos, -1) });
-          else for (const id of step.ids) detached.delete(id);
+          if (i < back) return;
+          if (together) trail = [...trail, detached];
+          detached = detachedAfter(detached, step, tr.docs[i], tr.docs[i + 1] || tr.doc);
         });
-        if (meta.reset) detached = new Map(meta.reset);
-        if (meta.detach || meta.forget) {
-          detached = new Map(detached);
-          for (const d of meta.detach || []) detached.set(d.id, { pos: d.pos, text: d.text, was: d.was || null });
-          for (const id of meta.forget || []) detached.delete(id);
-        }
+        if (together) trail = trail.slice(Math.max(0, trail.length - unsent(tr, oldState)));
+        if (meta.saved) detached = new Map([...detached, ...meta.saved]);   // (as the document was saved: restoreAnchors)
         // (typing on at the end of the words a comment just moved onto: kept while the cursor stays
         // there and the changes are in those words; Backspace straight after: only until the next change)
         if ("fresh" in meta) fresh = meta.fresh;
@@ -253,11 +277,16 @@ export function commentAnchorsPlugin() {
         }
         if ("undoable" in meta) undoable = meta.undoable;
         else if (tr.docChanged || tr.selectionSet) undoable = null;
-        return { detached, fresh, undoable };
+        return { detached, fresh, undoable, trail };
       },
     },
     appendTransaction(trs, oldState, newState) {
       if (!trs.some((tr) => tr.docChanged)) return null;
+      // (someone else's change: what it does to a comment came with it)
+      if (trs.some((tr) => tr.getMeta("collab$"))) return null;
+      // (⌘Z and ⇧⌘Z: the comment was put back with the words, as a step of its own. And nothing may be added
+      // after them: the history would count it with what's undone, and miss it when others' changes come in)
+      if (trs.some((tr) => tr.getMeta("history$"))) return null;
       // (loading a document, splitting the Supplementary Information off: the comments go on purpose)
       if (trs.some((tr) => (tr.getMeta(anchorsKey) || {}).keep)) return null;
       const out = newState.tr;
@@ -276,13 +305,12 @@ export function commentAnchorsPlugin() {
         for (const tr of trs) mapping.appendMapping(tr.mapping);
         const at = mapping.map(end, -1);
         if (inside && e > at) {
-          const mark = schema.marks.comment.create({ id, was: was.fresh.was });
+          const mark = schema.marks.comment.create({ id, was: was.fresh.was }), on = [];
           newState.doc.nodesBetween(at, e, (node, pos) => {
-            if (node.isInline && (node.isText || node.isLeaf) && !struck(node) && !mark.isInSet(node.marks)) {
-              out.addMark(Math.max(pos, at), Math.min(pos + node.nodeSize, e), mark);
-            }
+            if (node.isInline && (node.isText || node.isLeaf) && !struck(node) && !mark.isInSet(node.marks)) on.push([Math.max(pos, at), Math.min(pos + node.nodeSize, e), was.fresh.was]);
             return !node.isInline;
           });
+          if (on.length) out.step(anchored(id, on));
         }
       }
       // Comments whose words went or were struck out
@@ -292,7 +320,7 @@ export function commentAnchorsPlugin() {
         const mapping = new Mapping();
         for (const tr of trs) mapping.appendMapping(tr.mapping);
         const inserted = insertedRanges(trs);
-        const moves = [], detach = [];
+        const moves = [], found = detachedOf(newState);
         for (const id of hit) {
           const b = before.get(id), a = after.get(id);
           if (!b || (a && a.live)) continue;   // (some of its words left: it stays on them)
@@ -306,16 +334,15 @@ export function commentAnchorsPlugin() {
           if (repl) {
             // Typed over: the comment onto the new words, saying what it was on (what it was first on)
             const note = b.was || (repl.text === text ? null : text);
-            const mark = schema.marks.comment.create({ id, was: note });
-            for (const [f, t] of repl.pieces) out.addMark(f, t, mark);
+            out.step(anchored(id, repl.pieces.map(([f, t]) => [f, t, note])));
             moves.push({ id, was: note, text, oldWas: b.was || null, start: repl.pieces[0][0], end: repl.pieces[repl.pieces.length - 1][1], held: !!a });
           } else if (!a) {
-            // Deleted: detached, where its words were
-            detach.push({ id, pos: textPos(newState.doc, mapping.map(old.from, -1)), text, was: b.was || null });
+            // Deleted: detached, where its words were (as detachedAfter has it, unless they went in several steps)
+            const place = { on: [], pos: textPos(newState.doc, mapping.map(old.from, -1)), text, was: b.was || null }, has = found.get(id);
+            if (!threadsOf(newState.doc).get(id)?.gone && !(has && has.pos === place.pos && has.text === text && has.was === place.was)) out.step(new CommentStep({ do: "anchor", id, off: [], on: [], place }));
           }
           // (all its words struck out with nothing typed in their place: it stays on them, as in Word)
         }
-        if (detach.length) meta.detach = detach;
         if (moves.length) {
           const sel = newState.selection, last = moves[moves.length - 1];
           // (straight after typing: typing on joins it, Backspace puts it back)
@@ -337,19 +364,27 @@ export function undoMove(state, dispatch) {
   const st = anchorsKey.getState(state);
   if (!st || !st.undoable || !state.selection.empty || state.selection.from !== st.undoable.at) return false;
   if (dispatch) {
-    const tr = state.tr;
-    const detach = [];
+    const tr = closeHistory(state.tr);
     for (const m of st.undoable.moves) {
+      const off = [];
       state.doc.nodesBetween(m.start, m.end, (node, pos) => {
-        for (const mk of node.marks) if (isComment(mk) && mk.attrs.id === m.id && !struck(node)) tr.removeMark(Math.max(pos, m.start), Math.min(pos + node.nodeSize, m.end), mk);
+        if (!struck(node) && node.marks.some((mk) => isComment(mk) && mk.attrs.id === m.id)) off.push([Math.max(pos, m.start), Math.min(pos + node.nodeSize, m.end)]);
         return true;
       });
-      if (!m.held) detach.push({ id: m.id, pos: m.start, text: m.text, was: m.oldWas });
+      tr.step(new CommentStep({ do: "anchor", id: m.id, off, on: [], ...(m.held ? {} : { place: { on: [], pos: m.start, text: m.text, was: m.oldWas } }) }));
     }
-    closeHistory(tr);
-    dispatch(tr.setMeta(anchorsKey, { undoable: null, fresh: null, ...(detach.length ? { detach } : {}) }).setMeta(suggestChangesKey, { skip: true }));
+    dispatch(tr.setMeta(anchorsKey, { undoable: null, fresh: null }).setMeta(suggestChangesKey, { skip: true }));
   }
   return true;
+}
+
+// (a comment put on these words too: [[from, to, was]])
+const anchored = (id, on) => new CommentStep({ do: "anchor", id, off: [], on });
+
+// How many of your steps haven't been sent yet, once this transaction is in
+function unsent(tr, oldState) {
+  const after = tr.getMeta("collab$");
+  return after ? after.unconfirmed.length : oldState["collab$"].unconfirmed.length + tr.steps.length;
 }
 
 // 6. A comment put on the words selected (Attach to Selection): off the words it was on, the note
@@ -357,36 +392,34 @@ export function undoMove(state, dispatch) {
 // its replies and whether it's resolved go with it.
 export function attachComment(state, id, from = state.selection.from, to = state.selection.to) {
   if (to <= from) return null;
-  const tr = state.tr;
-  state.doc.descendants((node, pos) => {
-    for (const m of node.marks) if (isComment(m) && m.attrs.id === id) tr.removeMark(pos, pos + node.nodeSize, m);
-    return true;
-  });
-  tr.addMark(from, to, schema.marks.comment.create({ id }));
+  const tr = closeHistory(state.tr).step(new CommentStep({ do: "anchor", id, off: "all", on: [[from, to, null]], prev: placeOf(state, id) }));
   return tr.setMeta(anchorsKey, { fresh: null, undoable: null }).setMeta(suggestChangesKey, { skip: true });
 }
 
 // 7. Saved (review.json) and opened again: a moved comment's note on its words, detached comments
 // where they were
-export function restoreAnchors(state, threads) {
-  const tr = state.tr;
-  const spans = commentSpans(state.doc);
-  const reset = [];
+export function restoreAnchors(state, threads, tr = state.tr) {
+  const spans = commentSpans(tr.doc);
+  const saved = [];
   for (const [id, t] of Object.entries(threads || {})) {
     const s = spans.get(id);
-    if (t.was && s && s.live) {
-      state.doc.descendants((node, pos) => {
-        for (const m of node.marks) {
-          if (isComment(m) && m.attrs.id === id && !struck(node) && m.attrs.was !== t.was) {
-            tr.removeMark(pos, pos + node.nodeSize, m).addMark(pos, pos + node.nodeSize, schema.marks.comment.create({ id, was: t.was }));
-          }
-        }
-        return true;
-      });
-    }
-    if (t.detached && !s) reset.push([id, { pos: relocate(state.doc, t.detached.at), text: t.detached.text || "", was: t.detached.was || null }]);
+    if (t.was) noteWas(tr, id, t.was);
+    if (t.detached && !s) saved.push([id, savedPlace(tr.doc, t.detached)]);
   }
-  return tr.setMeta(anchorsKey, { reset, keep: true }).setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true });
+  return tr.setMeta(anchorsKey, { saved, keep: true }).setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true });
+}
+
+// A detached comment's place in this document, from the one saved with it: {pos, text, was}
+export const savedPlace = (doc, d) => ({ pos: relocate(doc, d.at), text: d.text || "", was: d.was || null });
+
+// A moved comment's note (what it was on) on its words that aren't struck out
+export function noteWas(tr, id, was) {
+  const on = [];
+  tr.doc.descendants((node, pos) => {
+    if (!struck(node) && node.marks.some((m) => isComment(m) && m.attrs.id === id && m.attrs.was !== was)) on.push([pos, pos + node.nodeSize, was]);
+    return true;
+  });
+  return on.length ? tr.step(anchored(id, on)) : tr;
 }
 
 // What review.json keeps for a thread, beside its messages: {was} or {detached: {text, was, at}}
