@@ -203,7 +203,9 @@
 - **Sharing with co-authors who use prose:**
   - turns are there (section 3); next a private GitHub backup as the shared place
   - then typing at the same time (prosemirror-collab: tracked changes' ids, now numbered in each copy,
-    would have to be unique across computers first)
+    would have to be unique across computers first). What carries it is there, and not used by the editor yet:
+    the protocol ([live-protocol.md](live-protocol.md)), the relay that orders sealed messages it can't
+    read ([`relay/`](../relay/README.md)), and prose's side of it (`livecrypt.js`, `liverelay.js`, `livedoor.js`)
 - **More templates:** supplementary information, the thesis, more journals, reusing mosaic's journal
   rules for figure checks.
 - **Packaging** for other people: a signed, self-contained app.
