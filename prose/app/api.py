@@ -3130,8 +3130,8 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
     def selftest_keys(self, steps: list) -> bool:
         """The self-test's real keys (on a Mac), handed to WebKit as AppKit hands them: each step
         ["cmd", true/false] presses or lets go of ⌘ (["shift", …] of ⇧); ["key", name] presses and
-        lets go of a key ("left", "right", "up", "down", "backspace" or one character) with ⌘ (⇧) if
-        it's held, a ⌘ key going first to the web view as a key equivalent (⌘C: the page's keydown,
+        lets go of a key ("left", "right", "up", "down", "backspace", "delete" (forward), "return" or
+        one character) with ⌘ (⇧) if it's held, a ⌘ key going first to the web view as a key equivalent (⌘C: the page's keydown,
         then the copy)."""
         if sys.platform != "darwin":
             raise RuntimeError("real keys are made on a Mac only")
@@ -3141,7 +3141,7 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         from .._labapp.mac import on_main
         inst = BrowserView.instances[self.window.uid]
         named = {"left": ("\uf702", 123), "right": ("\uf703", 124), "up": ("\uf700", 126), "down": ("\uf701", 125),
-                 "backspace": ("\x7f", 51)}
+                 "backspace": ("\x7f", 51), "delete": ("\uf728", 117), "return": ("\r", 36)}
         arrows = AppKit.NSEventModifierFlagFunction | AppKit.NSEventModifierFlagNumericPad
 
         def go():
