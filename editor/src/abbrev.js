@@ -22,6 +22,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { straightAfter } from "./turns.js";
 import { isBackMatter } from "./headings.js";
 import { viewOf } from "./versionmarks.js";
 
@@ -278,7 +279,7 @@ export function abbrevPlugin(opts) {
       init: (_, state) => ({ decos: decorationsFor(state.doc, opts), undoable: null }),
       apply(tr, prev, oldState, newState) {
         const meta = tr.getMeta(abbrevKey);
-        const undoable = meta && "undoable" in meta ? meta.undoable : (tr.docChanged || tr.selectionSet ? null : prev.undoable);
+        const undoable = meta && "undoable" in meta ? meta.undoable : straightAfter(prev.undoable, tr);
         const decos = tr.docChanged || (meta && meta.redraw) ? decorationsFor(newState.doc, opts) : prev.decos;
         return { decos, undoable };
       },

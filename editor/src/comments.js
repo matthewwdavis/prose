@@ -62,12 +62,17 @@ export class Comments {
     }
     // (each message an id of its own, kept from then on: commentedit.js)
     ensureIds(threads);
-    this.editing = new Map();
-    this.picked = null;
-    this.made = null;
+    this.fresh();
     const { state } = this.app.view;
     if (!Object.keys(threads).length && !threadsOf(state.doc).size) return;
     this.app.rawDispatch(restoreAnchors(state, saved, state.tr.step(new CommentStep({ do: "open", state: Threads.from(threads).toJSON() }))));
+  }
+
+  // Another document's: nothing being written or chosen
+  fresh() {
+    this.editing = new Map();
+    this.picked = null;
+    this.made = null;
   }
 
   // Threads from another file (the supplement brought back in, their words in this transaction): added,

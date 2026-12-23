@@ -274,7 +274,7 @@ export function replaceCurrent(view, text, { mode = "plain", format = null, reve
   const put = putFor(text, m, mode, keep, s);
   const tr = view.state.tr.insertText(put, m.from, m.to);
   if (put) formatRange(tr, m.from, m.from + put.length, format);
-  view.dispatch(tr);
+  view.dispatch(tr.setMeta("onlyIfThere", true));
   const next = findNext(view, false, reveal);
   // (the last one replaced: the replacement shown)
   if (!next && reveal) reveal(m.from, m.from + put.length);
@@ -293,7 +293,7 @@ export function replaceAll(view, text, { mode = "plain", format = null, reveal =
   }
   const last = s.matches[s.matches.length - 1];
   const end = tr.mapping.map(last.to, 1), start = tr.mapping.map(last.from, -1);
-  view.dispatch(tr);
+  view.dispatch(tr.setMeta("onlyIfThere", true));   // (someone else replacing the same words at the same moment: once)
   if (reveal) {
     const size = view.state.doc.content.size;
     reveal(Math.min(start, size), Math.min(end, size));

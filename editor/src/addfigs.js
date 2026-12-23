@@ -81,6 +81,7 @@ async function sayFailures(bad) {
 // every figure in one step. The pages placed, as placeFigure gave them for a single file; null when
 // none were (nothing chosen, cancelled, failed: said)
 export async function insertFigureFiles(app, paths = null, { at = null } = {}) {
+  if (app.offNow("figures")) return null;
   const view = app.view;
   const hold = holdPlace(view, at ?? view.state.selection.from);
   let got = null;

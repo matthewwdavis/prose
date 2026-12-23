@@ -230,7 +230,12 @@
   - turns are there (section 3); next a private GitHub backup as the shared place
   - then typing at the same time (prosemirror-collab). What carries it is there, and not used by the editor yet:
     the protocol ([live-protocol.md](live-protocol.md)), the relay that orders sealed messages it can't
-    read ([`relay/`](../relay/README.md)), and prose's side of it (`livecrypt.js`, `liverelay.js`, `livedoor.js`)
+    read ([`relay/`](../relay/README.md)), prose's side of it (`livecrypt.js`, `liverelay.js`, `livedoor.js`), and the session that joins two editors
+    (`livesession.js`), which only the tests and the self-test load
+    - a change says no more than what's different (`smallsteps.js`), and comes apart where someone else wrote
+      in the middle of it (`gentlesteps.js`)
+    - what prose does by itself is done by one of the two (`turns.js`, `insession.js`), and what would replace
+      the document waits until the session is over (`insession.js`)
 - **More templates:** supplementary information, the thesis, more journals, reusing mosaic's journal
   rules for figure checks.
 - **Packaging** for other people: a signed, self-contained app.

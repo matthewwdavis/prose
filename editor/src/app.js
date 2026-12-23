@@ -39,6 +39,7 @@ import * as track from "./track.js";
 import { Comments } from "./comments.js";
 import { commentAnchorsPlugin, undoMove, noteWas } from "./anchors.js";
 import { CommentStep } from "./commentsteps.js";
+import { sameThreads } from "./threads.js";
 import { newCommentId } from "./commentedit.js";
 import { placeOf, withPlace, placeText, placeLimits, hereWhy, hereTr, whereChoices, columnChoices, positionDialog } from "./figureplace.js";
 import { SheetFigureDrag } from "./figuredrag.js";
@@ -88,7 +89,8 @@ import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, se
 import { combineOne } from "./combine.js";
 import { recordChanges } from "./trackrecord.js";
 import { newChangeId } from "./changeids.js";
-import { tablesPlugin } from "./turns.js";
+import { tablesPlugin, theirs, touches, passingOver } from "./turns.js";
+import { inSession, waits, commandWaits, doesByItself } from "./insession.js";   // (people writing together in this window: what waits meanwhile)
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { RefAudit, who as refWho, printedParts, duplicateRecords, dupesText, doiCandidateText, DOI_ACCEPT, publishedHeldText, offersPublished } from "./refaudit.js";
 import { refsOf, withRefs, refsChange } from "./refsstep.js";
@@ -537,6 +539,7 @@ export class App {
     this.tips = installTips(document, { enabled: () => !this.prefs || this.prefs.buttonTips !== false, keys: keyLabel });
     installSearchKey(this);   // (command search, ⇧⌘P: commandsearch.js)
     this.ribbon = new Ribbon(this.el.ribbon, this.ribbonTabs(), {
+      waits: (action) => commandWaits(this, action),
       compact: () => this.prefs.ribbonCompact !== false,   // (View ▸ Compact Ribbon, the default)
       menu: (items, x, y) => this.contextMenu.show(items, x, y),
       state: () => this.view.state,
@@ -676,7 +679,7 @@ export class App {
         history(),
         dropCursor({ color: "#2f6fd6" }),
         gapCursor(),
-        tablesPlugin(),
+        tablesPlugin(() => doesByItself(this)),
         suggestChanges(),
         track.authorPlugin(() => this.author()),
         // (a comment typed over moves onto the new words; its words deleted, it's detached: anchors.js)
@@ -725,7 +728,7 @@ export class App {
     this.view.updateState(state);
     if (tr.docChanged) authorApp.syncInfo(this, state);   // (Document Info as the history has it: an undo or redo of a change to it)
     if (tr.docChanged) this.comments?.follow(tr);   // (a change to a comment taken back or made again, by ⌘Z or ⇧⌘Z)
-    if (tr.docChanged) this.sharing?.follow(tr);   // (a combine taken back or done again: sharing.js)
+    if (tr.docChanged && !theirs(tr)) this.sharing?.follow(tr);   // (a combine taken back or done again: sharing.js)
     if (tr.docChanged) creditApp.syncCredit(this, state);   // (the CRediT ticks likewise: creditblock.js)
     keepPlace(this.view, this.scroller, tr.scrolledIntoView);   // (a moved figure opened or closed above the cursor: the text kept still, awayfigs.js)
     if (hold) hold(tr.mapping);
@@ -743,19 +746,20 @@ export class App {
     // one: refsstep.js, refaudit.js)
     const refs = refsOf(tr);
     if (refs) {
-      this.references = withRefs(this.references, refs);
+      this.references = inSession(this) ? this.live.references(tr) : withRefs(this.references, refs);
       // (noDirty: a note that never prints, as your library keeps it: how a found DOI came, archivelink.js)
       if (!tr.getMeta("noDirty")) this.markDirty();
       this.scheduleRender(0);
       this.refreshBibliography(true);
       this.refreshCitationTexts?.(true);
     }
-    if (tr.docChanged) settingChoices.follow(this, tr);   // (a co-author's setting used, or yours again: settingchoice.js)
+    if (tr.docChanged && !theirs(tr)) settingChoices.follow(this, tr);   // (a co-author's setting used, or yours again: settingchoice.js)
     if (this.ownMove(tr)) {   // (the ribbon follows these: ribbonctx.js; a comment's highlight goes with them: comments.js)
       this.movedSince = true;
       if (this.comments) this.comments.movedByYou = true;
     }
     if (tr.docChanged) {
+      if (inSession(this) && !theirs(tr) && touches(tr, N.figure)) this.movedFigures = true;
       if (this.abbrevOffer) offerFollows(this, tr);   // ("Add as abbreviation?" stays with its definition, or goes: abbrevpane.js)
       if (this.inflight) this.inflight.push({ mapping: tr.mapping, lean });
       addChange(this.pageMap, tr.mapping);   // (the pages on screen: their places carried through the change)
@@ -766,6 +770,7 @@ export class App {
       this.bibliographySoon();
       this.grammar?.soon();
       if (this.sideBySide) this.sideBySideSoon();   // (a change accepted from the menus while Side by Side shows)
+      this.live?.soon();   // (to the others: livesession.js)
     }
     this.refreshUI();
   }
@@ -816,12 +821,15 @@ export class App {
   // Template off. when: "open", "figures" (figures came or went), "pictures" (a paste's arrived)
   linkFigureRefs(when) {
     if (this.prefs.figrefs === false || this.view.composing) return null;
+    // (writing together: whoever brought the figure or took it out links its mentions)
+    if (when === "figures" && inSession(this) && !this.movedFigures) return null;
+    this.movedFigures = false;
     const ctx = contextFor(this.view.state.doc, this.journal());
     const res = when === "open" ? tidyReferences(this.view.state, ctx) : linkPass(this.view.state, ctx);
     if (!res) return null;
     // (opening changes nothing to save: the same is done each time it opens)
     if (when === "open") res.tr.setMeta("noDirty", true);
-    this.view.dispatch(res.tr);
+    this.view.dispatch(res.tr.setMeta("onlyIfThere", true));
     const said = when === "open" ? describeTidy(res, computeNumbers(this.view.state.doc)) : `${res.linked} figure mention${res.linked === 1 ? "" : "s"} linked to ${res.linked === 1 ? "its figure" : "their figures"}`;
     if (said) this.flash(`${said.charAt(0).toUpperCase()}${said.slice(1)} (⌘Z puts ${res.linked + (res.bare || 0) + (res.settled || []).length === 1 ? "it" : "them"} back)`, 6000);
     return res;
@@ -1062,7 +1070,7 @@ export class App {
       // in text these keys stay the cursor's)
       "Alt-ArrowUp": (state, dispatch) => state.selection instanceof NodeSelection && moveItem(-1)(state, dispatch),
       "Alt-ArrowDown": (state, dispatch) => state.selection instanceof NodeSelection && moveItem(1)(state, dispatch),
-      "Mod-z": undo, "Mod-Shift-z": redo, "Mod-y": redo,
+      "Mod-z": this.takeBack(undo), "Mod-Shift-z": this.takeBack(redo), "Mod-y": this.takeBack(redo),
       "Shift-Enter": chainCommands(exitCode, (state, dispatch) => {
         if (dispatch) dispatch(state.tr.replaceSelectionWith(N.hard_break.create()).scrollIntoView());
         return true;
@@ -1091,6 +1099,8 @@ export class App {
   // ---------------------------------------------------------------------------------------
   // 3. Commands, by name (ribbon, menus and keys all come here)
   run(name) {
+    const why = commandWaits(this, name);
+    if (why) { this.flash(why, 8000); return null; }
     const v = this.view, st = () => v.state, d = (c) => { c(st(), v.dispatch); v.focus(); };
     const styleBy = (id) => cmd.styles.find((s) => s.id === id).run;
     const actions = {
@@ -1100,7 +1110,7 @@ export class App {
       combineCopy: () => this.historyCombineCopy(), exportWithHistory: () => this.exportWithHistory(), restoreBackup: () => this.restoreFromBackup(),
       historySettings: () => this.openHistorySettings(),
       importWord: () => this.importWord(), exportPdf: () => this.exportAs("pdf"), exportWord: () => this.exportAs("docx"),
-      exportLatex: () => this.exportAs("latex"), exportReferenceFile: () => this.exportReferenceFile(), undo: () => d(undo), redo: () => d(redo),
+      exportLatex: () => this.exportAs("latex"), exportReferenceFile: () => this.exportReferenceFile(), undo: () => d(this.takeBack(undo)), redo: () => d(this.takeBack(redo)),
       bold: () => d(cmd.format.bold), italic: () => d(cmd.format.italic), underline: () => d(cmd.format.underline),
       strike: () => d(cmd.format.strike), superscript: () => d(cmd.format.superscript), subscript: () => d(cmd.format.subscript),
       clearFormatting: () => d(cmd.clearFormatting),
@@ -1243,6 +1253,23 @@ export class App {
     return null;
   }
 
+  // ⌘Z and ⇧⌘Z: while people write together, past what someone else has settled since (turns.js)
+  takeBack(command) {
+    const together = passingOver(command, () => this.view);
+    return (state, dispatch) => (inSession(this) ? together : command)(state, dispatch);
+  }
+
+  // Something that waits while people write together (insession.js): said, and true
+  offNow(kind) {
+    const why = waits(this, kind);
+    if (why) this.flash(why, 8000);
+    return !!why;
+  }
+
+  // Whether a question or a menu is open, which has the place it was opened for in mind: someone else's
+  // changes wait for it (livesession.js)
+  asking() { return this.confirmingDelete || !!document.querySelector("dialog[open], .context-menu"); }
+
   // Leave Out (⌘/: the paragraph the cursor is in, or the selection; again, it's put back) and Put
   // Back In: leaveout.js. The first time, what it does, in a line
   leaveOutNow(how = "toggle") {
@@ -1358,7 +1385,7 @@ export class App {
   // file. Unsaved changes here are the caller's to ask about first (agentspane.js reopen()): this
   // replaces what the window shows. True once the file's version is in
   async reopenFromDisk(path = this.path) {
-    if (!path) return false;
+    if (!path || this.offNow("reopen")) return false;
     this.openClock.begin(String(path).split(/[\\/]/).pop().replace(/\.[^.]+$/, ""));
     let res;
     try { res = await call("open_document", path); } catch (e) { await message("Couldn't open the document", e.message); return false; }
@@ -1644,7 +1671,7 @@ export class App {
   // The document with Paperpile's citations made citations: one change (undoable), and the
   // references they cite added to the document's
   applyPaperpile(r) {
-    if (!r || !r.pandoc || !r.paperpile.converted) return 0;
+    if (!r || !r.pandoc || !r.paperpile.converted || this.offNow("whole")) return 0;
     const { doc } = pandocToDoc(r.pandoc);
     // (moved comments' "was:" notes kept: the document read back has its comments without them)
     const notes = Object.entries(this.comments.data().comments).filter(([, t]) => t.was);
@@ -1691,7 +1718,10 @@ export class App {
     creditApp.ensureCredit(this, "open");
   }
 
-  load({ docId, path, name, doc, meta, settings, references, review, imported }) {
+  // shared: the document as the person who started writing together has it open (livesession.js): nothing in
+  // it put right here, which would be a change of this copy's own
+  load({ docId, path, name, doc, meta, settings, references, review, imported, shared = false }) {
+    this.live?.leave();   // (another document: no longer the one others are writing in)
     // (a journal id it was saved with that has changed since: its new one, journalids.js)
     settings = currentSettings(settings || {}, this.info.renamedJournals);
     this.closeSideBySide();   // (the side-by-side view of the document before this one)
@@ -1779,11 +1809,11 @@ export class App {
       if (roles) this.meta.statements = { ...(this.meta.statements || {}), contributions: roles };
     }
     this.view.updateState(this.createState(doc));
-    this.comments.load(review, imported);
+    if (shared) this.comments.fresh(); else this.comments.load(review, imported);
     // (an older document's panel letters after its figure references taken into them: nothing to save)
     const own = absorbRange(this.view.state.tr, 0, doc.content.size, null, { settled: true });
-    if (own.docChanged) this.rawDispatch(own.setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
-    termsLoaded(this);   // (each defined term's uses as its definition has them: termspane.js)
+    if (own.docChanged && !shared) this.rawDispatch(own.setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
+    if (!shared) termsLoaded(this);   // (each defined term's uses as its definition has them: termspane.js)
     this.openClock.mark("editor");
     this.lastRender = null;
     // (the numbers its references' items last had, as saved; kept apart from Document Info)
@@ -1795,9 +1825,9 @@ export class App {
     labels.refresh(nums);
     // (its figure mentions linked, and the references to deleted figures prose can settle pointed)
     this.figuresSeen = this.figureSet(nums);
-    if (!this.importing) this.linkFigureRefs("open");
+    if (!this.importing && !shared) this.linkFigureRefs("open");
     this.openClock.mark("links");
-    this.livenPanels();
+    if (!shared) this.livenPanels();
     this.openClock.mark("panels");
     this.navigation.update(doc);
     this.applyGeometry();
@@ -1809,7 +1839,7 @@ export class App {
     this.refAudit.reset(path);   // (what an import brings is audited as it arrives; an opened file's are not arrivals)
     this.refreshBibliography(true);
     this.refreshCitationTexts(true);
-    this.joinNeighbourCitations("open");   // (citations side by side: one each, citejoin.js)
+    if (!shared) this.joinNeighbourCitations("open");   // (citations side by side: one each, citejoin.js)
     if (path) this.archive.opened();   // (its references beside your archive libraries: archivelink.js)
     else this.archive.closed();
     this.grammar?.setDoc();
@@ -2383,6 +2413,7 @@ export class App {
   // A checkpoint into the editor (after Restore, Undo Restore, or a switch of draft), then saved so
   // the file is the same (its figures come back into the working copy; the document keeps its id)
   async historyLoad(entry) {
+    if (this.offNow("restore")) return;
     const got = await call("history_load", this.docId, this.settings.id, entry.id);
     const tracking = isSuggestChangesEnabled(this.view.state);   // (the editor's state is new: Track Changes, on, stays on)
     const before = this.view.state.doc;
@@ -3549,6 +3580,7 @@ export class App {
   }
 
   useForStyle(name, value) {
+    if (this.offNow("settings")) return;
     // (one step ⌘Z takes back; baseDispatch puts it into the settings)
     const key = this.styleKey(this.view.state);
     const own = (this.settings.styles || {})[key] || {};
@@ -3646,6 +3678,18 @@ export class App {
     if (key === "abbreviations") this.redrawAbbreviations();
     if (key === "exchanges") this.grammar?.run();
     this.wcDoc = null;
+    this.settingsTaken();
+  }
+
+  // Writing together: the settings as whoever started has them now (livesession.js)
+  liveSettings(settings) {
+    const here = this.settings, away = settings.journal && !this.info.journals[settings.journal];
+    for (const k of Object.keys(here)) if (!(k in settings)) delete here[k];
+    Object.assign(here, settings, away ? { journalWanted: settings.journal, journal: this.info.journals[here.journal] ? here.journal : "general" } : {});
+    versions.loadVersions(this);
+    versions.redrawVersions(this);
+    this.applyThesis();
+    this.redrawAbbreviations();
     this.settingsTaken();
   }
 
@@ -3969,6 +4013,7 @@ export class App {
   // (figrefs.js). The authors, the abstract and the document's own style changes are listed, each
   // ticked, and one Apply does them all; untick any to leave it, ⌘Z puts back what's done
   async changeJournal(key) {
+    if (this.offNow("settings")) { this.refreshUI(); return; }
     if (isAway(this, key)) {   // (chosen in the ribbon's list: fetched first; without it, the document stays in its journal)
       const doc = this.docId;
       key = await journalHere(this, key);
@@ -4795,6 +4840,8 @@ export class App {
   // (step, sent: a co-author's save combined by itself, sharing.js: only what differs is touched and
   // nothing scrolls, as you may be in the middle of a sentence)
   applyCombined(res, author, { step = null, sent = null } = {}) {
+    // (one that a save brings goes in while others write, in the smallest steps: the file would lose it otherwise)
+    if (!step && this.offNow("combine")) return;
     const tr = step ? becomes(closeHistory(this.view.state.tr), res.doc).step(step) : this.view.state.tr.replaceWith(0, this.view.state.doc.content.size, res.doc.content);
     const now = new Date().toISOString();
     const add = (from, to, thread) => this.comments.addStep(tr, newCommentId(), thread, { on: [[from, to, null]], pos: from, text: tr.doc.textBetween(from, to, " ", " "), was: null });
@@ -5025,6 +5072,7 @@ export class App {
 
   // The two versions compared, as this window's document (unsaved)
   showComparison(job) {
+    if (this.offNow("compare")) return;
     const original = pandocToDoc(job.original), revised = pandocToDoc(job.revised);
     // A Word file: prose's citations and cross-references spelled as Word has them, its reference list set aside
     const nums = computeNumbers(job.wordSide === "original" ? revised.doc : original.doc);
@@ -5341,6 +5389,7 @@ export class App {
   // A definition typed in the text ("single-nucleotide polymorphism (SNP)"): the document's, unless
   // it's already defined the same way; a different long form for one already defined is left as typed
   addAbbreviation(d) {
+    if (this.offNow("settings")) return false;
     const have = this.abbrevDefs().get(d.short);
     if (have) return have.long.toLowerCase() === d.long.toLowerCase() ? "same" : false;
     this.settings.abbreviations = [...(this.settings.abbreviations || []), { short: d.short, long: d.long }];
@@ -5874,6 +5923,7 @@ export class App {
   // (read in with progress past a second, placed where the cursor was when it began: addfigs.js; a
   // mosaic document drawn by mosaic first, mosaicfigs.js)
   async insertPicture(path = null) {
+    if (this.offNow("figures")) return null;
     return insertFigureFiles(this, path ? [path] : null);
   }
 
@@ -5990,6 +6040,7 @@ export class App {
   // cropped as that page, not page 1 (which add_figure measures); page 1 when it has fewer pages.
   // path: the file (the self-test's), else chosen
   async replaceFigure(pos, path = null) {
+    if (this.offNow("figures")) return;
     const node = this.view.state.doc.nodeAt(pos);
     if (!node) return;
     const got = await readOneFigure(this, path, "Replacing the picture");   // (with progress past a second: addfigs.js)
@@ -6044,6 +6095,14 @@ export class App {
     return choices;
   }
 
+  // (the change held back, made if the document is still the one it was asked in, comments and all: eq doesn't
+  // look at those, threads.js, and a reply that came meanwhile would be gone)
+  deleteAsked(tr) {
+    const { doc } = this.view.state, same = doc.eq(tr.before) && sameThreads(doc, tr.before);
+    if (same) this.view.dispatch(tr.setMeta(guardKey, ALLOW)); else this.flash("The document changed meanwhile, so nothing was deleted");
+    return same;
+  }
+
   // Deleting a figure or table the text refers to (lostrefs.js figureGuardPlugin): asked first. Its
   // references would show ?? till one is put in its place; Replace Picture keeps the figure, and them with it
   async confirmItemDelete(tr, gone) {
@@ -6063,8 +6122,7 @@ export class App {
       const choice = await openDialog({ title: `Delete ${names.join(", ")}?`, body, width: 520,
         buttons: [{ label: "Cancel", value: null }, ...(fig ? [{ label: "Replace Picture…", value: "replace", primary: true }] : []), { label: "Delete", value: "delete", primary: !fig }] });
       if (choice === "delete") {
-        if (this.view.state.doc.eq(tr.before)) this.view.dispatch(tr.setMeta(guardKey, ALLOW));
-        else this.flash("The document changed meanwhile, so nothing was deleted");
+        this.deleteAsked(tr);
       } else if (choice === "replace") {
         await this.replaceFigure(fig.pos);
       }
@@ -6120,6 +6178,8 @@ export class App {
   // Figures placed from a file follow it: re-export from R or mosaic, and the figure updates
   async checkFigures(force = false) {
     if (!this.docId || (document.hidden && !force)) return;
+    // (writing together: the starter's prose looks after what's made from files, for both)
+    if (!doesByItself(this)) return;
     this.checkDataFiles();
     this.checkLinkedData();
     this.syncLetterFields();
@@ -6566,6 +6626,7 @@ export class App {
   // Some of the document's settings changed as one undoable step (docstyles.js SettingsStep;
   // baseDispatch puts them into the settings)
   dispatchSettings(changes) {
+    if (this.offNow("settings")) { this.refreshUI(); return false; }
     const tr = settingsChange(this.view.state, this.settings, changes);
     // (a step of its own, not run together with a change made just before it)
     if (tr) this.rawDispatch(closeHistory(tr).setMeta(suggestChangesKey, { skip: true }));
@@ -6644,7 +6705,7 @@ export class App {
     // (however either stores its DOI: "https://doi.org/10.…", "doi:10.…")
     // (its ASCII letters in any case only: a lookalike character is another DOI: citesearch sameDoi)
     const same = this.references.find((r) => sameDoi(r.DOI, item.DOI));
-    if (same) item = same;
+    if (same) item = same; else if (this.offNow("references")) return null;
     this.refsAdded = same ? null : this.addReferenceRecords([item]);   // (with the citation: one Undo)
     cmd.insertInline(N.citation.create({ keys: [item.id] }))(this.view.state, (tr) => this.view.dispatch(this.withAddedRefs(tr)));
     this.refsAdded = null;   // (an insert that didn't happen never joins them to a later change)
@@ -6863,6 +6924,7 @@ export class App {
   // joined to it in the editor's history: refsstep.js)
   mergeDuplicateReferences(keys) {
     const [keep, ...drop] = keys;
+    if (this.offNow("references")) return;
     this.rawDispatch(closeHistory(this.view.state.tr));
     const tr = this.view.state.tr;
     this.view.state.doc.descendants((n, pos) => {
@@ -7234,6 +7296,7 @@ export class App {
       keys.push(key);
       fresh.push(csl);
     }
+    if (fresh.length && this.offNow("references")) { this.refsAdded = null; return []; }
     this.refsAdded = this.addReferenceRecords(fresh);
     if (fresh.length) this.archive?.afterCite(fresh);   // (a document tied to an archive folder: put there)
     return keys;
@@ -7270,6 +7333,7 @@ export class App {
     // (a preprint whose published paper is known: the paper, with a notice and Cite the Preprint Instead)
     const { items, swaps } = await this.archive.citeRule(picked);
     const keys = this.addReferences(items);
+    if (!keys.length) return this.view.focus();
     const at = this.view.state.selection.from;
     // (right next to another citation: joined into it, one citation of all their papers: citejoin.js)
     cmd.insertInline(N.citation.create({ keys }))(this.view.state, (tr) => { this.joinCitationsAround(tr, tr.mapping.map(at, -1)); this.view.dispatch(this.withAddedRefs(tr)); });
@@ -7293,7 +7357,7 @@ export class App {
     const tr = closeHistory(this.view.state.tr);
     const n = joinNeighbours(tr);
     if (!n) return 0;
-    this.view.dispatch(tr);
+    this.view.dispatch(tr.setMeta("onlyIfThere", true));
     const after = this.view.state.doc;
     this.markDirty?.();
     const text = joinNotice(n, why);
@@ -7347,6 +7411,7 @@ export class App {
     fresh.forEach(([, i], j) => { items[i] = ruled.items[j]; });
     const swaps = ruled.swaps.map((s) => ({ ...s, index: fresh[s.index][1] }));
     const keys = this.addReferences(items);
+    if (items.length && !keys.length) return this.view.focus();
     this.archive.saidSwapped(swaps, keys, pos);
     const tr = ownStep(this.view.state.tr);
     if (keys.length) tr.setNodeMarkup(pos, null, { ...node.attrs, ...(picked.form || {}), keys });
@@ -7730,6 +7795,7 @@ export class App {
       if (!clip.pictures || !clip.pictures.length) return;
     }
     if (!html && clip && clip.pictures && clip.pictures.length) {
+      if (this.offNow("figures")) return;
       for (const info of clip.pictures) { cmd.insertFigure(info)(this.view.state, this.view.dispatch); this.legendFromFigure(this.view.state.selection.from); }
       this.flash(clip.pictures.length === 1 ? "Pasted as a figure at its true size" : `Pasted as ${clip.pictures.length} figures`);
       return;
@@ -7815,6 +7881,7 @@ export class App {
     // the last thing done; after other edits, the pictures not yet in are left out, their legends kept)
     const depth = undoDepth(this.view.state);
     try {
+      if (waits(this, "figures")) throw new Error(waits(this, "figures"));
       const r = await slowWork(this, { label: "Pasting", name: todo.length === 1 ? "1 picture" : `${todo.length} pictures`, step: "Fetching the pictures" },
         () => call("paste_pictures", this.docId, items));
       if (r.cancelled) {
@@ -8967,9 +9034,10 @@ export class App {
       { id: "layout", name: "Layout", groups: [
         { name: "Theme", rows: [[{ type: "select", title: "The General template's look: its fonts and heading colour", width: "130px",
           options: () => Object.entries(DOC_THEMES).map(([k, t]) => [k, t.name]), value: () => this.settings.docTheme || "classic", change: (v) => this.setDocTheme(v),
-          shown: () => this.journal().key === "general" }]] },
+          enabled: () => !waits(this, "settings"), disabledTitle: () => waits(this, "settings"), shown: () => this.journal().key === "general" }]] },
         { name: "Journal", rows: [
-          [{ type: "select", title: "Journal template", width: "230px", options: () => this.journalOptions({ away: true }), value: () => this.settings.journal, change: (v) => this.changeJournal(v) }],
+          [{ type: "select", title: "Journal template", width: "230px", options: () => this.journalOptions({ away: true }), value: () => this.settings.journal, change: (v) => this.changeJournal(v),
+            enabled: () => !waits(this, "settings"), disabledTitle: () => waits(this, "settings") }],
           [R("Submission Version", "submission", "toggleSubmission", { title: "Line numbers and double spacing, for submission", active: () => this.settings.submission })]] },
         { name: "Fonts", items: [R("Fonts", null, "wholeFont", { glyph: "Aa",
           title: "Font for Whole Document: one font and size for all the text (body, headings, title, legends) in the pages, PDF and Word file, or the journal’s again. Lit when your own font is in use",
@@ -9192,7 +9260,13 @@ export class App {
     return tabs;
   }
 
+  // (greyed: what waits while people write together, insession.js)
   menuSpec() {
+    const grey = (it) => (it === "-" ? it : it.items ? { ...it, items: it.items.map(grey) } : commandWaits(this, it.action) ? { ...it, enabled: false } : it);
+    return inSession(this) ? this.menuItems().map(grey) : this.menuItems();
+  }
+
+  menuItems() {
     const v = this.prefs.view;
     return [
       { title: "File", items: [

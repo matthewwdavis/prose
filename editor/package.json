@@ -12,6 +12,7 @@
     "@handlewithcare/prosemirror-suggest-changes": "0.1.8",
     "harper.js": "3.2.0",
     "mathlive": "0.111.4",
+    "prosemirror-collab": "1.3.1",
     "prosemirror-commands": "1.7.2",
     "prosemirror-dropcursor": "1.8.4",
     "prosemirror-gapcursor": "1.4.1",
@@ -26,7 +27,6 @@
     "prosemirror-view": "1.42.9"
   },
   "devDependencies": {
-    "esbuild": "0.28.2",
-    "prosemirror-collab": "1.3.1"
+    "esbuild": "0.28.2"
   }
 }

@@ -14,6 +14,7 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { straightAfter } from "./turns.js";
 import { startsSentence } from "./sentences.js";
 
 const N = schema.nodes, M = schema.marks;
@@ -55,7 +56,7 @@ export function capitalsPlugin(opts) {
         let kept = prev.kept;
         if (tr.docChanged && kept.length) kept = kept.map((k) => ({ from: tr.mapping.map(k.from, 1), to: tr.mapping.map(k.to, -1) })).filter((k) => k.to > k.from);
         if (meta && meta.keep) kept = [...kept.slice(-30), meta.keep];
-        const undoable = meta && "undoable" in meta ? meta.undoable : (tr.docChanged || tr.selectionSet ? null : prev.undoable);
+        const undoable = meta && "undoable" in meta ? meta.undoable : straightAfter(prev.undoable, tr);
         return { undoable, kept };
       },
     },

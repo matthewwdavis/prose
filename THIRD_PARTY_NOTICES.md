@@ -29,7 +29,7 @@ The editor (`prose/ui/js/editor.js`, built by `editor/build.mjs`) holds these li
 the MIT License, whose text follows:
 
 - ProseMirror (prosemirror-model, -state, -view, -transform, -commands, -history, -keymap,
-  -inputrules, -schema-list, -tables, -dropcursor, -gapcursor) and its parts orderedmap,
+  -inputrules, -schema-list, -tables, -dropcursor, -gapcursor, -collab) and its parts orderedmap,
   rope-sequence and w3c-keyname: Copyright (C) 2015-2017 by Marijn Haverbeke and others.
 - prosemirror-suggest-changes (@handlewithcare): Copyright (c) 2025 Handle with Care Collective.
 - MathLive: Copyright (c) 2017 - present Arno Gourdol.

@@ -61,3 +61,27 @@ export function withRefs(references, changes) {
   for (const [key, rec] of Object.entries(changes)) if (!done.has(key) && rec) out.push(rec);
   return out;
 }
+
+// The same while people write together (livesession.js), so everyone's come out alike whatever they did at
+// the same moment: a record added that's there already is there once (the first one); of an edit, the fields
+// it changed, each only where it's still as it was (so ⌘Z leaves what someone else has changed since); a
+// record taken out stays where someone may be citing it (one that nothing cites isn't saved: app.js payload)
+export function foldRefs(references, steps) {
+  const out = [...(references || [])];
+  for (const step of steps) {
+    if (!(step instanceof RefsStep)) continue;
+    for (const [key, rec] of Object.entries(step.after)) {
+      const at = out.findIndex((r) => r && r.id === key), was = step.before[key];
+      if (!rec) continue;
+      if (at < 0) { out.push(copy(rec)); continue; }
+      if (!was) continue;
+      const now = { ...out[at] };
+      for (const k of new Set([...Object.keys(was), ...Object.keys(rec)])) {
+        if (JSON.stringify(was[k]) === JSON.stringify(rec[k]) || JSON.stringify(now[k]) !== JSON.stringify(was[k])) continue;
+        if (rec[k] === undefined) delete now[k]; else now[k] = copy(rec[k]);
+      }
+      out[at] = now;
+    }
+  }
+  return out;
+}

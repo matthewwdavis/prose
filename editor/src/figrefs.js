@@ -16,7 +16,7 @@ import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
 import { computeNumbers, pluralLabel, textPlace, placedLabel, abbreviation, idKind } from "./numbering.js";
 import { figurePanels, legendKeys, splitKey } from "./panels.js";
-import { notOurs } from "./turns.js";
+import { notOurs, theirs, straightAfter, carried } from "./turns.js";
 
 const N = schema.nodes, M = schema.marks;
 
@@ -1283,12 +1283,12 @@ export function figrefsPlugin(opts) {
       apply(tr, prev, oldState, newState) {
         let { undoable, pasted, typed, held } = prev;
         // (a letter just typed after a reference, not taken into it till the cursor leaves it: panelGroup)
-        if (tr.docChanged) held = tr.getMeta(HELD_META) && newState.selection.empty ? newState.selection.from : null;
+        if (tr.docChanged) held = theirs(tr) ? carried(held, tr) : tr.getMeta(HELD_META) && newState.selection.empty ? newState.selection.from : null;
         if (pasted && tr.docChanged) pasted = { from: tr.mapping.map(pasted.from, -1), to: tr.mapping.map(pasted.to, 1) };
-        if (tr.docChanged) typed = typedEnd(tr, newState);
+        if (tr.docChanged) typed = theirs(tr) ? carried(typed, tr) : typedEnd(tr, newState);
         const meta = tr.getMeta(figrefsKey);
         if (meta) return { undoable, pasted, typed, held, ...meta };
-        if (tr.docChanged || tr.selectionSet) undoable = null;   // (Backspace straight after only)
+        undoable = straightAfter(undoable, tr);   // (Backspace straight after only)
         if ((tr.getMeta("paste") || tr.getMeta("uiEvent") === "drop") && tr.docChanged) {
           pasted = { from: tr.mapping.map(oldState.selection.from, -1), to: newState.selection.to };
         }

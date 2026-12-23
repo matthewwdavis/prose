@@ -21,6 +21,7 @@ import { Mapping } from "prosemirror-transform";
 import { closeHistory } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { straightAfter, theirs } from "./turns.js";
 import { CommentStep, piecesOf } from "./commentsteps.js";
 import { threadsOf } from "./threads.js";
 
@@ -265,6 +266,7 @@ export function commentAnchorsPlugin() {
         // (typing on at the end of the words a comment just moved onto: kept while the cursor stays
         // there and the changes are in those words; Backspace straight after: only until the next change)
         if ("fresh" in meta) fresh = meta.fresh;
+        else if (fresh && theirs(tr)) fresh = straightAfter(fresh, tr);
         else if (fresh && (tr.docChanged || tr.selectionSet)) {
           let ok = true, { start, end } = fresh;
           for (const map of tr.mapping.maps) {
@@ -276,7 +278,7 @@ export function commentAnchorsPlugin() {
           fresh = ok && sel.empty && sel.from === end ? { ...fresh, start, end } : null;
         }
         if ("undoable" in meta) undoable = meta.undoable;
-        else if (tr.docChanged || tr.selectionSet) undoable = null;
+        else undoable = straightAfter(undoable, tr);
         return { detached, fresh, undoable, trail };
       },
     },

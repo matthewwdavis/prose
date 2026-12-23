@@ -567,6 +567,15 @@ export class Ribbon {
       if (b.shown) { b.el.hidden = !b.shown(state); if (b.wrap) b.wrap.hidden = b.el.hidden; }   // (a button only some documents have: a response's)
       if (b.look) drawChip(b.el, b.name, (looks ??= b.look())?.[b.styleId]);   // (a style in the gallery: as the journal prints it)
       if (b.active) b.el.classList.toggle("on", !!b.active(state));
+      const waits = b.item?.action && this.opts.waits?.(b.item.action);
+      if (waits || b.waited) {   // (greyed while people write together, and saying why: insession.js)
+        b.waited = !!waits;
+        b.el.disabled = !!waits;
+        const say = waits || b.item.title || "";
+        b.el.title = say;
+        tip(b.el, b.item.label, b.item.keys || "", say);
+        if (waits) continue;
+      }
       if (b.enabled) {
         const on = !!b.enabled(state);
         b.el.disabled = !on;

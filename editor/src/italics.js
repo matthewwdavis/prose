@@ -11,6 +11,7 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { straightAfter } from "./turns.js";
 import { blockText, typeOnAsBefore, plainAfter } from "./housestyle.js";
 
 const N = schema.nodes, M = schema.marks;
@@ -208,7 +209,7 @@ export function italicsPlugin(opts) {
         if (pasted && tr.docChanged) pasted = { from: tr.mapping.map(pasted.from, -1), to: tr.mapping.map(pasted.to, 1) };
         const meta = tr.getMeta(italicsKey);
         if (meta) return { undoable, pasted, ends, ...meta };
-        if (tr.docChanged || tr.selectionSet) undoable = null;
+        undoable = straightAfter(undoable, tr);
         if ((tr.getMeta("paste") || tr.getMeta("uiEvent") === "drop") && tr.docChanged) pasted = { from: tr.mapping.map(oldState.selection.from, -1), to: newState.selection.to };
         return { undoable, pasted, ends };
       },

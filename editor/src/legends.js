@@ -16,6 +16,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { straightAfter } from "./turns.js";
 
 const N = schema.nodes, M = schema.marks;
 const OBJ = "￼";   // (anything that isn't plain text)
@@ -442,7 +443,7 @@ export function legendsPlugin(opts) {
           }
         }
         if (meta) return { decos, undoable, pasted, ...meta };
-        if (tr.docChanged || tr.selectionSet) undoable = null;
+        undoable = straightAfter(undoable, tr);
         if ((tr.getMeta("paste") || tr.getMeta("uiEvent") === "drop") && tr.docChanged) pasted = { from: tr.mapping.map(oldState.selection.from, -1), to: newState.selection.to };
         return { decos, undoable, pasted };
       },

@@ -575,6 +575,7 @@ export class ArchiveLink {
       const hit = citationsWith(app.view.state.doc, mine, sent.pos)[0];
       if (hit) {
         const keys = app.addReferences(ArchiveLink.items(items));
+        if (items.length && !keys.length) return [];
         const map = Object.fromEntries(mine.map((k, i) => [k, i === 0 ? keys : []]));
         const tr = app.view.state.tr.setNodeMarkup(hit.pos, null, swapAttrs(hit.node.attrs, map));
         app.view.dispatch(app.withAddedRefs ? app.withAddedRefs(tr, true) : closeHistory(tr));
@@ -634,6 +635,7 @@ export class ArchiveLink {
     const hit = citationsWith(app.view.state.doc, pairs.map((p) => p.paper), pos)[0];
     if (!hit) { app.flash("That citation isn't in the document any more", 5000); return null; }
     const keys = app.addReferences(pairs.map((p) => ({ key: p.preprint.key, csl: { ...p.preprint.entry, id: p.preprint.key } })));
+    if (!keys.length) return null;
     const map = Object.fromEntries(pairs.map((p, i) => [p.paper, keys[i]]));
     const tr = app.view.state.tr.setNodeMarkup(hit.pos, null, swapAttrs(hit.node.attrs, map));
     app.view.dispatch(app.withAddedRefs ? app.withAddedRefs(tr, true) : closeHistory(tr));

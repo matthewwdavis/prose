@@ -13,6 +13,7 @@ import { DOMParser as PMDOMParser, DOMSerializer, Fragment } from "prosemirror-m
 import { NodeSelection, TextSelection } from "prosemirror-state";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { doesByItself } from "./insession.js";
 import { openDialog, esc } from "./dialogs.js";
 import { call } from "./rpc.js";
 import { codeMap } from "./symbolkeys.js";
@@ -43,6 +44,7 @@ export function setTerms(app, list) {
 
 // The terms of uses pasted from another document: this document's now (its own win where it has one)
 export function termsArrived(app, defs) {
+  if (!doesByItself(app)) return;   // (writing together: the starter's prose keeps the definitions, and sends them)
   const have = termDefs(app);
   const fresh = defs.filter((d) => !have.has(d.name));
   if (!fresh.length) return;

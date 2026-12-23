@@ -24,6 +24,7 @@ import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { Mark } from "prosemirror-model";
 import { schema } from "./schema.js";
+import { straightAfter } from "./turns.js";
 import { sentences, startsSentence } from "./sentences.js";
 
 const N = schema.nodes, M = schema.marks;
@@ -485,7 +486,7 @@ export function houseStylePlugin(opts) {
         if (tr.getMeta(HOUSE_CHANGES)) changes = [...changes, ...tr.getMeta(HOUSE_CHANGES)].slice(-300);
         const meta = tr.getMeta(houseKey);
         if (meta) return { undoable, pasted, changes, ...meta };
-        if (tr.docChanged || tr.selectionSet) undoable = null;
+        undoable = straightAfter(undoable, tr);
         if ((tr.getMeta("paste") || tr.getMeta("uiEvent") === "drop") && tr.docChanged) pasted = { from: tr.mapping.map(oldState.selection.from, -1), to: newState.selection.to };
         return { undoable, pasted, changes };
       },

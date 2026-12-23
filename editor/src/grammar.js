@@ -380,7 +380,7 @@ export class Grammar {
     const now = this.issue(issue.id) || issue;
     const tr = suggestion.kind === "insert" ? v.state.tr.insertText(suggestion.text, now.to)
       : suggestion.kind === "remove" || !suggestion.text ? v.state.tr.delete(now.from, now.to) : v.state.tr.insertText(suggestion.text, now.from, now.to);
-    v.dispatch(tr.scrollIntoView());
+    v.dispatch(tr.setMeta("onlyIfThere", true).scrollIntoView());
     v.focus();
   }
 
@@ -397,7 +397,7 @@ export class Grammar {
       else if (s.kind === "remove" || !s.text) tr.delete(i.from, i.to);
       else tr.insertText(s.text, i.from, i.to);
     }
-    v.dispatch(tr.scrollIntoView());
+    v.dispatch(tr.setMeta("onlyIfThere", true).scrollIntoView());
     v.focus();
     this.app.flash(`Replaced ${all.length}: ${issue.ruleName || issue.rule} (⌘Z puts them back)`, 6000);
     return all.length;
@@ -442,7 +442,7 @@ export class Grammar {
       if (all.length) {
         const tr = v.state.tr;
         for (const i of all) tr.insertText(i.suggestions[0].text, i.from, i.to);
-        v.dispatch(tr);
+        v.dispatch(tr.setMeta("onlyIfThere", true));
       }
       this.app.flash(all.length ? `Replaced ${all.length} in this document (⌘Z puts them back)` : "Nothing in this document to replace", 6000);
     }

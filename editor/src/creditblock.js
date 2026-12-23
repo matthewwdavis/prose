@@ -83,6 +83,7 @@ export function creditInfo(app) {
 
 // The contributions set to `next`, as one step of the history
 export function commitCredit(app, next) {
+  if (app.offNow?.("details")) { creditBlocks.refresh(); return; }
   const now = JSON.stringify(contributionsOf(app.meta));
   if (app.view.state.doc.attrs.credit !== now) {
     app.view.dispatch(app.view.state.tr.setDocAttribute("credit", now).setMeta("addToHistory", false).setMeta("noDirty", true)

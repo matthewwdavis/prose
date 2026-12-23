@@ -9,6 +9,7 @@
 
 import { Plugin, PluginKey } from "prosemirror-state";
 import { schema } from "./schema.js";
+import { theirs } from "./turns.js";
 import { legendParts, legendText } from "./legends.js";
 import { blockText, findRefs } from "./figrefs.js";
 
@@ -49,7 +50,7 @@ export function plainTypingPlugin() {
     key: new PluginKey("plainTyping"),
     appendTransaction(trs, old, state) {
       const changed = trs.some((tr) => tr.docChanged);
-      if (!changed && !trs.some((tr) => tr.selectionSet)) return null;
+      if ((!changed && !trs.some((tr) => tr.selectionSet)) || trs.some(theirs)) return null;
       // (typing on: what's typed keeps its own bold)
       if (changed && state.doc.content.size > old.doc.content.size) return null;
       const marks = plainMarks(state);

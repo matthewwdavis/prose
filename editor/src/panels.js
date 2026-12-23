@@ -21,6 +21,7 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { straightAfter } from "./turns.js";
 import { legendStyle, legendParts, panelPieces, lettersOf, onLegendStyle, planLegends, applyLegends, legendText } from "./legends.js";
 
 const N = schema.nodes, M = schema.marks;
@@ -478,7 +479,7 @@ export function panelsPlugin(opts = {}) {
         // (only the blocks are walked, not their text: cheap enough for every change)
         if (tr.docChanged || meta.redraw) decos = DecorationSet.create(state.doc, missingDecos(state.doc));
         if (meta.undoable) undoable = meta.undoable;
-        else if (tr.docChanged || tr.selectionSet) undoable = null;
+        else undoable = straightAfter(undoable, tr);
         return { decos, undoable };
       },
     },

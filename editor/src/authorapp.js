@@ -24,6 +24,7 @@ const N = schema.nodes;
 // Document Info's fields set to `next` (only INFO_KEYS; a key missing is cleared), with `extra`
 // (tr => tr) in the same step: the typed lines replaced by the block
 export function commitInfo(app, next, extra = null) {
+  if (app.offNow?.("details")) return;
   // (every author with an id of their own, which the CRediT ticks follow: credit.js)
   if (Array.isArray(next.authors)) next = { ...next, authors: withAuthorIds(next.authors) };
   const now = infoJSON(app.meta);
