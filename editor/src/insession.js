@@ -16,6 +16,7 @@ const WHY = {
   whole: `This ${WHOLE}`,
   figures: "Figures and data files can’t be added or replaced while you write together: the picture doesn’t reach the other person yet",
   references: "New references can’t be added while you write together: cite one that’s already in the document, or add it when you’ve stopped",
+  checking: "Checking the references waits until you’ve stopped writing together: what it puts right and marks verified is for one person to do",
   supplement: "The Supplementary Information stays where it is while you write together",
   files: "What’s linked to a file on one computer can’t be added while you write together",
   // (whoever started writing together does these: it's their file)
@@ -31,7 +32,8 @@ const COMMANDS = {
   compare: ["compare", "sideBySide"],
   whole: ["importWord", "linkPaperpile"],
   figures: ["insertPicture", "pictureReplace", "replaceFigureFile", "linkMosaic", "relabelFigures", "insertDataFile", "picturePage"],
-  references: ["addByDoi", "checkReferences", "publishedVersions", "archiveFolder", "sharedLibrary", "syncLibraries"],
+  checking: ["checkReferences"],
+  references: ["addByDoi", "publishedVersions", "archiveFolder", "sharedLibrary", "syncLibraries"],
   supplement: ["insertSupplement", "removeSupplement", "supplementOwnFile", "supplementBringIn"],
   files: ["insertLinkedTable", "insertLinkedValue", "insertPaperChapter", "tableUnlink", "linkedUpdateNow", "toggleLineCopy", "responseToReviewers", "coverLetter", "lineRefToResponse", "quoteInResponse"],
   settings: ["journal", "findJournal", "wholeFont", "journalFont", "toggleSubmission", "toggleNumbering", "toggleJustify", "toggleHyphenate", "abbreviationsList", "definedTerms", "insertTerm", "moveItems", "figureFit", "submissionForm", "keepPhrases", "spellingExchanges"],

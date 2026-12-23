@@ -29,6 +29,7 @@ import { openDialog, message, esc } from "./dialogs.js";
 import { refsChange } from "./refsstep.js";
 import { supplementOf, citeLists } from "./supplement.js";
 import { withoutLeftOut } from "./leaveout.js";
+import { waits } from "./insession.js";
 
 const STATUS_WORDS = { verified: "Verified", changed: "Changed since it was verified", "earlier-rules": "Verified under earlier rules: not verified until checked again",
   "doi-unconfirmed": "Not verified: its DOI was found by an app and nobody has confirmed it", unverified: "Not verified" };
@@ -675,13 +676,15 @@ export class RefAudit {
       const more = g.failing.length - some.length;
       return `${groups.length > 1 ? `<h4 class="ra-gate-doc">${esc(g.doc)}</h4>` : ""}<ul>${some.map((r) => line(g, r)).join("")}${more > 0 ? `<li>and ${more} more</li>` : ""}</ul>`;
     }).join("");
+    // (while two write together the checking waits: cancelling is the safe choice then)
+    const off = waits(app, "checking");
     const body = `<div class="ra-gate"><p>${bad} of the ${total} references ${esc(what)} would print ${bad === 1 ? "isn't" : "aren't"} verified against ${bad === 1 ? "its" : "their"} source. A reader would see ${bad === 1 ? "it" : "them"} as ${bad === 1 ? "it is" : "they are"}.</p>
       ${lists}
-      <p class="note">Return checks them (Check References${groups.length > 1 ? "; the supplement's in its own file" : ""}); Escape cancels. Export Anyway, clicked, goes ahead this once. Settings ▸ References turns this check off.</p></div>`;
+      <p class="note">${off ? `${esc(off)}. Return and Escape cancel.` : `Return checks them (Check References${groups.length > 1 ? "; the supplement's in its own file" : ""}); Escape cancels.`} Export Anyway, clicked, goes ahead this once. Settings ▸ References turns this check off.</p></div>`;
     // (the safe choice is the default: Return reviews the list, Escape cancels; going ahead unverified
     // takes a click on Export Anyway, which starts without the keyboard's focus)
     const choice = await openDialog({ title: "References not verified", body, width: 620,
-      buttons: [{ label: "Export Anyway", value: "anyway" }, { label: "Cancel", value: null }, { label: "Check References…", value: "check", primary: true }],
+      buttons: [{ label: "Export Anyway", value: "anyway" }, { label: "Cancel", value: null, primary: !!off }, ...(off ? [] : [{ label: "Check References…", value: "check", primary: true }])],
       onOpen: (dlg) => dlg.querySelector(".dialog-buttons button.primary")?.focus() });
     if (choice === "check") { app.checkReferences(true); return false; }
     if (choice === "anyway") {

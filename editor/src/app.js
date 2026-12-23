@@ -4176,6 +4176,8 @@ export class App {
   }
 
   async checkFix(fix) {
+    const why = commandWaits(this, fix.key);   // (a fix that's a command by another way in)
+    if (why) return this.flash(why, 8000);
     const spec = this.journal().structure;
     const run = (tr) => { if (tr) this.view.dispatch(tr.scrollIntoView()); };
     switch (fix.key) {
@@ -6773,6 +6775,7 @@ export class App {
   }
 
   async checkReferences(online = true) {
+    if (this.offNow("checking")) return;   // (also from an export's question, the References pane, the checks)
     // (a found DOI's record as your library keeps it, first, as before an export: a preprint whose DOI
     // nobody confirmed is offered no published version (refcheck.py "published-held"; re-check N1))
     if (this.archive && this.archive.syncFound) await this.archive.syncFound();

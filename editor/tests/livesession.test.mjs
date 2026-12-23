@@ -482,6 +482,16 @@ test("what would replace the document, or doesn't reach the other person yet, wa
   assert.deepEqual(ben.addReferences([{ key: "new", csl: { id: "new", title: "New" } }]), []);
   assert.deepEqual(ben.addReferences([{ key: "elm2011", csl: REFERENCES[2] }]), ["elm2011"]);
   assert.equal(await ben.insertPicture("/x.png"), null);
+  // (every way in, not the menu's command alone: the checks' button, an export's question, the References pane)
+  for (const a of [ann, ben]) {
+    for (const go of [() => a.checkReferences(true), () => a.checkFix({ key: "checkReferences" }), () => a.run("checkReferences")]) {
+      const n = a.said.length;
+      await go();
+      assert.match(a.said.slice(n).join(), /^Checking the references waits/);
+    }
+    await a.checkFix({ key: "relabelFigures" });
+    assert.match(a.said.at(-1), /^Figures and data files can’t/);
+  }
   assert.equal(ben.state.doc, was);
   assert.ok(KINDS_THAT_WAIT.length > 5);
 }));

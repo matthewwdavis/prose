@@ -74,6 +74,37 @@ export async function liveChecks({ check, app }) {
     }
   });
 
+  await check("Writing together, an export with a reference not verified: its question says the checking waits, and Cancel is what Return presses; on your own again, Check References is", async () => {
+    const { live, references } = app, quiet = app.refAudit.quiet, was = app.prefs, seen = {};
+    const doc = schema.nodes.doc.create(null, [schema.nodes.title.create(null, schema.text("Leaves")), schema.nodes.paragraph.create(null, [schema.text("They fell "), schema.nodes.citation.create({ keys: ["Quill2021"] })])]);
+    app.dirty = false;
+    await app.newDocument(true);
+    try {
+      app.references = [{ id: "Quill2021", type: "article-journal", title: "Leaf fall", author: [{ family: "Quill", given: "R." }] }];
+      app.view.dispatch(app.view.state.tr.replaceWith(0, app.view.state.doc.content.size, doc.content));
+      app.prefs = { ...was, referenceGate: true };
+      app.refAudit.quiet = false;
+      for (const together of [true, false]) {
+        app.live = together ? { over: false, starter: true, soon() {}, references: () => app.references, leave() {} } : null;
+        const answer = app.refAudit.gate("the Word file", { supplement: false });
+        const find = () => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-gate"));
+        if (!await until(find, 20000)) return `no question ${together ? "writing together" : "on your own"}`;
+        const dlg = find(), buttons = [...dlg.querySelectorAll(".dialog-buttons button")], first = buttons.find((b) => b.classList.contains("primary"));
+        seen[together ? "together" : "alone"] = `${/Checking the references waits until/.test(dlg.textContent)} ${first?.textContent} of ${buttons.map((b) => b.textContent).join(", ")}`;
+        buttons.find((b) => b.textContent === "Cancel").click();
+        if (await answer) return "Cancel exported";
+      }
+    } finally {
+      app.live = live;
+      app.refAudit.quiet = quiet;
+      app.prefs = was;
+      app.references = references;
+      app.dirty = false;
+      await app.newDocument(true);
+    }
+    return (seen.together === "true Cancel of Export Anyway, Cancel" && seen.alone === "false Check References… of Export Anyway, Cancel, Check References…") || JSON.stringify(seen);
+  });
+
   await check("Writing together, two windows of prose through a relay: both type at the same moments, in one paragraph and at one place, cross out, press Return, comment and take back; both end with the same document, every letter once and under its writer's name, and Reject All gives the text as it was", async () => {
     if (missing()) return true;   // (said by the check before)
     const N = schema.nodes, para = (s) => N.paragraph.create(null, s ? schema.text(s) : null), was = app.prefs;
