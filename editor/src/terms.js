@@ -12,6 +12,7 @@
 import { Plugin, PluginKey } from "prosemirror-state";
 import { schema } from "./schema.js";
 import { TERM_FORMATS, runsText } from "./termnode.js";
+import { notOurs } from "./turns.js";
 
 export { TERM_FORMATS, runsText };
 
@@ -247,7 +248,7 @@ export function termsPlugin({ definitions = () => new Map(), unknown = () => {} 
       apply: (tr, prev) => (tr.docChanged && !tr.getMeta(termsKey) ? insertsTerm(tr) : prev),
     },
     appendTransaction(trs, _old, state) {
-      if (!trs.some((tr) => tr.docChanged && !tr.getMeta(termsKey) && insertsTerm(tr))) return null;
+      if (!trs.some((tr) => tr.docChanged && !tr.getMeta(termsKey) && insertsTerm(tr)) || notOurs(trs)) return null;
       const tr = syncTerms(state, definitions());
       return tr ? tr.setMeta(termsKey, "sync") : null;
     },

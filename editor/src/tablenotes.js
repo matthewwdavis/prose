@@ -7,6 +7,7 @@
 import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { schema, newId } from "./schema.js";
+import { notOurs } from "./turns.js";
 
 const N = schema.nodes;
 
@@ -162,7 +163,7 @@ export function tableNotesPlugin() {
     },
     props: { decorations: (state) => notesKey.getState(state) },
     appendTransaction(trs, _old, state) {
-      if (!trs.some((t) => t.docChanged)) return null;
+      if (!trs.some((t) => t.docChanged) || notOurs(trs)) return null;
       const seen = new Set();
       let tr = null;
       state.doc.descendants((n, pos) => {

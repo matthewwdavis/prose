@@ -16,6 +16,7 @@ import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
 import { computeNumbers, pluralLabel, textPlace, placedLabel, abbreviation, idKind } from "./numbering.js";
 import { figurePanels, legendKeys, splitKey } from "./panels.js";
+import { notOurs } from "./turns.js";
 
 const N = schema.nodes, M = schema.marks;
 
@@ -1194,8 +1195,9 @@ export const HELD_META = "panelsHeld";
 
 // After any change (app.js, before it's applied): the blocks it touched, their letters taken in. The
 // transaction says so (PANELS_META: the number of steps before), for what reads its steps
+// (not into ⌘Z or ⇧⌘Z, nor someone else's change: they're in already: turns.js)
 export function absorbChanged(tr) {
-  if (!tr.docChanged) return tr;
+  if (!tr.docChanged || notOurs([tr])) return tr;
   const ranges = [];
   const n0 = tr.steps.length;
   tr.steps.forEach((step, i) => {

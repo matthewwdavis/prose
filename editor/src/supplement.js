@@ -20,6 +20,7 @@ import { computeNumbers, idKind, DEFAULT_SUPP, suppLegend, suppTarget, numberTab
 import { sectionsOf, kindOf } from "./structure.js";
 import { allLeftOut } from "./leaveout.js";
 import { viewOf } from "./versionmarks.js";
+import { notOurs } from "./turns.js";
 
 const N = schema.nodes;
 const BASE = { figure: "fig", table_figure: "tbl", math_display: "eq", heading: "sec" };
@@ -120,7 +121,7 @@ export function supplementPlugin() {
   return new Plugin({
     key: supplementKey,
     appendTransaction(trs, oldState, state) {
-      if (!trs.some((t) => t.docChanged)) return null;
+      if (!trs.some((t) => t.docChanged) || notOurs(trs)) return null;
       const tr = fixIds(state);
       return tr ? tr.setMeta(suggestChangesKey, { skip: true }) : null;
     },
