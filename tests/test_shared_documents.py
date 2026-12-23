@@ -59,13 +59,23 @@ class Person:
             self.api.shared_combined(self.doc, got["token"])
         return got
 
+    def whole(self, limit=60):
+        """The editor's wait (sharing.js whole): the file looked at until it's all there, then on with the save."""
+        end = time.monotonic() + limit
+        while self.look()["state"] == "arriving":
+            assert time.monotonic() < end, "still arriving"
+            time.sleep(0.05)
+
     def combine(self, text, tries=5):
         """What the editor does at a save (sharing.js), its three-way merge stood in for by words added."""
         for _ in range(tries):
             res = self.save(text)
             if not res.get("conflict"):
                 return res
-            got = self.read(text)
+            got = self.read(text) if res["state"] != "arriving" else res
+            if got["state"] == "arriving":   # (another's save going in as it was read)
+                self.whole()
+                continue
             assert got["state"] == "ok", got
             was = text_of(got["base"]["pandoc"]).split()
             text = " ".join(text.split() + [w for w in text_of(got["theirs"]["pandoc"]).split() if w not in was and w not in text.split()])
