@@ -112,9 +112,9 @@ export async function sharingChecks({ check, app }) {
     r.oneStep = tracked(app, "insertion", "Dana").length === count;
     undo(v.state, v.dispatch);
     r.back = v.state.doc.eq(mine) || v.state.doc.textContent;
-    r.says = /out of your document again/.test(line()) || line();
+    r.says = await until(() => /out of your document again/.test(line())) || line();
     app.run("redo");
-    r.redo = tracked(app, "insertion", "Dana").length === count && /^Combined with Dana/.test(line()) || line();
+    r.redo = await until(() => tracked(app, "insertion", "Dana").length === count && /^Combined with Dana/.test(line())) || line();
     r.whole = (app.settings.id && app.path) ? true : false;
     return sayAll(r);
   }));
@@ -266,6 +266,27 @@ export async function sharingChecks({ check, app }) {
     return sayAll(r);
   }));
 
+  await check("Shared documents: what comes in without tracking (a setting), and what can't (a comment on words that are gone), are said: the second in the line, both in its Details…, both back with Undo", () => fresh(async () => {
+    const r = {};
+    await paper(app, "Details");
+    type(app, "under the ground", 0, "deep ");
+    const was = !!app.settings.raggedRight;
+    r.hers = (await dana(app, [["spring.", "summer."]], { settings: { raggedRight: !was }, comment: "Which hairs?" })).ok;
+    const res = await app.save(false);
+    r.saved = !!res && !res.conflict && !dialog();
+    r.line = await until(() => /1 thing not brought in$/.test(line())) || line();
+    r.set = app.settings.raggedRight === !was;
+    r.button = press("Details…");
+    await until(dialog);
+    const said = dialog()?.textContent || "";
+    r.said = /Not brought in.*Which hairs\?.*Also.*text's right edge/.test(said) || said;
+    dialog()?.dispatchEvent(new Event("cancel"));
+    await until(() => !dialog());
+    press("Undo");
+    r.back = await until(() => !!app.settings.raggedRight === was && !v.state.doc.textContent.includes("summer."));
+    return sayAll(r);
+  }));
+
   await check("Settings ▸ Shared documents: three switches, all on: combine by itself (off: the save asks, with Combine, Compare, Save a Copy and Replace It), show co-authors when a document is open here (off: no file beside any document), and the same for this document alone", () => fresh(async () => {
     const r = {};
     await paper(app, "Switches");
@@ -295,16 +316,18 @@ export async function sharingChecks({ check, app }) {
   }));
 }
 
-// Pictures (PROSE_SNAPSHOT_ONLY=sharing-open,sharing-saved,sharing-combined,sharing-settings,sharing-ask,sharing-who; -dark after any)
+// Pictures (PROSE_SNAPSHOT_ONLY=sharing-open,sharing-saved,sharing-combined,sharing-settings,sharing-ask,sharing-who,sharing-details; -dark after any)
 export async function sharingScene(app, which) {
   const [, what, theme] = which.split("-");
   if (theme) await app.setTheme({ theme, pageWhite: false, accent: "blue" });
   await paper(app, "Leaf paper");
   if (what !== "settings") await call("selftest_shared", "note", app.path, { name: "Dana" });
   if (["saved", "combined", "ask"].includes(what)) { type(app, "under the ground", 0, "deep "); await dana(app, [["spring.", "early"], ["autumn.", "October."], ["Bark", "Birch"]]); }
-  if (what === "combined") await app.save(false);
+  if (what === "details") { type(app, "under the ground", 0, "deep "); await dana(app, [["spring.", "early"]], { settings: { raggedRight: true }, comment: "Which hairs?" }); }
+  if (what === "combined" || what === "details") await app.save(false);
   if (what === "ask") { app.prefs.combineAtSave = false; app.save(false); }
   await app.sharing.look();
+  if (what === "details") press("Details…");
   if (what === "who") document.querySelector("#status .shared-who")?.click();
   if (what === "settings") { app.run("preferences"); await until(() => dialog()?.querySelector(".shared-head")); await wait(600); dialog().querySelector(".shared-head").scrollIntoView({ block: "start" }); }
   await app.render();

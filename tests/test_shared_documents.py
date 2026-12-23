@@ -426,7 +426,7 @@ def test_history_has_both_sides_before_and_the_combined_document_after(paper, on
     me.combine("Green leaves grow.")
     entries = me.api.history_service.store.entries(me.settings["id"])
     texts = [text_of(me.api.history_load(me.doc, me.settings["id"], e["id"])["pandoc"]) for e in entries]
-    assert "Leaves grow fast." in texts, "Dana's, as she saved it (with History off too)"
+    assert {"Leaves grow fast.", "Green leaves grow."} <= set(texts), f"both sides, with History off too: {texts}"
     if on:
         assert texts[0] == on_disk(paper) and texts[1:3] == ["Leaves grow fast.", "Green leaves grow."], texts
 

@@ -668,6 +668,15 @@ function trackedBlock(node, out, ctx) {
   return [...lead, { t: "Div", c: [attr("", [m.type.name], kv), out.slice(lead.length)] }];
 }
 
+// The same, on each of the paragraph's words instead of the paragraph
+function trackedWords(node) {
+  const m = node.marks.find((x) => x.type.name === "insertion" || x.type.name === "deletion");
+  if (!m) return node;
+  const words = [];
+  node.forEach((c) => words.push(c.mark(m.addToSet(c.marks))));
+  return node.type.create(node.attrs, words, m.removeFromSet(node.marks));
+}
+
 function toMetaValue(v) {
   if (Array.isArray(v)) return { t: "MetaList", c: v.map(toMetaValue) };
   if (v && typeof v === "object") {
@@ -766,7 +775,8 @@ export function docToPandoc(doc, meta = {}, opts = {}) {
       const nodes = [];
       child.forEach((p) => nodes.push(p));
       // (a structured abstract for a journal that prints a plain one: its headings left out, one paragraph)
-      for (const p of (opts.plainAbstract ? plainAbstract(nodes) : nodes)) if (!(ctx.leaveOut && allLeftOut(p))) paras.push({ t: "Para", c: inlinesOf(p, ctx) });
+      // A paragraph of it inserted or deleted whole keeps who and when, as in the text; in one paragraph, its words do
+      for (const p of (opts.plainAbstract ? plainAbstract(nodes.map(trackedWords)) : nodes)) if (!(ctx.leaveOut && allLeftOut(p))) paras.push(...trackedBlock(p, [{ t: "Para", c: inlinesOf(p, ctx) }], { markers: false }));
       pmeta.abstract = { t: "MetaBlocks", c: paras };
     } else if (ctx.part === "supplement" && child.type.name !== "supplement") {
       // (only the supplement)

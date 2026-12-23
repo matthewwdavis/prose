@@ -5,6 +5,9 @@
 // and this draft didn't comes in; one both changed, differently, stays as this draft has it and is
 // named in the report; Layout versions both added to are put together. The references the other
 // side cites that this draft doesn't have come in. (Browser-free: tests/combinerest.test.mjs.)
+// Review ▸ Combine… of a co-author's prose copy does the same (restOfCopy), but its settings stay as
+// this document has them: what's set otherwise there is named in the report. A reference both have
+// whose details they corrected is named too, not changed: two libraries' records of a paper differ.
 
 // Settings that aren't the document's to combine: its id, and what a save or a send writes
 const SETTINGS_SKIP = new Set(["id", "sentVersion", "sentFrom", "format", "markdown_sha256", "submission"]);
@@ -66,10 +69,45 @@ export function combineRest({ base, ours, theirs }) {
     clashes: { meta: meta.clashes, settings: settings.clashes } };
 }
 
+// The references both have whose details the other side changed (its title, authors, journal, pages…)
+// since base and this side hasn't the same: [{id, title, fields: [name]}]
+const FIELDS = { title: "title", author: "authors", editor: "editors", "container-title": "journal", issued: "year", volume: "volume", issue: "issue", page: "pages", DOI: "DOI", URL: "web address", publisher: "publisher", type: "kind", edition: "edition", note: "note" };
+export function editedReferences(base, ours, theirs) {
+  const by = (list) => new Map((list || []).filter((r) => r && r.id).map((r) => [r.id, r]));
+  const b = by(base), o = by(ours), out = [];
+  for (const t of theirs || []) {
+    const was = t && b.get(t.id), here = t && o.get(t.id);
+    if (!was || !here) continue;
+    const fields = Object.keys(FIELDS).filter((k) => json(t[k]) !== json(was[k]) && json(t[k]) !== json(here[k]));
+    if (fields.length) out.push({ id: t.id, title: String(here.title || t.id).replace(/<[^>]*>/g, ""), fields: fields.map((k) => FIELDS[k]) });
+  }
+  return out;
+}
+export const describeEdited = (edited, who) => (edited.length
+  ? `${who} changed the details of ${edited.length === 1 ? "a reference" : `${edited.length} references`}, which ${edited.length === 1 ? "stays" : "stay"} as here: ${edited.map((e) => `“${e.title}” (${list(e.fields)})`).join("; ")}.` : "");
+
+// Settings prose keeps for itself (what it last knew of a linked file, a window's or an export's choices)
+const OWN_SETTINGS = new Set([...SETTINGS_SKIP, "versions", "role", "main", "mainCites", "mainItems", "linkedRel", "journalWanted", "journalName", "journalVersion", "forJournal",
+  "blocksPlaced", "houseKeep", "lineCopy", "googleDoc", "manuscript", "response", "package", "docTheme"]);
+
+// The rest of a co-author's prose copy (Review ▸ Combine…): Document Info three ways; the settings
+// they changed named, none taken. known: whether the version it was made from is (else what differs in
+// Document Info is only named). References come in apart (by paper: archivelink.py)
+export function restOfCopy({ base, ours, theirs, known = true }) {
+  const got = combineRest({ base, ours: { ...ours, references: [] }, theirs: { ...theirs, references: [] } });
+  const differ = [...got.taken.settings, ...got.clashes.settings].filter((k) => !OWN_SETTINGS.has(k));
+  const meta = known ? got.meta : {};
+  return { meta, settings: {}, references: [], taken: { meta: Object.keys(meta), settings: [] },
+    clashes: { meta: known ? got.clashes.meta : [], settings: [] }, differ: { meta: known ? [] : [...got.taken.meta, ...got.clashes.meta], settings: differ } };
+}
+
 const NAMES = {
   authors: "the authors", affiliations: "the affiliations", keywords: "the keywords", "short-title": "the short title",
   "running-head": "the running head", credit: "the CRediT roles", correspondence: "the corresponding author",
   journal: "the journal", versions: "the Layout versions", styles: "the styles", language: "the language",
+  statements: "the statements", font: "the font", abbreviations: "the abbreviations", terms: "the terms", hyphenate: "hyphenation", raggedRight: "the text's right edge",
+  countMethods: "whether Methods counts in the words", limits: "the limits", coauthorDetails: "whether co-authors' details are asked for", joinCitations: "how citations are joined",
+  numberedHeadings: "whether headings are numbered", look: "the pages' look", valuesFile: "the values' file", letter: "the letter's details", reviewers: "the reviewers", submission: "Submission Version",
 };
 const named = (k) => NAMES[k] || `“${k}”`;
 const list = (xs) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
@@ -82,5 +120,7 @@ export function describeRest(rest, who) {
   if (rest.references.length) out.push(`${rest.references.length} reference${rest.references.length === 1 ? "" : "s"} ${who} cites that this draft didn't have.`);
   const kept = [...rest.clashes.meta, ...rest.clashes.settings].map(named);
   if (kept.length) out.push(`Changed on both sides, so kept as this draft has ${kept.length === 1 ? "it" : "them"}: ${list(kept)}.`);
+  const differ = rest.differ ? [...rest.differ.meta, ...rest.differ.settings].map(named) : [];
+  if (differ.length) out.push(`Different in ${who}, and not brought in: ${list(differ)}.`);
   return out;
 }

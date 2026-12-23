@@ -150,8 +150,8 @@
     the replacing there is a moment, microseconds long, no file system lets a program close for a
     writer on another computer.
   - *Combining:* `combineShared` puts around `combineOne` what it doesn't do: tracked changes still
-    waiting stay waiting, formatting and figures' settings go three ways, comments deleted here stay
-    deleted, and what's new in theirs is looked for in the result (`missing`). `becomes` changes only
+    waiting stay waiting, comments deleted here stay deleted, and what's new in theirs is looked for
+    in the result (`missing`). What `combineOne` says it left out (`said`, `lost`) is in the line's Details…. `becomes` changes only
     what differs, so the cursor stays. It is one undo step, with a `SharedStep` in it that takes
     the settings, comments and the file's version back and forth too.
   - *Who has it open:* a file per person beside the document, `.<name>.<8 hex>.prose-open`, written

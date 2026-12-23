@@ -7,9 +7,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo, redo } from "prosemirror-history";
-import { suggestChanges, withSuggestChanges, enableSuggestChanges, applySuggestions, revertSuggestions } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, withSuggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { deleteSelection } from "prosemirror-commands";
 import { schema } from "../src/schema.js";
+import { acceptAll, rejectAll } from "../src/settle.js";
 import { authorPlugin } from "../src/track.js";
 import {
   commentAnchorsPlugin, commentSpans, detachedComments, undoMove, attachComment, restoreAnchors, savedAnchor, detachedOf, locate, relocate, EXTRA,
@@ -139,7 +140,7 @@ test("5. Track Changes on, typed over: the old words a tracked deletion, the com
     assert.equal(sp.was, "very tall");
     assert.ok(sp.moved && sp.held, "its old words still hold it, struck out");
     assert.equal(s.state.doc.textBetween(sp.from, sp.to), "short", "the card at the new words");
-    (how === "accept" ? applySuggestions : revertSuggestions)(s.state, s.raw);
+    (how === "accept" ? acceptAll : rejectAll)(s.state, s.raw);
     if (how === "accept") {
       assert.equal(s.state.doc.child(1).textContent, "The trees are short in May.");
       assert.equal(words(s), "short");
@@ -169,7 +170,7 @@ test("5b. Track Changes on, with extra typed over; deleted only (stays on the st
   assert.ok(span(u).held && !span(u).live);
   u.type("short");
   assert.equal(words(u), "very tall", "typing after the deletion doesn't move it");
-  applySuggestions(u.state, u.raw);
+  acceptAll(u.state, u.raw);
   assert.equal(span(u), undefined);
   assert.equal(detached(u).get("c1").text, "very tall");
   // (cut and pasted: on the pasted words, not detached)
@@ -242,7 +243,7 @@ test("Backspace straight after a move: the typing stays, the comment goes back (
   assert.equal(span(u).text, "very tall");
   assert.ok(!span(u).live);
   assert.equal(span(u).was, null);
-  revertSuggestions(u.state, u.raw);
+  rejectAll(u.state, u.raw);
   assert.equal(words(u), "very tall");
   assert.equal(detached(u).size, 0);
 });

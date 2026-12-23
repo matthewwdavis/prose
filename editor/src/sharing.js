@@ -16,7 +16,8 @@ import { call } from "./rpc.js";
 import { esc, openDialog, message } from "./dialogs.js";
 import { pandocToDoc } from "./pandoc.js";
 import { INFO_KEYS } from "./authorblock.js";
-import { combineRest, describeRest, describeVersions } from "./combinerest.js";
+import { combineRest, describeRest, editedReferences, describeEdited, describeVersions } from "./combinerest.js";
+import { describeLost, describeYours } from "./combineparts.js";
 import { tookJournals } from "./journalsearch.js";
 import { combineShared, SharedStep } from "./sharedmerge.js";
 import { openLine, savedLine, copyLine, combinedLine, timeOf, atTime, plural } from "./sharedtext.js";
@@ -100,6 +101,7 @@ export class Sharing {
     if (this.waiting) out.line = { key: "wait", text: this.waiting, buttons: [] };
     else if (m && m.on) {
       out.line = { key: m.id, text: m.text, desc: m.details, good: true, buttons: [...(m.first ? [["Review", "Go to the first of these changes. Accept or Reject them as any others", () => this.review()]] : []),
+        ...(m.apart.length + m.more.length ? [["Details…", "What came in besides the tracked changes, and what couldn’t", () => this.details(m)]] : []),
         ["Undo", "Take the whole combine back, in one step: the document as you had it", () => this.undoMerge()]] };
     } else if (this.after) out.line = { key: `after${this.after.id}`, text: this.after.text, buttons: [] };
     else if (s.state === "changed" && !this.closed.has(s.stamp)) {
@@ -330,8 +332,9 @@ export class Sharing {
     const res = combineShared(base.doc, app.view.state.doc, theirs.doc, { author: by, firstId: app.nextSuggestionId(), me: app.author(),
       threads: { base: threads(from.review), ours: threads(app.comments.data()), theirs: threads(got.theirs.review) } });
     this.dropped = res.dropped;
+    this.said = res.said;
     if (res.dropped.length && !asked) return { state: "partly" };
-    const merge = this.put(res, { by, got, copy, after, theirs, base: { meta: base.meta, settings: from.settings } });
+    const merge = this.put(res, { by, got, copy, after, theirs, base: { meta: base.meta, settings: from.settings, references: from.references || [], threads: threads(from.review) } });
     await call("shared_combined", docId, got.token).catch(() => {});
     this.asking = false;
     this.after = null;
@@ -355,12 +358,13 @@ export class Sharing {
   // The combined document in place: one undo step, whatever it takes
   put(res, { by, got, copy, after, theirs, base }) {
     const app = this.app, id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const m = { id, on: true, by, token: got.token, kept: false, before: this.parts() };
+    const m = { id, on: true, by, token: got.token, kept: false, inHistory: got.kept === true, before: this.parts() };
     this.merges.set(id, m);
     this.group = null;
     try {
       app.applyCombined(res, by, { step: new SharedStep(id), sent: (tr) => { this.group = tr; } });
       for (const [k, v] of Object.entries(res.resolved)) if (app.comments.threads[k]) app.comments.threads[k] = { ...app.comments.threads[k], resolved: v };
+      const oursThreads = structuredClone(app.comments.threads);
       const mine = { meta: app.meta, settings: app.settings, references: app.references };
       const rest = combineRest({ base: { meta: base.meta, settings: like(base.settings, app.settings) }, ours: mine,
         theirs: { meta: theirs.meta, settings: like(got.theirs.settings, app.settings), references: got.theirs.references } });
@@ -368,7 +372,11 @@ export class Sharing {
       const versions = app.addVersionsUsed(got.theirs.settings && got.theirs.settings.versions);
       if ((got.theirs.references || []).length) app.refreshBibliography(true);
       app.archive.saidRenamed(got.renamed, `${by}’s version`);
-      m.details = [...res.notes.map((n) => n.text).slice(0, 3), ...(res.notes.length > 3 ? [`${res.notes.length - 3} more notes, in the comments.`] : []), ...describeRest(rest, by).map((x) => x.replace("this draft", "yours")), describeVersions(versions)].filter(Boolean).join(" ");
+      // (what couldn't come in, and what came in without tracking: the line counts the first, Details… says both)
+      m.apart = [...res.said, describeLost(res.lost, by)].filter(Boolean);
+      m.more = [...describeRest(rest, by).map((x) => x.replace("this draft", "yours")), describeVersions(versions),
+        describeEdited(editedReferences(base.references, mine.references, got.theirs.allReferences || []), by),
+        ...describeYours(res.yours, oursThreads, base.threads, by), ...res.notes.map((n) => n.text)].filter(Boolean);
     } finally {
       this.group = null;
       app.view.dispatch(closeHistory(app.view.state.tr));   // (what's typed next is a step of its own)
@@ -378,10 +386,11 @@ export class Sharing {
     app.comments.render?.();
     m.now = this.parts();
     m.after = after && after.on ? after : null;
-    m.sum = { changes: res.changes, comments: res.comments.length + res.replies.length, notes: res.notes.length, took: res.took };
+    m.sum = { changes: res.changes, comments: res.comments.length + res.replies.length, notes: res.notes.length, apart: m.apart.length };
     if (m.after) for (const k of Object.keys(m.sum)) m.sum[k] += m.after.sum[k];
     m.text = combinedLine({ who: by === "Co-author" ? "" : by, t: got.t, ...m.sum });
-    m.details = m.details || "Both versions are in File ▸ History…, as they were before.";
+    if (m.after) for (const k of ["apart", "more"]) m[k] = [...m.after[k], ...m[k]];
+    m.details = [...m.apart, ...m.more][0] || (m.inHistory ? "Both versions are in File ▸ History, as they were before." : "");
     m.first = m.sum.changes > 0;
     m.firstId = m.after && m.after.first ? m.after.firstId : res.next - res.changes;
     m.doc = app.view.state.doc;
@@ -423,7 +432,8 @@ export class Sharing {
         call("shared_combined", app.docId, m.token, !step.on).catch(() => {});
       }
       this.asking = !step.on && !m.kept;   // (you took it back: the next save asks)
-      this.after = step.on ? null : { id: m.id, text: m.kept ? `${m.by}’s changes are out of your document again. Your next save leaves them out of the file too; ${m.by}’s version is in File ▸ History…` : `${m.by}’s changes are out of your document again. Your next save asks what to do with them` };
+      this.after = step.on ? null : { id: m.id, text: `${m.by === "Co-author" ? "The other version’s" : `${m.by}’s`} changes are out of your document again. Your next save ${
+        m.kept ? `leaves them out of the file too${m.inHistory ? "; that version is in File ▸ History" : ""}` : "asks what to do with them"}` };
       this.merge = step.on ? m : this.merge === m ? null : this.merge;
       queueMicrotask(() => { app.applyGeometry(); app.refreshUI(); app.comments.render?.(); this.draw(); this.look(); });
     }
@@ -440,8 +450,15 @@ export class Sharing {
     let first = m;
     while (first.after) first = first.after;
     for (let i = 0; first.on && i < 1000 && undo(app.view.state, app.view.dispatch); i++);
-    if (first.on) await message("Too far back to undo", "The document as it was before the combine is in File ▸ History….");
+    if (first.on) await message("Too far back to undo", first.inHistory ? "The document as it was before the combine is in File ▸ History." : "Reject the changes instead (Review ▸ Reject).");
     return !first.on;
+  }
+
+  details(m) {
+    const list = (title, xs) => (xs.length ? `<p><b>${title}</b></p><ul class="shared-list">${xs.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
+    const them = m.by === "Co-author";
+    return openDialog({ title: `Combined with ${them ? "changes saved elsewhere" : `${m.by}’s changes`}`, width: 560,
+      body: `${list("Not brought in", m.apart)}${list("Also", m.more)}${m.inHistory ? `<p class="note">${esc(them ? "The other version" : `${m.by}’s version`)} and yours, as they were before, are both in File ▸ History.</p>` : ""}` });
   }
 
   review() {

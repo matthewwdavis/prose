@@ -117,7 +117,7 @@ test("what can't be merged (a table you reshaped, that they changed) keeps yours
   const theirs = doc(table(["SFL-1", "4.5 m"]));
   const res = combineOne(base, mine, theirs, { author: "Ben", me: "Malcolm" });
   assert.equal(res.conflicts.length, 1);
-  assert.equal(res.conflicts[0].note, "Ben also changed this table, which you changed since it was sent. Ben's: “HeightsSFL-14.5 m”");
+  assert.equal(res.conflicts[0].note, "Ben also changed this table, which you changed since it was sent. Ben's: “Heights; SFL-1 | 4.5 m”");
   assert.equal(res.notes.length, 1);
   assert.ok(res.conflicts[0].from < res.conflicts[0].to, "on your table's words");
 });

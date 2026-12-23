@@ -144,15 +144,17 @@ class SharedApi:
         who = self._who(track, look)
         parts = {"pandoc": pd, "review": got["review"], "references": got["references"], "settings": got["settings"]}
         token = track.keep(parts, got["mark"], shared.ident(saved, got["mark"]))
-        self._keep_sides(doc_id, payload, parts, saved, os.path.abspath(path), name, who["by"])
+        kept = self._keep_sides(doc_id, payload, parts, saved, os.path.abspath(path), name, who["by"])
         from ..archivelink import rename_cites
         from .._labapp.references import documents
         merged = documents.merge_entries(payload.get("references") or [], got["references"] or [])
         added = set(merged["added"])
-        return {"state": "ok", "stamp": look["stamp"], "token": token, "mark": got["mark"], **who, "renamed": merged["renamed"],
+        return {"state": "ok", "stamp": look["stamp"], "token": token, "mark": got["mark"], "kept": kept, **who, "renamed": merged["renamed"],
                 "base": was and {k: was.get(k) for k in ("pandoc", "review", "references", "settings")},
                 "theirs": {**parts, "pandoc": rename_cites(pd, merged["renames"]),
-                           "references": [e for e in merged["entries"] if e.get("id") in added]},
+                           "references": [e for e in merged["entries"] if e.get("id") in added],
+                           # (all of theirs, named as here: the details they corrected are said)
+                           "allReferences": [{**e, "id": merged["renames"].get(e.get("id"), e.get("id"))} for e in got["references"] or [] if isinstance(e, dict)]},
                 **self._journals_brought(got)}
 
     def shared_combined(self, doc_id: str, token: str | None, forget: bool = False) -> list:
@@ -189,23 +191,27 @@ class SharedApi:
                     pass
         return None
 
-    def _keep_sides(self, doc_id: str, payload: dict, theirs: dict, saved: dict | None, path: str, name: str, by: str) -> None:
-        """Both sides of a combine kept in History before it: the document as it is in the editor (with
-        History off, only for a document that has a history), then the co-author's version, by name. Never in
-        the way of the combine: it loses neither side."""
+    def _keep_sides(self, doc_id: str, payload: dict, theirs: dict, saved: dict | None, path: str, name: str, by: str) -> bool:
+        """Both sides of a combine kept in History before it, whatever its setting: the document as it is in
+        the editor, then the co-author's version, by name. Whether they were (the window says so only then).
+        Never in the way of the combine: it loses neither side."""
         hist, uid = self.history_service, (payload.get("settings") or {}).get("id")
         try:
             if not uid or self.history_copy_unsaved(uid, path):
-                return
-            self.history_keep_unsaved(doc_id, payload, path, name)
+                return False
+            if self.history_keep_unsaved(doc_id, payload, path, name) is None:   # (History off, and it has none yet)
+                hist.keep_outside(uid, self._history_files(doc_id, payload)[1], "Your version, before prose combined it with a co-author’s", path=path, name=name or None,
+                                  why="yours kept before a combine")
             settings = {k: v for k, v in (theirs["settings"] or {}).items() if k not in doc_history.FILE_ONLY}
             used = sorted(set(_assets_of(theirs["pandoc"], theirs["review"])))
             files = doc_history.files({**theirs, "assets": used}, settings, self.workspace(doc_id).assets)
             e = hist.keep_outside(uid, files, f"{by or 'A co-author'}’s version, before prose combined it with yours", path=path, name=name or None,
                                   why="a co-author's version kept before a combine")
             shared.remember(uid, (saved or {}).get("id"), (e or {}).get("id"))
+            return True
         except Exception as exc:   # noqa: BLE001
             hist.note(f"the two sides of a combine not kept ({type(exc).__name__})")
+            return False
 
     # The self-test's co-author (editor/src/selftest-sharing.js): another person's prose saving the same
     # file, or its note, as a second copy of prose on another computer would leave them
@@ -275,6 +281,10 @@ class SharedApi:
                 inlines = [x for word in given["caption"].split() for x in ({"t": "Str", "c": word}, {"t": "Space"})][:-1]
                 hers["c"][1][1] = [{"t": "Plain", "c": inlines}]
                 pd["blocks"].append(hers)
+            got["settings"] = {**(got["settings"] or {}), **(given.get("settings") or {})}
+            if given.get("comment"):   # (one whose words are gone)
+                got["review"] = {**got["review"], "comments": {**got["review"]["comments"], "c-hers": {
+                    "thread": [{"author": name, "date": "2026-12-22T14:32:00Z", "text": given["comment"]}], "resolved": False}}}
             was = shared.ident(got["saved"], got["mark"])
             saved = {"id": "dana" + str(time.time_ns()), "line": [was["id"], *was["line"]], "by": name, "t": given.get("t") or time.time()}
             dest = given.get("to") or path

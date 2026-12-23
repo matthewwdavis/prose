@@ -1307,7 +1307,19 @@ Track Changes on doesn't flip tabs.
     both are kept, tracked side by side, with a note from prose on those words saying whose is
     whose: accept one and reject the other. Lists, quotes, tables with the same rows and columns, and
     figure legends merge the same way; what can't be merged so (a table one of you reshaped) keeps
-    yours, with theirs in a note on it. Text a co-author left out in their prose copy (Format ▸ Leave
+    yours, with theirs in a note on it. The **Supplementary Information** is combined the same way: its
+    text, notes, figures, tables, equations and data files, numbered where they end up. Its own Word file
+    (Export as Word makes one beside the manuscript's) can be combined too: only that part is compared.
+    What isn't words is a change as well: another picture or crop in a figure, an equation, a citation or
+    cross-reference changed for another, a heading's level, a paragraph's alignment, words made bold or
+    italic; the old one is tracked as deleted and the new one as inserted. A figure you've moved
+    between the text and the Supplementary Information gets their changes where it is now. From a prose
+    copy, **Document Info** (authors, affiliations, keywords) comes in where only they changed it.
+    What prose can't bring in, the report says: settings they changed (the journal, styles), details
+    they corrected in a reference you both have, comments of theirs on words that aren't here, comments
+    of yours they resolved or deleted, author lines typed over in Word, and a Supplementary Information
+    that is in a file of its own here. (A Word file brings its words, tables and comments; a picture, an
+    equation or formatting changed in Word isn't brought in.) Text a co-author left out in their prose copy (Format ▸ Leave
     Out), put back, or put in some Layout versions only, its words the same, is a change like any other:
     the words as they were are tracked as deleted and the same words, as they are in theirs, as inserted
     (a figure, table or equation whole). Accept it, and it's left out here too; reject it, and it stays as
@@ -2099,7 +2111,8 @@ Track Changes on doesn't flip tabs.
     side with a note to keep one. Comments, figures, tables and references come in with their text;
     Document Info (authors, affiliations, keywords) and settings (the journal, Layout versions) come
     from the other side where only it changed them, and stay as yours where both did (the report says
-    which). Text the other side only left out, put back, or put in some Layout versions, its words
+    which, and names the references whose details differ). The Supplementary Information, pictures, equations and
+    formatting come in tracked as in Review ▸ Combine. Text the other side only left out, put back, or put in some Layout versions, its words
     the same, comes in tracked too (see Review ▸ Combine). **Undo Combine** (in the panel, then the status bar) brings back
     the document as it was. Combining needs History on: while it's off, Combine with a Copy… (and
     Restore from Backup…) are greyed in the File menu, and the line after them, **History Is Off:
@@ -2364,9 +2377,10 @@ wait, and nobody's changes are written over.
   tracked changes under her name, yours are as you wrote them, and the line says "Combined with Dana's
   changes from 14:32: 6 changes to review". **Review** goes to the first; accept or reject them as any
   others. Where you both changed the same words, both are there side by side with a note.
-  - Formatting, a figure's new file or size, and Document Info that only she changed are taken over
-    without tracking, as a tracked change is of words. If you both gave a figure a new file, hers comes
-    after yours as a tracked change.
+  - Figures, tables, formatting and the Supplementary Information come in as tracked changes too.
+    Document Info and settings that only she changed are taken over without tracking. **Details…**
+    in the line lists those, and anything that couldn't come in (a comment on words you've since
+    deleted, say).
   - **Undo** in the line takes the whole combine back in one step. If it wasn't saved yet, your next
     save asks what to do. If it was, your next save leaves her changes out of the file too.
   - Your version and hers, as they were before, are both in File ▸ History….

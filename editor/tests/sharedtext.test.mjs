@@ -33,7 +33,7 @@ test("their saves, and what a combine did", () => {
   assert.equal(savedLine("", at(22, 14, 32), "Robin", now, clock), "This file was changed at 14:32");
   assert.match(copyLine({ by: "Dana", t: at(22, 14, 32) }, "Robin", now, clock), /conflicted copy beside this file, Dana’s from 14:32/);
   assert.equal(combinedLine({ who: "Dana", t: at(22, 14, 32), changes: 6 }, now, clock), "Combined with Dana’s changes from 14:32: 6 changes to review");
-  assert.equal(combinedLine({ who: "Dana", t: at(22, 14, 32), changes: 1, comments: 2, notes: 1, took: 1 }, now, clock), "Combined with Dana’s changes from 14:32: 1 change to review, 2 comments, 1 note where you both changed the same, formatting taken over in 1 place");
+  assert.equal(combinedLine({ who: "Dana", t: at(22, 14, 32), changes: 1, comments: 2, notes: 1, apart: 1 }, now, clock), "Combined with Dana’s changes from 14:32: 1 change to review, 2 comments, 1 note where you both changed the same, 1 thing not brought in");
   assert.equal(combinedLine({ who: "Dana", t: at(22, 14, 32) }, now, clock), "Combined with Dana’s changes from 14:32: nothing to review");
   assert.equal(combinedLine({ who: "", t: at(22, 14, 32), changes: 2 }, now, clock), "Combined with the changes saved elsewhere at 14:32: 2 changes to review");
 });

@@ -88,7 +88,8 @@ import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
 import { Sharing } from "./sharing.js";   // (a document co-authors save too)
 import { becomes } from "./sharedmerge.js";
-import { combineRest, describeRest, versionsFor, describeVersions } from "./combinerest.js";
+import { combineRest, restOfCopy, describeRest, editedReferences, describeEdited, versionsFor, describeVersions } from "./combinerest.js";
+import { isSupplementCopy, authorNews, describeLost, describeYours } from "./combineparts.js";
 import { tableNotesPlugin, notesKey, insertTableNote, tableNoteBackspace, setNoteStyle, tableNotes } from "./tablenotes.js";
 import { dataLinksPlugin, tableFromRows, updatedTable, updateValues, linksOf, linkAuthor, fileName, unlinkTable, unlinkValue } from "./datalinks.js";
 import { chaptersPlugin, chapterKey, chapterNode, paperChapters, chapterAt, unlinkChapter, defaultNote, DEFAULT_PARTS } from "./chapters.js";
@@ -2370,6 +2371,7 @@ export class App {
       base = ours;
       baseMeta = this.meta;
     }
+    const oursThreads = structuredClone(this.comments.threads);
     const res = combineOne(base, ours, them.doc, { author: who, firstId: this.nextSuggestionId(), threads: (got.theirs.review && got.theirs.review.comments) || {}, ours: this.comments.threads, me: this.author() });
     this.applyCombined(res, who);
     const rest = combineRest({ base: got.base ? { meta: baseMeta, settings: got.base.settings } : { meta: this.meta, settings: this.settings },
@@ -2390,7 +2392,9 @@ export class App {
     else this.showHistoryNotice(restoreNotice(entry, this.settings.id), 30000);
     await this.combineReport([{ name: what || `the draft “${who}”`, author: who, changes: res.changes, comments: res.comments.length, conflicts: res.conflicts.length,
       clashes: res.clashes.length, leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: got.base ? "the checkpoint both came from" : "this draft as it was",
-      details: [...describeRest(rest, `“${who}”`), describeVersions(added)].filter(Boolean).join(" ") || null }], { history: true });
+      details: [...res.said, ...describeRest(rest, `“${who}”`), got.base ? describeEdited(editedReferences(got.base.references, this.references, got.theirs.references), `“${who}”`) : "",
+        describeLost(res.lost, `“${who}”`), ...describeYours(res.yours, oursThreads, (got.base && got.base.review && got.base.review.comments) || null, `“${who}”`),
+        describeVersions(added)].filter(Boolean).join(" ") || null }], { history: true });
     return entry;
   }
 
@@ -4558,36 +4562,71 @@ export class App {
         r.work.close();
       } catch (e) { report.push({ name: fileName, error: e.message }); continue; }
       if (got.journals) tookJournals(this, got.journals);   // (their copy brought its versions' journals to this computer)
-      const theirs = pandocToDoc(got.pandoc).doc;
+      const { doc: theirs, meta: theirMeta } = pandocToDoc(got.pandoc);
       // (the version they were sent: the Word file's stamp, else the one you choose)
-      let base = null, baseName = "";
+      let base = null, baseName = "", kept = null;
       const [uid, vid] = String(got.stamp || "").split("/");
       if (uid && vid && uid === this.settings.id) {
-        try { base = baseFor(await call("version_pandoc", this.docId, uid, vid), got.prose); baseName = "the version it was made from"; } catch { base = null; }
+        try { kept = await call("version_pandoc", this.docId, uid, vid); base = baseFor(kept, got.prose); baseName = "the version it was made from"; } catch { base = null; }
       }
       if (!base && baseVid && this.settings.id) {
-        try { base = baseFor(await call("version_pandoc", this.docId, this.settings.id, baseVid), got.prose); baseName = "the version sent to Google Docs"; } catch { base = null; }
+        try { kept = await call("version_pandoc", this.docId, this.settings.id, baseVid); base = baseFor(kept, got.prose); baseName = "the version sent to Google Docs"; } catch { base = null; }
       }
       if (!base) {
         const chosen = await this.chooseSentVersion(got.name, got.prose);
         if (!chosen) continue;
-        ({ doc: base, name: baseName } = chosen);
+        ({ doc: base, name: baseName, kept = null } = chosen);
       }
       const who = this.combineAuthor(theirs, author || got.author);
-      const res = combineOne(base, this.view.state.doc, theirs, { author: who, firstId: this.nextSuggestionId(), threads: (got.review && got.review.comments) || {}, ours: this.comments.threads, me: this.author() });
+      // (the Supplementary Information's own file: that part only; it's in a file of its own here too: there)
+      const part = got.part || (isSupplementCopy(base, theirs) ? "supplement" : null);
+      const linked = supplementOf(this.view.state.doc);
+      if (part === "supplement" && linked && linked.linked) {
+        report.push({ name: got.name, skipped: `it's the Supplementary Information, which is in a file of its own here: open “${linked.node.attrs.file}” and combine it there.` });
+        continue;
+      }
+      // (a Word file: prose's citations and cross-references spelled as Word has them, as Compare does)
+      let word = false;
+      if (!got.prose) {
+        const nums = computeNumbers(base);
+        word = { spell: (n) => (n.type.name === "xref" ? xrefLabel(n.attrs.target, nums) : n.type.name === "citation" ? citeLabel(n.attrs.keys, nums) : null),
+          refTitles: this.references.map((r) => ({ title: r.title, family: ((r.author || [])[0] || {}).family })) };
+      }
+      const threads = (got.review && got.review.comments) || {}, ours = structuredClone(this.comments.threads), references = [...this.references];
+      const res = combineOne(base, this.view.state.doc, theirs, { author: who, firstId: this.nextSuggestionId(), threads, ours: this.comments.threads, me: this.author(), word, part });
       this.applyCombined(res, who);
       // (their references merged with these by paper, not by key: archivelink.py, 4.7 rule 7)
       for (const r of got.references || []) if (!this.references.some((x) => x.id === r.id)) this.references.push(r);
       if ((got.references || []).length) { this.markDirty(); this.refreshBibliography(true); }
       this.archive.saidRenamed(got.renamed, `${who}’s copy`);
       // (the ORCID iDs and e-mails they filled in: their Word copy's table, or their copy's Document Info)
-      const theirMeta = pandocToDoc(got.pandoc).meta;
-      const details = [authorApp.takeRows(this, theirMeta["prose-coauthor-details"] || rowsOfMeta(theirMeta), `${who}’s copy`),
+      const metaBefore = this.meta;
+      const rows = authorApp.takeRows(this, theirMeta["prose-coauthor-details"] || rowsOfMeta(theirMeta), `${who}’s copy`);
+      const details = [part ? "Only the Supplementary Information was compared: the file is that part." : "", rows, ...res.said,
+        ...this.restOfCopy({ got, kept, theirMeta, metaBefore, references, who, part }),
+        describeLost(res.lost, who), ...describeYours(res.yours, ours, got.prose && kept && kept.review ? kept.review.comments : null, who),
         describeVersions(this.addVersionsUsed(got.versions))].filter(Boolean).map((x) => x.replace(/\.?$/, ".")).join(" ") || null;
       report.push({ name: got.name, author: who, changes: res.changes, comments: res.comments.length, conflicts: res.conflicts.length, clashes: res.clashes.length,
         leftOut: res.leftOut.filter((x) => x.id).length, gone: res.gone, base: baseName, details });
     }
     return this.combineReport(report);
+  }
+
+  // The rest of a co-author's copy: a prose copy's Document Info, three ways, into this one's, and what
+  // it sets or has in its references otherwise, said; a Word copy's author lines, and what prose doesn't
+  // read back from Word, said. The report's sentences
+  restOfCopy({ got, kept, theirMeta, metaBefore, references, who, part }) {
+    const baseMeta = kept ? pandocToDoc(kept.pandoc).meta : null;
+    if (!got.prose) {
+      return [part ? "" : authorNews(theirMeta, baseMeta || metaBefore, who),
+        "From a Word file prose brings in the words, tables and comments: a picture, an equation, or bold and other formatting changed in Word isn't."];
+    }
+    const rest = restOfCopy({ base: { meta: baseMeta || {}, settings: kept ? kept.settings : this.settings }, ours: { meta: metaBefore, settings: this.settings },
+      theirs: { meta: theirMeta, settings: got.settings || {} }, known: !!kept });
+    // (what filled in rows made the same already)
+    for (const k of Object.keys(rest.meta)) if (JSON.stringify(this.meta[k]) === JSON.stringify(rest.meta[k])) { delete rest.meta[k]; rest.taken.meta = rest.taken.meta.filter((x) => x !== k); }
+    this.applyCombinedRest(rest);
+    return [...describeRest(rest, `${who}’s copy`), kept ? describeEdited(editedReferences(kept.references, references, got.allReferences), who) : ""];
   }
 
   // Who made a co-author's copy: the name on most of its own tracked changes (yours left out), else
@@ -4624,11 +4663,12 @@ export class App {
     const vid = await openDialog({ title: "Combine", body, width: 560,
       buttons: [{ label: "Cancel", value: null }, { label: "Combine", value: (dlg) => (dlg.querySelector("input:checked") || {}).value ?? "", primary: true }] });
     if (vid === null || vid === undefined) return null;
-    if (!vid) return { doc: whole ? this.view.state.doc : asSent(this.view.state.doc), name: "the document as it is now" };
+    // (saved and read again, as their copy was, so nothing but their changes is different)
+    if (!vid) return { doc: whole ? pandocToDoc(docToPandoc(this.view.state.doc, this.meta)).doc : asSent(this.view.state.doc), name: "the document as it is now" };
     try {
       const got = await call("version_pandoc", this.docId, this.settings.id, vid);
       const v = list.find((x) => x.id === vid);
-      return { doc: baseFor(got, whole), name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
+      return { kept: got, doc: baseFor(got, whole), name: v && v.label ? `“${v.label}”, ${when(v.t)}` : `the version saved ${when(v ? v.t : 0)}` };
     } catch (e) { await message("Couldn't read that version", e.message); return null; }
   }
 
@@ -4659,7 +4699,7 @@ export class App {
     if (!report.length) return report;
     const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
     const body = document.createElement("div");
-    body.innerHTML = report.map((r) => r.error ? `<p><b>${esc(r.name)}</b>: couldn't be read (${esc(r.error)}).</p>`
+    body.innerHTML = report.map((r) => r.skipped ? `<p><b>${esc(r.name)}</b>: ${esc(r.skipped)}</p>` : r.error ? `<p><b>${esc(r.name)}</b>: couldn't be read (${esc(r.error)}).</p>`
       : `<p><b>${esc(r.author)}</b> (${esc(r.name)}, compared with ${esc(r.base)}): ${plural(r.changes, "change")}, ${plural(r.comments, "comment")}${r.clashes ? `; ${plural(r.clashes, "place")} where ${esc(r.author)} and someone else changed the same words, or where they appear (both side by side, with a note: keep one)` : ""}${r.conflicts ? `; ${plural(r.conflicts, "paragraph")} that couldn't be merged (yours kept, theirs in a note on it)` : ""}${r.leftOut ? `; ${plural(r.leftOut, "change")} of theirs to paragraphs you've deleted or rewritten since (in a note where each was)` : ""}.${r.gone.length ? ` Couldn't be placed in the text: “${esc(r.gone[0].slice(0, 120))}”${r.gone.length > 1 ? ` and ${r.gone.length - 1} more` : ""}.` : ""}</p>`).join("")
       + report.filter((r) => r.details).map((r) => `<p>${esc(r.details.replace(/^./, (c) => c.toUpperCase()).replace(/\.?$/, "."))}</p>`).join("")
       + (history

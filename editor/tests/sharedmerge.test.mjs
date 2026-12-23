@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo, redo, closeHistory } from "prosemirror-history";
 import { schema } from "../src/schema.js";
-import { combineShared, takeLooks, missing, becomes, lineUp, SharedStep } from "../src/sharedmerge.js";
+import { combineShared, missing, becomes, lineUp, SharedStep } from "../src/sharedmerge.js";
 import { clean } from "../src/submission.js";
 
 const N = schema.nodes, M = schema.marks;
@@ -29,46 +29,28 @@ test("words: hers tracked under her name, yours as they are", () => {
   assert.deepEqual(r.dropped, []);
 });
 
-test("formatting alone comes in, and stays yours where you both changed it", () => {
-  const bold = p("Leaves ", t("grow", strong), " in spring.");
-  const r = go(doc(A), doc(p("Green leaves grow in spring.")), doc(bold));
+test("formatting, a heading's level, a figure's file: hers in tracked, none passed over", () => {
+  const bold = go(doc(A), doc(p("Green leaves grow in spring.")), doc(p("Leaves ", t("grow", strong), " in spring.")));
   let got = "";
-  r.doc.descendants((n) => { if (n.isText && strong.isInSet(n.marks)) got += n.text; return true; });
-  assert.equal(got, "grow");
-  assert.equal(r.took, 1);
-  assert.equal(r.changes, 0);
-  // (taken off again, theirs only)
-  const off = go(doc(bold), doc(bold), doc(A));
-  assert.equal(first(off.doc, "paragraph").childCount, 1);
-  const big = (s) => p("Leaves ", t("grow", M.size.create({ pt: s })), " in spring."), sizes = [8, 9, 10];
-  if (M.size.spec.attrs.pt) {
-    const both = go(doc(big(sizes[0])), doc(big(sizes[1])), doc(big(sizes[2])));
-    assert.ok(first(both.doc, "paragraph").eq(big(9)));
-  }
+  bold.doc.descendants((n) => { if (n.isText && strong.isInSet(n.marks)) got += n.text; return true; });
+  assert.deepEqual([got, by(bold.doc, "insertion")], ["grow", ["Dana:grow"]]);
+  const level = go(doc(h(1, "Results"), A), doc(h(1, "Results"), A), doc(h(2, "Results"), A));
+  assert.equal(first(clean(level.doc), "heading").attrs.level, 2);
+  const file = go(doc(fig(), A), doc(fig(), A), doc(fig({ asset: "y.png" }, "A leaf. Its fine veins."), A));
+  assert.equal(first(clean(file.doc), "figure").attrs.asset, "y.png");
+  assert.match(clean(file.doc).textContent, /Its fine veins/);
+  assert.deepEqual([bold.dropped, level.dropped, file.dropped], [[], [], []]);
+  // (a new file from each of you: both there)
+  const both = go(doc(fig(), A), doc(fig({ asset: "z.png" }), A), doc(fig({ asset: "y.png" }), A)), files = [];
+  both.doc.descendants((n) => { if (n.type === N.figure) files.push(n.attrs.asset); return true; });
+  assert.deepEqual([files.sort(), both.dropped], [["y.png", "z.png"], []]);
 });
 
-test("a heading's level comes in", () => {
-  const r = go(doc(h(1, "Results"), A), doc(h(1, "Results"), A), doc(h(2, "Results"), A));
-  assert.equal(first(r.doc, "heading").attrs.level, 2);
-});
-
-test("a figure's new file and size come in; yours stay where you changed them, her legend tracked all the same", () => {
-  const r = go(doc(fig(), A), doc(fig(), A), doc(fig({ asset: "y.png", width: 50 }, "A leaf. Its fine veins."), A));
-  assert.equal(first(r.doc, "figure").attrs.asset, "y.png");
-  assert.equal(first(r.doc, "figure").attrs.width, 50);
-  assert.deepEqual(by(r.doc, "insertion"), ["Dana:fine "]);
-  assert.equal(r.conflicts.length, 0);
-  assert.deepEqual(r.dropped, []);
-  const mine = go(doc(fig(), A), doc(fig({ width: 30 }), A), doc(fig({ asset: "y.png" }), A));
-  assert.deepEqual([first(mine.doc, "figure").attrs.asset, first(mine.doc, "figure").attrs.width], ["y.png", 30]);
-  const both = go(doc(fig(), A), doc(fig({ asset: "z.png" }), A), doc(fig({ asset: "y.png", width: 9 }), A));
-  assert.deepEqual([first(both.doc, "figure").attrs.asset, first(both.doc, "figure").attrs.width], ["z.png", 0]);
-  const figs = [];
-  both.doc.descendants((n) => { if (n.type === N.figure) figs.push([n.attrs.asset, n.attrs.id, by(doc(n), "insertion").length]); return true; });
-  assert.deepEqual([figs.map((x) => x[0]), figs.map((x) => x[2])], [["z.png", "y.png"], [0, 1]], "both files, hers tracked");
-  assert.notEqual(figs[0][1], figs[1][1]);
-  assert.match(both.notes.map((n) => n.text).join(), /Dana and you both gave this figure a new file/);
-  assert.deepEqual(both.dropped, []);
+test("the Supplementary Information, combined like the text", () => {
+  const s = (x) => N.supplement.create(null, [p(x)]);
+  const r = go(doc(A, s("Extra words here.")), doc(p("Green leaves grow in spring."), s("Extra words here.")), doc(A, s("Extra new words here.")));
+  assert.deepEqual([by(r.doc, "insertion"), r.dropped], [["Dana:new "], []]);
+  assert.match(r.doc.textContent, /Green/);
 });
 
 test("a new figure and its file come in", () => {
@@ -76,14 +58,6 @@ test("a new figure and its file come in", () => {
   const r = go(doc(A), doc(A), doc(A, more));
   assert.equal(first(r.doc, "figure").attrs.asset, "new.png");
   assert.deepEqual(r.dropped, []);
-});
-
-test("a table's column widths come in", () => {
-  const tab = (w, s = "2") => N.table_figure.create({ id: "t1" }, [N.table_caption.create(null, t("Counts")),
-    N.table.create(null, [N.table_row.create(null, [N.table_cell.create({ colwidth: [w] }, p("1")), N.table_cell.create(null, p(s))])])]);
-  const r = go(doc(tab(40)), doc(tab(40, "3")), doc(tab(90)));
-  assert.deepEqual(first(r.doc, "table_cell").attrs.colwidth, [90]);
-  assert.ok(clean(r.doc).textContent.includes("13"));
 });
 
 test("changes still waiting for you stay waiting, however often it goes back and forth", () => {
@@ -205,7 +179,6 @@ test("in place: any two documents, some very unlike", () => {
 test("lists lined up", () => {
   assert.deepEqual(lineUp(["a", "b", "c"], ["a", "x", "c"]), [[0, 0], [2, 2]]);
   assert.deepEqual(lineUp([], ["a"]), []);
-  assert.deepEqual(takeLooks(doc(A), doc(A), doc(A)).took, 0);
 });
 
 test("200 pairs of versions made at random: every new word of both is there, hers accepted reads as hers, yours never tracked", () => {

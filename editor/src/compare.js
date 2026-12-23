@@ -10,8 +10,8 @@ import { Fragment, Mark } from "prosemirror-model";
 import { schema } from "./schema.js";
 
 const M = schema.marks;
-const CONTAINERS = new Set(["abstract", "blockquote", "bullet_list", "ordered_list", "list_item", "landscape"]);
-const FIXED = new Set(["table_figure", "table", "table_row", "table_cell", "table_header", "figure"]);   // compared child by child only when the same shape
+const CONTAINERS = new Set(["abstract", "blockquote", "bullet_list", "ordered_list", "list_item", "landscape", "supplement", "table_notes"]);
+const FIXED = new Set(["table_figure", "table", "table_row", "table_cell", "table_header", "figure", "data_file"]);   // compared child by child only when the same shape
 const MAX_CELLS = 4e6;   // word comparisons beyond this size: the paragraph shows replaced whole
 
 const norm = (s) => s.replace(/\s+/g, " ").trim();
@@ -24,6 +24,47 @@ const sameAttrs = (a, b) => {
 // A block's identity for matching: its kind, its text and what isn't text (a picture, an equation)
 const keyOf = (n) => `${n.type.name}|${norm(textOf(n))}|${n.isTextblock || CONTAINERS.has(n.type.name) ? "" : JSON.stringify({ ...n.attrs, id: undefined })}`;
 const wordsOf = (s) => norm(s).toLowerCase().split(" ").filter(Boolean);
+
+// Everything in a block but its own settings, as one string: its words and the citations,
+// cross-references, equations and pictures among them, which keyOf counts as spaces. (word: one of
+// the two is a Word file's: the settings of the blocks in it aside)
+const plain = (attrs) => { const { id, original, sourceSig, pageId, altAuto, panels, journalCopy, rel, path, stamp, colspecs, bytes, ...rest } = attrs; return JSON.stringify(rest); };
+const CONTENT = [new WeakMap(), new WeakMap()];
+function contentKey(node, word = false) {
+  const kept = CONTENT[word ? 1 : 0];
+  if (!kept.has(node)) {
+    let out = "";
+    node.forEach((c) => {
+      if (c.isText) out += c.text;
+      else if (c.isInline) out += `\u0001${c.type.name}${JSON.stringify(c.attrs)}${contentKey(c, word)}\u0002`;
+      else out += ` \u0003${c.type.name}${word ? "" : plain(c.attrs)} ${contentKey(c, word)}\u0004 `;
+    });
+    kept.set(node, norm(out));
+  }
+  return kept.get(node);
+}
+// How a block's words look (bold, italic, a font, a link, an index entry…), as one string: not who
+// changed them, what's commented on, or where they appear
+const NOT_LOOKS = new Set(["insertion", "deletion", "modification", "comment", "lineref", "leftout", "version"]);
+const looksOf = (marks) => marks.filter((m) => !NOT_LOOKS.has(m.type.name));
+const lookOf = (marks) => looksOf(marks).map((m) => `${m.type.name}${JSON.stringify(m.attrs)}`).sort().join("|");
+const LOOKS = new WeakMap();
+function lookKey(node) {
+  if (!LOOKS.has(node)) {
+    const runs = [];
+    let at = 0;
+    node.descendants((n) => {
+      if (!n.isInline) { at++; return true; }
+      const look = lookOf(n.marks), size = n.isText ? n.text.length : 1;
+      const last = runs[runs.length - 1];
+      if (look && last && last[1] === at && last[2] === look) last[1] += size; else if (look) runs.push([at, at + size, look]);
+      at += size;
+      return true;
+    });
+    LOOKS.set(node, JSON.stringify(runs));
+  }
+  return LOOKS.get(node);
+}
 
 // How alike two blocks' words are (0 to 1, Dice's coefficient on words)
 function similarity(a, b) {
@@ -76,7 +117,7 @@ function tokens(block, spell = null) {
       const parts = split(spelled);
       parts.forEach((t, k) => out.push({ key: /^\s+$/.test(t) ? " " : t, text: t, marks: child.marks, atom: child, part: k, of: parts.length }));
     } else {
-      out.push({ key: `${child.type.name}|${JSON.stringify(child.attrs)}|${child.textContent}`, node: child, marks: child.marks });
+      out.push({ key: `${child.type.name}|${JSON.stringify(child.attrs)}|${child.textContent}${child.childCount && !spell ? `|${contentKey(child)}` : ""}`, node: child, marks: child.marks });
     }
   });
   return out;
@@ -152,7 +193,8 @@ function compareBlocks(as, bs, ch) {
   let i = 0, j = 0;
   for (const [ai, bj] of [...anchors, [as.length, bs.length]]) {
     out.push(...compareRun(as.slice(i, ai), bs.slice(j, bj), ch));
-    if (ai < as.length) out.push(bs[bj]);
+    // (the same words, but another citation or equation among them: compared)
+    if (ai < as.length) out.push(...(ch.wordSide || contentKey(as[ai]) === contentKey(bs[bj]) ? [bs[bj]] : compareNode(as[ai], bs[bj], ch)));
     i = ai + 1; j = bj + 1;
   }
   return out;
@@ -163,7 +205,7 @@ function compareBlocks(as, bs, ch) {
 function compareRun(as, bs, ch) {
   const out = [];
   if (!as.length && !bs.length) return out;
-  const alike = (x, y) => x.type === y.type && (similarity(x, y) >= 0.4 || (ch.wordSide && ["figure", "math_display"].includes(x.type.name) && similarity(x, y) >= 0.2));
+  const alike = (x, y) => x.type === y.type && (x.type.name === "supplement" || similarity(x, y) >= 0.4 || (ch.wordSide && ["figure", "math_display"].includes(x.type.name) && similarity(x, y) >= 0.2));
   const n = as.length, m = bs.length;
   // Best pairing in order (the most similarity), by dynamic programming
   const score = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
@@ -250,7 +292,10 @@ function fromWord(doc, proseDoc, refTitles = []) {
       }
     }
   }
-  try { return schema.nodes.doc.createChecked(doc.attrs, out); } catch { return doc; }
+  try { return schema.nodes.doc.createChecked(doc.attrs, out); } catch { /* checked next */ }
+  // (the Supplementary Information's blocks alone, with a data file among them, aren't a document: as they are)
+  try { doc.check(); } catch { return schema.nodes.doc.create(doc.attrs, out); }
+  return doc;
 }
 
 // Two versions of one block
@@ -322,4 +367,4 @@ export function compareDocs(original, revised, { author = "Compared", date = new
 
 // (for Combine, combine.js: the same matching and comparing, block by block; and word by word,
 // merge3.js: a paragraph's words, and its inline content again from them)
-export { keyOf, similarity, lcs, compareNode, Changes, fromWord, tokens, inlineNodes, sameAttrs, CONTAINERS, FIXED, MAX_CELLS };
+export { keyOf, contentKey, lookKey, lookOf, looksOf, similarity, lcs, compareNode, Changes, fromWord, tokens, inlineNodes, sameAttrs, CONTAINERS, FIXED, MAX_CELLS };

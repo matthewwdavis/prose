@@ -4,8 +4,8 @@
 // Each is made on a copy; the document itself is untouched.
 
 import { EditorState } from "prosemirror-state";
-import { applySuggestions } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
+import { acceptAll } from "./settle.js";
 import { typedAuthors, authorParagraphs } from "./switching.js";
 import { sectionsOf } from "./structure.js";
 
@@ -30,7 +30,7 @@ export function withoutComments(doc) {
 export function accepted(doc) {
   const st = EditorState.create({ schema, doc });
   let out = doc;
-  applySuggestions(st, (tr) => { out = st.apply(tr).doc; });
+  acceptAll(st, (tr) => { out = st.apply(tr).doc; });
   return out;
 }
 
