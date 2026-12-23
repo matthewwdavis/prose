@@ -1,0 +1,55 @@
+A made-up fixture in the suite's form with a BIBSECTION (a list filtered by field): pandoc's route
+can't say that, so the adapter skips it.
+
+>>===== MODE =====>>
+bibliography
+<<===== MODE =====<<
+
+>>===== RESULT =====>>
+<div class="csl-bib-body">
+  <div class="csl-entry">
+    <div class="csl-left-margin">1. </div><div class="csl-right-inline"><span style="font-variant:small-caps;">A. Alder</span>. <i>Leaf curl in <span style="font-style:normal;">Betula</span></i>. Birch &#38; Sons.</div>
+  </div>
+  <div class="csl-entry">
+    <div class="csl-left-margin">2. </div><div class="csl-right-inline"><span style="font-variant:small-caps;">Q. Quill</span>. <i>Notes on alder</i>.</div>
+  </div>
+</div>
+<<===== RESULT =====<<
+
+>>===== CSL =====>>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
+  <info>
+    <id />
+    <title />
+    <updated>2026-12-23T00:00:00+00:00</updated>
+  </info>
+  <citation>
+    <layout>
+      <text variable="citation-number" />
+    </layout>
+  </citation>
+  <bibliography second-field-align="flush">
+    <layout suffix=".">
+      <text variable="citation-number" suffix=". " />
+      <group delimiter=". ">
+        <names variable="author">
+          <name initialize-with="." font-variant="small-caps" />
+        </names>
+        <text variable="title" font-style="italic" />
+        <text variable="publisher" />
+      </group>
+    </layout>
+  </bibliography>
+</style>
+<<===== CSL =====<<
+
+>>===== INPUT =====>>
+[
+  {"id": "ITEM-1", "type": "book", "title": "Leaf curl in <i>Betula</i>", "author": [{"family": "Alder", "given": "Ann"}], "publisher": "Birch & Sons", "issued": {"date-parts": [[2001]]}},
+  {"id": "ITEM-2", "type": "book", "title": "Notes on alder", "author": [{"family": "Quill", "given": "Quentin"}], "issued": {"date-parts": [[1999]]}}
+]
+<<===== INPUT =====<<
+
+>>===== BIBSECTION =====>>
+{"include": [{"field": "type", "value": "book"}]}
+<<===== BIBSECTION =====<<

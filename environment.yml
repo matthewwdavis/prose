@@ -21,6 +21,7 @@ dependencies:
   - dulwich=1.2          # History: each document's checkpoints, kept as a git repository
   - nodejs=26            # only to build the editor (editor/build.mjs) and run its tests
   - pytest               # the tests
+  - rnc2rng=2.9          # the tests: the CSL schema's compact syntax read for lxml's validator (lxml comes with pikepdf)
   - pip
   - pip:
       - typst==0.15.2    # the typeset pages

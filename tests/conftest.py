@@ -101,6 +101,8 @@ def windows_locks(monkeypatch):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "real_second: the test reads the second index as it is (no agreeing one attached)")
+    # (the nightly runs them all; -m "not slow" leaves these out of a quick run)
+    config.addinivalue_line("markers", "slow: a long run (the CSL processor suite: some 1,700 pandoc runs, about half a minute in parallel)")
 
 
 # The citation audit's second index (labapp audit rules 8, 22 Dec 2026): nothing is confirmed by the

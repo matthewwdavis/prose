@@ -1,0 +1,51 @@
+A made-up fixture in the suite's form (made-up people and works): two citations, the second with a
+prefix, a locator and a cite with its author suppressed.
+
+>>===== MODE =====>>
+citation
+<<===== MODE =====<<
+
+>>===== RESULT =====>>
+(Alder, 2001)
+(see Quill, 1999, p. 23; 2001)
+<<===== RESULT =====<<
+
+>>===== CSL =====>>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
+  <info>
+    <id />
+    <title />
+    <updated>2026-12-23T00:00:00+00:00</updated>
+  </info>
+  <citation>
+    <layout prefix="(" suffix=")" delimiter="; ">
+      <group delimiter=", ">
+        <names variable="author">
+          <name form="short" />
+        </names>
+        <date variable="issued">
+          <date-part name="year" />
+        </date>
+        <group delimiter=" ">
+          <label variable="locator" form="short" />
+          <text variable="locator" />
+        </group>
+      </group>
+    </layout>
+  </citation>
+</style>
+<<===== CSL =====<<
+
+>>===== INPUT =====>>
+[
+  {"id": "ITEM-1", "type": "book", "title": "Leaf curl in birch", "author": [{"family": "Alder", "given": "Ann"}], "issued": {"date-parts": [[2001]]}},
+  {"id": "ITEM-2", "type": "book", "title": "Notes on alder", "author": [{"family": "Quill", "given": "Quentin"}], "issued": {"date-parts": [[1999]]}}
+]
+<<===== INPUT =====<<
+
+>>===== CITATION-ITEMS =====>>
+[
+  [{"id": "ITEM-1"}],
+  [{"id": "ITEM-2", "prefix": "see ", "locator": "23", "label": "page"}, {"id": "ITEM-1", "suppress-author": true}]
+]
+<<===== CITATION-ITEMS =====<<

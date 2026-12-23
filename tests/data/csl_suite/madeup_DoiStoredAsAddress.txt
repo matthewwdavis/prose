@@ -1,0 +1,45 @@
+A made-up fixture in the suite's form: a DOI stored as an address, in a style that writes the address
+itself. A CSL processor prints the address twice; prose's preparation of the records (refprep) gives
+the style the bare DOI, so it prints once: this one prints differently through prose's pipeline.
+
+>>===== MODE =====>>
+bibliography
+<<===== MODE =====<<
+
+>>===== RESULT =====>>
+<div class="csl-bib-body">
+  <div class="csl-entry">A. Alder. Leaf curl in birch. https://doi.org/https://doi.org/10.5555/leaf.curl.001</div>
+</div>
+<<===== RESULT =====<<
+
+>>===== CSL =====>>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
+  <info>
+    <id />
+    <title />
+    <updated>2026-12-23T00:00:00+00:00</updated>
+  </info>
+  <citation>
+    <layout>
+      <text variable="title" />
+    </layout>
+  </citation>
+  <bibliography>
+    <layout>
+      <group delimiter=". ">
+        <names variable="author">
+          <name initialize-with="." />
+        </names>
+        <text variable="title" />
+        <text variable="DOI" prefix="https://doi.org/" />
+      </group>
+    </layout>
+  </bibliography>
+</style>
+<<===== CSL =====<<
+
+>>===== INPUT =====>>
+[
+  {"id": "ITEM-1", "type": "book", "title": "Leaf curl in birch", "author": [{"family": "Alder", "given": "Ann"}], "DOI": "https://doi.org/10.5555/leaf.curl.001", "issued": {"date-parts": [[2001]]}}
+]
+<<===== INPUT =====<<
