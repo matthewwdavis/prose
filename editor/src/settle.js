@@ -48,18 +48,26 @@ export function joinable(doc, from, to) {
 // takes the break between them with it, and whole blocks on the way
 function removals(doc, pieces, same = sameChange) {
   const out = [];
+  // (whose the break is between a piece and the next, words of two paragraphs: a change that has a piece in both of
+  // the runs that meet at it. Not only the two beside it: someone else's words can have come between a change's
+  // words, or marker, and the break, and so can another change's break)
+  const across = (i) => {
+    const run = (from, step) => { const list = []; for (let k = from; ; k += step) { list.push(pieces[k].mark); const [a, b] = step < 0 ? [pieces[k - 1], pieces[k]] : [pieces[k], pieces[k + 1]]; if (!a || !b || !a.inline || !b.inline || a.block !== b.block || a.to !== b.from) return list; } };
+    const after = run(i, 1);
+    return run(i - 1, -1).find((m) => after.some((x) => same(m, x))) || null;
+  };
   let k = 0;
   while (k < pieces.length) {
     const first = pieces[k];
     let end = k, over = [];   // (the last piece that goes in one removal with the first, and the breaks it goes over)
     if (first.inline) {
       const passed = [];
-      let words = first;   // (the last words so far: whole blocks that go between them, whoever's, go with the break)
+      let words = first, whose = null;   // (the last words so far: whole blocks that go between them, whoever's, go with the break)
       for (let j = k + 1; j < pieces.length; j++) {
         const a = pieces[j - 1], b = pieces[j];
-        if (a.inline && b.inline && a.block === b.block) { if (a.to !== b.from) break; } else if ((b.inline && !same(words.mark, b.mark)) || !onlyBlockEnds(doc, a.to, b.from)) break;
+        if (a.inline && b.inline && a.block === b.block) { if (a.to !== b.from) break; } else if ((b.inline && !(whose = a.inline ? across(j) : same(words.mark, b.mark) && words.mark)) || !onlyBlockEnds(doc, a.to, b.from)) break;
         if (!b.inline) continue;
-        if (b.block !== words.block) passed.push({ from: words.to, to: b.from, mark: words.mark });
+        if (b.block !== words.block) passed.push({ from: words.to, to: b.from, mark: whose });
         words = b;
         if (b.block === first.block || joinable(doc, first.from, b.to)) { end = j; over = passed.slice(); }
       }

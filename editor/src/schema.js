@@ -559,8 +559,9 @@ withSuggestions.modification = { ...withSuggestions.modification, excludes: "",
 const ordered = {};
 for (const name of ["leftout", "link", "insertion", "deletion", "modification"]) ordered[name] = withSuggestions[name];
 for (const [name, spec] of Object.entries(withSuggestions)) if (!(name in ordered)) ordered[name] = spec;
-// (inline code takes no other mark, but can be left out, be in some versions only, or be a tracked change)
-const WITH_CODE = new Set(["leftout", "version", ...SUGGESTIONS.split(" ")]);
+// (inline code takes no other mark, but can be left out, be in some versions only, have a comment on it, or be
+// a tracked change)
+const WITH_CODE = new Set(["leftout", "version", "comment", ...SUGGESTIONS.split(" ")]);
 ordered.code = { ...ordered.code, excludes: Object.keys(ordered).filter((n) => !WITH_CODE.has(n)).join(" ") };
 
 export const schema = new Schema({ nodes, marks: ordered });

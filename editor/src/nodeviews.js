@@ -72,6 +72,11 @@ function ownLabel(dom, node, auto) {
   dom.style.setProperty("--label", JSON.stringify(own != null && own !== "" ? `${own} ` : auto));
 }
 
+// A view's own element given its number or a class by prose: nothing typed. (Read as typing where the element is
+// drawn again at the same moment, as it is when someone else's change comes in, it put an empty paragraph at the
+// document's start.)
+const onItself = (view, m) => m.type === "attributes" && m.target === view.dom;
+
 // 1. Figures: the picture at its true size, a size note, and the caption to type into. Crop by
 // hand as in Word: handles on the picture's edges to drag, and the millimetres to type.
 
@@ -458,6 +463,7 @@ class TableFigureView {
     this.linked();
     return true;
   }
+  ignoreMutation(m) { return onItself(this, m); }
   destroy() { labels.views.delete(this); }
 }
 
@@ -793,7 +799,7 @@ class SupplementView {
   label() { this.band.querySelector(".supp-title").textContent = (labelStyle.supp && labelStyle.supp.title) || "Supplementary Information"; }
   update(node) { if (node.type !== this.node.type) return false; this.node = node; return true; }
   stopEvent(e) { return this.band.contains(e.target); }
-  ignoreMutation(m) { return this.band.contains(m.target); }
+  ignoreMutation(m) { return onItself(this, m) || this.band.contains(m.target); }
   destroy() { labels.views.delete(this); }
 }
 
@@ -828,7 +834,7 @@ class PaperChapterView {
   }
   update(node) { if (node.type !== this.node.type) return false; this.node = node; this.render(); return true; }
   stopEvent(e) { return this.band.contains(e.target); }
-  ignoreMutation(m) { return this.band.contains(m.target); }
+  ignoreMutation(m) { return onItself(this, m) || this.band.contains(m.target); }
 }
 
 // The Supplementary Information in a file of its own: a card saying where, to open it or bring it back
@@ -904,6 +910,6 @@ class DataFileView {
   selectNode() { this.dom.classList.add("selected"); }
   deselectNode() { this.dom.classList.remove("selected"); }
   stopEvent(e) { return this.head.contains(e.target); }
-  ignoreMutation(m) { return this.head.contains(m.target); }
+  ignoreMutation(m) { return onItself(this, m) || this.head.contains(m.target); }
   destroy() { labels.views.delete(this); }
 }
