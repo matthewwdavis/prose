@@ -2,7 +2,8 @@
 // words, how they look, figures, tables and the Supplementary Information. Before it, the version both
 // started from is read with its tracked changes taken as made, as the co-author's is, so a change still
 // waiting for its Accept or Reject in both stays waiting, however often the document goes back and
-// forth; and a comment you've deleted is left out of theirs.
+// forth; and a comment you've deleted is left out of theirs. (What a word still waiting for you comes to,
+// when its writer or someone else changes it, is Combine's own work: merge3.js.)
 // After it: every word, figure, citation and equation new in theirs is looked for in the result and its
 // notes (missing below); one that isn't there and nothing is combined by itself.
 // The result then goes in place only where it differs, so the cursor and the page stay where they are,
@@ -56,55 +57,6 @@ function blocksOf(doc) {
   return out;
 }
 
-// A block's words whole, wherever a mark cuts one (a word changed by a letter): each with its pieces,
-// and whose tracked insertion a piece is
-const insertionOf = (n) => n.marks.find((m) => m.type === M.insertion) || null;
-function wholeWords(b) {
-  const out = [];
-  let run = [];   // [[character, place, mark]]
-  const flush = () => {
-    const text = run.map((x) => x[0]).join("");
-    for (const w of text.matchAll(/[\p{L}\p{N}]+|\s+|[^\p{L}\p{N}\s]/gu)) {
-      const pieces = [];
-      for (const [, at, mark] of run.slice(w.index, w.index + w[0].length)) {
-        const last = pieces[pieces.length - 1];
-        if (last && last.to === at && last.mark === mark) last.to = at + 1; else pieces.push({ from: at, to: at + 1, mark });
-      }
-      out.push({ key: w[0], pieces });
-    }
-    run = [];
-  };
-  b.node.forEach((c, off) => {
-    if (gone(c)) return;
-    const at = b.pos + 1 + off, mark = insertionOf(c);
-    if (c.isText) { for (let k = 0; k < c.text.length; k++) run.push([c.text[k], at + k, mark]); return; }
-    flush();
-    out.push({ key: `${c.type.name}${json(c.attrs)}`, pieces: [{ from: at, to: at + c.nodeSize, mark }] });
-  });
-  flush();
-  return out;
-}
-
-const alike = (x, y) => {
-  const a = new Set(x.words.map((w) => w.key).filter((k) => /\S/.test(k))), b = new Set(y.words.map((w) => w.key).filter((k) => /\S/.test(k)));
-  let both = 0;
-  for (const k of a) if (b.has(k)) both++;
-  return a.size + b.size ? (2 * both) / (a.size + b.size) > 0.5 : true;
-};
-
-// Which paragraph of `xs` each of `bs` is now: the same words, else the likeliest between two that are
-function pairBlocks(bs, xs) {
-  const at = new Map(lineUp(bs.map((b) => b.text), xs.map((x) => x.text)));
-  let lo = 0;
-  for (let i = 0; i < bs.length; i++) {
-    if (at.has(i)) { lo = at.get(i) + 1; continue; }
-    let hi = xs.length;
-    for (let k = i + 1; k < bs.length; k++) if (at.has(k)) { hi = at.get(k); break; }
-    for (let j = lo; j < hi; j++) if (xs[j].node.type === bs[i].node.type && alike(bs[i], xs[j])) { at.set(i, j); lo = j + 1; break; }
-  }
-  return at;
-}
-
 // 3. Everything in a document that a combine could drop, as a set: words, figures' files, citations,
 // equations (a word with a tracked change half way through it is whole: its pieces are joined)
 export function contents(doc, { deleted = true } = {}) {
@@ -153,15 +105,20 @@ export function combineShared(base, mine, theirs, { author, said = author, first
     hers[id] = th;
     if (past[id] && ours[id] && !!th.resolved !== !!past[id].resolved && !!ours[id].resolved === !!past[id].resolved) resolved[id] = !!th.resolved;
   }
-  const held = holdWaiting(from, mine);
-  const res = combineOne(from, held.doc, theirs, { author: said, firstId, threads: hers, ours, me, ...(noteId ? { noteId } : {}) });
-  const out = new Transform(res.doc), comments = res.comments.map((c) => ({ ...c }));
-  if (said !== author) relabel(out, said, author, (m) => Number(m.attrs.id) >= firstId);
-  const own = ownClashes(out, res.clashes, author, firstId, held.of);   // (her words beside older ones of hers: nothing you both changed)
-  held.back(out, comments);
-  const notes = res.notes.filter((n) => !own.has(n.id)), clashes = res.clashes.filter((c) => !own.has(c.id));
-  return { ...res, doc: out.doc, notes, clashes, comments, resolved,
-    dropped: missing(from, mine, to, out.doc, [...notes.map((n) => n.text), ...res.gone]) };
+  // (words that are no name: changes of theirs still waiting in yours are theirs too, so they go through it
+  // under the same words, and back)
+  const own = new Set(), ids = (m) => own.has(m.attrs.id);
+  let yours = mine;
+  if (said !== author) {
+    mine.descendants((n) => { for (const m of n.marks) if (m.attrs.author === author && m.attrs.id !== undefined) own.add(m.attrs.id); return true; });
+    const tr = new Transform(mine);
+    relabel(tr, author, said, ids);
+    yours = tr.doc;
+  }
+  const res = combineOne(from, yours, theirs, { author: said, firstId, threads: hers, ours, me, ...(noteId ? { noteId } : {}) });
+  const out = new Transform(res.doc);
+  if (said !== author) relabel(out, said, author, (m) => ids(m) || Number(m.attrs.id) >= firstId);
+  return { ...res, doc: out.doc, resolved, dropped: missing(from, mine, to, out.doc, [...res.notes.map((n) => n.text), ...res.gone]) };
 }
 
 // Tracked changes put under another name: one's (from), those `pick` says. How many places
@@ -175,63 +132,6 @@ export function relabel(tr, from, to, pick = () => true) {
     if (n.isInline) tr.removeMark(pos, pos + n.nodeSize, m).addMark(pos, pos + n.nodeSize, now); else tr.removeNodeMark(pos, m).addNodeMark(pos, now);
   }
   return at.length;
-}
-
-// Notes where all that's yours of the words is the co-author's own, waiting since before (heldBy: the
-// held mark on a node, below): taken off. With nothing of yours there, you deleted them: the note stays
-function ownClashes(out, clashes, author, firstId, heldBy) {
-  const own = new Set();
-  const change = (n) => n.marks.filter((m) => m.type === M.insertion || m.type === M.deletion);
-  for (const { id } of clashes) {
-    if (!id) continue;
-    const on = [];
-    out.doc.descendants((n, pos) => { if (n.isInline) for (const m of n.marks) if (m.type === M.comment && m.attrs.id === id) on.push({ n, pos, m }); return true; });
-    const before = on.filter(({ n }) => !change(n).some((m) => m.type === M.insertion && Number(m.attrs.id) >= firstId));
-    if (!before.length || !before.every(({ n }) => [heldBy(n), ...change(n).filter((m) => Number(m.attrs.id) < firstId)].some((m) => m && m.attrs.author === author))) continue;
-    own.add(id);
-    for (const { n, pos, m } of on) out.removeMark(pos, pos + n.nodeSize, m);
-  }
-  return own;
-}
-
-// Words someone put in that still wait for you, which the version both started from has too (waiting
-// there as well, or as plain words, being the co-author's own): to combine.js yours would look changed
-// there. They go through it as plain words with a mark it carries along (a comment of no thread), and
-// wait again after it. (Taken out again by the one who put them in: gone, nothing left to decide.)
-const HELD = "waiting:";
-function holdWaiting(from, mine) {
-  const tr = new Transform(mine), marks = [];
-  let any = false;
-  mine.descendants((n) => { if (n.isInline && insertionOf(n)) any = true; return !any; });
-  if (any) {
-    const B = blocksOf(from), X = blocksOf(mine);
-    for (const [i, j] of pairBlocks(B, X)) {
-      const old = wholeWords(B[i]), now = wholeWords(X[j]);
-      if (!now.some((w) => w.pieces.some((x) => x.mark))) continue;
-      for (const [, l] of lineUp(old.map((w) => w.key), now.map((w) => w.key))) for (const x of now[l].pieces) {
-        if (x.mark) tr.removeMark(x.from, x.to, x.mark).addMark(x.from, x.to, M.comment.create({ id: `${HELD}${marks.push(x.mark) - 1}` }));
-      }
-    }
-  }
-  const of = (n) => { const c = n.marks.find((x) => x.type === M.comment && String(x.attrs.id).startsWith(HELD)); return c ? marks[Number(c.attrs.id.slice(HELD.length))] : null; };
-  const back = (out, comments) => {
-    const cuts = [];
-    out.doc.descendants((n, pos) => {
-      if (!n.isInline) return true;
-      for (const c of n.marks.filter((x) => x.type === M.comment && String(x.attrs.id).startsWith(HELD))) {
-        const m = marks[Number(c.attrs.id.slice(HELD.length))], end = pos + n.nodeSize;
-        out.removeMark(pos, end, c);
-        const cut = n.marks.find((x) => x.type === M.deletion);
-        if (!cut) out.addMark(pos, end, m); else if (cut.attrs.author === m.attrs.author) cuts.push([pos, end]);
-      }
-      return true;
-    });
-    for (const [from, to] of cuts.reverse()) {
-      out.delete(from, to);
-      for (const x of comments) for (const k of ["from", "to"]) if (x[k] >= to) x[k] -= to - from; else if (x[k] > from) x[k] = from;
-    }
-  };
-  return { doc: tr.doc, back, of };
 }
 
 // 5. The document made into `next` by the fewest steps: what's the same isn't touched, so the cursor, the

@@ -10,6 +10,7 @@ import { schema } from "../src/schema.js";
 import { acceptAll, rejectAll, acceptChange, rejectChange } from "../src/settle.js";
 import { acceptAllBy, rejectAllBy, acceptAt, listSuggestions } from "../src/track.js";
 import { combineOne } from "../src/combine.js";
+import { combineShared } from "../src/sharedmerge.js";
 
 const N = schema.nodes, M = schema.marks;
 const t = (s, ...marks) => schema.text(s, marks);
@@ -271,4 +272,121 @@ test("4,000 documents a co-author writes on in, beside changes of theirs still w
     }
   }
   assert.equal(near, 2000);
+});
+
+// Made-up documents for a co-author's second copy, combined where changes still wait: words that are
+// someone's own are each made once, so one that's there twice is a fault
+function shapes(seed) {
+  let a = seed, made = 0;
+  const rnd = (n) => { a = (a + 0x6D2B79F5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return Math.floor((((x ^ (x >>> 14)) >>> 0) / 4294967296) * n); };
+  const LOOKS = [[], [], [], [], [BOLD], [ITALIC]], WORDS = ["a", "b", "c", "the", "the", "of"];
+  const word = (by) => ({ w: by + [...String(++made)].map((c) => "ABCDEFGHIJ"[c]).join(""), look: LOOKS[rnd(6)], by });
+  const some = (n = 1 + rnd(6)) => Array.from({ length: n }, () => ({ w: WORDS[rnd(6)], look: LOOKS[rnd(6)] }));
+  // (may: the words an edit can take out)
+  const edit = (from, by, may = (w) => !w.by, n = 1 + rnd(2)) => {
+    const ws = from.slice();
+    for (let e = n; e > 0; e--) {
+      const at = rnd(ws.length + 1), what = rnd(3);
+      if (what === 0 || at === ws.length) ws.splice(at, 0, ...Array.from({ length: 1 + rnd(2) }, () => word(by)));
+      else if (what === 1 && ws[at].by === by) ws.splice(at, 1, word(by));
+      else if (may(ws[at])) ws.splice(at, 1, ...(what === 1 ? [word(by)] : []));
+    }
+    return ws;
+  };
+  const line = (ws, lead = "Trees and leaves of the orchard stand here.") => p(lead, ...ws.flatMap((w) => [t(" "), t(w.w, ...w.look)]), ".");
+  // (words of yours put in, not tracked)
+  const typed = (d) => {
+    const at = [];
+    d.descendants((n, pos) => { if (n.isText && !n.marks.some((m) => m.type === M.deletion)) for (let i = 0; i < n.text.length; i++) if (n.text[i] === " ") at.push(pos + i); return true; });
+    return EditorState.create({ doc: d, schema }).tr.insert(at[rnd(at.length)], t(` ${word("mine").w}`)).doc;
+  };
+  return { rnd, word, some, edit, line, typed, fresh: () => { made = 0; } };
+}
+const plain = (d) => { const tr = EditorState.create({ doc: d, schema }).tr; tr.removeMark(0, d.content.size, M.comment); return tr.doc; };   // (without the notes' marks)
+const own = (s) => s.match(/(?:ana|ben|mine)[A-J]+/g) || [];
+// What holds for every one of them: each change rejected, it's yours with its changes rejected; accepted,
+// all of theirs is there (or in a note), and nothing of anyone's twice or gone unsaid
+function holdsFor(got, mine, theirs, say) {
+  got.doc.check();
+  assert.ok(plain(after(got.doc, rejectAll)).eq(plain(after(mine, rejectAll))), `reject ${say}`);
+  const now = own(text(after(got.doc, acceptAll))), said = got.notes.map((n) => n.text).join(" ");
+  assert.equal(new Set(now).size, now.length, `twice ${say}`);
+  for (const w of own(text(theirs))) assert.ok(now.includes(w) || said.includes(w), `${w} lost ${say}`);
+  for (const w of own(text(after(mine, acceptAll)))) if (!w.startsWith("ana")) assert.ok(own(text(got.doc)).includes(w) || said.includes(w), `${w} gone ${say}`);
+}
+const UNNAMED = { author: "Changed outside prose", said: "someone else", me: "Malcolm" };
+
+test("2,000 documents with someone else's words waiting, that a co-author takes out or changes: theirs wait still, noted, and Reject All is right", () => {
+  const { rnd, edit, some, line, typed, fresh } = shapes(11);
+  let noted = 0, out = 0;
+  for (let k = 0; k < 2000; k++) {
+    fresh();
+    const ws = some(), sent = doc(line(ws)), first = edit(ws, "ana");
+    let r = combineOne(sent, sent, doc(line(edit(ws, "ben"))), { author: "Ben", me: "Malcolm" });
+    if (k % 2) r = combineOne(sent, r.doc, doc(line(first)), { author: "Ana", me: "Malcolm", firstId: r.next });
+    const file = r.doc, seen = [];
+    after(file, acceptAll).firstChild.forEach((c) => { for (const w of c.text.match(/[a-zA-Z]+/g) || []) seen.push({ w, look: c.marks, by: (/^(ana|ben)[A-J]/.exec(w) || [])[1] }); });
+    const theirs = doc(line(edit(seen.slice(8), "ana", () => true, 1 + rnd(3)))), yours = k % 4 > 1, mine = yours ? typed(file) : file;
+    const got = combineShared(file, mine, theirs, { author: "Ana", me: "Malcolm", firstId: r.next });
+    const say = `${k}: ${mine} + ${theirs} = ${got.doc}`;
+    holdsFor(got, mine, theirs, say);
+    const taken = own(text(after(file, acceptAll))).filter((w) => w.startsWith("ben") && !own(text(theirs)).includes(w));
+    if (taken.length) { out++; assert.ok(got.notes.length, `no note ${say}`); }
+    if (got.notes.length) noted++;
+    else if (!yours) assert.deepEqual(text(after(got.doc, acceptAll)).match(/\w+/g), text(theirs).match(/\w+/g), say);
+  }
+  assert.ok(out > 300 && noted < 900, `${out} taken out, ${noted} noted`);
+});
+
+test("2,000 documents changed twice by someone with no name: accepted as theirs, nothing twice, no note under a name that isn't one", () => {
+  const { edit, some, line, typed, fresh } = shapes(12);
+  for (let k = 0; k < 2000; k++) {
+    fresh();
+    const ws = some(), sent = doc(line(ws)), first = edit(ws, "ana"), theirs = doc(line(edit(first, "ana")));
+    const once = combineShared(sent, sent, doc(line(first)), { ...UNNAMED, firstId: 1 }), yours = k % 2 === 1, mine = yours ? typed(once.doc) : once.doc;
+    for (const from of [sent, once.doc]) {
+      const got = combineShared(from, mine, theirs, { ...UNNAMED, firstId: once.next }), say = `${k}: ${mine} + ${theirs} = ${got.doc}`;
+      holdsFor(got, mine, theirs, say);
+      assert.ok(!got.notes.some((n) => n.text.includes(UNNAMED.author)), say);
+      assert.ok(listSuggestions(got.doc).every((s) => s.author === UNNAMED.author), say);
+      if (yours) continue;
+      assert.equal(got.notes.length, 0, say);
+      assert.ok(after(got.doc, acceptAll).eq(theirs), say);
+    }
+  }
+});
+
+test("2,000 documents with whole paragraphs of a co-author's waiting: sent again, written on, with more, moved or taken out, each there once", () => {
+  const LEADS = ["Roots drink water at night.", "Bark keeps the stem dry.", "Fruit ripens late in summer.", "Pollen drifts over the field."];
+  const NEW = ["Birds nest in old elms.", "Soil holds the winter rain.", "Insects visit every flower."];
+  const { rnd, word, edit, some, line, typed, fresh } = shapes(13);
+  const all = (bs) => doc(...bs.map((b) => line(b.ws, b.lead)));
+  for (let k = 0; k < 2000; k++) {
+    fresh();
+    let more = 0;
+    const add = (bs) => { const o = bs.slice(); o.splice(rnd(o.length + 1), 0, { lead: NEW[more++], ws: [word("ana"), ...some(1 + rnd(3))], by: "ana" }); return o; };
+    const touch = (bs, by = "ana") => bs.map((b) => (rnd(3) ? b : { ...b, ws: edit(b.ws, by) }));
+    const blocks = Array.from({ length: 2 + rnd(3) }, (_, i) => ({ lead: LEADS[i], ws: some() }));
+    let first = add(blocks); if (rnd(2)) first = add(first); if (rnd(2)) first = touch(first);
+    const what = ["again", "written on", "more", "moved", "out"][k % 5];
+    let second = first.slice();
+    if (what === "written on") second = touch(first);
+    if (what === "more") second = add(touch(first));
+    if (what === "moved") { const [x] = second.splice(second.findIndex((b) => b.by), 1); second.splice(rnd(second.length + 1), 0, x); }
+    if (what === "out") second.splice(rnd(second.length), 1);
+    const sent = all(blocks), theirs = all(second), once = combineOne(sent, sent, all(first), { author: "Ana", me: "Malcolm" });
+    let mine = once.doc, next = once.next;
+    const others = (k >> 3) % 4;   // (1: Ben's copy combined too, 3: words of yours put in, not tracked)
+    if (others === 1) { const r = combineOne(sent, mine, all(touch(blocks, "ben")), { author: "Ben", me: "Malcolm", firstId: next }); mine = r.doc; next = r.next; }
+    if (others === 3) mine = typed(mine);
+    for (const from of [sent, once.doc]) {
+      const o = { author: "Ana", me: "Malcolm", firstId: next }, got = from === sent ? combineOne(from, mine, theirs, o) : combineShared(from, mine, theirs, o);
+      const say = `${k} ${what}, ${from === sent ? "sent" : "waiting"}: ${mine} + ${theirs} = ${got.doc}`;
+      holdsFor(got, mine, theirs, say);
+      // (one of their own they've taken out waits still where the version compared with never had it)
+      if (others % 2 || (what === "out" && from === sent)) continue;
+      assert.equal(got.notes.length, 0, say);
+      assert.ok(after(got.doc, acceptAll).eq(theirs), say);
+    }
+  }
 });

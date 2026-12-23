@@ -2377,6 +2377,8 @@ wait, and nobody's changes are written over.
   tracked changes under her name, yours are as you wrote them, and the line says "Combined with Dana's
   changes from 14:32: 6 changes to review". **Review** goes to the first; accept or reject them as any
   others. Where you both changed the same words, both are there side by side with a note.
+  Something another co-author added that you haven't accepted yet, and she took out, stays there
+  waiting, with a note that says so.
   - Figures, tables, formatting and the Supplementary Information come in as tracked changes too.
     What's written about the paper and only she changed comes in too, without tracking: Document Info
     (authors, affiliations, keywords, short title, statements), and the document's abbreviations,

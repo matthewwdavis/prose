@@ -17,6 +17,11 @@
 // (combineplaces.js; a Word copy carries none of this: its version is given with none). (Before 26 Nov 2026 any paragraph
 // both changed kept yours, theirs in a comment.)
 //
+// Blocks they added that still wait in yours since an earlier combine are the same blocks in their next
+// copy, whichever version it's compared with (lineUpAll): written on, moved or taken out there, they are
+// here, and never come in a second time. Someone else's block still waiting that they took out waits
+// still, with a note. (22 Dec 2026: against the version first sent, a waiting paragraph came twice.)
+//
 // A picture swapped, a heading's level, a paragraph's alignment and other settings of a block are their
 // change too: the block as it was deleted, and as it is inserted (combineparts.js). The Supplementary
 // Information merges like the text, its figures, tables, notes and data files numbered where they end
@@ -43,6 +48,30 @@ function withoutTyped(d) {
   return d.type.create(d.attrs, keep);
 }
 
+// Two runs of blocks paired in order, each with one that's alike (0.4 of their words or more): of the ways
+// to do it the one most alike in all, so a paragraph changed a little isn't taken for a new one before it.
+// alike(x, y): how alike as[x] and bs[y] are. [[x, y]]
+const MOST = 2500;   // (comparisons; more than that, each with the first that's alike)
+const SAME_ID = 100;   // (a figure, table or equation by its id: before any likeness)
+function pairAlike(n, m, alike) {
+  const pairs = [];
+  if (n * m > MOST) {
+    for (let x = 0, y = 0; x < n; x++) {
+      let k = -1;
+      for (let t = y; t < m; t++) { const s = alike(x, t); if (s >= SAME_ID) { k = t; break; } if (k < 0 && s >= 0.4) k = t; }
+      if (k >= 0) { pairs.push([x, k]); y = k + 1; }
+    }
+    return pairs;
+  }
+  const s = Array.from({ length: n }, (_, x) => Array.from({ length: m }, (_, y) => { const v = alike(x, y); return v >= 0.4 ? v : 0; }));
+  const best = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+  for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) best[x][y] = Math.max(best[x + 1][y], best[x][y + 1], s[x][y] ? best[x + 1][y + 1] + s[x][y] : 0);
+  for (let x = 0, y = 0; x < n && y < m;) {
+    if (s[x][y] && best[x][y] === best[x + 1][y + 1] + s[x][y]) { pairs.push([x, y]); x++; y++; } else if (best[x][y] === best[x][y + 1]) y++; else x++;
+  }
+  return pairs;
+}
+
 // How the blocks of one version line up with another's: for each block of `as`, its counterpart in
 // `bs` ("same", "changed": the index; "gone"), and the blocks of `bs` new after each of `as`
 // (after[-1]: before the first). The same words left out, in other versions, or with another citation
@@ -57,11 +86,12 @@ function lineUp(as, bs, word) {
   for (const [ai, bj] of [...anchors, [as.length, bs.length]]) {
     // (between anchors: alike blocks paired in order, the rest gone or new)
     const ra = as.slice(i, ai), rb = bs.slice(j, bj);
+    // (a figure, table or equation by its id, whatever its words)
+    const pair = new Map(pairAlike(ra.length, rb.length, (x, y) => (ra[x].type !== rb[y].type ? 0 : ra[x].attrs.id && ra[x].attrs.id === rb[y].attrs.id ? SAME_ID
+      : rb[y].attrs.id && ids.has(rb[y].attrs.id) ? 0 : similarity(ra[x], rb[y]))));
     let y = 0;
     for (let x = 0; x < ra.length; x++) {
-      // (a figure, table or equation by its id, whatever its words; else the first that's alike)
-      let k = ra[x].attrs.id ? rb.findIndex((n, t) => t >= y && n.type === ra[x].type && n.attrs.id === ra[x].attrs.id) : -1;
-      for (let t = y; k < 0 && t < rb.length; t++) if (ra[x].type === rb[t].type && !(rb[t].attrs.id && ids.has(rb[t].attrs.id)) && similarity(ra[x], rb[t]) >= 0.4) k = t;
+      const k = pair.has(x) ? pair.get(x) : -1;
       if (k < 0) { fate[i + x] = { kind: "gone" }; continue; }
       for (let t = y; t < k; t++) addAfter(i + x - 1, j + t);
       fate[i + x] = { kind: "changed", j: j + k };
@@ -110,11 +140,12 @@ function yoursOf(id, thread, ours) {
 
 // Who changed a block of yours since it was sent: the authors of the tracked changes in it, and you
 // where its words aren't as sent without them (an edit of yours, not tracked)
-function whoChanged(base, mine, me) {
+// (but: whose changes aren't told, being the co-author's own)
+function whoChanged(base, mine, me, but = null) {
   const who = [];
   let before = "";
   mine.descendants((n) => {
-    for (const m of n.marks) if (m.type === schema.marks.insertion || m.type === schema.marks.deletion) who.push(m.attrs.author || "");
+    for (const m of n.marks) if (m.type === schema.marks.insertion || m.type === schema.marks.deletion) { if (but === null || m.attrs.author !== but) who.push(m.attrs.author || ""); }
     if (n.isText && !n.marks.some((m) => m.type === schema.marks.insertion)) before += n.text;
     else if (n.isBlock) before += " ";
     return true;
@@ -234,6 +265,127 @@ function replacedBy(a, b) {
   return by !== null && (!a.isTextblock || !!a.attrs.id) && !!b && a.type === b.type && a.attrs.id === b.attrs.id && trackedBy(b, schema.marks.insertion) === by;
 }
 
+// Whether a block has a tracked change or a comment in it (its own mark aside)
+function markedInside(n) {
+  let any = false;
+  n.descendants((c) => { if (c.marks.some((m) => [schema.marks.insertion, schema.marks.deletion, schema.marks.modification, schema.marks.comment].includes(m.type))) any = true; return !any; });
+  return any;
+}
+
+// A block of theirs waiting in yours as they had it: their own changes in it made, no one else's
+function asTheyHad(n, them) {
+  const { insertion, deletion, modification, comment } = schema.marks;
+  const walk = (x) => {
+    const marks = x.marks.filter((m) => ![insertion, deletion, modification, comment].includes(m.type));
+    if (x.isText) return x.mark(marks);
+    const list = [];
+    x.forEach((c) => {
+      const ins = trackedBy(c, insertion), del = trackedBy(c, deletion);
+      if ((ins === null || ins === them) && del !== them) list.push(walk(c));
+    });
+    return x.type.create(x.attrs, list, marks);
+  };
+  return walk(n);
+}
+
+// A block of yours as it was before what they changed in it, waiting still, or null when someone else has
+// changed something in it too
+function beforeThem(n, them) {
+  const { insertion, deletion, modification } = schema.marks;
+  let others = false;
+  const walk = (x) => {
+    if (x.isText) return x;
+    const list = [];
+    x.forEach((c) => {
+      const tracked = c.marks.filter((m) => [insertion, deletion, modification].includes(m.type));
+      if (tracked.some((m) => m.attrs.author !== them || m.type === modification)) others = true;
+      if (trackedBy(c, insertion) === null) list.push(walk(c.mark(c.marks.filter((m) => !tracked.includes(m)))));
+    });
+    return x.type.create(x.attrs, list, x.marks);
+  };
+  const out = walk(n);
+  return others ? null : out;
+}
+
+// How yours, and theirs, line up with the version sent (lineUpMine, lineUp), where yours has blocks they
+// added that still wait since an earlier combine. Those are the same blocks in their copy, not new ones,
+// also where the version sent hasn't them (it was sent before they were added): then they're put into it,
+// where yours has them, as they had them. The rest is lined up without them, so when one has moved it's
+// that one that has, not the paragraphs around it.
+// {B (the version, with them), lm, bt, dropped: blocks of yours (indices) that are elsewhere in theirs now}
+function lineUpAll(B, Ms, T, them, word) {
+  const theirsIn = (j) => trackedBy(Ms[j], schema.marks.insertion) === them && !(j && replacedBy(Ms[j - 1], Ms[j]));
+  if (!Ms.some((_, j) => theirsIn(j))) return { B, lm: lineUpMine(B, Ms), bt: lineUp(B, T, word), dropped: new Set() };
+  // (yours without them first, and them with what's left of the version: none takes another's place)
+  const lm = { groups: [], bg: new Array(B.length).fill(-1), mg: new Array(Ms.length).fill(-1) };
+  for (const pick of [(j) => !theirsIn(j), theirsIn]) {
+    const bs = B.map((_, i) => i).filter((i) => lm.bg[i] < 0), ms = Ms.map((_, j) => j).filter(pick);
+    for (const g of lineUpMine(bs.map((i) => B[i]), ms.map((j) => Ms[j])).groups) {
+      const one = { ...g, bs: g.bs.map((i) => bs[i]), ms: g.ms.map((j) => ms[j]) };
+      if (pick === theirsIn && one.kind === "rewritten") continue;
+      for (const i of one.bs) lm.bg[i] = lm.groups.length;
+      for (const j of one.ms) lm.mg[j] = lm.groups.length;
+      lm.groups.push(one);
+    }
+  }
+  const alone = (j) => { const g = lm.groups[lm.mg[j]]; return g.bs.length === 1 && g.ms.length === 1; };
+  const waiting = Ms.map((_, j) => j).filter((j) => theirsIn(j) && (lm.mg[j] < 0 || alone(j)));
+  const had = new Map(waiting.map((j) => [j, lm.mg[j] < 0 ? asTheyHad(Ms[j], them) : B[lm.groups[lm.mg[j]].bs[0]]]));
+  // Each with the block of theirs it's likeliest to be, unless that's likelier one of the version's others
+  const own = B.filter((_, i) => lm.bg[i] < 0 || !lm.groups[lm.bg[i]].ms.some((j) => had.has(j)));
+  const exact = new Set((lcs(own, T, (x, y) => keyOf(x) === keyOf(y)) || []).map(([, k]) => k)), like = new Map();
+  const other = (k) => {
+    if (!like.has(k)) like.set(k, exact.has(k) ? Infinity : Math.max(0, ...own.map((b) => (b.type === T[k].type ? similarity(b, T[k]) : 0))));
+    return like.get(k);
+  };
+  const cands = [];
+  for (const j of waiting) for (let k = 0; k < T.length; k++) {
+    const m = had.get(j), n = T[k];
+    if (m.type !== n.type) continue;
+    const s = m.attrs.id && m.attrs.id === n.attrs.id ? 3 : keyOf(m) === keyOf(n) ? 2 : m.isLeaf ? 0 : Math.max(similarity(m, n), sizeOf(wordCounts(m)) > 1 && within(wordCounts(m), wordCounts(n)) >= 0.6 ? 0.4 : 0);
+    if (s >= 0.4 && s > other(k)) cands.push([s, j, k]);
+  }
+  cands.sort((a, b) => b[0] - a[0] || a[1] - b[1] || a[2] - b[2]);
+  const pairs = new Map(), ks = new Set();   // (j: k)
+  for (const [, j, k] of cands) if (!pairs.has(j) && !ks.has(k)) { pairs.set(j, k); ks.add(k); }
+  // The version with those it hasn't: each after the block before it in yours
+  const next = new Map();
+  for (const j of [...pairs.keys()].sort((a, b) => a - b)) {
+    if (lm.mg[j] >= 0) continue;
+    let x = j - 1;
+    while (x >= 0 && lm.mg[x] < 0) x--;
+    const i = x < 0 ? -1 : Math.max(...lm.groups[lm.mg[x]].bs);
+    if (!next.has(i)) next.set(i, []);
+    next.get(i).push(j);
+  }
+  const all = [], now = [], added = [], bg = [], mg = lm.mg.slice(), put = new Set();
+  const add = (i) => { for (const j of next.get(i) || []) { mg[j] = lm.groups.length + added.length; bg.push(mg[j]); put.add(j); added.push({ bs: [all.push(had.get(j)) - 1], ms: [j], kind: "changed" }); } };
+  add(-1);
+  B.forEach((b, i) => { now[i] = all.push(b) - 1; bg.push(lm.bg[i]); add(i); });
+  const groups = [...lm.groups.map((g) => ({ ...g, bs: g.bs.map((i) => now[i]) })), ...added];
+  // Theirs lined up without them
+  const at = new Map([...pairs].map(([j, k]) => [groups[mg[j]].bs[0], [j, k]]));
+  const bi = all.map((_, i) => i).filter((i) => !at.has(i)), ti = T.map((_, k) => k).filter((k) => !ks.has(k));
+  const rest = lineUp(bi.map((i) => all[i]), ti.map((k) => T[k]), word);
+  const fate = new Array(all.length).fill(null), after = new Map(), dropped = new Set(), fixed = [];
+  rest.fate.forEach((f, x) => { fate[bi[x]] = f.kind === "gone" ? f : { ...f, j: ti[f.j] }; if (f.kind !== "gone") fixed.push([bi[x], ti[f.j]]); });
+  const there = [], news = [];
+  for (const [i, [j, k]] of [...at].sort((a, b) => a[0] - b[0])) {
+    const same = unchanged(all[i], T[k], word), stays = fixed.every(([x, y]) => (x < i) === (y < k));
+    // (moved since: it goes where theirs has it, unless there may be something of someone else's in it)
+    if (!stays && !markedInside(Ms[j]) && (put.has(j) ? same : asSent(all[i], Ms[j], word))) { fate[i] = { kind: "gone" }; dropped.add(j); news.push([Math.max(-1, ...fixed.filter(([, y]) => y < k).map(([x]) => x)), k]); continue; }
+    fate[i] = { kind: same ? "same" : "changed", j: k };
+    if (stays) { fixed.push([i, k]); there.push([i, k]); }
+  }
+  for (const [x, list] of rest.after) for (const y of list) news.push([x < 0 ? -1 : bi[x], ti[y]]);
+  for (const [x, k] of news.sort((a, b) => a[1] - b[1])) {   // (a new one of theirs after or before one of these is so here)
+    const i = Math.min(Math.max(x, ...there.filter(([, y]) => y < k).map(([w]) => w)), ...there.filter(([, y]) => y > k).map(([w]) => w - 1));
+    if (!after.has(i)) after.set(i, []);
+    after.get(i).push(k);
+  }
+  return { B: all, lm: { groups, bg, mg }, bt: { fate, after }, dropped };
+}
+
 function lineUpBlocks(B, Ms) {
   const groups = [];
   const bg = new Array(B.length).fill(-1), mg = new Array(Ms.length).fill(-1);
@@ -250,11 +402,10 @@ function lineUpBlocks(B, Ms) {
   let i0 = 0, j0 = 0;
   for (const [ai, aj] of [...anchors, [B.length, Ms.length]]) { gaps.push([i0, ai, j0, aj]); i0 = ai + 1; j0 = aj + 1; }
   for (const [a0, a1, b0, b1] of gaps) {
-    let y = b0;
-    for (let x = a0; x < a1; x++) {
-      if (bg[x] >= 0) continue;
-      for (let t = y; t < b1; t++) if (mg[t] < 0 && B[x].type === Ms[t].type && similarity(B[x], Ms[t]) >= 0.4) { add([x], [t], "changed"); y = t + 1; break; }
-    }
+    const xs = [], ys = [];
+    for (let x = a0; x < a1; x++) if (bg[x] < 0) xs.push(x);
+    for (let t = b0; t < b1; t++) if (mg[t] < 0) ys.push(t);
+    for (const [x, y] of pairAlike(xs.length, ys.length, (a, b) => (B[xs[a]].type === Ms[ys[b]].type ? similarity(B[xs[a]], Ms[ys[b]]) : 0))) add([xs[x]], [ys[y]], "changed");
   }
   const leftB = () => B.map((_, i) => i).filter((i) => bg[i] < 0);
   const leftM = () => Ms.map((_, j) => j).filter((j) => mg[j] < 0);
@@ -372,9 +523,18 @@ function noteOnEdge(node, id, atEnd = true) {
 // or split), and their new blocks after the block of yours theirs followed. st: {o, clashes,
 // conflicts, leftOut, gone}
 function mergeBlocks(B, Ms, T, ch, st) {
-  const lm = lineUpMine(B, Ms), bt = lineUp(B, T, st.word);
   const them = ch.author;
+  const { lm, bt, dropped, ...sent } = lineUpAll(B, Ms, T, them, st.word);
+  B = sent.B;
   const me = st.o.me;
+  const INS = schema.marks.insertion;
+  const pieces = new Map();   // (each block of yours, merged)
+  // Where a block of the version is now: its group's last block of yours; one you deleted, the block
+  // of yours before it (the start: -1)
+  const whereNow = (i) => {
+    for (let k = i; k >= 0; k--) if (lm.bg[k] >= 0) return Math.max(...lm.groups[lm.bg[k]].ms);
+    return -1;
+  };
   // A note on a block (all its words): the block with it; where it has none, the note in the report only
   const noteOn = (node, text, list) => {
     const id = st.o.noteId();
@@ -397,11 +557,17 @@ function mergeBlocks(B, Ms, T, ch, st) {
     }
     if (tf.kind === "gone") {
       if (deletedBlock(Ms[j]) !== null) return Ms[j];   // (deleted already, by a tracked change: the same)
+      const by = trackedBy(Ms[j], INS), sent = asSent(B[i], Ms[j], st.word) && !markedInside(Ms[j]);
+      if (by === them && sent) { ch.id(); return []; }   // (their own, still waiting, taken back: nothing left to decide)
+      if (by !== null && by !== them && sent) return noteOn(Ms[j], `${them} deleted this ${what}, which ${namesText([by], me)} added and is still waiting: keep it, or reject it.`, st.conflicts);
+      // (only their own changes wait in it: the whole of it deleted instead, as it was before them)
+      const was = by === null && markedInside(Ms[j]) ? beforeThem(Ms[j], them) : null;
+      if (was && !attrNews(B[i], was).length && [was, asTheyHad(Ms[j], them)].some((x) => contentKey(x) === contentKey(B[i]))) return was.mark(ch.mark("deletion", ch.id()).addToSet(was.marks));
       if (contentKey(B[i]) === contentKey(Ms[j]) && !attrNews(B[i], Ms[j]).length && trackedBy(Ms[j], schema.marks.insertion) === null) return Ms[j].mark(ch.mark("deletion", ch.id()).addToSet(Ms[j].marks));
-      return noteOn(Ms[j], `${them} deleted this ${what}, which ${whoChanged(B[i], Ms[j], me)} changed since it was sent.`, st.conflicts);
+      return noteOn(Ms[j], `${them} deleted this ${what}, which ${whoChanged(B[i], Ms[j], me, them)} changed since it was sent.`, st.conflicts);
     }
     const merged = tryMerge(B[i], Ms[j], T[tf.j], ch, st);
-    if (!merged && asSent(B[i], Ms[j], st.word)) return swapped(Ms[j], T[tf.j]);
+    if (!merged && canSwap(B[i], Ms[j])) return swapped(Ms[j], T[tf.j]);
     if (!merged) {
       return noteOn(Ms[j], `${them} also changed this ${what}, which ${whoChanged(B[i], Ms[j], me)} changed since it was sent. ${them}'s: “${quoteOf(T[tf.j])}”`, st.conflicts);
     }
@@ -412,8 +578,11 @@ function mergeBlocks(B, Ms, T, ch, st) {
   };
   // Theirs in the place of yours, whole (yours is as it was sent, and theirs can't be merged into it: a
   // table with another row): one change
+  // (one still waiting to go in, of theirs: as it is now; someone else's can't carry a second change)
+  const canSwap = (b, m) => asSent(b, m, st.word) && [null, them].includes(trackedBy(m, INS));
   const swapped = (m, t) => {
-    const id = ch.id();
+    const id = ch.id(), own = m.marks.find((x) => x.type === INS);
+    if (own) return t.mark(own.addToSet(t.marks));
     return [m.mark(ch.mark("deletion", id).addToSet(m.marks)), t.mark(ch.mark("insertion", id).addToSet(t.marks))];
   };
   // One block of theirs that has its words, or itself, in another place than it was sent (left out, put
@@ -421,7 +590,6 @@ function mergeBlocks(B, Ms, T, ch, st) {
   const moved = (b, m, t) => {
     const what = kindOf(m), del = schema.marks.deletion, ins = schema.marks.insertion;
     const was = placeOf(b.marks), mine = placeOf(m.marks), theirs = placeOf(t.marks);
-    const mineAsSent = asSent(b, m, st.word);
     // Its settings that they changed (and yours don't have already); those you both did
     const news = attrNews(b, t, st.word).filter((k) => !sameValue(k, m.attrs[k], t.attrs[k]));
     const both = news.filter((k) => !sameValue(k, m.attrs[k], b.attrs[k]));
@@ -431,7 +599,7 @@ function mergeBlocks(B, Ms, T, ch, st) {
     let merged = m;
     if (!unchanged(bare(b), bare(t), st.word)) {
       merged = tryMerge(bare(b), m, bare(t), ch, st);
-      if (!merged && mineAsSent) return swapped(m, t);
+      if (!merged && canSwap(b, m)) return swapped(m, t);
       if (!merged) return noteOn(m, `${them} also changed this ${what}${saying}, which ${whoChanged(b, m, me)} changed since it was sent${placed(b, t)}. ${them}'s: “${quoteOf(t)}”`, st.conflicts);
     }
     const by = trackedBy(m, del);
@@ -446,6 +614,7 @@ function mergeBlocks(B, Ms, T, ch, st) {
     const there = putAt(merged.type.create({ ...merged.attrs, ...taken }, merged.content, merged.marks), elsewhere ? theirs : mine);
     const put = there.mark(ch.mark("insertion", id).addToSet(there.marks));
     const other = trackedBy(m, ins);
+    if (other === them || (other !== null && !both.length && !(elsewhere && mine !== was))) return there;   // (still waiting to go in: it waits as it is now)
     if (other !== null || both.length || (elsewhere && mine !== was)) {   // (both changed it: both kept, noted)
       const who = other !== null ? other : me, n = namesText([who], me);
       const shown = ["tex", "level", "align", "start"].filter((k) => news.includes(k));
@@ -482,8 +651,9 @@ function mergeBlocks(B, Ms, T, ch, st) {
     } catch { return null; }
   };
   // Each block of yours, merged
-  const pieces = new Map();
+  for (const j of dropped) { pieces.set(j, []); ch.id(); }   // (moved in theirs: new there)
   for (const g of lm.groups) {
+    if (g.ms.some((j) => dropped.has(j))) continue;
     const changed = g.bs.some((i) => bt.fate[i] && bt.fate[i].kind !== "same");
     if (!changed) { for (const j of g.ms) pieces.set(j, Ms[j]); continue; }
     if (g.bs.length === 1 && g.ms.length === 1) { pieces.set(g.ms[0], one(g.bs[0], g.ms[0], g.kind)); continue; }
@@ -500,12 +670,6 @@ function mergeBlocks(B, Ms, T, ch, st) {
     const theirs = g.bs.map((i) => { const f = bt.fate[i]; return f.kind === "changed" ? quoteOf(T[f.j]) : f.kind === "gone" ? "" : quoteOf(B[i]); }).filter(Boolean).join(" ");
     pieces.set(g.ms[0], noteOn(Ms[g.ms[0]], `${them} also changed the text you ${g.kind === "split" ? "split" : "joined"} here since it was sent. ${them}'s: “${theirs}”`, st.conflicts));
   }
-  // Where a block of the version is now: its group's last block of yours; one you deleted, the block
-  // of yours before it (the start: -1)
-  const whereNow = (i) => {
-    for (let k = i; k >= 0; k--) if (lm.bg[k] >= 0) return Math.max(...lm.groups[lm.bg[k]].ms);
-    return -1;
-  };
   // Their changes to blocks you deleted: a note on the words next to where the block was
   for (let i = 0; i < B.length; i++) {
     const f = bt.fate[i];

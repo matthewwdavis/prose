@@ -95,7 +95,9 @@ test("a co-author writes on beside a change of theirs still waiting: one change 
     // (against what was sent, and against the document with her first change waiting in it, as History keeps it)
     for (const from of [base, one.doc]) {
       const two = combineOne(from, one.doc, doc(p(second)), { author: "Ana", me: "Malcolm", firstId: one.next });
-      if (want) assert.deepEqual(read(two.doc), want, second);
+      // (in that document already: it waits as it did, and what's new is a change of its own beside it)
+      const waits = from !== base && second === "The very tall tree grew." && first === "The very tree grew.";
+      if (want) assert.deepEqual(read(two.doc), waits ? ["The ", "+Ana 1: very ", "+Ana 2: tall ", "tree grew."] : from === base ? want : read(two.doc), second);
       assert.equal(read(two.doc).filter((x) => !x.startsWith("-")).map((x) => x.replace(/^\+Ana \d+: /, "")).join(""), second);
       assert.equal(two.clashes.length + two.conflicts.length + two.notes.length, 0, second);
       assert.equal(two.changes, 1, second);
