@@ -308,6 +308,12 @@ class SharedApi:
                 inlines = [x for word in given["caption"].split() for x in ({"t": "Str", "c": word}, {"t": "Space"})][:-1]
                 hers["c"][1][1] = [{"t": "Plain", "c": inlines}]
                 pd["blocks"].append(hers)
+            if given.get("cite"):   # (a paper she cites at the end of the last paragraph)
+                pd["blocks"][-1]["c"].append({"t": "Cite", "c": [[{"citationId": given["cite"], "citationPrefix": [], "citationSuffix": [],
+                    "citationMode": {"t": "NormalCitation"}, "citationNoteNum": 1, "citationHash": 0}], [{"t": "Str", "c": "[@cite]"}]]})
+            if given.get("references"):   # (their details as she has them)
+                hers = {r["id"]: r for r in given["references"]}
+                got["references"] = [r for r in got["references"] if r.get("id") not in hers] + list(hers.values())
             got["settings"] = {**(got["settings"] or {}), **(given.get("settings") or {})}
             if given.get("comment"):   # (one whose words are gone)
                 got["review"] = {**got["review"], "comments": {**got["review"]["comments"], "c-hers": {

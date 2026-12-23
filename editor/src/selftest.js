@@ -44,6 +44,7 @@ import { colourChecks, colourScene } from "./selftest-colours.js";   // (text co
 import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
 import { caretChecks } from "./selftest-caret.js";   // (the cursor and the scroll near page marks and legends)
 import { togetherChecks, togetherScene } from "./selftest-together.js";   // (features that meet)
+import { refsChangesChecks } from "./selftest-refschanges.js";   // (references, where they meet a co-author's changes)
 import { trackedChecks } from "./selftest-tracked.js";   // (what Track Changes records, with the keys)
 import { liveChecks } from "./selftest-live.js";   // (writing together: the relay)
 import { sharingChecks, sharingScene } from "./selftest-sharing.js";   // (a document co-authors save too)
@@ -4505,6 +4506,7 @@ export async function runSelfTest(app) {
   await togetherChecks({ check, app });
   await sharingChecks({ check, app });
   await trackedChecks({ check, app });
+  await refsChangesChecks({ check, app });
   await liveChecks({ check });
   await layoutChecks({ check, app });
   await figureDragChecks({ check, app });
