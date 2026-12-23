@@ -2055,10 +2055,10 @@ Track Changes on doesn't flip tabs.
   - **Earlier versions:** History, below, keeps them: a checkpoint each time you save,
     on unless you turn it off. The versions prose kept before History was on for everyone (until
     December 2026, File ▸ Browse Versions) are brought into History, and File ▸ History… shows them.
-  - **Replace It:** if a document's file was changed since you opened it (another computer through
-    Dropbox, iCloud or Google Drive, another window, an AI agent), saving asks first; if you choose
-    **Replace It**, the file's version is kept in History before prose saves over it, with History on
-    or off, and the status bar says so.
+  - **Replace It:** if a document's file was changed since you opened it, saving combines the two, or
+    asks (see [A document you share](#a-document-you-share)); if you choose
+    **Replace It** when it asks, the file's version is kept in History before prose saves over it, with
+    History on or off, and the status bar says so.
   - Saving itself is crash-safe: prose writes the whole new file before replacing the old one.
 - **History** (on unless you turn it off in Settings ▸ History): prose keeps checkpoints of each
   document on this computer, outside the file, so a file you send has none of them in it. If you
@@ -2178,7 +2178,8 @@ Track Changes on doesn't flip tabs.
     minute) shows as missing until you replace the file or reopen prose. Nothing to do on your part.
   - **A file changed elsewhere:** if the file was saved by something else since you opened it here
     (Dropbox, iCloud or Google Drive bringing a change from another computer, or the same file open
-    in another window), Save asks first: Compare, Save a Copy, or Replace It.
+    in another window), Save brings those changes into yours as tracked changes, or asks first: see
+    [A document you share](#a-document-you-share).
 - **File ▸ Export:** after you choose where, a panel shows a progress bar that fills as each step
   finishes, with the step named under it (each figure, writing the files, the LaTeX check's passes,
   zipping). **Cancel** stops it and leaves no half-written file. At the end the panel becomes the
@@ -2360,6 +2361,60 @@ Track Changes on doesn't flip tabs.
   - **The Supplementary Information** goes beside each export as a file of its own (in the LaTeX
     zip, as a PDF).
 
+### A document you share
+
+You and your co-authors can work on one document in a shared folder (Dropbox, iCloud Drive, OneDrive,
+Google Drive, or a server), each in prose on your own computer. You take turns by saving: nobody has to
+wait, and nobody's changes are written over.
+
+- **Who has it open:** the status bar says "Dana has this open, since 14:02". You work as usual. Click
+  it for everyone who has the document open. "May still have this open" means her prose hasn't said so
+  for ten minutes: it may have stopped, or her computer be asleep or offline.
+- **A co-author saves while you write:** a line above the status bar says "Dana saved changes at
+  14:32". Her changes come in when you save. **Bring In Now** brings them in straight away, with
+  nothing saved yet; × closes the line. (A save of hers with nothing changed isn't mentioned.)
+- **You save after she did:** prose combines the two and saves. Her changes are in your document as
+  tracked changes under her name, yours are as you wrote them, and the line says "Combined with Dana's
+  changes from 14:32: 6 changes to review". **Review** goes to the first; accept or reject them as any
+  others. Where you both changed the same words, both are there side by side with a note.
+  - Figures, tables, formatting and the Supplementary Information come in as tracked changes too.
+    What's written about the paper and only she changed comes in too, without tracking: Document Info
+    (authors, affiliations, keywords, short title, statements), and the document's abbreviations,
+    terms, suggested reviewers and spelling exchanges.
+  - Settings stay as you have them: the journal, styles, font, Layout versions, limits and the other
+    choices about how the document is set.
+  - **Details…** in the line lists what came in without tracking, anything that couldn't come in (a
+    comment on words you've since deleted, say), and each setting that differs, with what it is in
+    her version. **Use Theirs** beside a setting takes hers; **Use Mine** puts yours back.
+  - **Undo** in the line takes the whole combine back in one step. Your next save then asks: if the
+    combine wasn't saved yet, what to do with her changes; if it was, whether to leave them out of the
+    file too or bring them in again.
+  - If the file doesn't say who saved it (a co-author with no name in Settings, or another program), the
+    changes are tracked as "Changed outside prose". **Name Them…** in the line gives them a name, if you
+    know it or would like to. prose keeps it on this computer and uses it for the next such changes in
+    this document; Details… ▸ Change Name… changes it or takes it off.
+  - Your version and hers, as they were before, are both in File ▸ History….
+- **When prose asks instead:** if it doesn't have the version you both started from, if part of her
+  changes can't be combined, or if the file changed again three times while it was saving. Combine,
+  Compare, Save a Copy and Replace It are all there, and nothing has been changed yet.
+- **A file that isn't all there yet:** if only part of a new version has arrived from the shared folder,
+  or it hasn't been downloaded, your save waits a few seconds for the rest. After that prose asks:
+  Try Again or Save a Copy. It never saves over a half-arrived file.
+- **Conflicted copies:** when two saves meet while a computer is offline, the folder's service may set
+  one aside as a second file ("Leaf paper (Dana's conflicted copy).pwf"). prose finds it and offers
+  **Combine It In**. The file stays where it is until you delete it.
+- **Settings ▸ Shared documents** has the switches, all on to begin with:
+  - **Combine by itself when a co-author also saved.** Off: prose asks at each such save.
+  - **Show co-authors when I have a document open.** While a document is open, prose keeps a small
+    hidden file beside it (its name starts with a dot and ends in `.prose-open`) with your name, since when, and prose's
+    version, nothing else. It goes when you close the document, and one left by a crash goes the next
+    time prose starts. Files you save also say who saved them and when. Off: prose writes neither. With
+    no name in Settings, co-authors see "Someone else".
+  - **The same for this document alone.** Kept on this computer.
+
+prose must be running on both computers for the names to show, and the shared folder has to bring the
+small files across; if it doesn't, combining works all the same.
+
 ## AI agents
 
 The **AI Agents** tab lets you ask an AI agent to work on your manuscript's files: tidy the
@@ -2412,9 +2467,10 @@ works. The next message carries on the same conversation.
 keeps showing your version, and a note in the chat says the agent changed the file, with
 **Compare…** (what the agent changed) and **Reopen from Disk** (its version in this window). With
 unsaved changes here, Reopen from Disk asks first: **Save My Version as a Copy…** keeps your
-changes in a file of their own, **Discard My Changes** drops them. If you save instead, prose asks
-before replacing the agent's version (Save a Copy, Compare, Replace It), and with Replace It the
-agent's version is kept in [History](#files) first.
+changes in a file of their own, **Discard My Changes** drops them. If you save instead, the agent's
+changes come into yours as tracked changes, as a co-author's do ([A document you
+share](#a-document-you-share)); with that switched off, prose asks first, and with Replace It the
+agent's version is kept in [History](#files).
 
 **Settings ▸ AI agents**, while it's on, lists each agent program prose found and where (with a
 box for its place, if prose can't find it) and **Look Again**; a **custom command** (its name and
@@ -2500,8 +2556,9 @@ Updates says where things stand and when it last looked.
 
 ## Known limitations
 
-- **Co-authors in prose itself.** Writing together at the same time isn't there
-  yet; co-authors work in Word or Google Docs, and Review ▸ Combine brings their copies in.
+- **Co-authors in prose itself.** You can take turns in one shared document ([A document you
+  share](#a-document-you-share)); seeing each other type isn't there yet. Co-authors in Word or Google
+  Docs send their copies back, and Review ▸ Combine brings them in.
 - **Windows and Linux.** prose is written to run on them (menus in the window, its folders where
   each system keeps them, Ctrl for ⌘, Windows' Java for LanguageTool, free fonts with the same
   measurements as Times New Roman and Arial, installers), and its automatic tests, prose's own

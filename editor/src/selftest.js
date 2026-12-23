@@ -44,6 +44,7 @@ import { colourChecks, colourScene } from "./selftest-colours.js";   // (text co
 import { saveIconsChecks, saveIconsScene } from "./selftest-saveicons.js";   // (Home ▸ File: Save, Save As, Checkpoint)
 import { caretChecks } from "./selftest-caret.js";   // (the cursor and the scroll near page marks and legends)
 import { togetherChecks, togetherScene } from "./selftest-together.js";   // (features that meet)
+import { sharingChecks, sharingScene } from "./selftest-sharing.js";   // (a document co-authors save too)
 import { layoutChecks, layoutScene } from "./selftest-layout.js";   // (the text agreeing with its pages: column marks, one version shown)
 import { figureDragChecks, figureDragScene } from "./selftest-figuredrag.js";   // (figures dragged in Print Layout, and to Here)
 import * as versionsUI from "./versions.js";
@@ -333,6 +334,8 @@ export async function scene(app, which) {
     app.insertPicture(pdf);   // (the dialog stays open for the picture)
   } else if (which.startsWith("panes-")) {
     await panesScene(app, which);   // (the panes over the glass: selftest-panes.js)
+  } else if (which.startsWith("sharing-")) {
+    await sharingScene(app, which);   // (a document co-authors save too: selftest-sharing.js)
   } else if (which.startsWith("saveicons-")) {
     await saveIconsScene(app, which);   // (Home ▸ File's buttons: selftest-saveicons.js)
   } else if (which === "terms" || which === "terms-dialog") {
@@ -3576,12 +3579,14 @@ export async function runSelfTest(app) {
         && [...pane().querySelectorAll(".ag-notice button")].some((b) => b.textContent === "Compare…");
       r.kept = app.fileStamp === stampWas;
       endText("Typed while the agent worked.");
+      app.prefs.combineAtSave = false;   // (the question itself; combined by itself: selftest-sharing.js)
       p = app.save(false);
       dlg = await settleDialog();
       r.asks = !!dlg && /has changed since you opened it/.test(dlg.textContent);
       clickIn(dlg, "Cancel");
       await p;
       r.notSaved = app.dirty === true;
+      app.prefs.combineAtSave = true;
       await app.save(false, null, true);   // (Replace It: the document as typed here)
       // A document never saved: the pane says to save it first, and no message goes (not to the home folder)
       const pathWas = app.path;
@@ -4413,6 +4418,7 @@ export async function runSelfTest(app) {
   await saveIconsChecks({ check, app });
   await caretChecks({ check, app });
   await togetherChecks({ check, app });
+  await sharingChecks({ check, app });
   await layoutChecks({ check, app });
   await figureDragChecks({ check, app });
 
@@ -12527,15 +12533,18 @@ export async function runSelfTest(app) {
     // The save, and the same file saved from elsewhere in between
     app.path = `${dir}/conflict.prose`;
     await app.save(false);
-    const payload = { ...app.payload(v.state.doc), settings: { ...app.settings } };
-    await call("save_document", app.docId, payload, app.path, false);   // (another window's save)
+    // (another window's save, with words of its own: one with nothing changed leaves the same file, and nothing to ask)
+    const payload = { ...app.payload(v.state.tr.insertText(" Typed elsewhere.", v.state.doc.content.size - 1).doc), settings: { ...app.settings } };
+    await call("save_document", app.docId, payload, app.path, false);
     v.dispatch(v.state.tr.insertText(" More.", v.state.doc.content.size - 1));
+    app.prefs.combineAtSave = false;   // (the question itself; combined by itself: selftest-sharing.js)
     const saving = app.save(false);
     const dlg = await settleDialog(saving);
     r.asked = !!dlg && /changed since you opened it/.test(dlg.textContent);
     r.when = !!dlg && /saved it today at/.test(dlg.textContent);   // (when the other save was: just now)
     [...(dlg?.querySelectorAll(".dialog-buttons button") || [])].find((b) => b.textContent === "Replace It")?.click();
     const res = await saving;
+    app.prefs.combineAtSave = true;
     r.replaced = !!res && !res.conflict && !app.dirty;
     app.dirty = false;
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, seen });
@@ -13245,6 +13254,9 @@ export async function runSelfTest(app) {
     app.drawMenuBar();
     const bar = document.getElementById("menubar");
     const tops = [...bar.querySelectorAll(".menubar-top")].map((b) => b.textContent);
+    // (at the window's top, then the ribbon, the page, the status bar at the foot, none over another)
+    const boxes = [bar, app.el.ribbon, document.getElementById("main"), app.el.status].map((e) => e.getBoundingClientRect());
+    r.places = boxes[0].top < 1 && boxes.every((b, i) => !i || b.top >= boxes[i - 1].bottom - 1) && Math.abs(boxes[3].bottom - document.getElementById("app").getBoundingClientRect().bottom) < 1;
     r.tops = tops.includes("File") && tops.includes("Edit") && tops.includes("Review") && tops.includes("View");
     bar.querySelector(".menubar-top").click();
     await wait(50);
