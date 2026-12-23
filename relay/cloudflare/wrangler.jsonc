@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "prose-relay",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "Session" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Session"] }],
+  // The variables and secrets set in the dashboard stay when a new version is deployed
+  "keep_vars": true,
+  // The relay's own lines (made, join, refused …) are kept for a few days; not each connection's web address and headers
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  "workers_dev": true,
+  "preview_urls": false
+}

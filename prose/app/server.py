@@ -31,6 +31,8 @@ class Handler(_shared.Handler):
             # The chosen theme's colours, there from the first paint (no flash of another theme: themes.py)
             body = body.replace(b'<style id="theme-vars"></style>',
                                 f'<style id="theme-vars">{self.server.api.theme_css()}</style>'.encode("utf-8"))
+            if self.server.testing:   # (the self-test's relay for writing together, on this computer: selftest-live.js)
+                body = body.replace(b"connect-src 'self'", b"connect-src 'self' ws://127.0.0.1:*")
         return body
 
     def ui_file(self, rel: str) -> str:
