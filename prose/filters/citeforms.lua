@@ -101,13 +101,37 @@ local function read_refs(meta)
   return refs
 end
 
--- Whether the style numbers its citations (as journals.citation_format: anything not author-date)
+-- Whether a style (CSL, its text) numbers its citations: never a note style; else its category's
+-- citation-format ("numeric", or "label": [Smi20] stands as a number does); with none, whether its
+-- citation prints a citation number or label, itself or through its macros (a sort key is no number
+-- printed). (journals.citation_format, for the editor, reads the category alone)
+local function numbers(text)
+  text = text:gsub("<!%-%-.-%-%->", "")
+  if (text:match("<style%s[^>]*>") or ""):match('class="note"') then return false end
+  local format = text:match('citation%-format="([%a%-]+)"')
+  if format then return format == "numeric" or format == "label" end
+  local citation = text:match("<citation[%s>].-</citation>")
+  if not citation then return false end
+  local parts, seen, i = { (citation:gsub("<sort[%s>].-</sort>", "")) }, {}, 0
+  while i < #parts do
+    i = i + 1
+    for name in parts[i]:gmatch('macro="([^"]+)"') do
+      if not seen[name] then
+        seen[name] = true
+        local body = text:match('<macro%s+name="' .. name:gsub("%p", "%%%0") .. '"%s*>(.-)</macro>')
+        if body then parts[#parts + 1] = body end
+      end
+    end
+  end
+  for _, part in ipairs(parts) do
+    if part:match('variable="citation%-number"') or part:match('variable="citation%-label"') then return true end
+  end
+  return false
+end
+
 local function numbered_style(meta)
-  local path = meta_path(meta.csl)
-  if not path then return false end
-  local head = read_file(path, 4000)
-  if not head then return false end
-  return head:match('citation%-format="author%-date"') == nil
+  local text = read_file(meta_path(meta.csl))
+  return text ~= nil and numbers(text)
 end
 
 -- "Smith", "Smith and Lee", "Smith et al." (natbib's short list); a reference with no authors, its title's first words
@@ -360,6 +384,45 @@ local function semicolon_before(out)
   return true
 end
 
+-- The comma citeproc wrote before a stand-in, put inside a closing quote by the locale's punctuation in
+-- quote ("“Leaf curl,”", the quote as text or a Quoted, in a Span or not), at `list`'s end: replaced by
+-- `with` ("" none). True when there was one
+local CLOSING = { "\u{201D}", "\u{2019}", "\u{00BB}", '"', "'" }
+local function comma_in_quote(list, with)
+  local last = list[#list]
+  if not last then return false end
+  if last.t == "Span" then
+    local content = last.content
+    local found = comma_in_quote(content, with)
+    if found then last.content = content end
+    return found
+  end
+  if last.t == "Quoted" then
+    local content, inner = last.content, last.content[#last.content]
+    if not (inner and inner.t == "Str" and inner.text:sub(-1) == ",") then return false end
+    if #inner.text > 1 or with ~= "" then content[#content] = pandoc.Str(inner.text:sub(1, -2) .. with) else content:remove(#content) end
+    last.content = content
+    return true
+  end
+  if last.t ~= "Str" then return false end
+  for _, q in ipairs(CLOSING) do
+    if #last.text >= #q and last.text:sub(-#q) == q then
+      local rest = last.text:sub(1, -#q - 1)
+      if rest:sub(-1) == "," then
+        list[#list] = pandoc.Str(rest:sub(1, -2) .. with .. q)
+        return true
+      end
+      local before = list[#list - 1]
+      if rest == "" and before and before.t == "Str" and before.text:sub(-1) == "," then
+        if #before.text > 1 or with ~= "" then list[#list - 1] = pandoc.Str(before.text:sub(1, -2) .. with) else list:remove(#list - 1) end
+        return true
+      end
+      return false
+    end
+  end
+  return false
+end
+
 local function put_back(list, held)
   local out, changed = pandoc.Inlines({}), false
   local queue = pandoc.List({})
@@ -397,6 +460,14 @@ local function put_back(list, held)
           local prev = out[#out]
           if prev and prev.t == "Str" and prev.text:sub(-1) == "," then
             if #prev.text > 1 then out[#out] = pandoc.Str(prev.text:sub(1, -2)) else out:remove(#out) end
+          elseif prev then
+            -- (the comma inside a closing quote, "“Leaf curl,”": out of it, and the text after's own full
+            -- stop in its place, where citeproc puts a full stop after a quote in such a locale)
+            local stop = sfx[1] and sfx[1].t == "Str" and sfx[1].text:sub(1, 1) == "."
+            if comma_in_quote(out, stop and "." or "") and stop then
+              sfx = sfx:clone()
+              if #sfx[1].text > 1 then sfx[1] = pandoc.Str(sfx[1].text:sub(2)) else sfx:remove(1) end
+            end
           end
         end
         if s > 1 then out:insert(pandoc.Str(el.text:sub(1, s - 1))) end
@@ -428,7 +499,10 @@ function M.after(doc)
       if s.classes:includes("prose-cf-author") then return strip_author(s) end
     end,
   })
-  if held and #held > 0 then doc = doc:walk({ Inlines = function(list) return put_back(list, held) end }) end
+  -- (always: a paper set apart by its own text before it, DELIM, may come with no text after anywhere
+  -- in the document, nothing held)
+  held = held or pandoc.List({})
+  doc = doc:walk({ Inlines = function(list) return put_back(list, held) end })
   -- (citation_texts, for the editor: each citation as the words it shows)
   if doc.meta["prose-cite-texts"] ~= nil then doc = doc:walk({ Cite = function(c) return c.content end }) end
   return doc

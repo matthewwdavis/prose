@@ -9752,6 +9752,20 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, blankBefore, after, docx });
   });
 
+  await check("An italic inside an italic title shows upright in the reference list, the References pane and the citation's card, as the pages print it (a third level italic again)", async () => {
+    const shown = {};
+    for (const box of ["ref-list", "rp-text", "cp-text"]) {
+      const el = document.createElement("div");
+      el.className = box;
+      el.innerHTML = "<em>Leaf curl in <em>Betula <em>pendula</em></em></em>";
+      document.body.appendChild(el);
+      const [a, b, c] = el.querySelectorAll("em");
+      shown[box] = [a, b, c].map((e) => getComputedStyle(e).fontStyle).join(" ");
+      el.remove();
+    }
+    return Object.values(shown).every((s) => s === "italic normal italic") || JSON.stringify(shown);
+  });
+
   await check("Print Preview opens at 100% every time, even after Fit Width or Bigger last time", async () => {
     if (!app.lastRender || !app.lastRender.pages || !app.lastRender.pages.length) { app.scheduleRender(0); await wait(1500); }
     await app.printPreview.show();

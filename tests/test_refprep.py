@@ -256,3 +256,114 @@ def test_the_same_doi_is_one_rule_with_the_editor():
         if isinstance(c["input"], str):
             assert libsync.doi({"DOI": c["input"]}) == c["key"] or not c["key"]
 
+
+
+def test_a_names_true_false_and_number_parts_are_kept(tmp_path):
+    """A name's parts that aren't text in CSL (comma-suffix, static-ordering, parse-names: true/false,
+    a number) reach the style as they are, so "John Doe, Jr." prints with its comma; a number in a text
+    part (citeproc refuses one) becomes its text; a part of a manager's own as it is; no text, no name."""
+    from prose import pandoc_io
+    jr = {"family": "Doe", "given": "John", "suffix": "Jr.", "comma-suffix": True}
+    assert refprep.printable_name(jr) == jr
+    assert refprep.printable_name({"family": "Quill", "given": "Bo", "static-ordering": 1, "parse-names": False}) == \
+        {"family": "Quill", "given": "Bo", "static-ordering": 1, "parse-names": False}
+    assert refprep.printable_name({"family": "Alder", "given": 3}) == {"family": "Alder", "given": "3"}
+    assert refprep.printable_name({"comma-suffix": True}) is None
+    assert refprep.printable_name({"literal": "Quill Lab", "isInstitution": 1}) == {"literal": "Quill Lab", "isInstitution": 1}
+    assert refprep.printable_name({"family": "Alder", "given": True}) == {"family": "Alder"}
+    style = tmp_path / "display-order.csl"
+    style.write_text('<?xml version="1.0" encoding="utf-8"?>\n<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" '
+                     'version="1.0"><info><title>Made-up</title><id>made-up</id><updated>2026-01-01T00:00:00+00:00</updated></info>'
+                     '<citation><layout><names variable="author"><name/></names></layout></citation></style>', encoding="utf-8")
+    item = art(id="doe2020", author=[jr])
+    assert refprep.for_style([item], None, None)[0]["author"] == [jr]
+    assert pandoc_io.citation_texts([["doe2020"]], [item], str(style)) == ["John Doe, Jr."]
+
+
+# A registry's markup in a stored text (Crossref's JATS, a publisher's HTML, MathML), on the copy -------
+
+MARKUP = [
+    ("Leaf curl in <jats:italic>Betula pendula</jats:italic> seedlings", "Leaf curl in <i>Betula pendula</i> seedlings"),
+    ("<em>Alder</em> and <jats:bold>bark</jats:bold>: CO<jats:sub>2</jats:sub> per m<jats:sup>2</jats:sup>",
+     "<i>Alder</i> and <b>bark</b>: CO<sub>2</sub> per m<sup>2</sup>"),
+    ("<scp>Dna</scp> of <jats:sc>Quill</jats:sc> bark", '<span style="font-variant:small-caps;">Dna</span> of '
+                                                       '<span style="font-variant:small-caps;">Quill</span> bark'),
+    ('Growth at <mml:math xmlns:mml="http://www.w3.org/1998/Math/MathML" alttext="k=3"><mml:mi>k</mml:mi>\n  <mml:mo>=</mml:mo>\n'
+     '  <mml:mn>3</mml:mn></mml:math> in bark', "Growth at k = 3 in bark"),
+    ("Leaves of <jats:named-content content-type=\"genus\">Betula</jats:named-content> and <span style=\"color:red\">alder</span>",
+     "Leaves of Betula and alder"),
+    ("<I>Betula</I> and <i class=\"x\">alder</i>", "<i>Betula</i> and <i>alder</i>"),
+    ("An <jats:italic>unclosed italic", "An <i>unclosed italic</i>"),
+]
+
+
+def test_a_registrys_markup_reaches_the_style_as_citeprocs_own():
+    """Italics, bold, sub- and superscripts and small capitals as citeproc reads them (<i>, <b>, <sub>,
+    <sup>, the small-caps span); MathML and any other tag: the tags out (their attributes with them, an
+    alttext never doubling the formula), their text once, the spaces collapsed."""
+    for raw, want in MARKUP:
+        assert refprep.rich_text(raw) == want, raw
+
+
+def test_a_formula_given_twice_prints_once():
+    """A formula a registry gives as TeX and as MathML (JATS's alternatives), or MathML with its TeX
+    annotation: its text once."""
+    alt = ("An <jats:inline-formula><jats:alternatives><jats:tex-math>$\\alpha$</jats:tex-math><mml:math><mml:mi>α</mml:mi>"
+           "</mml:math></jats:alternatives></jats:inline-formula>-helix in bark")
+    assert refprep.rich_text(alt) == "An α-helix in bark"
+    ann = ("A <mml:math><mml:semantics><mml:mi>β</mml:mi><mml:annotation encoding=\"application/x-tex\">\\beta</mml:annotation>"
+           "</mml:semantics></mml:math> sheet")
+    assert refprep.rich_text(ann) == "A β sheet"
+
+
+def test_citeprocs_own_markup_is_left_as_it_is():
+    for text in ('Bark <i>in <span class="nocase">pH</span></i>  x < 3 and y > 2', "No markup  at all", "CO<sub>2</sub> <b>bark</b>",
+                 '<sc>Alder</sc> <span style="font-variant:small-caps;">Quill</span> <u>u</u> <span class="nodecor">n</span>'):
+        assert refprep.rich_text(text) == text
+
+
+def test_markup_on_every_printed_text_of_the_copy_only():
+    """Every text that prints (title, journal, series, publisher…) on the copy; the stored record, its
+    identifiers and its names untouched."""
+    item = art(id="alder2020", title=MARKUP[0][0], **{"container-title": "<jats:italic>Bark</jats:italic> Notes",
+               "collection-title": "<scp>Leaf</scp> series", "publisher": "Quill <em>Press</em>", "DOI": "10.5555/leaf.<x>1",
+               "author": [{"family": "<jats:italic>Alder</jats:italic>", "given": "Ann"}]})
+    before = copy.deepcopy(item)
+    out = refprep.for_style([item], None, None)[0]
+    assert item == before
+    assert out["title"] == MARKUP[0][1] and out["container-title"] == "<i>Bark</i> Notes"
+    assert out["collection-title"] == '<span style="font-variant:small-caps;">Leaf</span> series' and out["publisher"] == "Quill <i>Press</i>"
+    assert out["DOI"] == "10.5555/leaf.<x>1" and out["author"] == item["author"]
+
+
+def test_markup_prints_as_formatting_not_as_tags(tmp_path):
+    from prose import pandoc_io
+    item = art(id="alder2020", title=MARKUP[1][0] + " with " + MARKUP[3][0])
+    html = " ".join(e["html"] for e in pandoc_io.bibliography_html(["alder2020"], [item], journals.journal("plos_genetics")["csl"]))
+    assert "jats" not in html and "mml" not in html and "&lt;" not in html, html
+    assert "<em>Alder</em>" in html and "<strong>bark</strong>" in html and "CO<sub>2</sub>" in html and "k = 3" in html, html
+
+
+def test_markup_reads_as_the_audit_reads_the_registrys_title():
+    """The text a style prints from a stored title with a registry's markup is the text the audit
+    compares (labapp verify._registry_title): the same words, characters and spaces."""
+    import re
+    from prose._labapp.references import verify
+    for raw, _ in MARKUP:
+        ours = re.sub(r"<[^>]+>", "", refprep.rich_text(raw))
+        assert ours == re.sub(r"<[^>]+>", "", verify._registry_title({"title": raw})), raw
+
+
+def test_an_italic_inside_an_italic_shows_upright_in_the_editor():
+    """pandoc's HTML nests an italic inside an italic title (<em>…<em>Betula</em>…</em>), which a browser
+    keeps italic; the pages print it upright. The editor's reference list, the References pane and the
+    citation's card show it upright too (and a third level italic again): app.css. The editor's self-test
+    checks the computed style."""
+    import os
+    import re
+    css = open(os.path.join(os.path.dirname(refprep.__file__), "ui", "css", "app.css"), encoding="utf-8").read()
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    rules = {sel.strip(): body for sels, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) for sel in sels.split(",")}
+    for box in (".ref-list", ".rp-text", ".cp-text"):
+        assert "font-style: normal" in rules.get(f"{box} em em", ""), box
+        assert "font-style: italic" in rules.get(f"{box} em em em", ""), box

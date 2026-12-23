@@ -1,0 +1,39 @@
+A made-up fixture in the suite's form: a journal's short name from the ABBREVIATIONS list.
+
+>>===== MODE =====>>
+citation
+<<===== MODE =====<<
+
+>>===== RESULT =====>>
+Alder, J. Leaf Curl
+<<===== RESULT =====<<
+
+>>===== CSL =====>>
+<style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
+  <info>
+    <id />
+    <title />
+    <updated>2026-12-23T00:00:00+00:00</updated>
+  </info>
+  <citation>
+    <layout>
+      <group delimiter=", ">
+        <names variable="author">
+          <name form="short" />
+        </names>
+        <text variable="container-title" form="short" />
+      </group>
+    </layout>
+  </citation>
+</style>
+<<===== CSL =====<<
+
+>>===== INPUT =====>>
+[
+  {"id": "ITEM-1", "type": "article-journal", "title": "Leaf curl in birch", "container-title": "Journal of Leaf Curl", "author": [{"family": "Alder", "given": "Ann"}], "issued": {"date-parts": [[2001]]}}
+]
+<<===== INPUT =====<<
+
+>>===== ABBREVIATIONS =====>>
+{"default": {"container-title": {"Journal of Leaf Curl": "J. Leaf Curl"}}}
+<<===== ABBREVIATIONS =====<<
