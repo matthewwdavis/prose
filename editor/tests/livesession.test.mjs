@@ -450,6 +450,20 @@ test("a stretch that ends within a table's note, pasted in a paragraph that's ne
   assert.match(text(ann), /Means/);
 }));
 
+test("crossed-out words alone, pasted: nothing's put in, and the cursor and the rest of that change stay where they belong", () => pair({ doc: doc("Leaves fell early.", "Roots grew."), comments: {}, settings: {}, track: true }, async ({ ann }) => {
+  const gone = schema.text("late ", [schema.marks.deletion.create({ id: 7, author: "Ann", date: "2027-01-15T08:00:00.000Z" })]), { from } = at(ann, "early");
+  const roots = at(ann, "Roots grew").from - 1, { tr } = ann.state;
+  tr.insert(from, gone);
+  tr.setNodeMarkup(tr.mapping.map(roots), null, { align: "center" });
+  tr.insertText("deep ", tr.mapping.map(at(ann, "grew").from));
+  tr.setSelection(TextSelection.create(tr.doc, from + 5));
+  ann.view.dispatch(tr);
+  assert.equal(text(ann), "Leaves|Leaves fell early.|Roots deep grew.");
+  assert.equal(ann.state.doc.lastChild.attrs.align, "center");
+  assert.equal(ann.state.selection.from, from);
+  assert.deepEqual(ann.said.filter((x) => /not tracked/.test(x)), []);
+}));
+
 // 5. What replaces much of the document says no more than what's different
 test("what a save brings from the file goes in while others write: a paragraph and a word, their typing kept, one ⌘Z", () => pair({ comments: {} }, async ({ ann, ben, together }) => {
   const before = ann.state.doc, w = at(ann, "twice.");

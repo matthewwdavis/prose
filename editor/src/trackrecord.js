@@ -240,7 +240,7 @@ class Recording {
       put = asItIs ? marked(slice, mark) : this.news(slice, mark, $at, [before.resolve(fa).nodeBefore, before.resolve(ta).nodeAfter].map((n) => n && struck(n)));
     }
     else if (this.typed) put = withoutBeside(slice, before, fa, ta, this.author);
-    if (!put.size) return;
+    if (!put.size) { this.left.push([at, slice.size]); return; }   // (all of it crossed out where it came from: what comes after is that much earlier here)
     this.do((t) => t.replace(at, at, put));
     if (tr.doc.content.size === size) throw new Error("what was put in has no place there");
     // (the marks for a break aren't in the change as asked for)
