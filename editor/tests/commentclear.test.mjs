@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo, redo } from "prosemirror-history";
 import { Step } from "prosemirror-transform";
-import { suggestChanges, withSuggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
+import { recordChanges } from "../src/trackrecord.js";
 import { schema } from "../src/schema.js";
 import { commentAnchorsPlugin, commentSpans, detachedOf, CommentsStep } from "../src/anchors.js";
 import { outdatedQuestion, keepDoneTodos } from "../src/commentclear.js";
@@ -77,7 +78,7 @@ function setup(track = false) {
   const app = { docId: "x", author: () => "Malcolm", markDirty() {}, scroller: null };
   const raw = (tr) => { state = state.apply(tr); c.follow(tr); };
   const view = { get state() { return state; }, dom: { isConnected: true }, coordsAtPos: () => ({ top: 0, bottom: 10 }), focus() { globalThis.document.activeElement = null; } };
-  const wrapped = withSuggestChanges(raw);
+  const wrapped = recordChanges(raw, () => "Ana");
   view.dispatch = (tr) => wrapped.call(view, tr);
   app.view = view;
   app.rawDispatch = raw;

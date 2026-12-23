@@ -24,7 +24,7 @@ import {
   tableEditing, goToNextCell, addRowAfter, addColumnAfter, addRowBefore, addColumnBefore, deleteRow, deleteColumn, mergeCells,
   splitCell, toggleHeaderRow, isInTable,
 } from "prosemirror-tables";
-import { suggestChanges, withSuggestChanges, toggleSuggestChanges, isSuggestChangesEnabled, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, toggleSuggestChanges, isSuggestChangesEnabled, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema, newId } from "./schema.js";
 import { docToPandoc, pandocToDoc } from "./pandoc.js";
 import { call, assetUrl } from "./rpc.js";
@@ -84,6 +84,7 @@ import { keepTypedAt, phrasesDialog } from "./housekeep.js";
 import { capitalsPlugin, undoCapital } from "./capitals.js";
 import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, setLegendStyle, panelExample, legendsKey } from "./legends.js";
 import { combineOne } from "./combine.js";
+import { recordChanges } from "./trackrecord.js";
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { joinNeighbours, joinAround, joinNotice } from "./citejoin.js";
 import { Sharing } from "./sharing.js";   // (a document co-authors save too)
@@ -491,7 +492,7 @@ export class App {
     this.view = new EditorView(this.el.editor, {
       state: this.createState(emptyDoc()),
       nodeViews: nodeViews(this.ctx),
-      dispatchTransaction: withSuggestChanges((tr) => this.baseDispatch(tr)),
+      dispatchTransaction: recordChanges((tr) => this.baseDispatch(tr), () => this.author()),
       // (the Mac's spelling underlines; Windows and Linux use Harper's instead: grammar.js)
       // (writingsuggestions off: macOS's inline predictions ask its spelling service for
       // candidates at every key, and wait for it when it's slow; a manuscript has no use for them.

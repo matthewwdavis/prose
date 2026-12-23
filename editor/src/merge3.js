@@ -64,14 +64,15 @@ function reads(region, slice, use) {
   return at.has(want.length);
 }
 
-// Two lists of words lined up as lcs does, but a word counts for more than a space, so a word put in or
-// taken out never leaves the next one unmatched for the space beside it: [[i, j]], or null when too long.
+// Two lists of words lined up as lcs does, but a word counts for more than the spaces around it, so a word
+// put in or taken out never leaves the next one unmatched for the spaces beside it (worth three of them, it
+// did where four words were put in beside words struck out): [[i, j]], or null when too long.
 // sooner(u): of two of the first list that would do as well, the one to take
-const NONE = () => false;
+const NONE = () => false, WORD = 50;   // (a word, in spaces)
 export function lineUpWords(a, b, eq = sameKey, sooner = NONE) {
   const n = a.length, m = b.length;
   if (n * m > MAX_CELLS) return null;
-  const worth = a.map((u) => (u.key === " " ? 1000 : 3000) + (sooner(u) ? 1 : 0));
+  const worth = a.map((u) => (u.key === " " ? 1000 : 1000 * WORD) + (sooner(u) ? 1 : 0));
   const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1], eq(a[i], b[j]) ? dp[i + 1][j + 1] + worth[i] : 0);
   const pairs = [];
@@ -99,7 +100,12 @@ function cutWords(tm) {
   const cuts = new Map();
   for (const kind of ["ins", "del"]) {   // (as yours reads now, and as it was before its changes)
     let run = [];
-    const flush = () => { if (run.length > 1) { const whole = run.join(""); if (!cuts.has(whole)) cuts.set(whole, run); } run = []; };
+    // (and any part of the run: words run together here by the spaces struck out between them may be apart in
+    // the other two, so it's the word and the one after it that read as one there)
+    const flush = () => {
+      for (let n = run.length; n > 1; n--) for (let x = 0; x + n <= run.length; x++) { const part = run.slice(x, x + n), whole = part.join(""); if (!cuts.has(whole)) cuts.set(whole, part); }
+      run = [];
+    };
     for (const u of tm) {
       if (u.track && u.track.kind !== kind) continue;
       if (u.node || !LETTERS.test(u.key)) flush(); else run.push(u.key);
@@ -111,7 +117,7 @@ function cutWords(tm) {
 const cutAs = (list, cuts) => (cuts.size ? list.flatMap((u) => (!u.node && cuts.has(u.key) ? cuts.get(u.key).map((s) => ({ ...u, key: s, text: s })) : [u])) : list);
 
 // How much of the version sent a match has found: its words, before its spaces
-const weight = (tb, pairs) => pairs.reduce((sum, [i]) => sum + (tb[i].key === " " ? 1 : 3), 0);
+const weight = (tb, pairs) => pairs.reduce((sum, [i]) => sum + (tb[i].key === " " ? 1 : WORD), 0);
 
 // Whether everything a stretch reads as now is in theirs too, in order, with nothing they deleted back:
 // then theirs was written on from it (written: their own tracked changes there)
@@ -181,7 +187,14 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
   tm.forEach((u, k) => { if (!u.track || u.track.kind !== "ins") old.push(k); });
   let pm = match(tb, old.map((k) => tm[k])), pt = match(tb, tt);
   if (!pm || !pt) return null;
-  pm = pm.map(([i, k]) => [i, old[k]]);
+  // (how well a reading of yours, its words at `at`, fits the version sent: how much of that it has, then how
+  // little besides, then how many words look the same. Words struck out here can be the same words as those
+  // put in beside them, "the" for "the", so having them all isn't enough: the struck-out ones would be taken
+  // for those that are there)
+  const read = (at, pairs) => { const got = (pairs || []).map(([i, x]) => [i, at[x]]); return { pairs: got, fit: [weight(tb, got), got.length - at.length, got.filter(([i, k]) => lookOf(tb[i].marks) === lookOf(tm[k].marks)).length] }; };
+  const better = (x, y) => { const d = x.fit.map((v, n) => v - y.fit[n]).find((v) => v); return d > 0; };
+  let as = read(old, pm);
+  pm = as.pairs;
   // (a tracked change of theirs in yours, still waiting; and yours as it reads now)
   const theirsBefore = (u) => !!u.track && u.track.author === ch.author;
   const now = tm.map((_, k) => k).filter((k) => !tm[k].track || tm[k].track.kind !== "del");
@@ -189,7 +202,8 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
     // (sent with changes waiting in it: the version sent has the words they put in, as yours reads now, or
     // but for what's been struck out in yours since)
     let asRead = false;
-    for (const got of [(match(tb, now.map((k) => tm[k])) || []).map(([i, k]) => [i, now[k]]), match(tb, tm) || []]) if (weight(tb, got) > weight(tb, pm)) { pm = got; asRead = true; }
+    for (const at of [now, tm.map((_, k) => k)]) { const got = read(at, match(tb, at.map((k) => tm[k]))); if (better(got, as)) { as = got; asRead = true; } }
+    pm = as.pairs;
     // (a word that isn't tracked sooner than the same one beside it that is)
     pm = pm.map(([i, k], x) => {
       if (tm[k].track) for (let q = x ? pm[x - 1][1] + 1 : 0; q < (x + 1 < pm.length ? pm[x + 1][1] : tm.length); q++) if (!tm[q].track && sameKey(tm[q], tb[i])) return [i, q];

@@ -5,10 +5,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { splitBlock } from "prosemirror-commands";
-import { suggestChanges, enableSuggestChanges, transformToSuggestionTransaction } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "../src/schema.js";
 import { acceptAll, rejectAll, acceptChange, rejectChange } from "../src/settle.js";
-import { acceptAllBy, rejectAllBy, acceptAt, listSuggestions } from "../src/track.js";
+import { acceptAllBy, rejectAllBy, acceptAt, listSuggestions, authorPlugin } from "../src/track.js";
+import { recorded } from "../src/trackrecord.js";
 import { combineOne } from "../src/combine.js";
 import { combineShared } from "../src/sharedmerge.js";
 
@@ -86,22 +87,12 @@ test("spaces either side of a change stay as they were", () => {
   assert.equal(text(after(doc(p("a ", t("x", del("Ana", 1)), " b")), acceptAll)), "a  b");
 });
 
-// (typed with Track Changes on: each edit recorded by the library, as the editor does it, under a name)
+// (typed with Track Changes on: each edit recorded as the editor does it, and named by its own plugin)
 function typing(d) {
-  let s = EditorState.create({ doc: d, schema, plugins: [suggestChanges()] });
+  let who = "", ids = null;
+  let s = EditorState.create({ doc: d, schema, plugins: [suggestChanges(), authorPlugin(() => who)] });
   enableSuggestChanges(s, (tr) => { s = s.apply(tr); });
-  const named = (author) => {
-    const tr = s.tr;
-    s.doc.descendants((n, pos) => {
-      for (const m of n.marks) if ([M.insertion, M.deletion].includes(m.type) && !m.attrs.author) {
-        const mark = m.type.create({ ...m.attrs, author });
-        if (n.isInline) tr.removeMark(pos, pos + n.nodeSize, m).addMark(pos, pos + n.nodeSize, mark); else tr.removeNodeMark(pos, m).addNodeMark(pos, mark);
-      }
-      return true;
-    });
-    s = s.apply(tr);
-  };
-  return { get state() { return s; }, edit(author, f) { f(s, (tr) => { s = s.apply(transformToSuggestionTransaction(tr, s)); }); named(author); } };
+  return { get state() { return s; }, get mapping() { return ids; }, edit(author, f) { who = author; f(s, (tr) => { const r = recorded(tr, s, who); ids = r.mapping; s = s.apply(r); }); } };
 }
 const cursor = (s, at) => s.tr.setSelection(TextSelection.create(s.doc, at));
 
@@ -194,35 +185,82 @@ test("3,000 made-up documents: any mix of authors, formatting and blocks, settle
   assert.ok(settled > 15000, String(settled));
 });
 
-test("2,000 documents typed in with Track Changes on: words typed, replaced and deleted by two people, also across paragraphs", () => {
-  const rnd = random(3), LOOKS = [[], [], [BOLD], [ITALIC]];
-  // Where the cursor can go, by the text as it reads now
+// (made-up numbers that don't repeat, as random's soon do)
+const numbers = (a) => (n) => { a = (a + 0x6D2B79F5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return Math.floor((((x ^ (x >>> 14)) >>> 0) / 4294967296) * n); };
+
+test("a deletion across a paragraph break beside another change: accepted, the paragraphs are one; rejected, two", () => {
+  const cut = (from, to) => (s, go) => go(s.tr.delete(from, to));
+  const put = (from, words, to = from) => (s, go) => go(s.tr.insertText(words, from, to));
+  const [abc, def] = [p("abc def"), p("ghi jkl")];
+  const cases = [
+    // (deleted across it, then a part of the same words again: one change, in two pieces to the library)
+    ["again, up to the break", [["Ana", cut(3, 10)], ["Ana", cut(3, 8)]], "abghi jkl"],
+    ["again, from the break on", [["Ana", cut(6, 12)], ["Ana", cut(10, 12)]], "abc di jkl"],
+    ["again, more of the first paragraph", [["Ana", cut(6, 10)], ["Ana", cut(3, 10)]], "abghi jkl"],
+    // (and by someone else: the break stays the first one's)
+    ["by someone else, then more after it", [["Ben", cut(6, 12)], ["Ana", cut(10, 14)]], "abc djkl"],
+    ["by someone else, then across it", [["Ben", cut(8, 12)], ["Ana", cut(6, 10)]], "abc di jkl"],
+    ["by someone else, a part of theirs", [["Ben", cut(6, 14)], ["Ana", cut(6, 10)]], "abc djkl"],
+    // (words of someone else's deleted before, on one side)
+    ["someone else's before it", [["Ben", cut(10, 14)], ["Ana", cut(8, 10)]], "abc defjkl"],
+    ["typed over, across it", [["Ana", put(6, "X", 12)]], "abc dXi jkl"],
+    ["typed at the join", [["Ana", cut(8, 10)], ["Ana", put(8, "X")]], "abc defXghi jkl"],
+  ];
+  for (const [what, edits, want] of cases) {
+    const ed = typing(doc(abc, def));
+    for (const [who, f] of edits) ed.edit(who, f);
+    assert.equal(text(after(ed.state.doc, acceptAll)), want, `${what}: ${ed.state.doc}`);
+    assert.equal(text(after(ed.state.doc, rejectAll)), "abc def|ghi jkl", `${what}: ${ed.state.doc}`);
+  }
+});
+
+test("10,000 documents typed in with Track Changes on, by two people, also across paragraphs and with Return: accepted as each edit made it, rejected as it was, no id two people's", () => {
+  const LOOKS = [[], [], [BOLD], [ITALIC]], live = (c) => !c.marks.some((m) => m.type === M.deletion);
+  // Where the cursor can go: its paragraph, and how many characters that read now come before it
   const places = (d) => {
     const out = [];
+    let n = 0, block = 0;
     d.forEach((b, off) => {
-      out.push(off + 1);
-      b.forEach((c, o) => { if (!c.marks.some((m) => m.type === M.deletion)) for (let i = 0; i < c.text.length; i++) if (c.text[i] !== "\u200b") out.push(off + 2 + o + i); });
+      out.push({ pos: off + 1, block, n });
+      b.forEach((c, o) => { if (live(c)) for (let i = 0; i < c.text.length; i++) if (c.text[i] !== "\u200b") out.push({ pos: off + 2 + o + i, block, n: ++n }); });
+      block++;
     });
     return out;
   };
-  for (let k = 0; k < 2000; k++) {
-    const across = k % 2 === 1;   // (across paragraphs too: then what's accepted isn't compared, as the places don't line up)
+  const breaks = (d) => { const out = []; d.forEach((b, off) => out.push(off + b.nodeSize)); return out.slice(0, -1); };
+  let across = 0;
+  for (let k = 0; k < 10000; k++) {
+    const rnd = numbers(300009 + k);
     const base = doc(...Array.from({ length: 2 + rnd(3) }, () => p(t(["abc def", "gh i", "k", " lm ", "nop qr st"][rnd(5)], ...LOOKS[rnd(4)]))));
     const ed = typing(base);
-    let plain = base;
+    // The text it should be: its characters, and after how many of them each break comes (dead: deleted)
+    const chars = [...text(base).replaceAll("|", "")];
+    let ends = [], n = 0;
+    base.forEach((b) => ends.push({ at: (n += b.textContent.length), dead: false }));
+    ends.pop();
     for (let e = 1 + rnd(5); e > 0; e--) {
-      const pp = across ? places(ed.state.doc) : places(plain), tp = places(ed.state.doc);
-      const a = rnd(pp.length), what = rnd(3), b = Math.min(pp.length - 1, a + (what === 0 ? 0 : 1 + rnd(6)));
-      if (!across && !plain.resolve(pp[a]).sameParent(plain.resolve(pp[b]))) continue;
-      const words = what === 1 ? null : t(["x", " y", "z ", " "][rnd(4)], ...LOOKS[rnd(4)]);
-      const change = (tr, x, y) => (words ? tr.replaceWith(x, y, words) : tr.delete(x, y));
-      if (!across) plain = change(EditorState.create({ doc: plain, schema }).tr, pp[a], pp[b]).doc;
-      ed.edit(["Ana", "Ben"][rnd(2)], (s, go) => go(change(s.tr, tp[a], tp[b])));
+      const pp = places(ed.state.doc), a = rnd(pp.length), what = rnd(4), x = pp[a], y = pp[Math.min(pp.length - 1, a + (what % 3 ? 1 + rnd(6) : 0))], who = ["Ana", "Ben"][rnd(2)];
+      if (what === 3) {   // Return
+        const olds = breaks(ed.state.doc);
+        ed.edit(who, (s, go) => splitBlock(s.apply(cursor(s, x.pos)), go));
+        const at = olds.map((q) => ed.mapping.map(q, -1));
+        ends = breaks(ed.state.doc).map((q) => ends[at.indexOf(q)] || { at: x.n, dead: false, put: true });
+        continue;
+      }
+      const words = what === 1 ? null : t(["x", " y", "z ", " "][rnd(4)], ...LOOKS[rnd(4)]), more = (words ? words.text.length : 0) - (y.n - x.n);
+      if (x.block !== y.block) across++;
+      chars.splice(x.n, y.n - x.n, ...(words ? words.text : ""));
+      ends.forEach((v, i) => { if (i >= y.block) v.at += more; else if (i >= x.block) { v.dead = true; v.at = x.n; } });
+      ends = ends.filter((v) => !(v.dead && v.put));   // (a break put in and deleted was never there)
+      ed.edit(who, (s, go) => go(words ? s.tr.replaceWith(x.pos, y.pos, words) : s.tr.delete(x.pos, y.pos)));
     }
-    const say = `${k}: ${ed.state.doc}`;
-    assert.equal(text(after(ed.state.doc, rejectAll)), text(base), say);
-    if (!across) assert.equal(text(after(ed.state.doc, acceptAll)), text(plain), say);
+    const cuts = [0, ...ends.filter((v) => !v.dead).map((v) => v.at), chars.length], d = ed.state.doc, say = `${k}: ${base} -> ${d}`;
+    assert.equal(text(after(d, acceptAll)), cuts.slice(1).map((c, i) => chars.slice(cuts[i], c).join("")).join("|"), say);
+    assert.equal(text(after(d, rejectAll)), text(base), say);
+    const whose = new Map();
+    d.descendants((c) => { for (const m of c.marks) if (m.attrs.author) { assert.equal(whose.get(m.attrs.id) || m.attrs.author, m.attrs.author, say); whose.set(m.attrs.id, m.attrs.author); } });
   }
+  assert.ok(across > 5000, String(across));
 });
 
 test("4,000 documents a co-author writes on in, beside changes of theirs still waiting, combined again: rejected as they were, accepted as theirs, nothing twice", () => {
@@ -304,6 +342,8 @@ function shapes(seed) {
 }
 const plain = (d) => { const tr = EditorState.create({ doc: d, schema }).tr; tr.removeMark(0, d.content.size, M.comment); return tr.doc; };   // (without the notes' marks)
 const own = (s) => s.match(/(?:ana|ben|mine)[A-J]+/g) || [];
+// (how many times each of the words everyone uses is there: "the", "of", "a"…)
+const common = (s) => (s.match(/(?:ana|ben|mine)[A-J]+|the|of|[abc](?![a-z])/g) || []).filter((w) => !own(w).length).reduce((m, w) => m.set(w, (m.get(w) || 0) + 1), new Map());
 // What holds for every one of them: each change rejected, it's yours with its changes rejected; accepted,
 // all of theirs is there (or in a note), and nothing of anyone's twice or gone unsaid
 function holdsFor(got, mine, theirs, say) {
@@ -314,12 +354,39 @@ function holdsFor(got, mine, theirs, say) {
   for (const w of own(text(theirs))) assert.ok(now.includes(w) || said.includes(w), `${w} lost ${say}`);
   for (const w of own(text(after(mine, acceptAll)))) if (!w.startsWith("ana")) assert.ok(own(text(got.doc)).includes(w) || said.includes(w), `${w} gone ${say}`);
 }
+// (and none of the words everyone uses there more often than yours has it, or the version sent, and what theirs adds)
+function noneTwice(got, file, mine, theirs, say) {
+  const [now, was, yours, them] = [after(got.doc, acceptAll), after(file, acceptAll), after(mine, acceptAll), theirs].map((d) => common(text(d)));
+  for (const [w, n] of now) {
+    const sent = was.get(w) || 0;
+    assert.ok(n <= Math.max(yours.get(w) || 0, sent) + Math.max(0, (them.get(w) || 0) - sent), `${w} ${n} times ${say}`);
+  }
+}
 const UNNAMED = { author: "Changed outside prose", said: "someone else", me: "Malcolm" };
 
-test("2,000 documents with someone else's words waiting, that a co-author takes out or changes: theirs wait still, noted, and Reject All is right", () => {
+test("a word that's there twice, struck out and put in again, or beside words put in where others were struck out: lined up once", () => {
+  const I = (w, ...look) => t(w, ins("Ben", 1), ...look), D = (w, ...look) => t(w, del("Ben", 1), ...look);
+  const cases = [
+    // ("the" struck out and "the" put in for it: theirs keeps the ones that are there)
+    [["Trees b ", D("the"), I("the", ITALIC), " ", D("the", ITALIC), I("the", BOLD), D(" "), D("the", BOLD), "."], [], ["Trees b ", t("the", ITALIC), "."]],
+    // (two words of Ben's run together where the space between them was struck out)
+    [["Trees stand here. ", D("a"), I("benB", BOLD), D(" of"), t("benC", ins("Ben", 2)), t("a", ins("Ben", 3)), "."], [], ["Trees stand here. ", t("benB", BOLD), " anaD benCa."]],
+    [["Trees stand here. of", D(" the"), I("benB"), D(" a"), t("benC", ins("Ben", 2)), "."], [], ["Trees stand here. anaD of benBbenC."]],
+    // (four words put in before a word waiting, a word of yours typed after it)
+    [["Trees stand.", D(" "), I("benB", ITALIC), I(" benC "), D("a"), I(" benD "), I("benE", ITALIC), "."], [" mineH", 5], ["Trees stand. anaF anaG ", t("benB", ITALIC), " benD ", t("benE", ITALIC), "."]],
+  ];
+  for (const [file, [typedIn, at], theirs] of cases) {
+    const sent = doc(p(...file)), mine = typedIn ? doc(p(...file.slice(0, at), typedIn, ...file.slice(at))) : sent, copy = doc(p(...theirs));
+    const got = combineShared(sent, mine, copy, { author: "Ana", me: "Malcolm", firstId: 9 }), say = `${mine} + ${copy} = ${got.doc}`;
+    holdsFor(got, mine, copy, say);
+    noneTwice(got, sent, mine, copy, say);
+  }
+});
+
+test("12,000 documents with someone else's words waiting, that a co-author takes out or changes: theirs wait still, noted, and Reject All is right", () => {
   const { rnd, edit, some, line, typed, fresh } = shapes(11);
   let noted = 0, out = 0;
-  for (let k = 0; k < 2000; k++) {
+  for (let k = 0; k < 12000; k++) {
     fresh();
     const ws = some(), sent = doc(line(ws)), first = edit(ws, "ana");
     let r = combineOne(sent, sent, doc(line(edit(ws, "ben"))), { author: "Ben", me: "Malcolm" });
@@ -330,12 +397,13 @@ test("2,000 documents with someone else's words waiting, that a co-author takes 
     const got = combineShared(file, mine, theirs, { author: "Ana", me: "Malcolm", firstId: r.next });
     const say = `${k}: ${mine} + ${theirs} = ${got.doc}`;
     holdsFor(got, mine, theirs, say);
+    noneTwice(got, file, mine, theirs, say);
     const taken = own(text(after(file, acceptAll))).filter((w) => w.startsWith("ben") && !own(text(theirs)).includes(w));
     if (taken.length) { out++; assert.ok(got.notes.length, `no note ${say}`); }
     if (got.notes.length) noted++;
     else if (!yours) assert.deepEqual(text(after(got.doc, acceptAll)).match(/\w+/g), text(theirs).match(/\w+/g), say);
   }
-  assert.ok(out > 300 && noted < 900, `${out} taken out, ${noted} noted`);
+  assert.ok(out > 1800 && noted < 5400, `${out} taken out, ${noted} noted`);
 });
 
 test("2,000 documents changed twice by someone with no name: accepted as theirs, nothing twice, no note under a name that isn't one", () => {

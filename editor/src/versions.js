@@ -21,7 +21,8 @@
 import { Plugin, PluginKey, NodeSelection, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { CellSelection } from "prosemirror-tables";
-import { isSuggestChangesEnabled, suggestChangesKey, transformToSuggestionTransaction } from "@handlewithcare/prosemirror-suggest-changes";
+import { isSuggestChangesEnabled, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { recorded } from "./trackrecord.js";
 import { schema } from "./schema.js";
 import { WHOLE, addRange, leftOut, leaveOutKey } from "./leaveout.js";
 import { shownVersion, setShownVersion, versionsOf, hasVersionMarks, namesUsed } from "./versionmarks.js";
@@ -228,7 +229,7 @@ export function setVersions(names, all) {
       }
     };
     if (isSuggestChangesEnabled(state) && tr.steps.length) {
-      const tracked = transformToSuggestionTransaction(tr, state);
+      const tracked = recorded(tr, state);
       blockSteps(tracked);
       if (!tracked.docChanged) return false;
       dispatch(tracked.setMeta(suggestChangesKey, { skip: true }));

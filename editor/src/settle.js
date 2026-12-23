@@ -19,7 +19,7 @@ import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
 
 const M = schema.marks;
-const MARKER = "\u200B";
+export const MARKER = "\u200B";
 
 // Two pieces of one change (someone's typing has no name on it until authorPlugin gives it one)
 const sameChange = (a, b) => a.attrs.id === b.attrs.id && (a.attrs.author === b.attrs.author || !a.attrs.author || !b.attrs.author);
@@ -36,7 +36,7 @@ function onlyBlockEnds(doc, from, to) {
 }
 
 // Can one removal go from one block's text to another's? (never out of a table's cell, a legend or a footnote)
-function joinable(doc, from, to) {
+export function joinable(doc, from, to) {
   const a = doc.resolve(from), b = doc.resolve(to), shared = a.sharedDepth(to);
   if (a.parent.isInline || b.parent.isInline) return false;
   for (const $p of [a, b]) for (let d = $p.depth; d > shared; d--) if ($p.node(d).type.spec.isolating) return false;
@@ -46,20 +46,22 @@ function joinable(doc, from, to) {
 // What goes, as ranges: pieces ({from, to, inline, block (its paragraph's place), mark}, in order)
 // side by side in a paragraph go together, and a change that runs from one paragraph into the next
 // takes the break between them with it, and whole blocks on the way
-function removals(doc, pieces) {
+function removals(doc, pieces, same = sameChange) {
   const out = [];
   let k = 0;
   while (k < pieces.length) {
     const first = pieces[k];
     let end = k;   // (the last piece that goes in one removal with the first)
     if (first.inline) {
+      let words = first;   // (the last words so far: whole blocks that go between them, whoever's, go with the break)
       for (let j = k + 1; j < pieces.length; j++) {
         const a = pieces[j - 1], b = pieces[j];
-        if (a.inline && b.inline && a.block === b.block) { if (a.to !== b.from) break; } else if (!sameChange(a.mark, b.mark) || !onlyBlockEnds(doc, a.to, b.from)) break;
+        if (a.inline && b.inline && a.block === b.block) { if (a.to !== b.from) break; } else if ((b.inline && !same(words.mark, b.mark)) || !onlyBlockEnds(doc, a.to, b.from)) break;
+        if (b.inline) words = b;
         if (b.inline && (b.block === first.block || joinable(doc, first.from, b.to))) end = j;
       }
     }
-    out.push({ from: first.from, to: pieces[end].to, within: first.inline && pieces[end].block === first.block });
+    out.push({ from: first.from, to: pieces[end].to, within: first.inline && pieces[end].block === first.block, mark: first.mark, inline: first.inline });
     k = end + 1;
   }
   return out;
@@ -76,27 +78,40 @@ function goneMark(node, goes, which) {
   return mark;
 }
 
-// The changes settled on a transaction: accept (else reject) those which(mark) says
-export function settle(tr, accept, which = () => true) {
-  const doc = tr.doc;
-  const goes = accept ? M.deletion : M.insertion, stays = accept ? M.insertion : M.deletion;
-  const pieces = [], markers = [], kept = [];
-  doc.descendants((node, pos, parent) => {
+// What goes, piece by piece, in order: words, and whole blocks. rest: called with each node that stays.
+// part: {from, to}, only that much of the document
+function piecesOf(doc, goes, which, rest = null, part = { from: 0, to: doc.content.size }) {
+  const pieces = [];
+  doc.nodesBetween(part.from, part.to, (node, pos, parent) => {
     const gone = goneMark(node, goes, which);
     if (gone) {
       pieces.push({ from: pos, to: pos + node.nodeSize, inline: node.isInline, block: node.isInline ? doc.resolve(pos).start() : -1, mark: gone });
       return false;
     }
+    rest?.(node, pos, parent);
+    return true;
+  });
+  return pieces;
+}
+
+// Where accepting deletions (goes: deletion), or rejecting insertions, takes paragraph breaks out:
+// [{from, to, mark}]. same(a, b): whether two pieces are one change (trackrecord.js)
+export const acrossBreaks = (doc, goes, same, part) => removals(doc, piecesOf(doc, goes, () => true, null, part), same).filter((r) => r.inline && !r.within);
+
+// The changes settled on a transaction: accept (else reject) those which(mark) says
+export function settle(tr, accept, which = () => true) {
+  const doc = tr.doc;
+  const goes = accept ? M.deletion : M.insertion, stays = accept ? M.insertion : M.deletion;
+  const markers = [], kept = [], pieces = piecesOf(doc, goes, which, (node, pos, parent) => {
     const mark = node.marks.find((m) => m.type === stays && which(m));
     if (mark) kept.push({ node, pos, mark });
     // (a deletion's markers are only at its paragraph's start or end: any other was there before)
     if (mark && node.isText) {
       const at = accept ? null : ends(parent, pos - doc.resolve(pos).start());
       for (let i = node.text.indexOf(MARKER); i >= 0; i = node.text.indexOf(MARKER, i + 1)) {
-        if (accept || (at.first && i === 0) || (at.last && i === node.text.length - 1)) markers.push({ from: pos + i, to: pos + i + 1, within: true });
+        if (accept || (at.first && !node.text.slice(0, i).replaceAll(MARKER, "")) || (at.last && !node.text.slice(i).replaceAll(MARKER, ""))) markers.push({ from: pos + i, to: pos + i + 1, within: true });
       }
     }
-    return true;
   });
   for (const { node, pos, mark } of kept) {
     if (node.isInline) tr.removeMark(pos, pos + node.nodeSize, mark); else tr.removeNodeMark(pos, mark);
@@ -107,11 +122,12 @@ export function settle(tr, accept, which = () => true) {
   return tr;
 }
 
-// Whether a stretch of a paragraph (at an offset in it) is its first or its last, what's inserted aside
+// Whether a stretch of a paragraph (at an offset in it) is its first or its last, what's inserted and
+// other changes' markers aside
 function ends(parent, offset) {
   let first = true, last = true;
   parent.forEach((c, at) => {
-    if (c.marks.some((m) => m.type === M.insertion)) return;
+    if (c.marks.some((m) => m.type === M.insertion || (m.type === M.deletion && c.isText && !c.text.replaceAll(MARKER, "")))) return;
     if (at < offset) first = false;
     if (at > offset) last = false;
   });

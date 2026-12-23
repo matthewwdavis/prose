@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { EditorState } from "prosemirror-state";
 import { history, undo } from "prosemirror-history";
-import { suggestChanges, suggestChangesKey, transformToSuggestionTransaction } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { recorded } from "../src/trackrecord.js";
 import { schema } from "../src/schema.js";
 import { computeNumbers, labelStyle, numberingStyle, itemLabel, xrefLabel, headingPart, numberTable } from "../src/numbering.js";
 import { suppForms, partChoices, setPart, legendParts, legendPart, moveToMain } from "../src/supplement.js";
@@ -143,7 +144,7 @@ test("a part changed under Track Changes is a tracked change (accepted or reject
   use(NATURE);
   let state = EditorState.create({ doc: SAMPLE(), plugins: [suggestChanges()] });
   state = state.apply(state.tr.setMeta(suggestChangesKey, { enabled: true }));
-  setPart(posOf(state.doc, "fig-a"), "supp")(state, (tr) => { state = state.apply(transformToSuggestionTransaction(tr, state)); });
+  setPart(posOf(state.doc, "fig-a"), "supp")(state, (tr) => { state = state.apply(recorded(tr, state)); });
   const node = state.doc.nodeAt(posOf(state.doc, "fig-a"));
   assert.equal(node.attrs.part, "supp");
   assert.ok(node.marks.some((m) => m.type.name === "modification"), "marked as a change");

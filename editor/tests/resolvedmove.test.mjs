@@ -10,7 +10,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo, redo, closeHistory } from "prosemirror-history";
-import { suggestChanges, withSuggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
+import { recordChanges } from "../src/trackrecord.js";
 import { deleteSelection } from "prosemirror-commands";
 import { schema } from "../src/schema.js";
 import { authorPlugin } from "../src/track.js";
@@ -71,7 +72,7 @@ function make({ track = false, para = null } = {}) {
   let state = EditorState.create({ schema, doc, plugins: [history(), suggestChanges(), authorPlugin(() => "Ana"), commentAnchorsPlugin()] });
   const view = { get state() { return state; }, dom: { isConnected: true }, coordsAtPos: () => ({ top: 0, bottom: 10 }), focus() {} };
   const raw = (tr) => { state = state.apply(tr); };
-  const wrapped = withSuggestChanges(raw);
+  const wrapped = recordChanges(raw, () => "Ana");
   const dispatch = (tr) => { wrapped.call(view, tr); c.render(); };
   view.dispatch = dispatch;
   if (track) enableSuggestChanges(state, raw);

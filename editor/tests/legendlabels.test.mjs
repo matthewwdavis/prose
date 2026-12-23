@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, NodeSelection } from "prosemirror-state";
 import { history, undo } from "prosemirror-history";
-import { suggestChanges, suggestChangesKey, transformToSuggestionTransaction } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { recorded } from "../src/trackrecord.js";
 import { schema } from "../src/schema.js";
 import { setLegendStyle } from "../src/legends.js";
 import { labelText } from "../src/panels.js";
@@ -76,7 +77,7 @@ test("under Track Changes each is a tracked change", () => {
   setLegendStyle(NATURE);
   let s = EditorState.create({ doc: SAMPLE(), plugins: [suggestChanges()] });
   s = s.apply(s.tr.setMeta(suggestChangesKey, { enabled: true }));
-  const track = (cmd) => cmd(s, (tr) => { s = s.apply(transformToSuggestionTransaction(tr, s)); });
+  const track = (cmd) => cmd(s, (tr) => { s = s.apply(recorded(tr, s)); });
   track(setItemLabel(posOf(s.doc, "fig-b"), "Figure S1."));
   const f = s.doc.nodeAt(posOf(s.doc, "fig-b"));
   assert.equal(f.attrs.label, "Figure S1.");

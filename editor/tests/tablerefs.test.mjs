@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { history, undo } from "prosemirror-history";
-import { suggestChanges, enableSuggestChanges, withSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, enableSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
+import { recordChanges } from "../src/trackrecord.js";
 import { schema } from "../src/schema.js";
 import { contextFor, figrefsPlugin, absorbChanged, linkPass } from "../src/figrefs.js";
 import { peelPanels } from "../src/panelrefs.js";
@@ -52,7 +53,7 @@ function editor(doc, { tracked = false, ...opts } = {}) {
   const ed = { state: EditorState.create({ schema, doc, plugins }), composing: false, said, focus() {} };
   const views = [];
   const apply = (tr) => { if (tr.docChanged) absorbChanged(tr); const prev = ed.state; ed.state = prev.apply(tr); views.forEach((v) => v.update && v.update(ed, prev)); };
-  ed.dispatch = withSuggestChanges(apply).bind(ed);
+  ed.dispatch = recordChanges(apply, () => "Ana").bind(ed);
   if (tracked) enableSuggestChanges(ed.state, (tr) => { ed.state = ed.state.apply(tr); });
   for (const pl of plugins) if (pl.spec.view) views.push(pl.spec.view(ed));
   const settle = () => new Promise((r) => setTimeout(r, 0));

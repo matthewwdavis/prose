@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { schema } from "../src/schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { history, undo } from "prosemirror-history";
-import { suggestChanges, suggestChangesKey, transformToSuggestionTransaction } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { recorded } from "../src/trackrecord.js";
 import { spotsOn, spotAt, inBox, pagesFor, placeUnder, gapAt } from "../src/figuredrag.js";
 import { gapsOf, hereWhy, hereTr, placeOf } from "../src/figureplace.js";
 
@@ -150,7 +151,7 @@ test("with Track Changes on, a figure dropped between two paragraphs is a tracke
   st = st.apply(st.tr.setMeta(suggestChangesKey, { suggestChangesEnabled: true }));
   st = st.apply(st.tr.setSelection(NodeSelection.create(doc, pos)));
   for (const to of [gaps[1], gaps[5]]) {
-    const now = st.apply(transformToSuggestionTransaction(hereTr(st, pos, to), st));
+    const now = st.apply(recorded(hereTr(st, pos, to), st));
     const seen = [];
     now.doc.forEach((n) => { if (n.type === N.figure) seen.push([n.marks.map((m) => m.type.name).join(), n.attrs.pin]); });
     assert.deepEqual(seen.sort(), [["deletion", false], ["insertion", true]]);

@@ -16,7 +16,8 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 import { Transform } from "prosemirror-transform";
 import { Fragment } from "prosemirror-model";
 import { CellSelection } from "prosemirror-tables";
-import { isSuggestChangesEnabled, suggestChangesKey, transformToSuggestionTransaction } from "@handlewithcare/prosemirror-suggest-changes";
+import { isSuggestChangesEnabled, suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { recorded } from "./trackrecord.js";
 import { schema } from "./schema.js";
 
 const N = schema.nodes;
@@ -332,7 +333,7 @@ export function leaveOutCommand(how = "toggle") {
     };
     if (isSuggestChangesEnabled(state) && tr.steps.length) {
       // (the words tracked, as formatting is; the blocks applied directly, in the same Undo)
-      const tracked = transformToSuggestionTransaction(tr, state);
+      const tracked = recorded(tr, state);
       blockSteps(tracked);
       tracked.setMeta(suggestChangesKey, { skip: true });
       tracked.setMeta("leaveOut", putBack ? "back" : "out");
