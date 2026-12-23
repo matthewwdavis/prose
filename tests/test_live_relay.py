@@ -271,31 +271,67 @@ def test_a_log_whose_reader_has_gone_is_done_without(relays, line):
     assert r.p.wait(WAIT) == 0
 
 
-def test_the_log_says_how_many_lines_it_left_out():
+def left_out(got):
+    """The lines of a log (numbered "n") that came, the sum of those it says it left out, and where what it
+    says isn't what is missing: between two that came, as many are missing as it says there."""
+    kept, said, wrong, since = [], 0, [], 0
+    for e in got:
+        if e["event"] == "log-lines-lost":
+            since += e["lines"]
+        elif e["event"] == "a line":
+            missing = e["n"] - (kept[-1] + 1 if kept else 0)
+            if missing != since:
+                wrong.append(f"{missing} missing before line {e['n']}, {since} said")
+            kept.append(e["n"])
+            said, since = said + since, 0
+    return kept, said + since, wrong
+
+
+@pytest.mark.parametrize("last", [True, False], ids=["another line after", "stopped at once"])
+def test_the_log_says_how_many_lines_it_left_out(last):
+    # (which lines are left out, and in how many goes, is up to the system: how much its pipes hold, and when the
+    # writing thread has its turn. That each is either there or counted, in its place, isn't)
     spec = importlib.util.spec_from_file_location("relay_itself", RELAY)
     relay = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(relay)
     out, into = os.pipe()
     log = relay.Lines(into, most=5)
-    text = "x" * 1000
-    for i in range(500):   # (500 KB, into a pipe that nobody reads yet)
-        log.add(json.dumps({"event": "a line", "n": i, "text": text}))
-    assert log.lost > 100
-    got = []
-    reader = threading.Thread(target=lambda: got.extend(open(out, encoding="utf-8")), daemon=True)
-    reader.start()
-    end = time.monotonic() + WAIT
-    while log.lines.qsize():
-        assert time.monotonic() < end
-        time.sleep(0.01)
-    log.add(json.dumps({"event": "the last"}))
-    log.finish(WAIT)
+    text, data, times = "x" * 1000, [], 250
+    for part in range(2):   # (250 KB each time, into a pipe that nobody reads just then)
+        for i in range(times):
+            log.add(json.dumps({"event": "a line", "n": part * times + i, "text": text}))
+        if part == 0:
+            while log.lines.qsize():   # (read until there's room again)
+                data.append(os.read(out, 65536))
+
+    def rest():
+        while more := os.read(out, 65536):
+            data.append(more)
+    reader = threading.Thread(target=rest, daemon=True)
+    if last:
+        reader.start()
+        end = time.monotonic() + WAIT
+        while log.lines.qsize():
+            assert time.monotonic() < end, "the log isn't written though it's read"
+            time.sleep(0.01)
+        log.add(json.dumps({"event": "the last"}))
+        log.finish(WAIT)
+    else:
+        stop = threading.Thread(target=log.finish, args=(WAIT,), daemon=True)   # (the lines left out last are still told)
+        stop.start()
+        reader.start()
+        stop.join(2 * WAIT)
+        assert not stop.is_alive()
     os.close(into)
     reader.join(WAIT)
-    got = [json.loads(line) for line in got]
-    kept = [e["n"] for e in got if e["event"] == "a line"]
-    assert kept == list(range(len(kept)))
-    assert [e.get("lines") for e in got[-2:]] == [500 - len(kept), None] and got[-1]["event"] == "the last"
+    assert not reader.is_alive()
+    os.close(out)
+    got = [json.loads(line) for line in b"".join(data).splitlines()]
+    kept, said, wrong = left_out(got)
+    seen = [(e["event"], e.get("n", e.get("lines"))) for e in got]
+    assert not wrong, (wrong, seen)
+    assert said > 0 and len(kept) + said == 2 * times, seen
+    assert [e["event"] for e in got].count("the last") == last and (not last or got[-1]["event"] == "the last"), seen
 
 
 def test_the_order_is_the_first_to_arrive_and_the_other_has_the_next_number(relays, line):

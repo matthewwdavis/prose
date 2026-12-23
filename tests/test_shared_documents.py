@@ -15,6 +15,8 @@ import zipfile
 import pytest
 
 from prose import datalinks, docfile, shared
+from prose.app import api_shared
+from prose.presence import Presence
 from test_history import home, payload, text_of  # noqa: F401 (home: a settings folder of each test's own)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -567,6 +569,40 @@ if sys.stdin.readline().strip() == "close":
 import os
 os._exit(1)
 """
+
+
+def test_only_a_folder_slow_to_list_twice_running_is_listed_once_a_minute(paper, monkeypatch):
+    me, dana, clock = Person("Robin", paper), Presence(str(paper.parent.parent / "hers"), "0.4.0", beat=None), [1000.0]
+    real, slow, listed = os.listdir, [], []
+
+    def listdir(folder):
+        listed.append(folder)
+        clock[0] += 0.4 if slow and slow.pop(0) else 0.01
+        return real(folder)
+    # (this module's own names for them, so nothing else is slowed)
+    monkeypatch.setattr(api_shared, "os", type("os", (), {**vars(os), "listdir": staticmethod(listdir)}))
+    monkeypatch.setattr(api_shared, "time", type("time", (), {**vars(time), "monotonic": staticmethod(lambda: clock[0])}))
+
+    def names():
+        return [o["name"] for o in me.look()["others"]]
+    dana.enter("d", str(paper), "Dana")
+    slow[:] = [True]   # (once, the computer busy)
+    assert names() == ["Dana"]
+    dana.leave("d")
+    assert names() == []
+    dana.enter("d", str(paper), "Ben")
+    assert names() == ["Ben"] and len(listed) == 3
+
+    slow[:] = [True, True, True]
+    assert (names(), names(), len(listed)) == (["Ben"], ["Ben"], 5)
+    dana.enter("d2", str(paper), "Cleo")
+    clock[0] += 50
+    assert names() == ["Ben"] and len(listed) == 5, "not listed again yet"
+    dana.leave("d")
+    assert names() == [], "gone is seen at once all the same"
+    clock[0] += 20
+    assert names() == ["Cleo"] and len(listed) == 6, "a minute on"
+    assert names() == ["Cleo"] and len(listed) == 6, "still slow: once a minute"
 
 
 @pytest.mark.parametrize("how", ["close", "crash"])

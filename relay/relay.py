@@ -80,9 +80,12 @@ class Lines:
                 return
 
     def finish(self, wait: float = 2) -> None:
-        """Give what's left the time to be written, but not for ever."""
+        """Give what's left the time to be written, but not for ever; with it, how many lines were left out last."""
         if self.fd is not None:
             with contextlib.suppress(queue.Full):
+                if self.lost:
+                    self.lines.put(entry("log-lines-lost", {"lines": self.lost}), timeout=wait)
+                    self.lost = 0
                 self.lines.put(None, timeout=wait)
                 self.thread.join(wait)
 

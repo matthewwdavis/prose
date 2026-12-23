@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { inTurn } from "../src/inturn.js";
+import { inTurn, onceMore } from "../src/inturn.js";
 
 const tick = () => new Promise((ok) => setTimeout(ok, 1));
 
@@ -35,4 +35,30 @@ test("the History panel is given each checkpoint's picture, and Settings ▸ His
   const src = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
   assert.match(src, /thumbnail: inTurn\(\(entry\) => call\("history_thumbnail", uid, entry\.id\)/);
   assert.match(src, /historyAccount\(document, \{[\s\S]{0,700}showNotSetUp: true/);
+});
+
+test("asked again while it's being answered: asked once more after, one time for all who asked meanwhile", async () => {
+  let there = "Dana", asked = 0, going = 0, most = 0;
+  const look = onceMore(async () => {
+    const seen = there;   // (as it was when the look began)
+    asked++;
+    most = Math.max(most, ++going);
+    await tick();
+    going--;
+    if (seen === "broken") throw new Error("no answer");
+    return seen;
+  });
+  const first = look();
+  assert.equal(look.busy(), true);
+  await Promise.resolve();   // (the first has looked)
+  await Promise.resolve();
+  there = "";
+  assert.deepEqual(await Promise.all([first, look(), look(), look()]), ["Dana", "", "", ""]);
+  assert.equal(asked, 2);
+  assert.equal(most, 1);
+  assert.equal(look.busy(), false);
+  there = "broken";
+  const bad = look(), after = (await Promise.resolve(), await Promise.resolve(), there = "Ben", look());
+  assert.deepEqual([await bad, await after, await look()], [null, "Ben", "Ben"]);
+  assert.equal(asked, 5);
 });

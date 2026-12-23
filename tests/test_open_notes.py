@@ -131,6 +131,17 @@ def test_a_note_not_all_there_changes_nothing(tmp_path, folder, windows_hidden):
         assert prose(tmp_path, "ben", c).others(doc) == [], "never seen whole: nothing said"
 
 
+def test_a_note_taken_away_since_the_folder_was_listed_is_gone(tmp_path, folder):
+    c = Clocks()
+    doc = str(folder / "Leaf paper.pwf")
+    me, dana = prose(tmp_path, "me", c), prose(tmp_path, "dana", c)
+    dana.enter("d", doc, "Dana")
+    names = notes(folder)
+    assert [o["name"] for o in me.others(doc, names)] == ["Dana"]
+    dana.leave("d")
+    assert me.others(doc, names) == []
+
+
 def test_a_crash_leaves_a_note_the_next_start_takes_away_and_only_ones_own(tmp_path, folder):
     c = Clocks()
     doc = str(folder / "Leaf paper.pwf")

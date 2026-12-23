@@ -60,11 +60,11 @@ export async function sharingChecks({ check, app }) {
   await check("Shared documents: the status bar says who else has the document open and since when, that she may still have it open once her note goes quiet, and nothing once she closes it; the document is worked in as usual; the details have this document's own switch", () => fresh(async () => {
     const r = {};
     await paper(app, "Open by two");
-    await app.sharing.look();
-    r.none = who() === "" && line() === "";
+    // (a folder that's slow to list, as any is on a busy machine, is listed once a minute: its news may take that long)
+    const shows = (cond) => until(async () => { await app.sharing.look(); return cond(); }, 75000);
+    r.none = await shows(() => who() === "" && line() === "");
     await call("selftest_shared", "note", app.path, { name: "Dana" });
-    await app.sharing.look();
-    r.says = /^Dana has this open, since \d/.test(who());
+    r.says = await shows(() => /^Dana has this open, since \d/.test(who()));
     r.tip = /Dana has this open, since/.test(document.querySelector("#status .shared-who")?.dataset.tipDesc || "");
     r.editable = v.editable === true;
     document.querySelector("#status .shared-who").click();
@@ -77,11 +77,9 @@ export async function sharingChecks({ check, app }) {
     press("OK", dialog());
     r.offHere = await until(async () => (await notes()).length === 1) && app.prefs.openNotesOff.includes(app.settings.id);
     await call("selftest_shared", "note", app.path, { leave: true });
-    await app.sharing.look();
-    r.gone = who() === "";
+    r.gone = await shows(() => who() === "");
     await call("selftest_shared", "note", app.path, { name: "Ben", ago: 3000 });
-    await app.sharing.look();
-    r.maybe = /^Ben may still have this open, since/.test(who());
+    r.maybe = await shows(() => /^Ben may still have this open, since/.test(who()));
     await call("selftest_shared", "note", app.path, { leave: true });
     return sayAll(r);
   }));
