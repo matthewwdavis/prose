@@ -65,13 +65,24 @@ function removals(doc, pieces) {
   return out;
 }
 
+// A block made only of what goes, goes with it (the Supplementary Information, the abstract, a list…),
+// not left there empty; a table's cell or a legend stays. The mark that takes it, or null
+const GOES_WITH = new Set(["supplement", "abstract", "bullet_list", "ordered_list", "list_item", "blockquote", "landscape", "table_notes"]);
+function goneMark(node, goes, which) {
+  const own = node.marks.find((m) => m.type === goes && which(m));
+  if (own || !GOES_WITH.has(node.type.name) || !node.childCount) return own || null;
+  let mark = null;
+  for (let k = 0; k < node.childCount; k++) { mark = goneMark(node.child(k), goes, which); if (!mark) return null; }
+  return mark;
+}
+
 // The changes settled on a transaction: accept (else reject) those which(mark) says
 export function settle(tr, accept, which = () => true) {
   const doc = tr.doc;
   const goes = accept ? M.deletion : M.insertion, stays = accept ? M.insertion : M.deletion;
   const pieces = [], markers = [], kept = [];
   doc.descendants((node, pos, parent) => {
-    const gone = node.marks.find((m) => m.type === goes && which(m));
+    const gone = goneMark(node, goes, which);
     if (gone) {
       pieces.push({ from: pos, to: pos + node.nodeSize, inline: node.isInline, block: node.isInline ? doc.resolve(pos).start() : -1, mark: gone });
       return false;

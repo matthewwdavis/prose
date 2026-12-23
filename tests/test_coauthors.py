@@ -29,6 +29,9 @@ def test_word_stamp(tmp_path):
     assert exporting.word_stamp_of(path) == "doc123/20261114-101500-000"
     exporting.word_stamp(path, "doc123/second")
     assert exporting.word_stamp_of(path) == "doc123/second", "stamped again: the new one"
+    assert exporting.word_part_of(path) is None
+    exporting.word_stamp(path, "doc123/second", "supplement")
+    assert (exporting.word_stamp_of(path), exporting.word_part_of(path)) == ("doc123/second", "supplement"), "the Supplementary Information's own file"
     back = pandoc_io.run(["-f", "docx", "-t", "plain", path], "").decode()
     assert "Some text." in back, "still a Word file pandoc reads"
 
@@ -85,3 +88,48 @@ def test_comment_threads_go_to_word_and_back(home):
     pandoc_io.json_to_docx(words, out3, "nature")
     xml = zipfile.ZipFile(out3).read("word/comments.xml").decode()
     assert re.findall(r'<w:comment w:id="([^"]+)"', xml) == ["0"]
+
+
+def test_a_paragraph_of_the_abstract_inserted_or_deleted_whole(home):
+    """Combine brings a co-author's new paragraph of the abstract in as a whole one, tracked: in Word a
+    tracked change; on the pages and in LaTeX as if accepted, as in the text."""
+    import re
+    import zipfile
+
+    from prose import pandoc_io
+    para = lambda x: {"t": "Para", "c": [{"t": "Str", "c": x}]}   # noqa: E731
+    div = lambda kind, b: {"t": "Div", "c": [["", [kind], [["author", "Nora"], ["date", "2026-12-22T10:00:00Z"], ["sid", "1"]]], [b]]}   # noqa: E731
+    doc = lambda: {"pandoc-api-version": [1, 23, 1], "blocks": [para("Text.")], "meta": {   # noqa: E731
+        "title": {"t": "MetaInlines", "c": [{"t": "Str", "c": "T"}]},
+        "abstract": {"t": "MetaBlocks", "c": [para("Stays."), div("insertion", para("Comesin.")), div("deletion", para("Goesout."))]}}}
+    out = str(home / "abstract.docx")
+    pandoc_io.json_to_docx(doc(), out, "nature")
+    with zipfile.ZipFile(out) as z:
+        x = z.read("word/document.xml").decode()
+    assert re.search(r'<w:ins [^>]*w:author="Nora".*?Comesin\.', x) and re.search(r'<w:del [^>]*w:author="Nora".*?Goesout\.', x)
+    for text in (str(pandoc_io.json_to_typst(doc(), "nature", {})), str(pandoc_io.json_to_latex(doc(), "nature", {}))):
+        assert "Comesin" in text and "Goesout" not in text
+
+
+def test_what_combine_reads(home):
+    """Review ▸ Combine's two sides: a prose copy with its settings and every reference (under this
+    document's keys), and a Word file with the part it is."""
+    from prose import docfile, exporting, pandoc_io
+    from prose.app.api import Api
+    ref = {"id": "lee", "type": "article-journal", "title": "Roots of trees in orchards", "author": [{"family": "Lee", "given": "A"}],
+           "issued": {"date-parts": [[2020]]}, "DOI": "10.1000/roots", "volume": "4"}
+    pd = {"pandoc-api-version": [1, 23, 1], "meta": {}, "blocks": [{"t": "Para", "c": [{"t": "Str", "c": "Text."}]}]}
+    path = str(home / "copy.pwf")
+    docfile.save(path, pandoc_io.json_to_md(pd), {"comments": {}}, [ref], {"id": "x", "journal": "cell"}, str(home), [], pd)
+    api = Api()
+    ws = api._new_workspace()
+    got = api.combine_read(ws.id, path, [{**ref, "id": "mine", "volume": "3"}])
+    assert got["settings"]["journal"] == "cell" and got["references"] == []
+    assert [(r["id"], r["volume"]) for r in got["allReferences"]] == [("mine", "4")]
+    word = str(home / "si.docx")
+    pandoc_io.run(["-f", "markdown", "-o", word], "Some text.")
+    assert api.combine_read(ws.id, word)["part"] is None
+    exporting.word_stamp(word, "x/1", "supplement")
+    got = api.combine_read(ws.id, word)
+    assert (got["stamp"], got["part"]) == ("x/1", "supplement")
+    api.close_document(ws.id)

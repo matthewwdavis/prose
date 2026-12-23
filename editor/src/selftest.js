@@ -11706,6 +11706,99 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
+  await check("Combine with the Supplementary Information: a co-author's Word copy of its own file changes only that part, their prose copy the figure, citation, heading and Document Info too; Reject All puts back what was there", async () => {
+    // (22 Dec 2026: Combine left that section as it was here and said nothing of theirs)
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (x) => schema.text(x);
+    const P = (...x) => N.paragraph.create(null, x.map((y) => (typeof y === "string" ? t(y) : y)));
+    const cite = (key) => N.citation.create({ keys: [key] });
+    const write = ({ key = "roots", level = 1, legend = "The orchard rows.", soil = "Soil was sampled twice each season.", more = [] } = {}) => v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [
+      N.title.create(null, t("Combine supplement")), N.heading.create({ level }, t("Results")), P("Irrigated trees grow tall ", cite(key), " in rows."),
+      N.supplement.create(null, [N.heading.create({ level: 2, id: "snote-m" }, t("Soil methods")), P(soil), N.table_figure.create({ id: "stbl-m" }, [N.table_caption.create(null, t(legend)),
+        N.table.create(null, [N.table_row.create(null, [N.table_cell.create(null, P("North")), N.table_cell.create(null, P("Ten"))])])]), ...more])]));
+    const suppText = () => { const last = v.state.doc.lastChild, out = []; if (last.type.name === "supplement") last.forEach((n) => out.push(n.textContent)); return out.join(" | "); };
+    const mainText = () => { const out = []; v.state.doc.forEach((n) => { if (n.type.name !== "supplement" && n.type.name !== "author_block") out.push(n.textContent); }); return out.join(" | "); };
+    const by = (type) => { let out = ""; v.state.doc.descendants((n) => { if (n.isText && n.marks.some((m) => m.type.name === type && /Nora|Ben/.test(m.attrs.author || ""))) out += n.text; return true; }); return out; };
+    const combine = async (path, opts) => {
+      const done = app.combineFiles([path], opts);
+      const dlg = await settleDialog(done);
+      const text = dlg ? dlg.textContent : "";
+      dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      await done;
+      return text;
+    };
+    const r = {};
+    const mine = `${dir}/combine-si.prose`, theirs = `${dir}/combine-si-nora.prose`;
+    app.references = [{ id: "roots", type: "book", title: "Roots of orchard trees", author: [{ family: "Lee", given: "A" }], issued: { "date-parts": [[2020]] } },
+      { id: "leaves", type: "book", title: "Leaves of orchard trees", author: [{ family: "Kim", given: "B" }], issued: { "date-parts": [[2019]] } }];
+    app.meta = { ...app.meta, keywords: ["orchard"] };
+    write();
+    app.path = mine;
+    await app.save(false);
+    const before = [mainText(), suppText()].join(" || ");
+    // The Supplementary Information's own Word file, changed by a co-author
+    const p = app.exportAs("docx", `${dir}/combine-si-sent.docx`);
+    let made = null;
+    await untilTrue(() => (made = document.querySelector("dialog.export-panel")) && (made.classList.contains("done") || made.classList.contains("failed")), 120000);
+    made?.querySelector(".export-ok")?.click();
+    await p;
+    const file = await call("selftest_coauthor", `${dir}/combine-si-sent – Supplementary Information.docx`, "sampled twice", "sampled daily", "combine-si-ben.docx");
+    const report = await combine(file, { author: "Ben" });
+    r.wordReport = (/compared with the version it was made from\): 1 change,/.test(report) && /Only the Supplementary Information was compared/.test(report)) || report;
+    r.wordIn = (by("insertion") === "daily" && by("deletion") === "twice") || [by("insertion"), by("deletion")].join(" / ");
+    r.wordMain = mainText() === before.split(" || ")[0] || mainText();
+    app.run("rejectAll");
+    r.wordRejected = [mainText(), suppText()].join(" || ") === before || suppText();
+    // Their prose copy: the supplement, a citation, a heading's level, the keywords
+    app.dirty = false;
+    await app.openPath(mine);
+    const vid = await call("keep_version", app.docId, app.settings.id, app.sentPayload(), "Sent to Nora", app.path, app.name);
+    write({ key: "leaves", level: 2, legend: "The orchard rows, by block.", more: [P("A new supplementary remark.")] });
+    app.meta = { ...app.meta, keywords: ["orchard", "soil"] };
+    app.path = theirs;
+    await app.save(false);
+    app.dirty = false;
+    await app.openPath(mine);
+    r.mine = [mainText(), suppText()].join(" || ") === before;
+    const said = await combine(theirs, { author: "Nora", baseVid: vid });
+    r.proseReport = (/4 changes/.test(said) && /From Nora’s copy: the keywords/.test(said)) || said;
+    r.proseSupp = suppText() === "Soil methods | Soil was sampled twice each season. | The orchard rows, by block.NorthTen | A new supplementary remark." || suppText();
+    const keys = [], levels = [];
+    v.state.doc.descendants((n) => { const m = n.marks.find((x) => x.type.name === "insertion"); if (m && n.type.name === "citation") keys.push(n.attrs.keys.join()); if (m && n.type.name === "heading") levels.push(n.attrs.level); return true; });
+    r.cite = keys.join() === "leaves" || keys.join();
+    r.level = levels.join() === "2" || levels.join();
+    r.keywords = [].concat(app.meta.keywords || []).join() === "orchard,soil" || JSON.stringify(app.meta.keywords);
+    app.run("rejectAll");
+    r.proseRejected = [mainText(), suppText()].join(" || ") === before || [mainText(), suppText()].join(" || ");
+    app.dirty = false;
+    await app.newDocument(true);
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("Track Changes: Reject All with two people's words side by side, the second's bold from a space on, leaves none of them, and rejecting one person's leaves the other's", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const ins = (id, author) => schema.marks.insertion.create({ id, author, date: "2026-12-22T10:00:00Z" });
+    const write = () => v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.paragraph.create(null, [schema.text("Trees "), schema.text("grow ", [ins(1, "Ana")]), schema.text("tall", [ins(2, "Ben")]),
+      schema.text(" and wide", [ins(2, "Ben"), schema.marks.strong.create()]), schema.text(".")])]));
+    const r = {};
+    write();
+    app.run("rejectAll");
+    r.reject = textOf() === "Trees ." || textOf();
+    write();
+    app.run("acceptAll");
+    r.accept = textOf() === "Trees grow tall and wide." || textOf();
+    write();
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, 9)));
+    app.run("reject");
+    r.one = textOf() === "Trees tall and wide." || textOf();
+    app.dirty = false;
+    await app.newDocument(true);
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
   await check("Combine with a co-author's prose copy whose Layout version is in a journal not on this computer: their copy brings it, so the version is shown in that journal at once", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;

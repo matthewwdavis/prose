@@ -1347,22 +1347,32 @@ _CUSTOM_NS = "http://schemas.openxmlformats.org/officeDocument/2006/custom-prope
 _VT_NS = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"
 
 
-def word_stamp(path: str, value: str) -> None:
+def word_stamp(path: str, value: str, part: str | None = None) -> None:
     """The Word file stamped with the version it was made from (prose-version), its other custom
-    properties kept (where its figures were in the text: word_float_figures)."""
-    word_custom_properties(path, {"prose-version": value})
+    properties kept (where its figures were in the text: word_float_figures). part "supplement": it's
+    the Supplementary Information's own file (prose-part), so Review ▸ Combine compares only that."""
+    word_custom_properties(path, {"prose-version": value, **({"prose-part": part} if part else {})})
 
 
-def word_stamp_of(path: str) -> str | None:
-    """A Word file's prose-version stamp, or None (another app made it, or Google Docs dropped it)."""
+def _custom_property(path: str, name: str) -> str | None:
     try:
         with zipfile.ZipFile(path) as z:
             if "docProps/custom.xml" not in z.namelist():
                 return None
-            m = re.search(rb'name="prose-version"><vt:lpwstr>([^<]*)</vt:lpwstr>', z.read("docProps/custom.xml"))
+            m = re.search(rb'name="' + name.encode() + rb'"[^>]*><vt:lpwstr>([^<]*)</vt:lpwstr>', z.read("docProps/custom.xml"))
             return m.group(1).decode("utf-8") if m else None
     except (OSError, zipfile.BadZipFile):
         return None
+
+
+def word_part_of(path: str) -> str | None:
+    """Which part of the document a Word file is ("supplement"), or None: the document's text."""
+    return _custom_property(path, "prose-part")
+
+
+def word_stamp_of(path: str) -> str | None:
+    """A Word file's prose-version stamp, or None (another app made it, or Google Docs dropped it)."""
+    return _custom_property(path, "prose-version")
 
 
 def word_running_head(path: str, placeholder: str, text: str) -> None:

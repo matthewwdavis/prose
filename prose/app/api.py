@@ -1207,8 +1207,10 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         a copy kept when sending, "sentVersion": the Layout version that was sent (None: all), when
         it was kept with it (Review ▸ Combine takes the text not in it out of the base)."""
         got = self._kept(doc_uid, vid, self.workspace(doc_id).assets)
-        out = {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}}}
         settings = got.get("settings") or {}
+        out = {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}},
+               # (what else a co-author may have changed since: combinerest.js)
+               "references": got.get("references") or [], "settings": settings}
         if "sentVersion" in settings:
             out["sentVersion"] = settings["sentVersion"]
         return out
@@ -1330,7 +1332,9 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
         if path.lower().endswith(".docx"):
             got = self._word_into(path, ws)
             return {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}}, "author": self.compare_author(path),
-                    "stamp": exporting.word_stamp_of(path), "name": os.path.basename(path)}
+                    "stamp": exporting.word_stamp_of(path), "name": os.path.basename(path),
+                    # (the Supplementary Information's own file: only that part is combined)
+                    "part": exporting.word_part_of(path)}
         got = docfile.load(path, ws.assets)
         pd = got["pandoc"] or pandoc_io.md_to_json(got["markdown"])
         out = {"review": got.get("review") or {"comments": {}},
@@ -1338,12 +1342,15 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
                "name": os.path.basename(path),
                # (a prose copy: what's left out and every Layout version are in it, unlike a Word file)
                "prose": True, "versions": (got.get("settings") or {}).get("versions"),
+               # (what they set, and the details of the references both have: in the report)
+               "settings": got.get("settings") or {}, "allReferences": got.get("references") or [],
                # (and the journals of those versions this computer didn't have: listed from here on)
                **self._journals_brought(got)}
         if references is not None:
             from ..archivelink import rename_cites
             from .._labapp.references import documents
             merged = documents.merge_entries(references, got.get("references") or [])
+            out["allReferences"] = [{**e, "id": merged["renames"].get(e.get("id"), e.get("id"))} for e in out["allReferences"] if isinstance(e, dict)]
             pd = rename_cites(pd, merged["renames"])
             added = set(merged["added"])
             out.update(references=[e for e in merged["entries"] if e.get("id") in added], renamed=merged["renamed"])
@@ -2731,6 +2738,8 @@ class Api(ArchiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_arc
             supp = None
             if supplement:   # (the Supplementary Information: a file of its own beside it, or in the LaTeX zip)
                 supp = exporting.export_supplement(ws, kind, supplement, settings, references, work, progress.within(0.75, 0.97))
+                if kind == "docx" and stamp:   # (co-authors edit it too: stamped the same, as that part)
+                    exporting.word_stamp(supp, stamp, "supplement")
             progress.begin(f"Saving the {what}", 0.97, 1.0)
             if getattr(self, "_selftest_hold", 0):   # (the self-test: an export that takes a while to finish)
                 end = time.monotonic() + self._selftest_hold
@@ -3570,7 +3579,7 @@ docfile.save(doc, out)
         pandoc_io.run(["-f", "markdown", "-o", out], md.replace(find, replace, 1))
         stamp = exporting.word_stamp_of(path)
         if stamp:
-            exporting.word_stamp(out, stamp)
+            exporting.word_stamp(out, stamp, exporting.word_part_of(path))
         return out
 
     def selftest_word_part(self, path: str, name: str) -> str:
