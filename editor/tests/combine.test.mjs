@@ -76,6 +76,53 @@ test("two co-authors' copies, one after the other: edits to different words both
   assert.match(s4.notes[0].text, /^You and Ben both changed these words: keep one\. Yours: “dark”\./);
 });
 
+// (22 Dec 2026: her second copy, with a word more beside her first change, came in as a clash of Ana
+// with Ana, the first word twice)
+test("a co-author writes on beside a change of theirs still waiting: one change under their name, the word once, no note", () => {
+  const run = (text, ...marks) => t(text, marks);
+  // The paragraph's pieces: "very " by Ana (+), struck out by Ana (-)
+  const read = (d) => { const out = []; d.child(1).forEach((c) => { const m = c.marks.find((x) => x.type === M.insertion || x.type === M.deletion); out.push(m ? `${m.type === M.insertion ? "+" : "-"}${m.attrs.author} ${m.attrs.id}: ${c.text}` : c.text); }); return out; };
+  const cases = [
+    ["The tree grew.", "The very tree grew.", "The very tall tree grew.", ["The ", "+Ana 2: very tall ", "tree grew."]],
+    ["The tree grew.", "The tall tree grew.", "The very tall tree grew.", ["The ", "+Ana 2: very tall ", "tree grew."]],
+    ["The big tree grew.", "The huge tree grew.", "The huge old tree grew.", null],
+    ["The big tree grew.", "The very big tree grew.", "The very huge tree grew.", ["The ", "-Ana 2: big", "+Ana 2: very huge", " tree grew."]],
+    ["Leaves are green.", "Leaves are dark green.", "Leaves are pale green.", ["Leaves are ", "+Ana 2: pale ", "green."]],
+  ];
+  for (const [sent, first, second, want] of cases) {
+    const base = doc(p(sent));
+    const one = combineOne(base, base, doc(p(first)), { author: "Ana", me: "Malcolm" });
+    // (against what was sent, and against the document with her first change waiting in it, as History keeps it)
+    for (const from of [base, one.doc]) {
+      const two = combineOne(from, one.doc, doc(p(second)), { author: "Ana", me: "Malcolm", firstId: one.next });
+      if (want) assert.deepEqual(read(two.doc), want, second);
+      assert.equal(read(two.doc).filter((x) => !x.startsWith("-")).map((x) => x.replace(/^\+Ana \d+: /, "")).join(""), second);
+      assert.equal(two.clashes.length + two.conflicts.length + two.notes.length, 0, second);
+      assert.equal(two.changes, 1, second);
+    }
+  }
+  // A comment of yours on her waiting word stays on it; on one she has written over, it's on the new one
+  const base = doc(p("The tree grew.")), her = (id) => M.insertion.create({ id, author: "Ana" }), note = M.comment.create({ id: "c1" });
+  const mine = doc(p("The ", run("very", her(1), note), run(" ", her(1)), "tree grew."));
+  const on = (d) => { let s = ""; d.descendants((n) => { if (n.isText && n.marks.some((m) => m.type === M.comment)) s += n.text; return true; }); return s; };
+  assert.equal(on(combineOne(base, mine, doc(p("The very tall tree grew.")), { author: "Ana", firstId: 2 }).doc), "very");
+  assert.match(on(combineOne(base, mine, doc(p("The quite tall tree grew.")), { author: "Ana", firstId: 2 }).doc), /quite tall/);
+  // Your own change among them: yours stays, hers once beside it, noted as before
+  const both = combineOne(base, doc(p("The ", run("very ", her(1)), "old tree grew.")), doc(p("The very tall tree grew.")), { author: "Ana", me: "Malcolm", firstId: 2 });
+  assert.deepEqual(both.notes.map((n) => n.text), ["You and Ana both changed these words: keep one. Yours: “old”. Ana: “very tall”."]);
+  assert.equal(both.doc.child(1).textContent.match(/very/g).length, 1);
+  // The same name on both sides (your own two copies): what only this one has is kept, and noted
+  const own = combineOne(base, doc(p("The ", run("very old ", her(1)), "tree grew.")), doc(p("The very tall tree grew.")), { author: "Ana", me: "Ana", firstId: 2 });
+  assert.equal(own.notes.length, 1);
+  assert.match(own.doc.child(1).textContent, /old/);
+  assert.equal(own.doc.child(1).textContent.match(/very/g).length, 1);
+  // Someone else's waiting word that was there when the copy was sent is no clash either
+  const bens = doc(p("The ", run("very ", M.insertion.create({ id: 1, author: "Ben" })), "tree grew."));
+  const hers = combineOne(bens, bens, doc(p("The very tall tree grew.")), { author: "Ana", me: "Malcolm", firstId: 2 });
+  assert.deepEqual(read(hers.doc), ["The ", "+Ben 1: very ", "+Ana 2: tall ", "tree grew."]);
+  assert.equal(hers.notes.length, 0);
+});
+
 test("a comment of yours since sending stays on its words when they change the paragraph", () => {
   const base = doc(p("Trees grow tall."));
   const mine = doc(p(t("Trees "), t("grow", [M.comment.create({ id: "c1" })]), t(" tall.")));

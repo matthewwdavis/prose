@@ -9,6 +9,7 @@ import { suggestChanges, enableSuggestChanges, transformToSuggestionTransaction 
 import { schema } from "../src/schema.js";
 import { acceptAll, rejectAll, acceptChange, rejectChange } from "../src/settle.js";
 import { acceptAllBy, rejectAllBy, acceptAt, listSuggestions } from "../src/track.js";
+import { combineOne } from "../src/combine.js";
 
 const N = schema.nodes, M = schema.marks;
 const t = (s, ...marks) => schema.text(s, marks);
@@ -221,4 +222,53 @@ test("2,000 documents typed in with Track Changes on: words typed, replaced and 
     assert.equal(text(after(ed.state.doc, rejectAll)), text(base), say);
     if (!across) assert.equal(text(after(ed.state.doc, acceptAll)), text(plain), say);
   }
+});
+
+test("4,000 documents a co-author writes on in, beside changes of theirs still waiting, combined again: rejected as they were, accepted as theirs, nothing twice", () => {
+  // (another order of made-up numbers: random's repeats too soon for these)
+  let a = 11;
+  const rnd = (n) => { a = (a + 0x6D2B79F5) | 0; let x = Math.imul(a ^ (a >>> 15), 1 | a); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return Math.floor((((x ^ (x >>> 14)) >>> 0) / 4294967296) * n); };
+  const LOOKS = [[], [], [], [], [BOLD], [ITALIC]], WORDS = ["a", "b", "c", "the", "the", "of"];
+  let made = 0, near = 0;
+  const line = (ws) => doc(p("Trees and leaves of the orchard stand here.", ...ws.flatMap((w) => [t(" "), t(w.w, ...w.look)]), "."));
+  // A person's edits: words of their own put in (each only once), or in place of one that's there; words
+  // that were there before them taken out
+  const edit = (from, who) => {
+    const ws = from.slice();
+    for (let e = 1 + rnd(2); e > 0; e--) {
+      const at = rnd(ws.length + 1), what = rnd(3), word = () => ({ w: `${who}${++made}`, look: LOOKS[rnd(6)], by: who });
+      if (what === 0 || at === ws.length) ws.splice(at, 0, ...Array.from({ length: 1 + rnd(2) }, word));
+      else if (what === 1) ws.splice(at, 1, word());
+      else if (!ws[at].by) ws.splice(at, 1);
+    }
+    return ws;
+  };
+  const plain = (d) => { const tr = EditorState.create({ doc: d, schema }).tr; tr.removeMark(0, d.content.size, M.comment); return tr.doc; };   // (without the notes' marks)
+  for (let k = 0; k < 4000; k++) {
+    made = 0;
+    const words = Array.from({ length: 1 + rnd(6) }, () => ({ w: WORDS[rnd(6)], look: LOOKS[rnd(6)] }));
+    const sent = line(words), first = edit(words, "ana"), second = line(edit(first, "ana"));
+    const once = combineOne(sent, sent, line(first), { author: "Ana", me: "Malcolm" });
+    let mine = once.doc, next = once.next;
+    const others = k % 4;   // (1: Ben's copy combined too, 2: words of yours put in, not tracked, 3: both)
+    if (others & 1) { const r = combineOne(sent, mine, line(edit(words, "ben")), { author: "Ben", me: "Malcolm", firstId: next }); mine = r.doc; next = r.next; }
+    if (others & 2) {
+      const spaces = [];
+      mine.descendants((n, pos) => { if (n.isText) for (let i = 0; i < n.text.length; i++) if (n.text[i] === " ") spaces.push(pos + i); return true; });
+      mine = EditorState.create({ doc: mine, schema }).tr.insert(spaces[rnd(spaces.length)], t(" mine")).doc;
+    }
+    // (their second copy against what was first sent, and against the document with their first changes waiting in it)
+    for (const from of [sent, once.doc]) {
+      const got = combineOne(from, mine, second, { author: "Ana", me: "Malcolm", firstId: next });
+      got.doc.check();
+      const say = `${k} ${from === sent ? "sent" : "waiting"}: ${mine} + ${second} = ${got.doc}`;
+      assert.ok(plain(after(got.doc, rejectAll)).eq(plain(after(mine, rejectAll))), say);
+      if (others) continue;
+      near++;
+      assert.equal(got.clashes.length, 0, say);
+      assert.ok(plain(after(got.doc, acceptAll)).eq(second), say);
+      assert.ok(listSuggestions(got.doc).every((s) => s.author === "Ana"), say);
+    }
+  }
+  assert.equal(near, 2000);
 });

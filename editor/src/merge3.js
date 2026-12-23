@@ -11,6 +11,11 @@
 //     with a note on those words naming whose is whose, to keep one. A tracked change already there
 //     is left as it is; the words of yours that aren't tracked are what theirs is set against
 //     (Accept theirs, and theirs is what's left; Reject, and yours).
+// Their own earlier changes, still waiting there for Accept or Reject, aren't yours: what they wrote
+// since takes their place, as one change under their name against the words as they were before it
+// (Reject gives those back), your changes beside them left as they are. (22 Dec 2026: a word they added
+// beside one of theirs still waiting was "both changed", and their earlier word came twice.) A change
+// waiting there when the copy was sent, whoever's, isn't an edit of anyone's since.
 // Two edits a word or more apart (a space between them unchanged) both come in tracked. Where the
 // words appear (left out, in some versions only) is merged the same way, after them: combineplaces.js.
 //
@@ -23,7 +28,7 @@
 
 import { schema } from "./schema.js";
 import { tokens, inlineNodes, lcs, contentKey, lookKey, lookOf, looksOf, MAX_CELLS } from "./compare.js";
-import { placesOf, placeUnits, lcsPlaced } from "./combineplaces.js";
+import { placesOf, placeOf, placeUnits, lcsPlaced } from "./combineplaces.js";
 
 const M = schema.marks;
 const sameKey = (x, y) => x.key === y.key;
@@ -35,6 +40,62 @@ function trackOf(marks) {
     if (m.type === M.deletion) return { kind: "del", author: m.attrs.author || "" };
   }
   return null;
+}
+
+// A stretch of words, character by character (an object whole), so a word that a tracked change cuts in
+// two reads as the word it is
+const letters = (units) => units.flatMap((u) => (u.node ? [u.key] : [...u.key]));
+
+// Whether a stretch of yours reads as the version sent has it (slice): use(u) says which of its words
+// have to be read ("in"), which can't be ("out") and which may be either way ("either")
+function reads(region, slice, use) {
+  const want = letters(slice);
+  let at = new Set([0]);
+  for (const u of region) {
+    const how = use(u);
+    if (how === "out") continue;
+    const own = letters([u]), next = how === "either" ? new Set(at) : new Set();
+    for (const p of at) if (own.every((c, x) => want[p + x] === c)) next.add(p + own.length);
+    at = next;
+  }
+  return at.has(want.length);
+}
+
+// How much of the version sent a match has found: its words, before its spaces
+const weight = (tb, pairs) => pairs.reduce((sum, [i]) => sum + (tb[i].key === " " ? 1 : 3), 0);
+
+// Whether everything a stretch reads as now is in theirs too, in order, with nothing they deleted back:
+// then theirs was written on from it (written: their own tracked changes there)
+function holds(written, live, part) {
+  if ((lcs(live, part, sameKey) || []).length < live.length) return false;
+  const count = (list, key) => list.filter((u) => u.key === key).length;
+  return written.every((u) => u.track.kind !== "del" || count(part, u.key) <= count(live, u.key));
+}
+
+// Theirs lined up with the version sent by way of yours, which has words of theirs in it already (now:
+// yours as it reads): the same word there and here is the same word, so of two spaces it's the one beside
+// the same words. pairs [i, j], or null
+function throughMine(tb, tm, tt, pm, now, author, match) {
+  const inTheirs = match(now.map((k) => tm[k]), tt);
+  if (!inTheirs) return null;
+  const at = new Map(inTheirs.map(([x, j]) => [now[x], j])), out = [];
+  let i0 = 0, j0 = 0;
+  // (a word of theirs that's one put in since, by them or by you, isn't one of the version's)
+  const sent = new Set(pm.map(([, k]) => k)), since = (k) => !sent.has(k) && (!tm[k].track || tm[k].track.author === author);
+  const theirs = new Set(inTheirs.filter(([x]) => since(now[x])).map(([, j]) => j));
+  const between = (i1, j1) => {
+    const free = [];
+    for (let j = j0; j < j1; j++) if (!theirs.has(j)) free.push(j);
+    for (const [x, y] of match(tb.slice(i0, i1), free.map((j) => tt[j])) || []) out.push([i0 + x, free[y]]);
+  };
+  for (const [i, k] of pm) {
+    if (tm[k].track || !at.has(k)) continue;
+    between(i, at.get(k));
+    out.push([i, at.get(k)]);
+    i0 = i + 1; j0 = at.get(k) + 1;
+  }
+  between(tb.length, tt.length);
+  return out;
 }
 
 const shown = (list) => list.map((u) => (u.node ? u.node.textContent : u.text)).join("").replace(/\s+/g, " ").trim();
@@ -64,13 +125,23 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
   // (yours as it was before its tracked changes: without what they inserted)
   const old = [];
   tm.forEach((u, k) => { if (!u.track || u.track.kind !== "ins") old.push(k); });
-  const pm = match(tb, old.map((k) => tm[k]));
-  const pt = match(tb, tt);
+  let pm = match(tb, old.map((k) => tm[k])), pt = match(tb, tt);
   if (!pm || !pt) return null;
+  pm = pm.map(([i, k]) => [i, old[k]]);
+  // (a tracked change of theirs in yours, still waiting; and yours as it reads now)
+  const theirsBefore = (u) => !!u.track && u.track.author === ch.author;
+  const now = tm.map((_, k) => k).filter((k) => !tm[k].track || tm[k].track.kind !== "del");
+  if (tm.some((u) => u.track)) {
+    // (sent with changes waiting in it: the version sent has their words, as yours reads now)
+    const read = (match(tb, now.map((k) => tm[k])) || []).map(([i, k]) => [i, now[k]]);
+    const asRead = weight(tb, read) > weight(tb, pm);
+    if (asRead) pm = read;
+    if (asRead || tm.some(theirsBefore)) pt = throughMine(tb, tm, tt, pm, now, ch.author, match) || pt;
+  }
   // Each word of the version sent: where it is in yours (kept as it was: not deleted, tracked or not)
   // and in theirs, or -1
   const keptM = new Int32Array(tb.length).fill(-1), keptT = new Int32Array(tb.length).fill(-1);
-  for (const [i, k] of pm) if (!tm[old[k]].track) keptM[i] = old[k];
+  for (const [i, k] of pm) if (!tm[k].track) keptM[i] = k;
   for (const [i, j] of pt) keptT[i] = j;
   let out = [];
   const clashes = [], firstId = ch.next;
@@ -82,9 +153,51 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
     for (let i = i0; i < i1; i++) if (kept[i] !== s0 + (i - i0)) return false;
     return true;
   };
+  const sameLook = (x, y) => (!!o.word || lookOf(x.marks) === lookOf(y.marks)) && (!places || placeOf(x.marks) === placeOf(y.marks));
+  const alike = (x, y) => sameKey(x, y) && sameLook(x, y);
+  const commentsOn = (u) => u.marks.filter((m) => m.type === M.comment);
+  // A stretch with changes of theirs waiting in it, or others' that were waiting when the copy was sent,
+  // where nothing else of yours has changed: what they have there now, as one change of theirs. What they
+  // wrote before and have still is the same words (your comments on them kept), what they haven't is gone.
+  // The units, or null when it can't be said so (someone else's waiting words, that they deleted)
+  const wroteOn = (region, part) => {
+    const id = ch.id();
+    // (what a change of theirs would start from: the words but those they put in, a deletion of theirs as if not made)
+    const from = region.filter((u) => (u.track && u.track.kind === "del" ? theirsBefore(u) && !places : !theirsBefore(u)));
+    const stay = new Map((lcs(from, part, alike) || []).map(([x, y]) => [from[x], y]));
+    if (from.some((u) => u.track && u.track.kind === "ins" && !stay.has(u))) return null;
+    const before = region.filter((u) => theirsBefore(u) && u.track.kind === "ins"), taken = new Set(stay.values());
+    const rest = part.map((_, y) => y).filter((y) => !taken.has(y));
+    const again = new Map((lcs(before, rest.map((y) => part[y]), sameKey) || []).map(([x, y]) => [rest[y], before[x]]));
+    const res = [];
+    let y = 0, used = false;
+    const mine = (u, kind) => { used = true; return marked(bare(u), ch.mark(kind, id)); };
+    const theirsTo = (end) => {
+      for (; y < end; y++) {
+        const had = again.get(y);
+        if (had && sameLook(had, part[y])) res.push(mine(had, "insertion"));
+        else res.push(mine(had ? { ...part[y], marks: commentsOn(had).reduce((set, m) => m.addToSet(set), part[y].marks) } : part[y], "insertion"));
+      }
+    };
+    for (const u of region) {
+      if (stay.has(u)) { theirsTo(stay.get(u)); res.push(theirsBefore(u) ? bare(u) : u); y++; }
+      else if (u.track && (u.track.kind === "del" ? !theirsBefore(u) : theirsBefore(u))) { if (u.track.kind === "del") res.push(u); }
+      else res.push(mine(u, "deletion"));
+    }
+    theirsTo(part.length);
+    // (a comment on words of theirs that they've since written over: on the words there now)
+    const kept = new Set(again.values()), over = before.filter((u) => !kept.has(u)).flatMap(commentsOn);
+    if (over.length) for (let x = 0; x < res.length; x++) if (trackOf(res[x].marks)) res[x] = over.reduce(marked, res[x]);
+    if (used || before.length) changes++; else { ch.next--; ch.count--; }
+    return res;
+  };
+  // (a unit without the tracked change on it)
+  const bare = (u) => ({ ...u, marks: u.marks.filter((m) => m.type !== M.insertion && m.type !== M.deletion), track: null });
   // One stretch between two words the same in all three: base i0-i1, yours m0-m1, theirs t0-t1
   const stretch = (i0, i1, m0, m1, t0, t1) => {
-    if (unchanged(keptT, i0, i1, t0, t1)) { for (let k = m0; k < m1; k++) out.push(tm[k]); return; }   // (only yours changed, or neither)
+    // (a word of theirs still waiting that they've since made bold, say, has changed though it's the same word)
+    const relooked = !o.word && t1 - t0 === i1 - i0 && tm.slice(m0, m1).some(theirsBefore) && tb.slice(i0, i1).some((u, x) => !sameLook(u, tt[t0 + x]));
+    if (unchanged(keptT, i0, i1, t0, t1) && !relooked) { for (let k = m0; k < m1; k++) out.push(tm[k]); return; }   // (only yours changed, or neither)
     if (unchanged(keptM, i0, i1, m0, m1)) {
       // Only theirs: the words sent deleted, theirs inserted, as one change of theirs
       const id = ch.id();
@@ -94,16 +207,34 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
       return;
     }
     // Both changed these words
-    const region = tm.slice(m0, m1), part = tt.slice(t0, t1);
-    const live = region.filter((u) => !u.track || u.track.kind === "ins");
-    if (live.map((u) => u.key).join("\u0000") === part.map((u) => u.key).join("\u0000")) {   // (the same way: nothing to choose)
+    let region = tm.slice(m0, m1);
+    const part = tt.slice(t0, t1), slice = tb.slice(i0, i1);
+    const reading = (list) => list.filter((u) => !u.track || u.track.kind === "ins");
+    let live = reading(region);
+    const agree = () => live.map((u) => u.key).join("\u0000") === part.map((u) => u.key).join("\u0000");
+    if (agree() && !live.some((u, x) => theirsBefore(u) && !sameLook(u, part[x]))) {   // (the same way: nothing to choose)
       for (const u of region) out.push(u);
       agreed++;
       return;
     }
+    // (their own name is yours too, combining your own copy: only where it has all you've written here)
+    const theirsOnly = ch.author !== (o.me || "") || holds(region.filter(theirsBefore), live, part);
+    if (theirsOnly && reads(region, slice, (u) => (!u.track ? "in" : theirsBefore(u) ? "either" : u.track.kind === "ins" ? "in" : "out"))) {
+      const got = wroteOn(region, part);
+      if (got) { out.push(...got); return; }
+    }
+    // (nothing of the stretch changed but by tracked changes: no edit of yours since that isn't tracked)
+    const tracked = reads(region, slice, (u) => (u.track ? "either" : "in"));
+    let over = [];
+    if (theirsOnly && region.some(theirsBefore)) {   // (their own earlier changes there give way to what they have now)
+      over = region.filter((u) => theirsBefore(u) && u.track.kind === "ins").flatMap(commentsOn);
+      region = region.filter((u) => !theirsBefore(u) || u.track.kind === "del").map((u) => (theirsBefore(u) ? bare(u) : u));
+      live = reading(region);
+      if (agree()) { out.push(...region.map((u) => over.reduce(marked, u))); agreed++; return; }
+    }
     // Theirs beside yours: against the words of yours that aren't tracked
     const plain = [];
-    region.forEach((u, k) => { if (!u.track) plain.push(k); });
+    region.forEach((u, k) => { if (!u.track || (theirsBefore(u) && u.track.kind === "ins")) plain.push(k); });   // (with your own name on both: what both wrote, once)
     const pairs = lcs(plain.map((k) => region[k]), part, sameKey) || [];
     const partner = new Map(pairs.map(([a, j]) => [plain[a], j]));
     let id = null;
@@ -111,19 +242,19 @@ export function mergeText(base, mine, theirs, ch, o = {}) {
     const start = out.length;
     let j = 0;
     region.forEach((u, k) => {
-      if (u.track) { out.push(u); return; }
       const pj = partner.get(k);
+      if (u.track && pj === undefined) { out.push(u); return; }
       if (pj === undefined) { out.push(marked(u, ch.mark("deletion", run()))); return; }
       while (j < pj) out.push(marked(part[j++], ch.mark("insertion", run())));
       out.push(u);
       j = pj + 1;
     });
     while (j < part.length) out.push(marked(part[j++], ch.mark("insertion", run())));
+    if (over.length) for (let k = start; k < out.length; k++) out[k] = over.reduce(marked, out[k]);
     // The note: whose is whose. Yours: the tracked changes' authors there, and you where the words
     // aren't as sent without them (an edit of yours since, not tracked)
     const who = region.filter((u) => u.track).map((u) => u.track.author);
-    const before = region.filter((u) => !u.track || u.track.kind === "del").map((u) => u.key).join("\u0000");
-    if (before !== tb.slice(i0, i1).map((u) => u.key).join("\u0000") || !who.length) who.push(o.me || "");
+    if (!tracked || !who.length) who.push(o.me || "");
     const mineNames = namesText(who, o.me);
     const them = ch.author;
     const text = `${capital(mineNames)} and ${them} both changed these words: keep one. ${mineNames === "you" ? "Yours" : capital(mineNames)}: ${quote(shown(live))}. ${them}: ${quote(shown(part))}.`;
