@@ -397,7 +397,7 @@ def test_the_editors_jobs(api, signed_in):
     assert not api.google_forget_client()["client"]
 
 
-def test_nothing_secret_is_logged_or_kept_with_a_document(api, signed_in, home, capfd):
+def test_nothing_secret_is_logged_or_kept_with_a_document(api, signed_in, home, capfd, windows_locks):
     """The key, the sign-in and the upload's address: not in the log (stderr), not in any file but the
     credential store's, whatever goes wrong."""
     doc = api.new_document()["docId"]
@@ -412,6 +412,9 @@ def test_nothing_secret_is_logged_or_kept_with_a_document(api, signed_in, home, 
         for where, _dirs, files in os.walk(folder):
             for name in files:
                 if name.endswith(".secret"):
+                    continue
+                if name == "owner.lock":   # (held while the document is open: Windows lets nobody read it, but says its size)
+                    assert os.path.getsize(os.path.join(where, name)) == 0, "a lock file holds nothing"
                     continue
                 with open(os.path.join(where, name), "rb") as fh:
                     data = fh.read()

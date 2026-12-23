@@ -43,3 +43,28 @@ def pytest_runtest_call(item):
         from prose.templatefiles import TemplateFilesNeeded
         if isinstance(outcome.excinfo[1], TemplateFilesNeeded):
             outcome.force_exception(pytest.skip.Exception(f"needs a publisher's files: {outcome.excinfo[1]}"))
+
+
+@pytest.fixture
+def windows_locks(monkeypatch):
+    """Windows' rule for a lock file somebody holds (prose/_labapp/oslock.py), on a Mac and Linux too:
+    nobody else can read it, not even the program that holds it ("Permission denied"). For tests that
+    read whole folders, so one that reads a held lock fails here as it does on Windows."""
+    if os.name == "nt":
+        return
+    import builtins
+    import errno
+    import fcntl
+    really_open = builtins.open
+
+    def opened(file, mode="r", *args, **kwargs):
+        fh = really_open(file, mode, *args, **kwargs)
+        if isinstance(file, (str, os.PathLike)) and os.fspath(file).endswith("lock") and fh.readable():
+            try:
+                fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError:
+                fh.close()
+                raise PermissionError(errno.EACCES, "Permission denied") from None
+            fcntl.flock(fh, fcntl.LOCK_UN)
+        return fh
+    monkeypatch.setattr(builtins, "open", opened)
