@@ -1,12 +1,11 @@
 // Track Changes: the suggest-changes library records insertions and deletions; this adds who made
-// each one and when, and finds, accepts and rejects them.
+// each one and when, and finds, accepts and rejects them (settle.js).
 
 import { Plugin } from "prosemirror-state";
 import { TextSelection } from "prosemirror-state";
 import { closeHistory } from "prosemirror-history";
-import {
-  applySuggestion, applySuggestions, revertSuggestion, revertSuggestions, suggestChangesKey,
-} from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
+import { settle, acceptAll, rejectAll, acceptChange, rejectChange } from "./settle.js";
 
 const KINDS = ["insertion", "deletion"];
 
@@ -91,16 +90,15 @@ export function goToSuggestion(dir) {
 // 3. Accepting and rejecting
 export function acceptAt(state, dispatch) {
   const s = suggestionAt(state);
-  return s ? applySuggestion(s.id)(state, dispatch) : false;
+  return s ? acceptChange(s.id)(state, dispatch) : false;
 }
 
 export function rejectAt(state, dispatch) {
   const s = suggestionAt(state);
-  return s ? revertSuggestion(s.id)(state, dispatch) : false;
+  return s ? rejectChange(s.id)(state, dispatch) : false;
 }
 
-export const acceptAll = applySuggestions;
-export const rejectAll = revertSuggestions;
+export { acceptAll, rejectAll };
 
 // 4. By reviewer: who made changes (and how many), and all of one person's accepted or rejected in
 // one change (one Undo), not itself recorded as a change
@@ -115,20 +113,17 @@ export function reviewers(doc) {
   return [...out.values()];
 }
 
-function byReviewer(name, command) {
+function byReviewer(name, accept) {
   return (state, dispatch) => {
-    const ids = [...new Set(listSuggestions(state.doc).filter((s) => (s.author || "Unknown author") === name).map((s) => s.id))];
-    if (!ids.length) return false;
+    const ids = new Set(listSuggestions(state.doc).filter((s) => (s.author || "Unknown author") === name).map((s) => s.id));
+    if (!ids.size) return false;
     if (!dispatch) return true;
-    const tr = state.tr;
-    let st = state;
-    for (const id of ids) {
-      command(id)(st, (t) => { for (const step of t.steps) tr.step(step); st = st.apply(t); });
-    }
-    dispatch(closeHistory(tr).setMeta(suggestChangesKey, { skip: true }));   // (its own Undo)
+    // (a block's change of kind carries no name: it goes with that person's change it was made with)
+    const theirs = (m) => ids.has(m.attrs.id) && (!KINDS.includes(m.type.name) || (m.attrs.author || "Unknown author") === name);
+    dispatch(closeHistory(settle(state.tr, accept, theirs)).setMeta(suggestChangesKey, { skip: true }));   // (its own Undo)
     return true;
   };
 }
 
-export const acceptAllBy = (name) => byReviewer(name, applySuggestion);
-export const rejectAllBy = (name) => byReviewer(name, revertSuggestion);
+export const acceptAllBy = (name) => byReviewer(name, true);
+export const rejectAllBy = (name) => byReviewer(name, false);

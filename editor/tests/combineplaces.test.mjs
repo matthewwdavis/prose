@@ -4,8 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "prosemirror-state";
-import { applySuggestions, revertSuggestions } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "../src/schema.js";
+import { acceptAll, rejectAll } from "../src/settle.js";
 import { combineOne } from "../src/combine.js";
 import { placeOf, placesOf, everywhere, didTo } from "../src/combineplaces.js";
 import { versionsFor, describeVersions } from "../src/combinerest.js";
@@ -17,15 +17,8 @@ const p = (...c) => N.paragraph.create(null, c.map((x) => (typeof x === "string"
 const doc = (...blocks) => N.doc.create(null, [N.title.create(null, t("Leaf area")), ...blocks]);
 const eq = (...marks) => N.math_display.create({ tex: "a = b", id: "eq-1" }, null, marks);
 const after = (d, command) => { const st = EditorState.create({ doc: d, schema }); let out = d; command(st, (tr) => { out = st.apply(tr).doc; }); return out; };
-const accepted = (d) => after(d, applySuggestions), rejected = (d) => after(d, revertSuggestions);
-// Every change rejected, read straight from the marks (the library's Reject All can leave words of a
-// second change that starts with a space right after another's)
-const before = (n) => {
-  if (n.isText) return n;
-  const kids = [];
-  n.forEach((c) => { if (!c.marks.some((m) => m.type === M.insertion)) kids.push(before(c)); });
-  return n.type.create(n.attrs, kids.map((c) => c.mark(c.marks.filter((m) => m.type !== M.deletion))), n.marks);
-};
+const accepted = (d) => after(d, acceptAll), rejected = (d) => after(d, rejectAll);
+
 // What a document reads as: each block's words with where they appear ("%…%" left out, "[Paper:…]")
 const reads = (d) => {
   const show = (n) => {
@@ -256,7 +249,7 @@ test("any mix of edits, leaving out and versions: theirs alone, accepted reads a
     assert.deepEqual(reads(rejected(both.doc)), reads(mine), label);
     // (two co-authors' copies, one after the other: both rejected, as it was sent)
     const second = combineOne(base, alone.doc, mine, { author: "Ben", me: "Malcolm", firstId: alone.next });
-    assert.deepEqual(reads(before(second.doc)), reads(base), label);
+    assert.deepEqual(reads(rejected(second.doc)), reads(base), label);
   }
   // With yours: every word all three have ends up where theirs put it, if they moved it, else where
   // yours has it; and where both moved it, differently, there's a note
@@ -317,6 +310,6 @@ test("any mix of whole blocks (paragraphs, equations, figures, lists) edited, le
     assert.deepEqual(reads(rejected(both.doc)), reads(mine), label);
     // (two co-authors' copies, one after the other: both rejected, as it was sent)
     const second = combineOne(base, alone.doc, mine, { author: "Ben", me: "Malcolm", firstId: alone.next });
-    assert.deepEqual(reads(before(second.doc)), reads(base), label);
+    assert.deepEqual(reads(rejected(second.doc)), reads(base), label);
   }
 });

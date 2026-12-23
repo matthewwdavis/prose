@@ -3,8 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "prosemirror-state";
-import { suggestChanges, applySuggestions, revertSuggestions } from "@handlewithcare/prosemirror-suggest-changes";
+import { suggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "../src/schema.js";
+import { acceptAll, rejectAll } from "../src/settle.js";
 import { compareDocs } from "../src/compare.js";
 
 const N = schema.nodes;
@@ -44,8 +45,8 @@ test("accepting every change gives the revised version, rejecting every change t
   const r = compareDocs(original, revised, { author: "Ann", date: "2026-11-13T10:00:00Z" });
   assert.ok(r.changes > 0);
   r.doc.check();
-  assert.equal(text(settle(r.doc, applySuggestions)), text(revised));
-  assert.equal(text(settle(r.doc, revertSuggestions)), text(original));
+  assert.equal(text(settle(r.doc, acceptAll)), text(revised));
+  assert.equal(text(settle(r.doc, rejectAll)), text(original));
 });
 
 test("a changed paragraph shows the words that changed; added and removed ones show whole", () => {
