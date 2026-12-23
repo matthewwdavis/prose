@@ -171,7 +171,7 @@ import { keyLabel } from "./keys.js";
 
 export class Ribbon {
   // opts: compact(), whether the ribbon is compact (View ▸ Compact Ribbon); menu(items, x, y), a
-  // menu at a place (the app's context menu)
+  // menu at a place (the app's context menu); state(), the editor's state as it is now
   constructor(el, tabs, opts = {}) {
     this.el = el;
     this.tabs = tabs;
@@ -194,6 +194,11 @@ export class Ribbon {
     this.drawTabs();
     this.select(this.current, "auto");
   }
+
+  // What the buttons are greyed and ticked by: the state of the last refresh, or before the first one
+  // the editor's as it is. (22 Dec 2026: until that first refresh, which waits for the first document,
+  // a tab opened showed every button as if it could be used: AI Agents' Stop with no agent at work)
+  stateNow() { return this.lastState || (this.opts.state ? this.opts.state() : null); }
 
   // The tab strip: the ordinary tabs, then the objects' tabs that are showing, in colour
   drawTabs() {
@@ -229,7 +234,8 @@ export class Ribbon {
     this.drawn = tab.groups.map((g) => this.drawGroup(g, this.ladder[0], compact));
     for (const d of this.drawn) body.appendChild(d.el);
     this.buttons = this.drawn.flatMap((d) => d.buttons);
-    if (this.lastState) this.refreshButtons(this.buttons, this.lastState);
+    const state = this.stateNow();
+    if (state) this.refreshButtons(this.buttons, state);
     this.shownKey = this.visibleKey();
     this.fit();
     this.watchWidth();
@@ -305,7 +311,8 @@ export class Ribbon {
         d.el.replaceWith(next.el);
         this.drawn[i] = next;
         this.buttons = this.drawn.flatMap((x) => x.buttons);
-        if (this.lastState) this.refreshButtons(next.buttons, this.lastState);
+        const state = this.stateNow();
+        if (state) this.refreshButtons(next.buttons, state);
       }
     }
     body.classList.toggle("squeeze", over());
@@ -469,7 +476,7 @@ export class Ribbon {
     }
     row.appendChild(el);
     this.buttons.push({ el: b, wrap: el !== b ? el : null, active: it.active, enabled: it.enabled, shown: it.shown, item: it });
-    if (it.shown) { b.hidden = !it.shown(this.lastState); if (el !== b) el.hidden = b.hidden; }
+    if (it.shown) { b.hidden = !it.shown(this.stateNow()); if (el !== b) el.hidden = b.hidden; }
     return el;
   }
 

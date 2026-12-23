@@ -525,6 +525,7 @@ export class App {
     this.ribbon = new Ribbon(this.el.ribbon, this.ribbonTabs(), {
       compact: () => this.prefs.ribbonCompact !== false,   // (View ▸ Compact Ribbon, the default)
       menu: (items, x, y) => this.contextMenu.show(items, x, y),
+      state: () => this.view.state,
     });
     // (on: the agent programs looked for at once, in the background in Python: the window never waits)
     if (this.agentsShown) this.agentsPane.start();
@@ -7414,6 +7415,7 @@ export class App {
       if (this.beside) this.beside.held = false;   // (gone to on purpose: the pages follow again)
       const shown = this.preview.markSpot(got.page, got.rects.length ? got.rects : [got.box], got.w, got.h, ms,
         { box: got.box, top: t.fig.type === N.heading, sel: this.view.state.selection });
+      if (shown && this.beside) this.beside.placed(got.page, this.view.state.selection);
       return shown && { ...shown, part: got.rects.length > 0 };
     }
     return null;

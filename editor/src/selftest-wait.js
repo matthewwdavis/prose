@@ -35,6 +35,32 @@ export async function withinLimit(fn, ms, { onTimeout = () => {}, graceMs = 3000
   return got;
 }
 
+// Answers from Python that come late, as they do on a slow or busy machine, so a check that only
+// passes when they're quick can be found on a fast one (PROSE_SELFTEST_SLOW, window.py). spec: the
+// calls and how many ms later each is answered, "render=1500,figure_place=400" ("render": the
+// typeset pages; "figure_place": where on them a followed reference's item printed)
+export function slowSpec(spec = "") {
+  const out = {};
+  for (const part of String(spec || "").split(",")) {
+    const m = /^\s*(\w+)\s*=\s*(\d+)\s*$/.exec(part);
+    if (m) out[m[1]] = Number(m[2]);
+  }
+  return out;
+}
+
+export function slowAnswers(spec, win = globalThis, wait = pause) {
+  const slow = slowSpec(spec), real = win.fetch;
+  if (!Object.keys(slow).length) return slow;
+  win.fetch = async (...args) => {
+    const got = await real.apply(win, args);
+    let method = "";
+    try { method = JSON.parse(args[1].body).method; } catch { /* (not a call into Python) */ }
+    if (slow[method]) await wait(slow[method]);
+    return got;
+  };
+  return slow;
+}
+
 // Every open dialog cancelled, as Escape cancels it (dialogs.js: its "cancel" finishes it with null)
 export function cancelDialogs(doc = globalThis.document) {
   if (!doc) return 0;

@@ -238,6 +238,10 @@ def run_app(document: str | None = None) -> int:
             # (PROSE_SELFTEST_ONLY=<words>: only the checks whose names have these words in them, for a quick run)
             if os.environ.get("PROSE_SELFTEST_ONLY"):
                 query["only"] = os.environ["PROSE_SELFTEST_ONLY"]
+            # (PROSE_SELFTEST_SLOW=render=1500,figure_place=400: those calls answered so many ms later, as on
+            # a slow machine: selftest-wait.js slowAnswers)
+            if os.environ.get("PROSE_SELFTEST_SLOW"):
+                query["slow"] = os.environ["PROSE_SELFTEST_SLOW"]
         url = base + "?" + urlencode(query, quote_via=quote)
         w = webview.create_window(APP_NAME, url, width=1480, height=940, min_size=(980, 640),
                                   background_color="#E9E9EB", text_select=True, hidden=api.hidden_windows)

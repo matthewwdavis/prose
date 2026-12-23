@@ -49,7 +49,7 @@ import { figureDragChecks, figureDragScene } from "./selftest-figuredrag.js";   
 import * as versionsUI from "./versions.js";
 import { searchItems } from "./commandsearch.js";
 import { shownVersion } from "./versionmarks.js";
-import { dialogOf, withinLimit, cancelDialogs } from "./selftest-wait.js";   // (waits that end)
+import { dialogOf, withinLimit, cancelDialogs, slowAnswers } from "./selftest-wait.js";   // (waits that end)
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -1222,6 +1222,7 @@ export async function scene(app, which) {
 export async function runSelfTest(app) {
   app.singleWindow = true;   // (everything opens in this window; the windows are checked from Python)
   const results = [];
+  slowAnswers(new URLSearchParams(location.search).get("slow"));   // (PROSE_SELFTEST_SLOW: as on a slow machine)
   // (PROSE_SELFTEST_ONLY=<words>: only the checks with those words in their names, for a quick run;
   // several, apart with "|"; "=<name>", that check's whole name: one check alone, tools/selftest_alone.py)
   const only = (new URLSearchParams(location.search).get("only") || "").split("|").filter(Boolean);
@@ -3503,6 +3504,10 @@ export async function runSelfTest(app) {
       app.ribbon.select("agents");
       r.controls = !!document.querySelector("#ribbon .agentchat-picker") && !!document.querySelector("#ribbon .agentchat-slider")
         && rb("Chat Pane")?.dataset.tipKeys === "⌥⌘I" && !!rb("New Conversation") && !!rb("Settings") && rb("Stop")?.disabled === true;
+      // (as in a window just opened, whose ribbon hasn't been refreshed yet: Stop greyed there too)
+      app.ribbon.lastState = null;
+      app.ribbon.select("agents");
+      r.greyedAtOnce = rb("Stop")?.disabled === true && rb("New Conversation")?.disabled === true && app.ribbon.lastState === null;
       app.ribbon.select("view");
       r.noOldButton = !document.querySelector('#ribbon [data-tip-name="AI Agents"]');
       // Settings ▸ AI agents: its switch, on; the agents and the custom command (a stand-in)
@@ -8896,6 +8901,22 @@ export async function runSelfTest(app) {
     r.beside = await follow("beside", false, true);
     // ⌘-click still does
     r.command = await follow("command", true);
+    // On a slow machine the window is redrawn late: here not from the click until the marks have gone.
+    // The pages stay where they were put, and once they and the text have been scrolled away from it, the
+    // cursor still where the reference took it, they aren't scrolled back to its page (22 Dec 2026, once
+    // on GitHub's Linux machine: they were, 4 s after a reference was followed)
+    {
+      const beside = app.beside;
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, 1)));   // (from the first page, as the cursor began)
+      await until(() => beside.marked === 1);
+      beside.follow = () => {};
+      let went;
+      try { went = await follow("late", true); } finally { delete beside.follow; }
+      await toTop();
+      await wait(600);
+      seen.lateAfter = { went, pane: Math.round(pane.scrollTop), text: Math.round(app.scroller.scrollTop) };
+      r.late = went && stayed();
+    }
     // A click just after the reference, and just before it: the cursor there, nothing followed
     let b = await toTop();
     const mid = b.top + b.height / 2;

@@ -25,7 +25,9 @@ environment.yml` makes it on macOS, Windows or Linux (the file says what Linux n
     editor/src/selftest-panes.js). The whole self-test takes
     longer than its default limit of 120 s: add `PROSE_SMOKE_LIMIT=900`. `PROSE_SMOKE_SHOW=1`
     shows the window (a hidden one's timers are slowed off the Mac), and `PROSE_SMOKE_PROGRESS=1`
-    prints each check as it starts.
+    prints each check as it starts. `PROSE_SELFTEST_SLOW=render=1500,figure_place=400` answers those
+    calls into Python that many milliseconds later, as a slow machine does: for a check that fails now
+    and then on GitHub and never here.
   - **Self-tests wait their turn.** Self-tests of prose, mosaic and archive started on one computer don't
     run together (each takes most of it, and all then fail checks that pass on their own): a whole
     run waits until no other is going, runs limited with `PROSE_SELFTEST_ONLY` go two together. A run

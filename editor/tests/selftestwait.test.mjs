@@ -4,7 +4,7 @@
 // that doesn't finish fails and lets go of its dialogs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dialogOf, withinLimit, cancelDialogs } from "../src/selftest-wait.js";
+import { dialogOf, withinLimit, cancelDialogs, slowSpec, slowAnswers } from "../src/selftest-wait.js";
 
 // A pretend clock: wait(ms) moves it on at once
 const clock = () => { const c = { now: 0 }; c.wait = async (ms) => { c.now += ms; }; return c; };
@@ -59,4 +59,19 @@ test("cancelDialogs cancels each open dialog as Escape does", () => {
   const doc = { querySelectorAll: (q) => (q === "dialog[open]" ? [d("a"), d("b")] : []) };
   assert.equal(cancelDialogs(doc), 2);
   assert.deepEqual(seen, ["a:cancel", "b:cancel"]);
+});
+
+test("PROSE_SELFTEST_SLOW: the calls it names are answered that much later, the others at once", async () => {
+  assert.deepEqual(slowSpec("render=1500, figure_place=400,nonsense"), { render: 1500, figure_place: 400 });
+  assert.deepEqual(slowSpec(null), {});
+  const c = clock(), win = { fetch: async (url) => `answer to ${url}` }, real = win.fetch;
+  slowAnswers("", win, c.wait);
+  assert.equal(win.fetch, real);
+  slowAnswers("render=1500", win, c.wait);
+  const ask = (method) => win.fetch("rpc", { body: JSON.stringify({ method, args: [] }) });
+  assert.equal(await ask("hello"), "answer to rpc");
+  assert.equal(await win.fetch("page.png"), "answer to page.png");
+  assert.equal(c.now, 0);
+  assert.equal(await ask("render"), "answer to rpc");
+  assert.equal(c.now, 1500);
 });

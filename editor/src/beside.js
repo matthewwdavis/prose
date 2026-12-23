@@ -270,6 +270,7 @@ export class PagesBeside {
     this.held = false;         // the pages scrolled by hand: left alone until the text is typed in or clicked
     this.marked = 0;           // the page marked in the pane
     this.lastSel = null;
+    this.placedAt = null;      // the cursor where a followed reference took it, its item put in the pane (placed)
     this.fitted = new Set();   // figures shown smaller (their .figure-art)
     this.divider = document.createElement("div");
     this.divider.id = "pages-divider";
@@ -642,6 +643,18 @@ export class PagesBeside {
     window.addEventListener("pointercancel", up);
   }
 
+  // A followed reference's item put in the pane (panes.js markSpot): its page is the one marked, and the
+  // pages stay as they were put until the cursor moves or the text is scrolled by hand, also
+  // once the marks have gone. (22 Dec 2026: known only if the window was redrawn while they showed; else
+  // the next redraw after them scrolled the pages to the top of the cursor's page, seconds later.)
+  placed(page, sel) {
+    if (!this.on()) return;
+    this.marked = page;
+    this.again = false;
+    this.lead = "cursor";
+    this.lastSel = this.placedAt = sel;
+  }
+
   // The page to mark (topPage: the page at the top of the text, app.pageSoon), called as the status
   // bar is drawn, so on every change: kept cheap (the cursor's page is a look through the pages'
   // starts); the pane is scrolled only when the page marked changes
@@ -657,6 +670,8 @@ export class PagesBeside {
       this.lastSel = st.selection;
     }
     const jumped = app.jumpedTo ? app.jumpedTo.page : null;
+    if (this.placedAt && (this.again || jumped || this.lead !== "cursor" || !this.placedAt.eq(st.selection))) this.placedAt = null;
+    if (this.placedAt) return;
     const page = followPage({ jumped, lead: this.lead, cursorPage: app.cursorPage(), topPage });
     if (page === this.marked && !this.again) return;
     this.marked = page;
