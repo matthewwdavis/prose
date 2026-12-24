@@ -1,6 +1,6 @@
 // Whether people are writing together in this window just now (livesession.js), and what waits meanwhile: the
-// one place that says it. Nothing here starts a session: app.live is empty unless livesession.js, which only
-// the tests and the self-test load so far, has put one there.
+// one place that says it. Nothing here starts a session: app.live is empty unless livesession.js has put one there
+// (writetogether.js, behind Settings ▸ Write together).
 //
 // What waits is what makes the whole document another one, or changes something that doesn't go to the other
 // person yet. A command that waits says why (app.run, app.offNow; the ribbon's buttons grey out).
@@ -30,7 +30,8 @@ const STARTERS = new Set(["settings", "details"]);
 
 // The commands (app.run's names), each with which of those it is
 const COMMANDS = {
-  restore: ["recover", "restoreBackup", "history"],
+  // (File ▸ History itself opens: looking at a version is fine, and its Restore says it waits, app.js historyLoad)
+  restore: ["recover", "restoreBackup"],
   combine: ["combine", "combineCopy", "googleFetch", "annotatedPdf"],
   compare: ["compare", "sideBySide"],
   whole: ["importWord", "linkPaperpile"],

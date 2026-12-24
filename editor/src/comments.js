@@ -118,7 +118,8 @@ export class Comments {
     const spans = doc ? commentSpans(doc) : new Map();
     const det = state && doc === state.doc ? detachedComments(state, spans) : new Map();
     const comments = {};
-    for (const [id, t] of Object.entries(this.threads)) comments[id] = { ...t, ...(doc ? savedAnchor(doc, spans, det, id) : {}) };
+    // (a version of the text from a moment ago has the threads it had then: writing together saves one)
+    for (const [id, t] of Object.entries(doc?.attrs.comments ? threadsOf(doc).live : this.threads)) comments[id] = { ...t, ...(doc ? savedAnchor(doc, spans, det, id) : {}) };
     return { comments };
   }
 

@@ -9,6 +9,7 @@ import sys
 import threading
 
 from .._labapp import server as _shared
+from .. import live
 from ..pdf import PdfError
 
 _UNREADABLE: set = set()   # (figures already said in the log as unreadable)
@@ -31,8 +32,6 @@ class Handler(_shared.Handler):
             # The chosen theme's colours, there from the first paint (no flash of another theme: themes.py)
             body = body.replace(b'<style id="theme-vars"></style>',
                                 f'<style id="theme-vars">{self.server.api.theme_css()}</style>'.encode("utf-8"))
-            if self.server.testing:   # (the self-test's relay for writing together, on this computer: selftest-live.js)
-                body = body.replace(b"connect-src 'self'", b"connect-src 'self' ws://127.0.0.1:*")
         return body
 
     def ui_file(self, rel: str) -> str:
@@ -41,6 +40,10 @@ class Handler(_shared.Handler):
         return rel
 
     def get(self, rest: str, query: dict) -> bool:
+        if rest == "live/relaysocket.js":
+            # (writing together: the one script that may reach the relay in Settings, and only it: live.py policy)
+            with open(os.path.join(UI_DIR, "js", "relaysocket.js"), "rb") as fh:
+                return self.send(200, fh.read(), "text/javascript; charset=utf-8", headers={"Content-Security-Policy": live.policy(self.server.api.prefs_get())})
         if rest.startswith("asset/"):
             # A figure's preview: asset/<document>/<sha.ext>?page=1&scale=2
             _, doc_id, name = rest.split("/", 2)

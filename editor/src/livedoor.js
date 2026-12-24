@@ -6,16 +6,21 @@ import { b64, bytesOf, fromB64, join as bytes, newKey, random, same, sha256 } fr
 import { join, relayAddress, start } from "./liverelay.js";
 import { WORDS } from "./livewords.js";
 
-/** The text of the file beside a shared document, and its reading: { relay, key }, or null. `newer` is set
- *  when it was made by a later prose. */
-export const writeInvitation = ({ relay, key }) => JSON.stringify({ "prose-live": 1, relay: relayAddress(relay), key }) + "\n";
+/** The text of the file beside a shared document, and its reading: { relay, key }, or null; with from (the place
+ *  in the log to join at, liverelay.js place(); null: its beginning), by (who wrote it) and since (when the session
+ *  was joined to the file, in seconds). `newer` is set when it was made by a later prose. */
+export const writeInvitation = ({ relay, key, from = null, by = "", since = Date.now() / 1000 }) =>
+  JSON.stringify({ "prose-live": 1, relay: relayAddress(relay), key, from, by, since, at: Date.now() / 1000 }) + "\n";
 
 export function readInvitation(text) {
   let o;
   try { o = JSON.parse(text); } catch { return null; }
   if (Number.isInteger(o?.["prose-live"]) && o["prose-live"] > 1) return { newer: true };
   const relay = relayAddress(o?.relay);
-  return o?.["prose-live"] === 1 && relay && fromB64(o.key)?.length === 32 ? { relay, key: o.key } : null;
+  if (o?.["prose-live"] !== 1 || !relay || fromB64(o.key)?.length !== 32) return null;
+  const f = o.from, whole = (n) => Number.isSafeInteger(n) && n >= 0;
+  const from = f && whole(f.n) && whole(f.version) && fromB64(f.chain)?.length === 32 ? { n: f.n, version: f.version, chain: f.chain } : null;
+  return { relay, key: o.key, from, by: String(o.by ?? "").slice(0, 80), since: Number(o.since) || 0 };
 }
 
 export const writeLink = ({ relay, key }) => `prose://join#1.${b64(bytesOf(relayAddress(relay)))}.${key}`;
@@ -48,11 +53,13 @@ const once = { name: "AES-GCM", iv: new Uint8Array(12), tagLength: 128 };
 const promise = (P, r) => sha256(bytesOf("prose-live/1 door commit"), P, r);
 const words = async (P, Q, r) => Array.from((await sha256(bytesOf("prose-live/1 door words"), P, Q, r)).subarray(0, 4), (x) => WORDS[x]);
 
-/** Make a link and wait behind it. invitation: { relay, key } of the live session. onAsk is called for each person
- *  who asks: { name, words, letIn(), refuse() }. close() takes the link back. */
-export function openDoor({ invitation, code, onAsk, onStatus, timing, carrier }) {
+const GOT = 5000;   // how long someone let in has to say they have the key
+
+/** Make a link and wait behind it. invitation: the live session's (writeInvitation's), or what gives it when someone
+ *  is let in (then relay is the door's). onAsk is called for each person who asks: { name, words, letIn(), refuse() }. close() takes the link back. */
+export function openDoor({ invitation, relay = invitation.relay, code, onAsk, onStatus, timing, carrier }) {
   const key = newKey();
-  const live = start(key, { relay: invitation.relay, code, timing, carrier });
+  const live = start(key, { relay, code, timing, carrier });
   const asking = new Map();   // sender -> { name, commit, mine, asked }
   if (onStatus) live.onStatus(onStatus);
   live.onNote(async ({ name, data, from, mine }) => {
@@ -60,9 +67,11 @@ export function openDoor({ invitation, code, onAsk, onStatus, timing, carrier })
     const a = asking.get(from);
     if (name === "ask" && !a && fromB64(data?.commit)?.length === 32) {
       const one = { name: String(data.name ?? "").slice(0, 80), commit: fromB64(data.commit), mine: pair() };
+      one.got = new Promise((done) => { one.has = done; });
       asking.set(from, one);
       live.note("answer", { to: from, key: b64((await one.mine).open) });
-    } else if (name === "reveal" && a && !a.asked) {
+    } else if (name === "got" && a) a.has();
+    else if (name === "reveal" && a && !a.asked) {
       const P = fromB64(data?.key), r = fromB64(data?.r);
       if (P?.length !== 65 || r?.length !== 32 || !same(await promise(P, r), a.commit)) return;
       a.asked = true;
@@ -74,14 +83,16 @@ export function openDoor({ invitation, code, onAsk, onStatus, timing, carrier })
         words: await words(P, Q, r),
         letIn: answer(async () => {
           const seal = await sealKey(secret, P, key, P, Q, "encrypt");
-          const sealed = await crypto.subtle.encrypt(once, seal, bytesOf(writeInvitation(invitation)));
+          const sealed = await crypto.subtle.encrypt(once, seal, bytesOf(writeInvitation(typeof invitation === "function" ? await invitation() : invitation)));
           await live.note("in", { to: from, sealed: b64(new Uint8Array(sealed)) });
+          // (the door's shut after this: not before they have it)
+          await Promise.race([a.got, new Promise((r) => setTimeout(r, GOT))]);
         }),
         refuse: answer(() => live.note("no", { to: from })),
       });
     }
   });
-  return { link: writeLink({ relay: invitation.relay, key }), live, close: () => live.close({ end: true }) };
+  return { link: writeLink({ relay, key }), live, close: () => live.close({ end: true }) };
 }
 
 /** Ask to come in by a link ({ relay, key } from readLink). onWords is given the four words. `answer` becomes the
@@ -89,10 +100,10 @@ export function openDoor({ invitation, code, onAsk, onStatus, timing, carrier })
 export function knock({ relay, key }, { name, onWords, onStatus, timing, carrier }) {
   const live = join(key, { relay, timing, carrier });
   const mine = pair(), r = random(32);
-  let Q = null, settle;
+  let Q = null, settle, letIn = false;
   const answer = new Promise((done) => { settle = done; });
   const leave = (what) => { settle(what); live.close(); };
-  live.onStatus((s) => { onStatus?.(s); if (s.state === "stopped") settle(null); });
+  live.onStatus((s) => { onStatus?.(s); if (s.state === "stopped" && !letIn) settle(null); });   // (let in, and the door closed behind it while the answer's being opened)
   mine.then(async ({ open: P }) => live.note("ask", { name, commit: b64(await promise(P, r)) }));
   live.onNote(async ({ name: what, data, mine: own }) => {
     if (own || data?.to !== live.me) return;
@@ -103,9 +114,12 @@ export function knock({ relay, key }, { name, onWords, onStatus, timing, carrier
       onWords?.(await words(P, Q, r));
     } else if (what === "no") leave(null);
     else if (what === "in" && Q) {
+      letIn = true;
       try {
         const seal = await sealKey(secret, Q, key, P, Q, "decrypt");
-        leave(readInvitation(new TextDecoder().decode(await crypto.subtle.decrypt(once, seal, fromB64(data.sealed)))));
+        const got = readInvitation(new TextDecoder().decode(await crypto.subtle.decrypt(once, seal, fromB64(data.sealed))));
+        await live.note("got", {});
+        leave(got);
       } catch { leave(null); }
     }
   });

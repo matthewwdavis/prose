@@ -90,6 +90,7 @@ import { combineOne } from "./combine.js";
 import { recordChanges } from "./trackrecord.js";
 import { newChangeId } from "./changeids.js";
 import { tablesPlugin, tableShort, theirs, touches, passingOver } from "./turns.js";
+import { Together } from "./writetogether.js";   // (two writing at the same time, behind Settings ▸ Write together)
 import { inSession, waits, commandWaits, doesByItself, movesObject, breaksTable } from "./insession.js";   // (people writing together in this window: what waits meanwhile)
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { RefAudit, who as refWho, printedParts, duplicateRecords, dupesText, doiCandidateText, DOI_ACCEPT, publishedHeldText, offersPublished } from "./refaudit.js";
@@ -405,6 +406,7 @@ export class App {
     this.info = await call("hello");
     // (updates: the status bar's note when one is ready, What's new after one: updates.js)
     this.updates = new Updates(this);
+    this.together = new Together(this);
     this.sharing = new Sharing(this);   // (who else has it open, and their saves combined: sharing.js)
     this.updates.init();
     this.launchClock = this.info.launch ? { ...this.info.launch, started } : null;
@@ -617,6 +619,7 @@ export class App {
     document.body.classList.add("ready");
     setInterval(() => this.recoveryTick(), 1000);
     this.sharing.start();
+    setInterval(() => this.together.tick(), 1000);
     if (!params.get("selftest")) this.recoveryRecheck();
     // (History's news kept for this window: its one notice that it's on now, given at prose's start
     // in the background, api.history_start; a long import's progress. Asked now and once more a
@@ -1043,7 +1046,8 @@ export class App {
 
   updateTitle() {
     document.title = `${this.name}${this.dirty ? " (edited)" : ""} — prose`;
-    call("set_window", this.name, this.dirty, this.path || null, this.docId || null).catch(() => {});
+    // (writing together: closing asks, saved or not, as leaving saves and hands on)
+    call("set_window", this.name, this.dirty || !!inSession(this), this.path || null, this.docId || null).catch(() => {});
     this.agentsPane?.follow();   // (the AI agents pane, if it's open: the document's folder, or "save it first")
   }
 
@@ -1172,7 +1176,7 @@ export class App {
       commentAttach: () => (this.comments.active ? this.comments.attach(this.comments.active) : this.flash("Click the comment's card first, then select the words to attach it to")),
       toggleRibbonAuto: () => this.toggleRibbonAuto(),
       toggleRibbonCompact: () => this.toggleRibbonCompact(),
-      trackToggle: () => d(toggleSuggestChanges), accept: () => d(track.acceptAt), reject: () => d(track.rejectAt),
+      trackToggle: () => (inSession(this)?.toggleTrack ? this.live.toggleTrack() : d(toggleSuggestChanges)),   // (writing together: one switch for both) accept: () => d(track.acceptAt), reject: () => d(track.rejectAt),
       acceptAll: () => d(track.acceptAll), rejectAll: () => d(track.rejectAll),
       prevChange: () => d(track.goToSuggestion(-1)), nextChange: () => d(track.goToSuggestion(1)),
       newComment: () => this.comments.add(),
@@ -1244,6 +1248,7 @@ export class App {
       citationSources: () => this.citationSources(), preferences: () => this.citationSources(),
       themeSettings: () => this.citationSources({ focus: "theme" }),
     };
+    if (/^live[A-Z]/.test(name)) return this.together.run(name);   // (Review ▸ Start Writing Together…: writetogether.js)
     if (name.startsWith("open:")) return this.openPath(name.slice(5));
     if (name.startsWith("theme_")) return this.setTheme({ theme: name.slice(6) });   // (View ▸ Theme: a theme by its id)
     if (name.startsWith("version:")) return versions.runVersion(this, name.slice(8));   // (View ▸ Version, Format ▸ Version: versions.js)
@@ -1313,6 +1318,10 @@ export class App {
   // ---------------------------------------------------------------------------------------
   // 4. Documents: new, open, import, save
   async confirmDiscard() {
+    if (inSession(this) && this.together.session) {
+      if (!(await confirmBox("Leave writing together?", "Another document in this window means leaving what you’re writing together. What you’ve both written is saved first.", "Leave"))) return false;
+      if (!(await this.together.leave())) return false;
+    }
     if (!this.dirty) return true;
     const choice = await askSave(this.name);
     if (choice === "save") return !!(await this.save(false));
@@ -1796,7 +1805,9 @@ export class App {
       // (the author and CRediT blocks put in on its first opening: a block taken out stays out, ensureBlocks)
       blocksPlaced: settings.blocksPlaced === true,
       // (its versions, each with its journal, and the one shown: versions.js)
-      versions: settings.versions || null };
+      versions: settings.versions || null,
+      // (a copy saved while writing together: of which document, and when: writetogether.js)
+      copyOf: settings.copyOf || undefined };
     versions.loadVersions(this);
     if (this.settings.journalWanted) {   // (fetched from the library now, else a bar says it will be)
       const want = this.settings.journalWanted, forDoc = this.docId;
@@ -2005,7 +2016,7 @@ export class App {
     if (doc === this.view.state.doc) rememberNumbers(computeNumbers(doc));
     return {
       pandoc: docToPandoc(doc, this.meta, { creditForms: this.journal().statements || {} }),
-      review: this.comments.data(),
+      review: this.comments.data(doc),
       references: this.citedReferences(doc),
       settings: this.settings,
       assets: this.usedAssets(doc),
@@ -2017,6 +2028,7 @@ export class App {
 
   // (one at a time: two at once would each find the other's file)
   async save(...args) {
+    if (inSession(this) && this.together.session) return this.together.save(args[0]);   // (one of the two saves it: writetogether.js)
     while (this.saveBusy) await this.saveBusy.catch(() => {});
     const saving = this.saveBusy = this.saveNow(...args);
     try { return await saving; } finally { this.saveBusy = null; }
@@ -2025,9 +2037,12 @@ export class App {
   async saveNow(saveAs, suggested = null, force = false, historyChoice = null, round = 0) {
     // (a co-author's changes you took back out after a save that had them in: whether the file loses them too)
     if (!saveAs && !force && !round && !(await this.sharing.beforeSave())) return null;
-    const doc = this.view.state.doc;
+    // (writing together: the text as both have it, not a word that's still on its way)
+    const live = !saveAs && this.path && inSession(this) && this.together.session ? this.together : null;
+    if (live && this.live.unsent) await live.combined();   // (what beforeSave has just put back in)
+    const doc = live ? live.content() : this.view.state.doc;
     const title = doc.firstChild.type === N.title ? doc.firstChild.textContent.trim() : "";
-    const payload = { ...this.payload(doc),
+    const payload = { ...this.payload(doc), ...(this.together.with && inSession(this) ? { together: this.together.who } : {}),
       suggestedName: suggested || (this.path ? this.name : (title || this.name).slice(0, 80).replace(/[/:]/g, "-")) };
     const rev = this.editRev;
     let res;
@@ -2040,6 +2055,7 @@ export class App {
       // (the file changed since it was opened or saved here: another computer, a sync, another window. The
       // two combined and saved again, or asked: sharing.js)
       const choice = await this.sharing.conflict(res, round);
+      if (live && choice) await live.combined();
       if (choice === "again") return this.saveNow(false, suggested, false, historyChoice, round + 1);
       if (choice === "force") return this.saveNow(false, suggested, true);
       if (choice === "copy") return this.saveNow(true, suggested);
@@ -2057,6 +2073,7 @@ export class App {
     this.sharing.saved(res);
     this.recoveredRev = rev;   // (saved, so the recovery copy went)
     this.dirty = this.editRev !== rev;   // (unless it changed while saving)
+    live?.wrote(res);
     this.updateTitle();
     // (saved; a checkpoint that couldn't be kept is said, so a full disk or a locked folder isn't a surprise later)
     if (res.historyError) this.flash(`Saved ${res.name}, but prose couldn't keep a checkpoint of it in History: ${res.historyError}`, 8000);
@@ -2070,6 +2087,10 @@ export class App {
   // Save: this, which answers true once the document is saved (it asks where, for one never
   // saved), so the window closes only then
   async saveToClose() {
+    if (inSession(this) && this.together.session) {   // (left, with what's written saved and the saving handed on, or ended)
+      if (!(await this.together.leave())) return false;
+      if (!this.dirty) return true;
+    }
     const res = await this.save(false);
     return !!res && !this.dirty;
   }
@@ -2086,7 +2107,7 @@ export class App {
     }
     if (this.editRev === this.recoveredRev || this.recovering) return false;
     if (!r.since) r.since = now;
-    const due = r.failed ? now - r.failed >= 5000 : r.at ? now - r.at >= 30000 : now - r.since >= 2000;
+    const due = r.failed ? now - r.failed >= 5000 : r.at ? now - r.at >= (this.together.state === "away" || this.together.state === "apart" ? 5000 : 30000) : now - r.since >= 2000;
     if (!due) return false;
     return this.writeRecovery().then((ok) => {
       if (r.docId !== this.docId) return ok;
@@ -2104,7 +2125,8 @@ export class App {
     this.recovering = (async () => {
       try {
         // (False: Python couldn't keep it, its working folder gone; a failure, tried again)
-        const ok = await call("recovery_save", docId, this.payload(this.view.state.doc), this.path || null, this.name);
+        const live = inSession(this) && this.together.keep();   // (how to come back to a session: livesession.js)
+        const ok = await call("recovery_save", docId, { ...this.payload(this.view.state.doc), ...(live ? { live, together: this.together.who } : {}) }, this.path || null, this.name);
         if (ok === false) throw new Error("the document's working folder isn't open");
         if (docId === this.docId) this.recoveredRev = rev;
         return true;
@@ -2177,6 +2199,7 @@ export class App {
     let res;
     try { res = await call("recovery_restore", entry.session); } catch (e) { await message("Couldn't recover the changes", e.message); return false; }
     this.loadResult(res, true);
+    if (res.live && (await this.together.recovered(res.live))) return true;
     await message("Unsaved changes recovered", `These are the changes to “${res.name}” that prose kept ${when(res.updated)}. `
       + (res.path ? "Save to keep them, or close without saving to go back to the version you last saved." : "Save to keep them."));
     return true;
@@ -3724,7 +3747,7 @@ export class App {
 
   // Writing together: the settings as whoever started has them now (livesession.js)
   liveSettings(settings) {
-    const here = this.settings, away = settings.journal && !this.info.journals[settings.journal];
+    const here = this.settings, away = settings.journal && !this.info.journals[settings.journal], waited = here.journalWanted;
     for (const k of Object.keys(here)) if (!(k in settings)) delete here[k];
     Object.assign(here, settings, away ? { journalWanted: settings.journal, journal: this.info.journals[here.journal] ? here.journal : "general" } : {});
     versions.loadVersions(this);
@@ -3732,6 +3755,7 @@ export class App {
     this.applyThesis();
     this.redrawAbbreviations();
     this.settingsTaken();
+    if (here.journalWanted && here.journalWanted !== waited) documentJournal(this, here.journalWanted, here.journalVersion).catch(() => {});   // (got from the library, as for a document that opens)
   }
 
   // (view: a version shown in its journal, versions.js: not a change to the document, nor the journal new ones start in)
@@ -8312,6 +8336,7 @@ export class App {
       <label class="check"><input type="checkbox" class="second-index" ${this.prefs.secondIndex === false ? "" : "checked"}> Check references against a second index. Before Check References marks a reference verified from the indexes alone, it asks a second, independent index (a PubMed or PubMed Central record NLM has reviewed, through Europe PMC or PubMed) and marks it only when that index and the DOI's registry both agree with it. A copy of the registry's own record doesn't count: a preprint server's, a preprint's own PubMed record, a citation as the publisher supplied it, Europe PMC's other sources. It sends the DOI with the work's title (to find a correction or retraction under that title), or the title alone when the DOI finds nothing, and nothing about you. Off, nothing is marked verified from the indexes alone: you confirm each reference against its source.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
       ${this.sharing.settingsHTML()}
+      ${this.together.settingsHTML()}
       <h3>History</h3><div class="history-slot"></div><div class="backup-slot"></div>
       <h3>AI agents</h3><div class="agents-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
@@ -8354,6 +8379,7 @@ export class App {
     };
     // (Settings ▸ Updates: how it's going, with buttons that act straight away: updates.js)
     this.updates.wireSettings(body);
+    this.together.wireSettings(body);
     // (Settings ▸ History: labapp's settings, web/history.js, shared with mosaic; kept as they're
     // changed, as the libraries above are)
     const historyBox = historySettings(document, { call: (action, p) => call("history", action, p), appName: "prose", confirm: confirmBox, message,
@@ -8383,8 +8409,9 @@ export class App {
       autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu-pref").checked, mdTyping: body.querySelector(".md-typing").checked, latexTyping: body.querySelector(".latex-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
       exportAutoClose: body.querySelector(".export-close").checked, referenceGate: body.querySelector(".reference-gate").checked, secondIndex: body.querySelector(".second-index").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body), ...latexPasteFromSettings(body),
-      ...this.archive.fromSettings(body), ...this.sharing.fromSettings(body) });
+      ...this.archive.fromSettings(body), ...this.sharing.fromSettings(body), ...this.together.fromSettings(body) });
     this.sharing.settingsSaved();
+    await this.together.settingsSaved(before);
     macHelp.applyToPage(this.prefs);
     this.updates.settingsSaved(before, this.prefs);
     this.view.setProps({});
@@ -9429,7 +9456,7 @@ export class App {
         { title: "Simple Markup", action: "markupSimple", check: this.prefs.view.markup === "simple" },
         { title: "No Markup", action: "markupNone", check: this.prefs.view.markup === "none" },
         { title: "Original", action: "markupOriginal", check: this.prefs.view.markup === "original" },
-        { title: "Reviewers…", action: "reviewers" }, { title: "Compare Documents…", action: "compare" }, { title: "Side by Side", action: "sideBySide" }, { title: "Combine Co-authors' Copies…", action: "combine" },
+        { title: "Reviewers…", action: "reviewers" }, { title: "Compare Documents…", action: "compare" }, { title: "Side by Side", action: "sideBySide" }, { title: "Combine Co-authors' Copies…", action: "combine" }, ...this.together.menu(),
         { title: "Response to Reviewers…", action: "responseToReviewers" }, "-",
         { title: "Thesaurus", action: "thesaurus", keys: "⇧F7" },
         { title: "Word Count…", action: "wordCount" }, "-",

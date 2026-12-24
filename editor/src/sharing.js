@@ -24,6 +24,7 @@ import { combineShared, relabel, SharedStep } from "./sharedmerge.js";
 import { newChangeId } from "./changeids.js";
 import { sharedRest, like } from "./sharedrest.js";
 import { onceMore } from "./inturn.js";
+import { inSession } from "./insession.js";
 import { settingsList } from "./settingchoice.js";
 import { openLine, savedLine, copyLine, combinedLine, timeOf, atTime, plural, tidy, UNKNOWN, NOBODY } from "./sharedtext.js";
 
@@ -107,7 +108,9 @@ export class Sharing {
 
   // 3. The line in the status bar (app.js updateStatus makes its place)
   model() {
-    const app = this.app, me = app.prefs.user_name || "", s = this.seen || {};
+    const app = this.app, me = app.prefs.user_name || "", live = app.together?.model(), s = this.seen || {};
+    // (writing together: the file changing under the one who doesn't save it is the other's prose saving it)
+    if (inSession(app) && !app.live.starter && s.state === "changed") s.state = "same";
     const out = { who: null, line: null };
     const others = s.others || [];
     if (others.length) {
@@ -125,10 +128,11 @@ export class Sharing {
       out.line = { key: s.stamp, text: savedLine(s.by || this.nameFor(s.how), s.t, me), desc: app.prefs.combineAtSave === false || this.asking ? "Your next save asks what to do with them" : "They come in when you save, as tracked changes; or now",
         buttons: [["Bring In Now", "Combine them into your document now, as tracked changes under their name. Nothing is saved yet", () => this.bringIn()]] };
     } else {
-      const c = (s.copies || []).find((x) => !this.closed.has(x.path + x.t));
+      const c = inSession(app) ? null : (s.copies || []).find((x) => !this.closed.has(x.path + x.t));
       if (c) out.line = { key: c.path + c.t, text: copyLine(c, me), desc: `“${c.name}” is a version of this document the sync service set aside when two were saved at once. It stays where it is until you delete it`,
         buttons: [["Combine It In", "Bring its changes into this document, as tracked changes. The copy’s file is left as it is", () => this.bringIn(c)]] };
     }
+    if (live) { out.who = live.who || out.who; out.line = out.line || live.line; }
     return out;
   }
 
@@ -159,7 +163,7 @@ export class Sharing {
     };
     if (who) {
       const b = el("button", "shared-who", who.text, "Who Has It Open", `${who.text}. ${who.desc}`);
-      b.onclick = () => this.whoDialog();
+      b.onclick = () => (who.run ? who.run() : this.whoDialog());
       slot.append(b);
     }
     if (line) {
@@ -169,7 +173,7 @@ export class Sharing {
       if (line.key !== "wait") {
         const x = el("button", "shared-close", "×", "Close", "Closes this line; nothing else changes");
         x.setAttribute("aria-label", "Close");
-        x.onclick = () => this.close(line.key);
+        x.onclick = () => (line.close ? line.close() : this.close(line.key));
         box.append(x);
       }
       this.strip.append(box);
@@ -278,7 +282,16 @@ export class Sharing {
   // (for a recovery copy: asked after a crash too)
   toAsk() { return [...this.undone().map((m) => ({ by: m.by, t: m.t, inHistory: m.inHistory })), ...this.recovered]; }
 
-  undone() { return [...this.merges.values()].filter((m) => !m.on && m.kept && !m.settled); }
+  // What you wrote while you were away from a session, in as tracked changes: its line, with Review and Undo. (Not
+  // a version of the file: nothing for a save to ask about)
+  brought(id, text, ids) {
+    const m = { id, on: true, quiet: true, by: this.app.author(), text, apart: [], more: [], settings: [], details: "", first: ids.some(([from, to]) => to > from), ids, doc: this.app.view.state.doc };
+    this.merges.set(id, m);
+    this.merge = m;
+    this.draw();
+  }
+
+  undone() { return [...this.merges.values()].filter((m) => !m.quiet && !m.on && m.kept && !m.settled); }
 
   async ask(res, why) {
     const app = this.app, by = res.by === app.prefs.user_name ? "" : res.by || this.nameFor(res.how);
@@ -396,7 +409,7 @@ export class Sharing {
     // (one that doesn't say who saved it, in the file or in a copy's name: whose new tracked changes it has, or a name you gave)
     const known = got.by || copyBy || this.marked(base.doc, theirs.doc), by = known || this.nameFor(got.how) || UNKNOWN;
     const threads = (r) => (r && r.comments) || {};
-    const res = combineShared(base.doc, app.view.state.doc, theirs.doc, { author: by, said: by === UNKNOWN ? NOBODY : by, firstId: newChangeId(), me: app.author(),
+    const res = combineShared(base.doc, app.view.state.doc, theirs.doc, { author: by, said: by === UNKNOWN ? NOBODY : by, strict: true, firstId: newChangeId(), me: app.author(),
       threads: { base: threads(from.review), ours: threads(app.comments.data()), theirs: threads(got.theirs.review) } });
     if (by === UNKNOWN) for (const n of res.notes) n.text = tidy(n.text);
     this.dropped = res.dropped;
@@ -481,6 +494,7 @@ export class Sharing {
     for (const step of tr.steps) {
       if (!(step instanceof SharedStep)) continue;
       const m = this.merges.get(step.id), app = this.app;
+      if (m?.quiet) { m.on = step.on; this.merge = step.on ? m : this.merge === m ? null : this.merge; queueMicrotask(() => this.draw()); continue; }
       if (!m || !m.now || m.on === step.on) continue;
       m.on = step.on;
       m.settled = false;
@@ -510,13 +524,14 @@ export class Sharing {
     const app = this.app, m = this.merge;
     if (!m || !m.on) return false;
     if (app.view.state.doc.textContent !== m.doc.textContent) {
-      const ok = await openDialog({ title: "Undo the combine", body: `<p>You’ve changed the document since. Undo takes those changes back too, down to the document as you had it before ${esc(m.by)}’s came in. Redo brings them back.</p><p class="note">To keep what you’ve written since, reject ${esc(m.by)}’s changes instead: Review ▸ Reviewers.</p>`,
+      const ok = await openDialog({ title: m.quiet ? "Undo" : "Undo the combine", body: `<p>The document has changed since. Undo takes what you’ve written since back too, down to the document as you had it before ${m.quiet ? "these" : `${esc(m.by)}’s`} came in. Redo brings them back.</p><p class="note">To keep what you’ve written since, reject ${m.quiet ? "these" : `${esc(m.by)}’s`} changes instead: Review ▸ ${m.quiet ? "Reject" : "Reviewers"}.</p>`,
         buttons: [{ label: "Cancel", value: false }, { label: "Undo", value: true, primary: true }] });
       if (!ok || this.merge !== m) return false;
     }
     let first = m;
     while (first.after) first = first.after;
-    for (let i = 0; first.on && i < 1000 && undo(app.view.state, app.view.dispatch); i++);
+    const back = app.takeBack(undo);   // (while people write together, past what the other has settled since)
+    for (let i = 0; first.on && i < 1000 && back(app.view.state, app.view.dispatch); i++);
     if (first.on) await message("Too far back to undo", first.inHistory ? "The document as it was before the combine is in File ▸ History." : "Reject the changes instead (Review ▸ Reject).");
     return !first.on;
   }

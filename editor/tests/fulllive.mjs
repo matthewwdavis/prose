@@ -20,6 +20,7 @@ import { setSearch, replaceAll } from "../src/search.js";
 import { insertTableNote } from "../src/tablenotes.js";
 import { refsChange } from "../src/refsstep.js";
 import { undoDepth } from "prosemirror-history";
+import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
 import { addRowAfter, addColumnAfter, deleteColumn, deleteRow, TableMap } from "prosemirror-tables";
 import { sendableSteps } from "prosemirror-collab";
 
@@ -29,6 +30,7 @@ export class ListLog {
   member(me) {
     const log = this, calls = { steps: [], note: [], status: [] };
     return {
+      onPresence() {}, setPresence() {}, place() { return { n: this.seen, version: this.version, chain: "" }; },
       me, version: 0, seen: 0, away: false, status: { state: "live" },
       onSteps: (f) => calls.steps.push(f), onNote: (f) => calls.note.push(f), onStatus: (f) => calls.status.push(f),
       send(steps, clientID, version) {
@@ -131,11 +133,13 @@ const lettersDoc = () => N.doc.create(null, [N.title.create(null, t(letters(0, 8
 const lettersIn = (doc) => { const seen = new Map(); doc.descendants((n) => { if (n.isText) for (const c of n.text) if (c >= letter(0)) seen.set(c, (seen.get(c) || 0) + 1); }); return seen; };
 
 // 4. How the copies differ, once everyone has everything
-export function differences(people) {
+// (places: false leaves out where the card of a comment whose words are all gone stands: each editor takes it along by
+// itself, and after a long time away it can stand a few words off)
+export function differences(people, { places = true } = {}) {
   const of = (a) => {
     const { attrs, ...text } = a.state.doc.toJSON();
-    return { text, "document's own": { ...attrs, comments: null }, comments: threadsOf(a.state.doc), detached: [...detachedOf(a.state)].sort((x, y) => (x[0] < y[0] ? -1 : 1)),
-      saved: a.comments.data(), references: a.references, settings: Object.fromEntries(Object.entries(a.settings).sort(([x], [y]) => (x < y ? -1 : 1))) };
+    return { text, "document's own": { ...attrs, comments: null }, comments: threadsOf(a.state.doc), detached: [...detachedOf(a.state)].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([id, d]) => [id, places ? d : { ...d, pos: 0 }]),
+      saved: Object.fromEntries(Object.entries(a.comments.data().comments).map(([id, c]) => [id, places || !c.detached ? c : { ...c, detached: { ...c.detached, at: 0 } }]).map(([id, c]) => [id, Object.fromEntries(Object.entries(c).sort(([x], [y]) => (x < y ? -1 : 1)))])), references: a.references, settings: Object.fromEntries(Object.entries(a.settings).filter(([k]) => k !== "id" && k !== "copyOf").sort(([x], [y]) => (x < y ? -1 : 1))) };
   };
   const [first, ...rest] = people.map(of), out = [];
   rest.forEach((b, i) => { for (const k of Object.keys(first)) { const x = JSON.stringify(first[k]), y = JSON.stringify(b[k]); if (x !== y) { let at = 0; while (x[at] === y[at]) at++; out.push(`${k} of ${people[0].author()} and ${people[i + 1].author()}, from letter ${at}:\n  ${x.slice(Math.max(0, at - 120), at + 160)}\n  ${y.slice(Math.max(0, at - 120), at + 160)}`); } } });
@@ -190,7 +194,7 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
           if (await Promise.race([s.ready, sleep(20000)])) break;
           await sleep(20);
         }
-        if (track) apps[i].run("trackToggle");
+        if (track && !isSuggestChangesEnabled(apps[i].state)) apps[i].run("trackToggle");
       }
     };
     if (relay) await until(() => first.live.status.state === "live", () => `the session's start: ${JSON.stringify([first.over, first.why, first.live.status])}`, 30000);
@@ -272,7 +276,7 @@ export async function pair({ doc = fullDoc(), track = false, comments = threads(
     await before(apps[0]);
     if (track) apps[0].run("trackToggle");
     const sessions = [startSession(apps[0], { live: log.member("m0") })];
-    for (let i = 1; i < apps.length; i++) { sessions.push(joinSession(apps[i], { live: log.member(`m${i}`) })); sessions[i].live.hear(); if (track) apps[i].run("trackToggle"); }
+    for (let i = 1; i < apps.length; i++) { sessions.push(joinSession(apps[i], { live: log.member(`m${i}`) })); sessions[i].live.hear(); if (track && !isSuggestChangesEnabled(apps[i].state)) apps[i].run("trackToggle"); }
     const together = async () => { for (let i = 0; i < 12; i++) { for (const s of sessions) s.live.hear(); clock.tick(100); await flush(); } };
     await together();
     const out = await run({ ann: apps[0], ben: apps[1], apps, sessions, together, clock, log, flush });

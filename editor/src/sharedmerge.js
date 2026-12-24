@@ -10,7 +10,7 @@
 // and SharedStep goes with it in the same undo step, so taking it back takes back what isn't in the text.
 // (Browser-free: tests/sharedmerge.test.mjs.)
 
-import { Step, StepMap, StepResult, ReplaceStep, Transform } from "prosemirror-transform";
+import { Step, StepMap, StepResult, ReplaceStep, Transform, insertPoint } from "prosemirror-transform";
 import { schema } from "./schema.js";
 import { combineOne } from "./combine.js";
 import { clean as cleanCopy } from "./submission.js";
@@ -80,10 +80,24 @@ export function missing(base, mine, theirs, doc, notes = []) {
   return out;
 }
 
+// Written since into a paragraph that waited to be deleted already (as they are, not cleaned): it's struck out whole, so
+// nothing in it is looked at. What's in none of the others
+function intoStruck(base, theirs, doc, notes) {
+  const struck = new Set(), strikes = (n) => (n.isTextblock ? n.marks.filter((k) => k.type === M.deletion).map((k) => k.attrs.id) : []), out = new Set();
+  base.descendants((n) => { for (const id of strikes(n)) struck.add(id); return !n.isTextblock; });
+  if (!struck.size) return [];
+  const had = contents(base), has = contents(doc), said = notes.join(" ");
+  theirs.descendants((n) => {
+    if (strikes(n).some((id) => struck.has(id))) for (const x of contents(n, { deleted: false })) if (!had.has(x) && !has.has(x) && !said.includes(x)) out.add(x);
+    return !n.isTextblock;
+  });
+  return [...out];
+}
+
 // 4. The whole of it, but for the app's own parts: combine.js's result, with `dropped` (missing, above)
 // and `resolved` ({comment: whether it's resolved now}: marked by them, not by you). threads: {base,
 // ours, theirs}, by comment. said: how the notes name them, where the changes are under words that are no name
-export function combineShared(base, mine, theirs, { author, said = author, firstId, threads = {}, me = "", noteId } = {}) {
+export function combineShared(base, mine, theirs, { author, said = author, firstId, threads = {}, me = "", noteId, strict = false } = {}) {
   const from = cleanCopy(base), to = cleanCopy(theirs);
   const ours = threads.ours || {}, past = threads.base || {}, hers = {}, resolved = {};
   for (const [id, th] of Object.entries(threads.theirs || {})) {
@@ -104,7 +118,37 @@ export function combineShared(base, mine, theirs, { author, said = author, first
   const res = combineOne(from, yours, theirs, { author: said, firstId, threads: hers, ours, me, ...(noteId ? { noteId } : {}) });
   const out = new Transform(res.doc);
   if (said !== author) relabel(out, said, author, (m) => ids(m) || (m.attrs.id >= res.ids[0] && m.attrs.id < res.ids[1]));
-  return { ...res, doc: out.doc, resolved, dropped: missing(from, mine, to, out.doc, [...res.notes.map((n) => n.text), ...res.gone]) };
+  // (strict: where nobody reads what couldn't be placed, gone, that's dropped too)
+  const notes = [...res.notes.map((n) => n.text), ...(strict ? [] : res.gone)];
+  return { ...res, doc: out.doc, resolved, dropped: [...new Set([...missing(from, mine, to, out.doc, notes), ...intoStruck(base, theirs, out.doc, notes)])] };
+}
+
+// What combineShared couldn't place (dropped), where nobody can be asked about it and nothing may go: the paragraphs of
+// theirs that have it, whole, each after the one it followed there, as a tracked insertion (mark). (Words written into a
+// paragraph that the other took out, or wrote anew, meanwhile.) Into tr, whose document the rest is in
+export function putDropped(tr, theirs, dropped, mark) {
+  const lost = new Set(dropped), blocks = [];
+  theirs.forEach((top, _, i) => {
+    const take = (n) => {
+      if (gone(n) && !n.isTextblock) return;   // (words in a paragraph that waits to be deleted: missing, above)
+      if (lost.has(`file:${n.attrs.asset}`) || (n.type === N.math_display && lost.has(`math:${n.attrs.tex}`))) blocks.push([i, n]);
+      else if (!n.isTextblock) n.forEach(take);
+      else if ([...contents(n, { deleted: false })].some((x) => lost.has(x))) blocks.push([i, n]);
+    };
+    take(top);
+  });
+  const said = (n) => { let t = ""; if (!gone(n)) n.descendants((c) => { if (gone(c)) return false; if (c.isText) t += c.text; return true; }); return t; };
+  for (const [i, n] of blocks) {
+    const { doc } = tr, ends = [], texts = [];
+    doc.forEach((c, pos) => { ends.push(pos + c.nodeSize); texts.push(said(c)); });
+    let after = -1;
+    for (let k = i - 1; k >= 0 && after < 0; k--) { const t = said(theirs.child(k)); if (t) after = texts.indexOf(t); }
+    if (after < 0) after = Math.min(i, ends.length - 1);
+    const inline = [];
+    if (n.isTextblock) n.forEach((c) => { if (!gone(c)) inline.push(c.mark(mark.addToSet(c.marks.filter((m) => m.type !== M.insertion && m.type !== M.comment)))); });
+    const node = n.isTextblock ? N.paragraph.create(null, inline, [mark]) : n.mark([mark]);
+    for (; after >= 0; after--) { const at = insertPoint(doc, ends[after], node.type); if (at !== null) { tr.insert(at, node); break; } }
+  }
 }
 
 // Tracked changes put under another name: one's (from), those `pick` says. How many places

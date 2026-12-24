@@ -216,6 +216,7 @@ class Track:
         self.folder = folder
         self.line: list[str] = []          # the ids of the versions the document in the editor has in it, newest first
         self.looked: dict[str, dict] = {}  # stamp -> what examine() said of it
+        self.awaited: str | None = None    # writing together: the mark of a version saved elsewhere, not seen here yet
 
     def keep(self, parts: dict, mark: str, saved: dict | None) -> str | None:
         """A version kept; its token (its mark), or None when it couldn't be (then a save asks)."""

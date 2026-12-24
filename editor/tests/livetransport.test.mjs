@@ -455,8 +455,10 @@ test("nothing readable is on the relay's disk or in its log, and an ended sessio
 // --- the invitation, the link and the door
 
 test("the invitation and the link are read as they were written, and nothing else is", () => {
-  const it = { relay: "wss://relay.example.org", key: newKey() };
-  assert.deepEqual(readInvitation(writeInvitation(it)), it);
+  const it = { relay: "wss://relay.example.org", key: newKey() }, place = { n: 7, version: 40, chain: newKey() };
+  assert.deepEqual(readInvitation(writeInvitation({ ...it, since: 5 })), { ...it, from: null, by: "", since: 5 });
+  assert.deepEqual(readInvitation(writeInvitation({ ...it, from: place, by: "Ann", since: 5 })), { ...it, from: place, by: "Ann", since: 5 });
+  assert.equal(readInvitation(writeInvitation({ ...it, from: { ...place, chain: "short" } })).from, null, "a place that isn't one: from the beginning");
   assert.deepEqual(readLink(`Here: ${writeLink(it)} (from Alder)`), it);
   assert.ok(!writeLink(it).split("#")[0].includes(it.key));
   for (const bad of ["", "{}", "[]", "null", '{"prose-live":1,"relay":"ws://relay.example.org","key":"' + it.key + '"}', '{"prose-live":1,"relay":"wss://a.example","key":"short"}']) {
@@ -491,7 +493,8 @@ test("by a link: asked, the same four words on both sides, let in with the sessi
   const second = knock(link, { name: "Rowan", timing: QUICK });
   await until(() => asked.length === 2, "asked again");
   await asked[1].letIn();
-  assert.deepEqual(await second.answer, invitation);
+  const got = await second.answer;
+  assert.deepEqual({ relay: got.relay, key: got.key }, invitation);
   await door.close();
   assert.equal(await knock(link, { name: "Late", timing: QUICK }).answer, null);
 });

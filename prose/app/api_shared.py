@@ -98,6 +98,11 @@ class SharedApi:
         if look["state"] != "whole":
             return {k: look.get(k) for k in ("state", "stamp", "why")}
         if base and look["mark"] == base:
+            track.awaited = None
+            return {"state": "same", "stamp": look["stamp"]}
+        if track.awaited and track.awaited == base and shared.ident(look["saved"], look["mark"])["id"] in track.line:
+            # (the version before one the other's prose saved while you wrote together, which is on its way: all
+            # that's in this one is in the document here)
             return {"state": "same", "stamp": look["stamp"]}
         return {"state": "changed", "stamp": look["stamp"], **self._who(track, look)}
 

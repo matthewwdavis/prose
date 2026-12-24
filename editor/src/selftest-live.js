@@ -7,6 +7,7 @@
 import { call } from "./rpc.js";
 import { knock, openDoor, readLink } from "./livedoor.js";
 import { join, missing, newKey, start } from "./liverelay.js";
+import { workerSocket } from "./livecarrier.js";
 import { startSession, joinSession } from "./livesession.js";
 import { stepReceived } from "./livesteps.js";
 import { inStages, whatDiffers, whereTheyStand } from "./selftest-livesays.js";
@@ -25,6 +26,41 @@ const until2 = async (what, ms) => { for (const end = Date.now() + ms; Date.now(
 const until = async (what, ms = 30000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (what()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
 
 export async function liveChecks({ check, app }) {
+  await check("Writing together: only the relay in Settings can be reached, by one script alone; not another address, not by the page itself, and nothing with it switched off", async () => {
+    const { relay, why } = await call("selftest_live_relay");
+    if (why) return why;
+    if (!relay) return true;   // (not a checkout: no relay here to talk to)
+    const was = await call("prefs_get");
+    const tried = (make) => new Promise((done) => {
+      let s;
+      try { s = make(); } catch { return done("refused"); }
+      const end = (what) => { clearTimeout(t); try { s.close(); } catch { /* never open */ } done(what); }, t = setTimeout(() => end("no answer"), 15000);
+      s.onopen = () => end("open");
+      s.onclose = () => end("closed");
+    });
+    const page = (url) => new Promise((done) => {
+      const heard = (e) => { if (/connect-src/.test(e.violatedDirective || e.effectiveDirective)) end("refused"); };
+      const end = (what) => { document.removeEventListener("securitypolicyviolation", heard); done(what); };
+      document.addEventListener("securitypolicyviolation", heard);
+      tried(() => new WebSocket(url)).then((got) => setTimeout(() => end(got), 500));
+    });
+    const at = `${relay}/v1/${"ab".repeat(16)}`;
+    try {
+      await call("prefs_set", { together: true, relay });
+      const got = { relay: await tried(() => workerSocket(at)), page: await page(at) };
+      await call("prefs_set", { together: true, relay: `ws://127.0.0.1:${location.port}` });
+      got.other = await tried(() => workerSocket(at));   // (it answered a moment ago: only Settings has changed)
+      await call("prefs_set", { together: true, relay: "" });
+      got.none = await tried(() => workerSocket(at));
+      await call("prefs_set", { together: false, relay });
+      got.off = await tried(() => workerSocket(at));
+      return JSON.stringify(got) === JSON.stringify({ relay: "open", page: "refused", other: "closed", none: "closed", off: "closed" }) || JSON.stringify(got);
+    } finally {
+      await call("prefs_set", { together: was.together, relay: was.relay });
+      await call("selftest_live_relay", false);
+    }
+  });
+
   await check("Writing together: this window can seal, open and carry messages through a relay, two people have one log, and a link lets someone in", async () => {
     const lacks = missing();
     if (lacks) return `this window has no ${lacks}`;

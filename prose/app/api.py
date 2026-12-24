@@ -26,6 +26,7 @@ from .._labapp import agentchat
 from .. import pictures as picture_files
 from ..citations import Citations
 from .api_archive import ArchiveApi
+from .api_live import LiveApi
 from .api_shared import SharedApi
 from .. import archivelink
 from ..constants import APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
@@ -44,6 +45,9 @@ DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent"
                           "navigation": True, "comments": True, "breakMarks": True, "zoom": 1.0, "markup": "all"},
                  # How small a narrow window's or pane's words may get, percent of their usual size (100: never smaller)
                  "paneTextLeast": 75,
+                 # Writing together (Settings; prose/live.py): off, with the relay's address (its starting code is in
+                 # the credential store; relaysJoined: other relays, of sessions joined, each asked about once)
+                 "together": False, "relay": "", "relaysJoined": [],
                  # (AI agents: the switch, "agents", on by default, "agentsChosen" (the person set it), and the
                  # pane's own settings; read only by it)
                  **agentchat.PREFS}
@@ -129,7 +133,7 @@ def double_click_time() -> float:
     return t if 0.05 <= t <= 10 else 0.5
 
 
-class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's libraries: api_archive.py; the AI agents tab: _labapp/agentchat.py)
+class Api(ArchiveApi, SharedApi, LiveApi, agentchat.AgentChatApi):   # (archive's libraries: api_archive.py; the AI agents tab: _labapp/agentchat.py)
     def __init__(self):
         # The app's windows, a document in each, by number (pywebview's Window objects), and what
         # each has open: {path, dirty, doc_id, title}. Each editor sends its window's number with
@@ -477,6 +481,7 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         ws = self.workspaces.pop(doc_id, None)
         if self._presence is not None:
             self._presence.leave(doc_id)   # (the note that it's open here: presence.py)
+        self.live_uninvite(doc_id, keep=self.restart_asked)   # (writing together: the invitation, but for an update's restart)
         if ws:
             ws.close()
         if not self.restart_asked:
@@ -975,14 +980,15 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
                 except Exception as exc:   # noqa: BLE001 (its history then starts with this save)
                     hist.note(f"Save As: the original's history not carried ({type(exc).__name__})")
             try:
-                made = hist.saved(settings["id"], path, doc_history.files(payload, settings, ws.assets),
-                                  words=payload.get("words"), name=name)
+                with self._written_by(hist, payload.get("together")):
+                    made = hist.saved(settings["id"], path, doc_history.files(payload, settings, ws.assets),
+                                      words=payload.get("words"), name=name)
                 shared.remember(settings["id"], saved["id"], (made or {}).get("id"))
             except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a checkpoint)
                 history_error = str(exc) or type(exc).__name__
                 hist.note(f"no checkpoint of a save ({type(exc).__name__})")
         recovery.discard(doc_id)
-        return {"path": path, "name": name, "id": settings["id"], "stamp": wrote["stamp"], "base": kept,
+        return {"path": path, "name": name, "id": settings["id"], "stamp": wrote["stamp"], "base": kept, "saved": saved,
                 **({"outside": True} if outside else {}),
                 **({"historyError": history_error} if history_error else {})}
 
@@ -1196,8 +1202,9 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
         try:
             if not uid or not hist.editing_due(uid) or doc_history.unsaved_copy(hist, uid, path):
                 return None
-            return hist.editing(uid, doc_history.files(payload, payload["settings"], ws.assets),
-                                words=payload.get("words"), name=name or None)
+            with self._written_by(hist, payload.get("together")):
+                return hist.editing(uid, doc_history.files(payload, payload["settings"], ws.assets),
+                                    words=payload.get("words"), name=name or None)
         except Exception as exc:   # noqa: BLE001 (the recovery copy is kept all the same)
             hist.note(f"no checkpoint while editing ({type(exc).__name__})")
             return None
@@ -1232,7 +1239,8 @@ class Api(ArchiveApi, SharedApi, agentchat.AgentChatApi):   # (archive's librari
                 stamp = None
         return {"docId": ws.id, "stamp": stamp, "base": seen.get("base"), "path": got.get("path"), "name": got.get("name"), "pandoc": got["pandoc"],
                 "review": got.get("review") or {"comments": {}}, "references": got.get("references") or [],
-                "settings": got.get("settings") or {}, "updated": got.get("updated"), "undone": seen.get("undone") or []}
+                "settings": got.get("settings") or {}, "updated": got.get("updated"), "undone": seen.get("undone") or [],
+                **({"live": got["live"]} if isinstance(got.get("live"), dict) else {})}
 
     def recovery_delete(self, session: str) -> bool:
         recovery.discard(session)
@@ -4098,6 +4106,8 @@ docfile.save(doc, out)
         their responses' line numbers."""
         if self._presence is not None:
             self._presence.leave_all()
+        if self._invitations is not None and not self.restart_asked:
+            self._invitations.remove_all()
         for ws in [*self.workspaces.values(), *self._line_ws.values()]:
             ws.close()
         self.workspaces.clear()

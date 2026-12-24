@@ -126,8 +126,8 @@ class Live {
     this.tick();
   }
 
-  /** Where this copy is in the log, to come back to with join(key, { place }). */
-  place() { return { n: this.last, version: this.version, chain: b64(this.chains[this.last - this.base]) }; }
+  /** Where this copy is in the log, to come back to with join(key, { place }); null before it has a key's worth. */
+  place() { return !this.chains.length ? null : { n: this.last, version: this.version, chain: b64(this.chains[this.last - this.base]) }; }
 
   /** Try the relay at once rather than when it's next due. */
   retryNow() { if (this.retryAt) { this.retryAt = 1; this.tick(); } }

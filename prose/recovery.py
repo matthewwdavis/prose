@@ -90,7 +90,9 @@ def save_copy(session: str, payload: dict, path: str | None, name: str, assets_d
         except OSError as exc:   # (your words are kept all the same: a co-author's save is then asked about)
             _log(f"{session}: the version its changes were made on not kept ({type(exc).__name__})")
     _write_json(os.path.join(d, "copy.json"), {**{k: payload.get(k) for k in ("pandoc", "review", "references", "settings", "assets")},
-                                               **({"shared": seen} if seen else {})})
+                                               **({"shared": seen} if seen else {}),
+                                               # (written while people write together: how to go back to it. Not its key)
+                                               **({"live": payload["live"]} if payload.get("live") else {})})
     if seen and os.path.isdir(os.path.join(d, "shared")):
         for old in set(os.listdir(os.path.join(d, "shared"))) - {f"{seen.get('base')}.json"}:
             _shared.discard(os.path.join(d, "shared", old), wait=0)
