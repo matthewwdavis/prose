@@ -442,3 +442,19 @@ def test_the_mac_is_told_once_and_let_go():
     assert awake.awake("9", True) is mac and awake.awake("9", True) is mac
     assert len(awake._held) == (1 if mac else 0)
     assert awake.awake("9", False) is False and not awake._held
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS slows a hidden page")
+def test_the_page_has_a_script_waited_on_from_beginning_to_end(monkeypatch):
+    from prose._labapp import mac
+    from prose.app import awake
+    said = []
+
+    class Page:   # (its preferences too)
+        def configuration(self): return self
+        def preferences(self): return self
+        def setValue_forKey_(self, value, key): said.append(value)
+        def callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler_(self, script, *_): said.append(script)
+    monkeypatch.setattr(mac, "on_main", lambda fn, timeout=5: fn())
+    assert awake.awake("9", True, Page) is True and awake.awake("9", False, Page) is False
+    assert said == [False, False, awake._WAIT, True, True, awake._REST]

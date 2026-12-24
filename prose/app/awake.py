@@ -14,6 +14,13 @@ _AWAKE = 0x00FFFFFF & ~(1 << 20)
 # WebKit's own switches, by key: a WebKit without them leaves the page as it was
 _SLOWING = ("pageVisibilityBasedProcessSuppressionEnabled", "hiddenPageDOMTimerThrottlingEnabled")
 
+# Those switches let the page's timers run at their time, and no more: macOS still puts the process of a page out of sight
+# in its background class a few seconds on, where a busy Mac hardly runs it (24 December 2026: a clock of half a second
+# stood still for a minute). A script the app has asked for and waits on keeps it out of there, so one is asked for that
+# ends with the session. In a world of its own: the page's own scripts don't see it.
+_WAIT = "globalThis.proseRest?.(); await new Promise((done) => { globalThis.proseRest = done; });"
+_REST = "globalThis.proseRest?.();"
+
 _held: dict[str, object] = {}   # window -> the activity (it lasts as long as it's kept)
 
 
@@ -22,6 +29,13 @@ def slowed(webview, on: bool) -> None:
     prefs = webview.configuration().preferences()
     for key in _SLOWING:
         prefs.setValue_forKey_(on, key)
+
+
+def waited_on(webview, on: bool) -> None:
+    """The page's script the app waits on, begun or ended (on the main thread)."""
+    from WebKit import WKContentWorld
+    webview.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler_(
+        _WAIT if on else _REST, {}, None, WKContentWorld.worldWithName_("prose awake"), lambda _got, _error: None)
 
 
 def awake(win: str, on: bool, webview=None) -> bool:
@@ -37,7 +51,12 @@ def awake(win: str, on: bool, webview=None) -> bool:
             NSProcessInfo.processInfo().endActivity_(_held.pop(win))
         if webview is not None:
             from .._labapp.mac import on_main
-            on_main(lambda: slowed(webview(), not on))
+
+            def tell():
+                view = webview()
+                slowed(view, not on)
+                waited_on(view, on)
+            on_main(tell)
     except Exception:   # noqa: BLE001 (they write together all the same, and may be away for the other at times)
         pass
     return win in _held
