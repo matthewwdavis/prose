@@ -227,12 +227,14 @@ function unplaced(state, tr) {
   }
   return left;
 }
-// Put back where it was: in the words there, or as a paragraph of its own
+// Put back where it was: in the words there, or as a paragraph of its own; after the table where it was in a row
+// or a column that's gone
 function putBack(view, pos, inline) {
   const { state } = view, { tr, schema } = state, $at = state.doc.resolve(pos);
   if ($at.parent.inlineContent) tr.replace(pos, pos, new Slice(inline, 0, 0));
   else {
-    const at = insertPoint(state.doc, pos, schema.nodes.paragraph);
+    let at = insertPoint(state.doc, pos, schema.nodes.paragraph);
+    for (let d = $at.depth; d > 0 && at === null; d--) at = insertPoint(state.doc, $at.after(d), schema.nodes.paragraph);
     if (at !== null) tr.insert(at, schema.nodes.paragraph.create(null, inline));
   }
   if (tr.docChanged) view.dispatch(tr);

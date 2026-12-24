@@ -90,7 +90,7 @@ import { combineOne } from "./combine.js";
 import { recordChanges } from "./trackrecord.js";
 import { newChangeId } from "./changeids.js";
 import { tablesPlugin, theirs, touches, passingOver } from "./turns.js";
-import { inSession, waits, commandWaits, doesByItself } from "./insession.js";   // (people writing together in this window: what waits meanwhile)
+import { inSession, waits, commandWaits, doesByItself, movesObject, breaksTable } from "./insession.js";   // (people writing together in this window: what waits meanwhile)
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { RefAudit, who as refWho, printedParts, duplicateRecords, dupesText, doiCandidateText, DOI_ACCEPT, publishedHeldText, offersPublished } from "./refaudit.js";
 import { refsOf, withRefs, refsChange } from "./refsstep.js";
@@ -503,8 +503,8 @@ export class App {
     this.view = new EditorView(this.el.editor, {
       state: this.createState(emptyDoc()),
       nodeViews: nodeViews(this.ctx),
-      dispatchTransaction: recordChanges((tr) => this.baseDispatch(tr), () => this.author(),
-        () => this.flash("That change couldn't be tracked, so it was made without Track Changes", 9000)),
+      dispatchTransaction: this.whileTogether(recordChanges((tr) => this.baseDispatch(tr), () => this.author(),
+        () => this.flash("That change couldn't be tracked, so it was made without Track Changes", 9000))),
       // (the Mac's spelling underlines; Windows and Linux use Harper's instead: grammar.js)
       // (writingsuggestions off: macOS's inline predictions ask its spelling service for
       // candidates at every key, and wait for it when it's slow; a manuscript has no use for them.
@@ -1256,7 +1256,28 @@ export class App {
   // ⌘Z and ⇧⌘Z: while people write together, past what someone else has settled since (turns.js)
   takeBack(command) {
     const together = passingOver(command, () => this.view);
-    return (state, dispatch) => (inSession(this) ? together : command)(state, dispatch);
+    return (state, dispatch) => {
+      if (!inSession(this)) return command(state, dispatch);
+      const did = together(state, dispatch);
+      // (a table it leaves a cell short, with someone else's row or column in it: filled up now, as after their
+      // change, by the starter: turns.js)
+      if (did && dispatch && doesByItself(this)) this.view.dispatch(this.view.state.tr.setMeta("addToHistory", false));
+      return did;
+    };
+  }
+
+  // While people write together: a figure, a table or an equation put somewhere else waits, whichever way it's done
+  // (keys, dragging, to the supplement), and so does a row or a column put into a table that's still a cell short
+  // from what the other person did to it. An undo or a redo, and the others' own changes, aren't stopped
+  whileTogether(dispatch) {
+    const app = this;
+    return function together(tr) {
+      if (inSession(app) && !tr.getMeta("history$") && !tr.getMeta("collab$")) {
+        if (movesObject(tr) && app.offNow("moving")) return;
+        if (breaksTable(tr)) { app.flash("The table is being put right after what the other person did to it: try again in a moment"); return; }
+      }
+      dispatch.call(this, tr);
+    };
   }
 
   // Something that waits while people write together (insession.js): said, and true

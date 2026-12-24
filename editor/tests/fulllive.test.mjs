@@ -67,6 +67,13 @@ for (const track of [false, true]) test(`every letter another one${track ? ", tr
   assert.ok((stats["a letter typed, there twice"] || 0) <= few);
   assert.ok((stats["letters back that someone took out"] || 0) <= few * 10);   // (a deletion that would leave no paragraph at all isn't done: hundreds of letters at once)
 });
+for (const track of [false, true]) test(`every letter another one, with a table and a figure${track ? ", tracked" : ""}: what's typed in a cell or a legend isn't lost or doubled, whatever is taken out round it`, limit, async () => {
+  const stats = await many("list", n(200, 20000), { kind: "letters, tables", track }), few = stats.letters / 1000;
+  // (about one session in 30,000: two stretches across a table's edge typed over, one over the other, neither sent yet,
+  // and someone's word between them. Undo brings it back)
+  assert.ok((stats["a letter typed, gone"] || 0) <= Math.max(16, few / 100), JSON.stringify(stats));
+  assert.ok((stats["a letter typed, there twice"] || 0) <= few);
+});
 test("through the relay, on a bad network: the same document for everyone, two people and three", limit, async () => {
   const relay = await relayProcess("--sessions", "100000", "--members", "3");
   try {

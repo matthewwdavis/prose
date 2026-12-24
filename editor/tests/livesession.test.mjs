@@ -4,7 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Fragment, Slice } from "prosemirror-model";
-import { TextSelection } from "prosemirror-state";
+import { NodeSelection, TextSelection } from "prosemirror-state";
+import { TableMap, addColumnAfter, addRowAfter, deleteRow } from "prosemirror-tables";
+import { moveItem } from "../src/movefigure.js";
 import { joinForward, splitBlock } from "prosemirror-commands";
 import { redoDepth, undoDepth } from "prosemirror-history";
 import { schema, N } from "./fullapp.mjs";
@@ -17,7 +19,7 @@ import { grammarKey } from "../src/grammarcore.js";
 import { pagesKey } from "../src/pages.js";
 import { refsChange } from "../src/refsstep.js";
 import { acceptAt, rejectAt } from "../src/track.js";
-import { KINDS_THAT_WAIT, COMMANDS_THAT_WAIT, commandWaits, inSession } from "../src/insession.js";
+import { KINDS_THAT_WAIT, COMMANDS_THAT_WAIT, commandWaits, inSession, movesObject } from "../src/insession.js";
 import { stepReceived, stepToSend } from "../src/livesteps.js";
 import { SharedStep } from "../src/sharedmerge.js";
 import { orderSections } from "../src/structure.js";
@@ -187,6 +189,123 @@ test("two people's figures moved, tables changed and notes added at once: ids, n
   assert.equal(new Set(ids).size, ids.length, ids.join());
 }));
 
+// (tables: the first cell of the first; whether each has all its cells and is one at all)
+const firstCell = (a) => { let got = null; a.state.doc.descendants((n, pos) => { if (n.type === N.table_cell && got === null) got = pos; return got === null; }); return got + 2; };
+const soundTables = (a) => { a.state.doc.check(); a.state.doc.descendants((n) => { if (n.type === N.table) assert.equal(TableMap.get(n).problems, null, `${a.author()}: ${n}`); return !n.isTextblock; }); };
+const select = (a, type, id) => { let got = null; a.state.doc.descendants((n, pos) => { if (n.type === type && n.attrs.id === id) got = pos; return true; }); a.view.dispatch(a.state.tr.setSelection(NodeSelection.create(a.state.doc, got))); return got; };
+
+test("words typed in a table's row as someone deletes it are kept: as a paragraph after the table", async () => {
+  for (const starter of [true, false]) await pair({}, async ({ ann, ben, sessions, together }) => {
+    const [me, other] = starter ? [ann, ben] : [ben, ann];
+    me.select(firstCell(me));
+    deleteRow(me.state, me.view.dispatch);
+    sessions[starter ? 0 : 1].push();   // (hers is first, so his typing meets a row that's gone)
+    other.select(firstCell(other) + 4);
+    await other.type("broad");
+    await together();
+    for (const a of [ann, ben]) { assert.equal(text(a).split("broad").length, 2, text(a)); soundTables(a); }
+  });
+});
+test("a stretch from a paragraph into a table's legend typed over, while someone else writes in it: both people's words are there, and one Undo each takes them back", async () => {
+  // (whoever is first; words typed over it, and only taken out)
+  for (const first of [0, 1]) for (const typed of ["w", ""]) for (const place of ["crown", "sizes"]) await pair({}, async ({ ann, ben, sessions, together }) => {
+    const was = text(ann), tables = ann.state.doc.toString().split("table_figure").length;
+    ann.select(at(ann, place).from + 2);
+    await ann.type("xyz");
+    ben.select(at(ben, "deeper").from, at(ben, "sizes").to);
+    if (typed) await ben.type(typed); else ben.view.dispatch(ben.state.tr.deleteSelection());
+    assert.notEqual(text(ben), was);
+    sessions[first].push();
+    await together();
+    for (const a of [ann, ben]) {
+      a.state.doc.check();
+      assert.equal(text(a).split("xyz").length, 2, `${first} ${typed} ${place}: ${text(a)}`);
+      assert.match(text(a), new RegExp(`Roots reach ${typed}`));
+      assert.doesNotMatch(text(a), /deeper/);
+      assert.equal(a.state.doc.toString().split("table_figure").length, tables);
+    }
+    ben.run("undo");
+    await together();
+    assert.equal(text(ann).replace("xyz", ""), was);
+    assert.match(text(ann), /xyz/);
+  });
+});
+test("a stretch from a table into a figure's legend taken out, with your own new words in it, while someone else writes in the table: theirs stay, yours are gone", () => pair({}, async ({ ann, ben, sessions, together }) => {
+  ann.select(at(ann, "9").to);
+  await ann.type("xyz");
+  // (and she takes out what's between his new words and the end of what he'll take out)
+  const { from } = at(ann, "Roots.");
+  ann.view.dispatch(ann.state.tr.delete(from, from + 3));
+  sessions[0].push();
+  ben.select(at(ben, "Roots.").from);
+  await ben.type("Abcd ");
+  ben.select(firstCell(ben) + 2, at(ben, "Roots.").from + 3);
+  ben.view.dispatch(ben.state.tr.deleteSelection());
+  assert.doesNotMatch(text(ben), /Abcd/);
+  await together();
+  for (const a of [ann, ben]) {
+    a.state.doc.check();
+    assert.equal(text(a).split("xyz").length, 2, text(a));
+    assert.doesNotMatch(text(a), /Abcd/);
+  }
+}));
+test("a row back with the starter's Undo, in a table someone else changed: no row a cell short, with nothing more done", () => pair({}, async ({ ann, ben, sessions, together }) => {
+  const from = firstCell(ben);
+  ben.view.dispatch(ben.state.tr.insertText("broad", from, from + 4));
+  sessions[1].push();
+  ann.select(firstCell(ann));
+  deleteRow(ann.state, ann.view.dispatch);
+  await together();
+  ann.run("undo");
+  soundTables(ann);
+  await together();
+  for (const a of [ann, ben]) { soundTables(a); assert.match(text(a), /broad/); }
+}));
+test("a figure or a table isn't moved while two write together, whichever way, and what the other writes in it stays", async () => {
+  for (const track of [false, true]) await pair({ track }, async ({ ann, ben, together }) => {
+    const was = text(ann), items = [];
+    for (const a of [ann, ben]) {
+      select(a, N.table_figure, "tbl-a");
+      for (const dir of [1, -1]) { a.said.length = 0; moveItem(dir)(a.state, a.view.dispatch); assert.match(a.said.join(), /can’t be moved while you write together/); }
+      const at = select(a, N.figure, "fig-a"), node = a.state.doc.nodeAt(at);
+      a.view.dispatch(a.state.tr.delete(at, at + node.nodeSize).insert(1 + a.state.doc.child(0).content.size + 1, node));   // (as a drag does)
+      items.push(text(a));
+    }
+    assert.deepEqual(items, [was, was]);
+    // (words taken out from a paragraph into the legend after it, from a legend into the text, or from the text into
+    // a table in the supplement, move nothing)
+    const { state } = ann, [para, legend] = [at(ann, "The "), at(ann, "Leaves by year")], after = at(ann, "Copper"), roots = at(ann, "Roots reach"), last = at(ann, "Leaf sizes", 2);
+    let some = 0;
+    for (const [from, to] of [[para.from, legend.from], [legend.from, after.from], [roots.from, last.from]]) for (let i = 0; i < 8; i++) for (let k = 0; k < 6; k++) {
+      const tr = state.tr.setSelection(TextSelection.create(state.doc, from + i, to + k)).deleteSelection();
+      if (tr.docChanged && !tr.doc.eq(state.doc)) some++;
+      assert.equal(movesObject(tr), false, `${from + i} to ${to + k}`);
+    }
+    assert.ok(some > 20, String(some));
+    await together();
+  });
+});
+test("a row put into a table that's still a cell short from the other's change waits a moment, and then goes in", () => pair({}, async ({ ann, ben, sessions, together, clock }) => {
+  for (const [a, add] of [[ann, addColumnAfter], [ben, addRowAfter]]) { a.select(firstCell(a)); add(a.state, a.view.dispatch); }
+  sessions[0].push();
+  sessions[1].live.hear();   // (hers is in here, and the starter's putting right isn't yet)
+  let short = 0;
+  ben.state.doc.descendants((n) => { if (n.type === N.table && TableMap.get(n).problems) short++; return true; });
+  assert.equal(short, 1);
+  let row = null;   // (his own new row: the short one)
+  ben.state.doc.descendants((n, pos) => { if (n.type === N.table && row === null) row = pos + 1 + n.child(0).nodeSize; return row === null; });
+  ben.select(row + 3);
+  addRowAfter(ben.state, ben.view.dispatch);
+  ben.state.doc.check();
+  assert.match(ben.said.join(), /try again in a moment/);
+  await together();
+  for (const a of [ann, ben]) soundTables(a);
+  const rows = ann.state.doc.toString().split("table_row").length;
+  ben.select(firstCell(ben));
+  addRowAfter(ben.state, ben.view.dispatch);
+  await together();
+  for (const a of [ann, ben]) { soundTables(a); assert.ok(a.state.doc.toString().split("table_row").length > rows); }
+}));
 test("a term nobody has defined, pasted by someone who joined: defined once, by the starter's prose, and both have it", () => pair({}, async ({ ann, ben, together }) => {
   ben.select(at(ben, "twice.").from);
   ben.paste([p("A ", N.term.create({ name: "ecoli", runs: [{ text: "E. coli", marks: ["em"] }] }), " plate.")]);

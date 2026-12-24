@@ -109,7 +109,7 @@ class TestApp extends App {
     this.archive = new Proxy({}, { get: (_, k) => (k === "notice" ? nothing : k === "citeRule" ? async (items) => ({ items, swaps: [] }) : quiet()) });
     this.grammar = null;
     this.view = new View(this, this.createState(N.doc.create(null, [N.title.create(), N.paragraph.create()])), {
-      dispatchTransaction: recordChanges((tr) => this.baseDispatch(tr), () => this.author(), (e) => { this.said.push(`not tracked: ${e?.message || ""}`); }) });
+      dispatchTransaction: this.whileTogether(recordChanges((tr) => this.baseDispatch(tr), () => this.author(), (e) => { this.said.push(`not tracked: ${e?.message || ""}`); })) });
     this.comments = new Comments(this, element());
     this.comments.render = nothing;
   }

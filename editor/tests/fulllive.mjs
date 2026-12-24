@@ -20,7 +20,7 @@ import { setSearch, replaceAll } from "../src/search.js";
 import { insertTableNote } from "../src/tablenotes.js";
 import { refsChange } from "../src/refsstep.js";
 import { undoDepth } from "prosemirror-history";
-import { addRowAfter, addColumnAfter, deleteRow, TableMap } from "prosemirror-tables";
+import { addRowAfter, addColumnAfter, deleteColumn, deleteRow, TableMap } from "prosemirror-tables";
 import { sendableSteps } from "prosemirror-collab";
 
 // 1. A log that's a list. Each hears of it when they're told to (hear), some of it at a time
@@ -119,6 +119,14 @@ const { NodeSelection } = await import("prosemirror-state");
 // (every letter another one: what's become of each can be told)
 const letter = (n) => String.fromCodePoint(0x4e00 + n), letters = (n, many) => Array.from({ length: many }, (_, i) => letter(n + i)).join("");
 KINDS.letters = Object.fromEntries(Object.entries(plain).filter(([name]) => !name.includes("comment") && name !== "reply"));
+// The same with a table and a figure in it, and rows, columns and whole tables taken out while someone writes in them
+KINDS["letters, tables"] = { ...KINDS.letters,
+  table: [10, (a, r) => { const at = find(a, r, N.table_cell); if (at !== null) { a.select(at + 2); d(a, r.pick([addRowAfter, addColumnAfter, deleteRow, deleteRow, deleteColumn])); } }],
+  "type in a cell": [14, async (a, r, w) => { const at = find(a, r, r.pick([N.table_cell, N.table_cell, N.table_caption, N.table_note, N.figcaption])); if (at !== null) { try { a.select(at + (a.state.doc.nodeAt(at).type === N.table_cell ? 2 : 1)); } catch { return; } await a.type(w()); } }],
+  "a table or figure deleted": [1, (a, r) => { const at = find(a, r, r.pick([N.figure, N.table_figure])); if (at !== null) { a.view.dispatch(a.state.tr.setSelection(NodeSelection.create(a.state.doc, at))); a.press("Backspace"); } }],
+  "move a figure or table": whole["move a figure or table"] };
+const lettersTables = () => { let k = 200; const w = () => letters(k += 5, 4), cell = () => N.table_cell.create(null, p(w())), rows = [0, 1, 2].map(() => N.table_row.create(null, [cell(), cell(), cell()]));
+  return N.doc.create(null, [...lettersDoc().content.content.slice(0, 4), N.table_figure.create({ id: "tbl-a" }, [N.table_caption.create(null, t(w())), N.table.create(null, rows), N.table_notes.create(null, [N.table_note.create({ id: "tn-a" }, t(w()))])]), N.figure.create({ id: "fig-a", asset: "a.pdf" }, N.figcaption.create(null, t(w()))), p(w())]); };
 const lettersDoc = () => N.doc.create(null, [N.title.create(null, t(letters(0, 8))), ...[0, 1, 2, 3, 4, 5].map((i) => p(letters(10 + i * 30, 24)))]);
 const lettersIn = (doc) => { const seen = new Map(); doc.descendants((n) => { if (n.isText) for (const c of n.text) if (c >= letter(0)) seen.set(c, (seen.get(c) || 0) + 1); }); return seen; };
 
@@ -144,6 +152,7 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
   const r = random(seed), wrong = [], count = (k, by = 1) => { stats[k] = (stats[k] || 0) + by; };
   const clock = relay ? null : ownClock(), restore = relay ? () => {} : setClock(r), list = relay ? null : new ListLog();
   const lot = Object.entries(KINDS[kind]).filter(([name]) => !without.includes(name)).flatMap(([name, [often, run]]) => Array(Math.ceil(often * 5)).fill([name, run]));
+  const byLetter = kind.startsWith("letters");
   let n = 0, apps = [];
   // (letters: those anyone has seen, and those someone took out themselves and nobody put back)
   const every = new Set(), out = new Set(), again = new Set();   // (again: put back by an undo or a redo)
@@ -151,10 +160,10 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
   const errors = [], error = console.error;
   console.error = (...x) => errors.push(x.map((y) => y?.stack || String(y)).join(" "));
   try {
-    apps = people.map((name, i) => (i ? fullApp(name) : fullApp(name, { doc: kind === "whole" ? fullDoc() : kind === "letters" ? lettersDoc() : textDoc(), comments: threads(), references: REFERENCES, settings: kind === "whole" ? SETTINGS : {}, meta: { title: "Leaf area in birch" } })));
+    apps = people.map((name, i) => (i ? fullApp(name) : fullApp(name, { doc: kind === "whole" ? fullDoc() : kind === "letters" ? lettersDoc() : kind === "letters, tables" ? lettersTables() : textDoc(), comments: threads(), references: REFERENCES, settings: kind === "whole" ? SETTINGS : {}, meta: { title: "Leaf area in birch" } })));
     clock?.tick(2000);
     // (each letter, as it's put in or taken out by someone's own doing: others' changes come in at any moment)
-    if (kind === "letters") for (const a of apps) {
+    if (byLetter) for (const a of apps) {
       const goes = a.baseDispatch.bind(a);
       a.baseDispatch = (tr) => {
         const had = tr.docChanged && !tr.getMeta("collab$") ? lettersIn(a.state.doc) : null, done = goes(tr);
@@ -189,7 +198,7 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
     const names = apps.map((a) => a.author());
     const act = async (i, name, run) => {
       const a = apps[i], before = track ? namesOn(a.state.doc).waiting : null;
-      await run(a, r, () => { if (kind !== "letters") return coin(++n); n += 4; return letters(300 + n, 4); });
+      await run(a, r, () => { if (!byLetter) return coin(++n); n += 4; return letters(300 + n, 4); });
       await flush();
       if (before && name === "undo") for (const [who, had] of before) if (who !== names[i]) { const lost = had - (namesOn(a.state.doc).waiting.get(who) || 0); if (lost > 0) count("others' letters gone by undo", lost); }
       count("things done");
@@ -209,7 +218,7 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
       await settle();
       wrong.push(...differences(apps).map((x) => `${when}: ${x}`));
       for (const s of sessions) if (s.over) wrong.push(`${when}: ${s.app.author()}'s session ended: ${s.why}`);
-      if (kind === "letters") {
+      if (byLetter) {
         const now = lettersIn(apps[0].state.doc);
         for (const c of every) { const many = now.get(c) || 0; const by = again.has(c) ? "put back" : "typed"; if (many > 1) count(`a letter ${by}, there twice`); if (!many && !out.has(c)) { count(`a letter ${by}, gone`); log?.(`${when}: ${c}, ${by}, is gone`); } if (many && out.has(c)) count("letters back that someone took out"); }
         count("letters", every.size);

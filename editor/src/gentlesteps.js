@@ -211,7 +211,15 @@ Step.jsonID("proseParts", PartsStep);
 
 // What's around something replaced (a list put round paragraphs, a table's part pasted, a heading's end deleted
 // with the start of the paragraph after it). It can't come apart, so where someone else has put words in what it
-// would take away, it isn't done: only the words and whole blocks it takes out go (pieces), theirs staying
+// would take away, it isn't done: only the words and whole blocks it takes out go (pieces), theirs staying, and
+// words typed over it all go in at its start
+// (wordsAtStart: the words of a slice that are all in the paragraph it begins in the middle of; null where it's more)
+function wordsAtStart({ content, openStart }) {
+  let node = null, inside = content;
+  for (let i = 0; i < openStart; i++) { node = inside.firstChild; if (!node) return null; inside = node.content; }
+  const length = (c) => c.textBetween(0, c.size, "", "").length;
+  return node?.isTextblock && inside.size && length(inside) === length(content) ? new Slice(inside, 0, 0) : null;
+}
 class GentleAround extends ReplaceAroundStep {
   constructor(from, to, gapFrom, gapTo, slice, insert, structure, back = false, pieces = []) { super(from, to, gapFrom, gapTo, slice, insert, structure); this.back = back; this.pieces = pieces; }
   invert(doc) { const s = super.invert(doc); return new GentleAround(s.from, s.to, s.gapFrom, s.gapTo, s.slice, s.insert, s.structure, true); }
@@ -219,12 +227,21 @@ class GentleAround extends ReplaceAroundStep {
     const s = super.map(mapping);
     if (!s) return null;
     const words = this.slice.content.textBetween(0, this.slice.content.size, "", "").length > 0;
-    const more = (f, t, from, to) => to - from > whatsLeft(f, t, mapping).reduce((n, [a, b]) => n + b - a, 0);
-    if ((this.back || !words) && (more(this.from, this.gapFrom, s.from, s.gapFrom) || more(this.gapTo, this.to, s.gapTo, s.to))) {
+    // (either side of what stays: in one piece still, or not. Its ends as whatsLeft has them: the library's miss your
+    // own words, taken out here, that have come back in with your changes made again after someone else's)
+    const sides = [[this.from, this.gapFrom, s.from, s.gapFrom], [this.gapTo, this.to, s.gapTo, s.to]].map(([f, t, from, to]) => {
+      const left = whatsLeft(f, t, mapping);
+      return left.length > 1 || (!left.length && to > from) ? null : left[0] || [from, to];
+    });
+    const typed = words && !this.back ? wordsAtStart(this.slice) : null;
+    if ((this.back || !words || typed) && !(sides[0] && sides[1])) {
       const parts = this.back ? [] : joined(carried(this.pieces, mapping));
-      return parts.length ? new PartsStep(parts.map((p) => ({ ...p, slice: Slice.empty }))) : null;
+      const all = parts.map((p) => ({ from: p.from, to: p.to, slice: Slice.empty }));
+      if (typed) { const at = mapping.map(this.from, -1); if (all[0]?.from === at) all[0].slice = typed; else all.unshift({ from: at, to: at, slice: typed }); }
+      return all.length ? new PartsStep(all) : null;
     }
-    return new GentleAround(s.from, s.to, s.gapFrom, s.gapTo, s.slice, s.insert, s.structure, this.back, carried(this.pieces, mapping));
+    const [[from, gapFrom], [gapTo, to]] = sides[0] && sides[1] && sides[0][1] <= sides[1][0] ? sides : [[s.from, s.gapFrom], [s.gapTo, s.to]];
+    return new GentleAround(from, to, gapFrom, gapTo, s.slice, s.insert, s.structure, this.back, carried(this.pieces, mapping));
   }
 }
 
