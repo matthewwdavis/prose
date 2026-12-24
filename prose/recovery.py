@@ -153,9 +153,10 @@ def restore(old: str, new: str, assets_dir: str, track=None) -> dict:
     if track is not None and copy.get("shared"):
         track.take_from(os.path.join(src, "shared"))
         track.line = [x for x in copy["shared"].get("line") or [] if isinstance(x, str)]
-    if os.path.exists(dst):
-        shutil.rmtree(dst)
-    os.rename(src, dst)
+    # (tried again for a moment where Windows says a file in it is open: a virus scanner's reading it, or another
+    # prose is looking whether its lock is free)
+    _shared.rmtree(dst)
+    _shared.replace(src, dst)
     _lock(new)
     _log(f"{old} restored (now {new})")
     return {**copy, "path": meta.get("path"), "name": meta.get("name") or "Untitled", "updated": meta.get("updated")}

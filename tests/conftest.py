@@ -78,8 +78,9 @@ def windows_hidden(monkeypatch):
 @pytest.fixture
 def windows_locks(monkeypatch):
     """Windows' rule for a lock file somebody holds (prose/_labapp/oslock.py), on a Mac and Linux too:
-    nobody else can read it, not even the program that holds it ("Permission denied"). For tests that
-    read whole folders, so one that reads a held lock fails here as it does on Windows."""
+    nobody else can read it, not even the program that holds it ("Permission denied"), and the folder
+    it's in can't be renamed or moved ("Access is denied"). For tests that read whole folders or take
+    one over, so one that reads a held lock, or moves its folder, fails here as it does on Windows."""
     if os.name == "nt":
         return
     import builtins
@@ -98,6 +99,25 @@ def windows_locks(monkeypatch):
             fcntl.flock(fh, fcntl.LOCK_UN)
         return fh
     monkeypatch.setattr(builtins, "open", opened)
+
+    def held(path):
+        fd = os.open(path, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return False
+        except OSError:
+            return True
+        finally:
+            os.close(fd)   # (which frees it, if it was had)
+
+    def moving(really):
+        def moved(src, dst, **kwargs):
+            if os.path.isdir(src) and any(held(os.path.join(d, f)) for d, _, files in os.walk(src) for f in files if f.endswith("lock")):
+                raise PermissionError(errno.EACCES, "Access is denied", os.fspath(src), None, os.fspath(dst))
+            return really(src, dst, **kwargs)
+        return moved
+    for name in ("rename", "replace"):
+        monkeypatch.setattr(os, name, moving(getattr(os, name)))
 
 
 def pytest_configure(config):
