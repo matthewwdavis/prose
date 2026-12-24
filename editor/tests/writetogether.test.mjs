@@ -619,7 +619,17 @@ test("quitting in the middle of it: what both have is in the file first, and wha
   assert.equal(await quit, true);
   assert.ok(!ann.app.dirty && !ann.app.live, "nothing left to save, and out of it");
   assert.ok(inFile(w).includes("Late rain. "));
-  ann.app.together.saveSoon();   // (out of it: nothing's to be saved for both, and nothing goes wrong)
   await until(() => ben.app.live.starter && !ben.app.dirty, "Ben's prose saves");
   for (const x of ["Late rain. ", "Some wind. "]) assert.equal(times(inFile(w), x), 1, inFile(w));
+}));
+
+test("the duties come as it was being ended, and what waits in line is its end: over, and nothing more is done for it", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  const { live: s, together } = ben.app;
+  s.shut = s.closing = true;
+  s.go = () => s.end("closed");
+  together.keeper(true, { taken: true });
+  assert.ok(!ben.app.live && !together.session);
+  await sleep(60);   // (past the moment a save would be due: QUICK's 20 ms)
+  assert.equal(together.why, "closed");
 }));

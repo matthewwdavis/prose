@@ -311,9 +311,12 @@ test("a deletion across a paragraph's end that waits in all three: words typed o
   for (let k = 0; k < 400; k++) {
     const left = [...words], take = (n) => left.splice(0, n), [first, gone, more, next] = [take(1 + (k % 6)), take(k % 4), take(1 + (k % 3)), take(1 + (k % 5))], at = k % (next.length + 1);
     const cut = (...typed) => { const x = [...next]; x.splice(at, 0, ...typed); return [p(first.join(" "), del(` ${gone.join(" ")}`, "Robin", 7)), p(del(`${more.join(" ")} `, "Robin", 7), x.join(" "))]; };
-    const r = go(doc(...cut(), A), doc(...cut(), p("Green leaves grow in spring.")), doc(...cut("often"), A));
+    // (the authors, made from Document Info, may stand between the two, in the window alone: 1 made-up session in 40,000)
+    const yours = cut();
+    if (k % 2) yours.splice(1, 0, N.author_block.create());
+    const r = go(doc(...cut(), A), doc(...yours, p("Green leaves grow in spring.")), doc(...cut("often"), A));
     assert.deepEqual([by(r.doc, "insertion").map((x) => x.replaceAll(" ", "")), r.notes, r.dropped], [["Dana:often"], [], []], `${k}: ${r.doc}`);
-    assert.equal(accept(r.doc).content.size, accept(doc(...cut("often"), p("Green leaves grow in spring."))).content.size, `${k}: ${r.doc}`);
+    assert.equal(accept(r.doc).content.size, accept(doc(...(k % 2 ? [N.author_block.create()] : []), ...cut("often"), p("Green leaves grow in spring."))).content.size, `${k}: ${r.doc}`);
   }
   // (hers has taken it as made: one paragraph there, and nothing twice)
   const cut = doc(p("Leaves grow fast", del(" in the shade.", "Robin", 7)), p(del("Bark ", "Robin", 7), "is thick and brown."), A);

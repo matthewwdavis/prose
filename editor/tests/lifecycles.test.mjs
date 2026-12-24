@@ -84,6 +84,7 @@ test("the same with the relay stopped and killed over and over", limit, async ()
   try {
     const stats = await many(relay, n(240, 6000), { atOnce: 4, rough: true }, 25);
     assert.ok(times > 1, `restarted ${times} times`);
+    assert.ok((stats["saves not made"] || 0) <= Math.max(2, stats.lives / 500), JSON.stringify(stats));
     assert.ok((stats["ended by turns"] || 0) <= Math.max(6, stats.lives / 12), JSON.stringify(stats));
   } finally { on = false; await shaking; await relay.close(); }
 });

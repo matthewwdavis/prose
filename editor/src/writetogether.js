@@ -271,6 +271,7 @@ export class Together {
     const { app, session } = this;
     // (whoever was ending it went before it was saved: it's ended from here)
     if (me && session.closing) { session.shut = session.closing = false; session.go(); this.end(); }
+    if (this.session !== session) return;   // (what was waiting in line was its end)
     if (me && (left || taken)) this.saveSoon();
     if (me) { this.from = session.snap?.at ?? this.from; session.snapshot(); if (session.file) app.flash(says.SAY.took({ who: this.gone() }), 8000); this.hadIt = true; }
     else if (this.hadIt) { this.hadIt = false; app.flash(says.SAY.gave({ who: this.who }), 8000); }
@@ -282,7 +283,6 @@ export class Together {
   saveSoon() {
     const { app, session } = this;
     clearTimeout(this.due);
-    if (!session) return;   // (over already: ended from here as the duties came, say)
     this.due = setTimeout(() => {
       if (this.session !== session || !session.starter || !session.file || !app.dirty || this.leaving || session.going || session.shut) return;
       if (this.state !== "live" || app.asking?.()) return this.saveSoon();

@@ -305,6 +305,9 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
       }
       for (const x of over ? [] : people) { await until(() => x.app.together.state === "away", () => `${x.name} is away: ${x.app.together.state}`); x.app.live.awayAt = Date.now() - LONG.minutes * 60000 - 1000; x.app.together.tick(); }
       const [x, y] = r.chance(0.5) ? [ann, ben] : [ben, ann], texts = people.map((g) => g.doc), had = texts.map(standing), words = (m) => [...m.keys()].filter((c) => c >= letter(0));
+      // (a prose that stopped has the session's text from where it came back only: what the file has from before that is read
+      // against the version of the file both know, as without a session, and may be there twice, tracked)
+      const inFile = w.files.get(w.file).saved?.both?.v ?? null, short = inFile !== null && people.some((g) => !g.app.together.has()?.ring.some((h) => h.version <= inFile));
       const asks = people.some((g) => g.app.sharing.undone().length);   // (someone's changes taken back out: a save asks, and may bring them in again)
       for (const g of over ? [x, y, x] : [x, y]) if (!(await g.app.save(false))) wrong.push(`${stage}: ${g.name}'s save: ${g.app.together.said} ${asked.slice(-2)}`);
       for (const g of people) if (g.app.live || !["ended", "alone"].includes(g.app.together.state)) wrong.push(`${stage}: ${g.name} is still in it: ${g.app.together.state}`);
@@ -318,7 +321,7 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
       // (its text and marks, and whether it's run together with the one before or after by a deletion that waits)
       const cut = (n) => !!n?.marks.some((m) => m.type.name === "deletion"), run = (x, y) => !!(x && y) && cut(x.lastChild) && cut(y.firstChild);
       const where = (doc, c) => { const out = []; doc.descendants((n, _, above, i) => { if (n.isTextblock && n.textContent.includes(c)) out.push([run(above.maybeChild(i - 1), n), show(N.doc.create(null, n)), run(n, above.maybeChild(i + 1))].join()); return !n.isTextblock; }); return out.join("|"); };
-      const untouched = asks ? [] : twice.filter((c) => !agreed || texts.every((d) => where(d, c) === where(agreed, c)));
+      const untouched = asks || short ? [] : twice.filter((c) => !agreed || texts.every((d) => where(d, c) === where(agreed, c)));
       if (twice.length) count("a paragraph written in, twice");
       if (untouched.length) wrong.push(`${stage}: in the file twice, and neither had touched it: ${untouched.join("")}\n  ${[agreed, ...texts, end].map((d) => d && show(d)).join("\n  ")}`);
       for (const g of people) { const mine = words(had[people.indexOf(g)]).filter((c) => !everSeen.has(c) && !f.has(c) && !said.includes(c)); if (mine.length) wrong.push(`${stage}: ${g.name} wrote it meanwhile, and it isn't in the file: ${mine.join("")}`); }
@@ -342,7 +345,8 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
       const x = r.pick(people), y = x === ann ? ben : ann, k = r.below(100);
       const file = x.app.live?.file;
       if (k < 66 || !both()) { if (!both()) await settle(stage); await act(x); if (r.chance(0.3)) await sleep(r.below(8)); }
-      else if (k < 72) { tell(`${x.name} saves`); const at = x.app.save(false); if (r.chance(0.5)) await act(y); const res = await at; count(res ? "saves" : "saves not made"); if (!res) wrong.push(`${stage}: ${x.name}'s save: ${x.app.together.said}`); if (file) { await settle(stage); } }
+      // (rough: the relay may be stopped over and over as it's asked. They're told, and the rest of the life sees that nothing's lost by it)
+      else if (k < 72) { tell(`${x.name} saves`); const at = x.app.save(false); if (r.chance(0.5)) await act(y); const res = await at; count(res ? "saves" : "saves not made"); if (!res && !(rough && x.app.together.said.startsWith("Not saved yet"))) wrong.push(`${stage}: ${x.name}'s save: ${x.app.together.said}`); if (file) { await settle(stage); } }
       else if (k < 79) {
         // (gone for a moment, or long enough: both of them at times)
         const long = r.chance(0.4), gone = r.chance(0.25) ? people : [x];
