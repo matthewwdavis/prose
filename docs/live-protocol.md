@@ -183,11 +183,14 @@ message is never in the log twice.
 
 ## 6. Presence
 
-Content: `{"d": <the application's: name, colour, cursor>, "at": [n, "<chain(n), base64url>"], "heard": [<sender id>, …],
+Content: `{"d": <the application's: name, cursor>, "at": [n, "<chain(n), base64url>"], "heard": [<sender id>, …],
 "bye": true?}`. Sent when it changes (at most every 150 ms) and every 5 seconds besides. The relay passes it to the
 other members and never stores it; it may drop it.
 
 - A receiver takes a presence message only if its counter is higher than the last from that sender.
+- What prose puts in `d` besides the name: `alike` (a version and a checksum of the text there, so two copies that
+  differ are noticed) and `cur`, where the sender's cursor is: `[version, anchor, head, kind]`, positions in the text at that
+  version, kind `t` (text), `n` (a figure, an equation) or `c` (a table's cells). Absent while it isn't known.
 - `heard` holds the sender ids heard from in the last 20 seconds. A person is shown as here only once their presence names
   the receiver's own sender id, which is new for each joining: an old recording can't.
 - After 20 seconds without one, a person is no longer shown as here. `bye` says so at once.

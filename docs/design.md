@@ -224,6 +224,33 @@
     who saves the file is combined at the next save, as always, and what that brings goes into the session in small
     steps. Whoever joined by a link saves a copy of their own, which says of what and when (settings, `copyOf`).
     History has a checkpoint of each save, and while editing as usual, by both names; Restore waits, looking doesn't.
+  - *Who's here* (`livepeople.js`, `livepanel.js`): each person has a colour, one of four, given out in the log's order as
+    their `here` notes come, so every window works out the same ones without asking. Someone who comes back has the one
+    they had. The four are readable as text (4.5:1) and apart for colour-blind eyes, in a light and a dark window
+    (`tests/livepeople.test.mjs` measures the ones in `together.css`); initials and names are always there too. During a session
+    tracked changes, a comment's dot and the list in Review ▸ Reviewers have the same colours; insertions stay underlined
+    and deletions crossed out. The styles are a sheet of their own, on the page only while the switch in Settings is on.
+  - *Cursors* (`livecursors.js`): decorations, so never part of the document. A cursor is sent sealed with the presence
+    message, as `[version, anchor, head, kind]` in the text everyone has at that version, and each window takes it along through
+    the changes since: past what that person typed there, before what anyone else did. So typing sends none. Sent at once
+    on a move, then at most every 400 ms, and only from the window in front; a cursor held still or moved now and then
+    goes with the message sent every 5 seconds anyway. Measured with two editors and the real relay, both directions, all
+    of it: 15 KB a minute with both reading, 100 with an arrow key held down all the time, 200 with one typing 5 letters a
+    second (16 of it presence), 490 with both. Not shown beside the pages: a page is typeset after the text, and
+    a mark on it would be behind or beside the place it means.
+  - *A hidden window* (`prose/app/awake.py`): macOS slows the page of a window behind others and rests the app, and whoever is in such a
+    window would seem away. For as long as its session lasts, that one page and the app aren't slowed; the Mac still sleeps as it would.
+  - *Whose settings* (`livesettings.js`, the one list): what makes the document what it is on the page is everyone's, and
+    whoever started changes it; each person's own are which version is shown and in which journal's pages, the
+    spelling and grammar notes ignored, the Google Docs it was sent to, that it's a copy, and a journal this computer hasn't got yet. A
+    setting on neither list fails `tests/livesettings.test.mjs`.
+  - *What waits* (`insession.js`): each command that does has one sentence saying why, shown where the command is (callout, menu,
+    help tag in the Mac's menu bar, the panel's list). A dialog that has only shared settings opens to be read for whoever didn't start.
+  - *What's said* is all in `livesays.js`, and a test holds a sentence to every state, reason and thing that waits. A
+    connection gone for less than 3 seconds isn't mentioned. Their changes are held back while a dialog or menu of yours
+    is open or a letter is being composed (20 seconds at most); after 1 second the status bar says how many wait.
+  - *A comment whose words are all gone* has its card at the place the log's changes leave it (`detachedAfter`), so it's the
+    same in every window.
   - *After a crash* the recovery copy has the text as the relay had it, the changes not sent, and the place in the log. prose asks,
     then goes back into the session from the invitation: a short gap goes on, a long one comes in tracked. What had been sent as
     prose stopped is found in the log and not sent twice.
@@ -275,7 +302,7 @@
   - typing at the same time is there (section 3, "Writing together"), and off until it has been tried: the protocol
     ([live-protocol.md](live-protocol.md)), the relay that orders sealed messages it can't read
     ([`relay/`](../relay/README.md)), prose's side of it (`livecrypt.js`, `liverelay.js`, `livedoor.js`), the session
-    that joins two editors (`livesession.js`) and this window's part in it (`writetogether.js`). Next, what it looks like
+    that joins two editors (`livesession.js`) and this window's part in it (`writetogether.js`). Next, the figures' files
     - a change says no more than what's different (`smallsteps.js`), and comes apart where someone else wrote
       in the middle of it (`gentlesteps.js`)
     - what prose does by itself is done by one of the two (`turns.js`, `insession.js`), and what would replace

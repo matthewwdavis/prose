@@ -162,6 +162,8 @@ export const ICONS = {
   deleteComment: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 8l5 5M14.5 8l-5 5" stroke="#c8352c" stroke-width="1.6"/></svg>',
   // (two comments, one behind the other, crossed out: Delete Outdated)
   deleteOutdated: '<svg viewBox="0 0 24 24"><path d="M7 5.5V3h14v9.5h-2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M3 7.5h13.5v9.5H8l-5 4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.5 10l4.6 4.6M12.1 10l-4.6 4.6" stroke="#c8352c" stroke-width="1.6"/></svg>',
+  otherCursors: '<svg viewBox="0 0 24 24"><path d="M9 6v14M6.5 20h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 3h9a1.5 1.5 0 0 1 1.5 1.5v3A1.5 1.5 0 0 1 18 9H9z" fill="currentColor"/></svg>',
+  writeTogether: '<svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4 3.5V16H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.5 8.2v4.6M15.5 8.2v4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10.8 10.5h2.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
   breakMarks: '<svg viewBox="0 0 24 24"><path d="M4 5h16M4 8.5h10M4 15.5h16M4 19h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-dasharray="1.5 2.2"/></svg>',
   compactRibbon: '<svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5 9.2h2.5M9 9.2h5M5 14.8h2.5M9 14.8h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
   autoTabs: '<svg viewBox="0 0 24 24"><path d="M2.5 9V5.5h7V9M9.5 9V5.5h7V9" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2.5 9h19v10h-19z" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 12.5l1.2 5 1.2-1.9 2.1 2 .9-.9-2-2.1 1.9-1.2z" fill="currentColor"/></svg>',
@@ -568,12 +570,12 @@ export class Ribbon {
       if (b.look) drawChip(b.el, b.name, (looks ??= b.look())?.[b.styleId]);   // (a style in the gallery: as the journal prints it)
       if (b.active) b.el.classList.toggle("on", !!b.active(state));
       const waits = b.item?.action && this.opts.waits?.(b.item.action);
-      if (waits || b.waited) {   // (greyed while people write together, and saying why: insession.js)
-        b.waited = !!waits;
+      const tells = !waits && b.item?.action && this.opts.tells?.(b.item.action);   // (and Track Changes that it's one switch for both)
+      if (waits || tells || b.waited) {   // (greyed while people write together, and saying why: insession.js)
+        b.waited = !!(waits || tells);
         b.el.disabled = !!waits;
-        const say = waits || b.item.title || "";
-        b.el.title = say;
-        tip(b.el, b.item.label, b.item.keys || "", say);
+        const say = waits || tells || b.item.title || "";
+        if (b.el.dataset.tipDesc !== say) { b.el.title = say; tip(b.el, b.item.label, b.item.keys || "", say); }
         if (waits) continue;
       }
       if (b.enabled) {

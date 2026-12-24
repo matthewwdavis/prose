@@ -70,7 +70,7 @@ export class World {
   call(method, a) {
     const w = this;
     const python = {
-      live_settings: () => ({ on: true, relay: w.relay, code: false }), live_code: () => null, log_error: (x) => { w.wrong.push(`logged: ${x}`); return true; },
+      live_settings: () => ({ on: true, relay: w.relay, code: false }), live_code: () => null, live_awake: (on) => on, log_error: (x) => { w.wrong.push(`logged: ${x}`); return true; },
       set_window: () => true, shared_present: () => true, copy_text: () => true, close_document: (d) => { w.hidden.delete(d); return true; }, new_document: () => ({ docId: `doc-new${++w.n}` }),
       live_line: (d) => w.track(d).line,
       live_invitations: (d) => [...w.hidden].filter(([k]) => k !== d).map(([, x]) => ({ sid: x.sid, text: x.text, quiet: 1 })),
@@ -235,9 +235,8 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
     stage = what;
     await settle(what);
     if (both()) {
-      const apps = people.map((x) => x.app), unlike = differences(apps, { places: false });
+      const apps = people.map((x) => x.app), unlike = differences(apps);
       for (const d of unlike) wrong.push(`${what}: ${d}`);
-      if (!unlike.length && differences(apps).length) count("a comment without words, its card somewhere else");
       const keepers = people.filter((x) => x.app.live.starter);
       if (keepers.length !== 1) await until(() => people.filter((x) => x.app.live?.starter).length === 1, () => `${what}: one of them has the duties: ${people.map((x) => { const l = x.app.live; return l ? `${x.name} is ${l.live.me.slice(0, 5)}, keeper ${l.keeper?.slice(0, 5)}, taking ${l.taking}, shut ${l.shut} ${l.closing}, busy ${l.busy}, ${l.live.status.state}, there ${l.here.map((h) => h.id.slice(0, 5))}, sees keeper ${Date.now() - l.keeperSeen} ago, inbox ${l.inbox.map((i) => i.name || "batch")}, held ${l.held}, paused ${l.paused}, sending ${l.live.flying ? JSON.stringify(l.live.flying.item?.content || l.live.flying).slice(0, 80) : ""}` : x.app.together.state; })}`, 10000);
     }
@@ -413,10 +412,8 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
       if (linked && x === b) { if (JSON.stringify(x.doc.toJSON()) !== JSON.stringify(a.doc.toJSON())) wrong.push(`the end: ${x.name}'s text isn't ${a.name}'s`); continue; }
       const now = x.app.payload(x.doc);
       if (same(now.pandoc) !== same(f.pandoc)) wrong.push(`the end: the file isn't what ${x.name} has (saved by ${f.by}, ${f.stamp}; ${last.name} ended it; the duties: ${a0}):\n  ${show(x.doc)}\n  ${show(pandocToDoc(clone(f.pandoc)).doc)}`);
-      // (where the card of a comment whose words are all gone stands is each editor's own guess, a few words apart at times)
-      const cards = (review) => { const r = clone(review); for (const c of Object.values(r.comments || {})) if (c.detached) c.detached = { ...c.detached, at: 0 }; return same(r); };
-      if (same(now.review) !== same(f.review)) count("a comment without words, its card somewhere else");
-      if (cards(now.review) !== cards(f.review)) wrong.push(`the end: the file's comments aren't ${x.name}'s`);
+      // (the card of a comment whose words are all gone, too: one place for everyone, livesession.js placeCards)
+      if (same(now.review) !== same(f.review)) wrong.push(`the end: the file's comments aren't ${x.name}'s`);
       if (x.app.dirty) wrong.push(`the end: something unsaved at ${x.name}'s: ${x.app.why} (the duties: ${a0}; ${x.app.together.said})`);
       const seen = await x.app.sharing.lookNow();
       if (seen?.state !== "same") wrong.push(`the end: ${x.name}'s prose thinks the file is ${seen?.state}`);

@@ -22,13 +22,16 @@ import { start, join, newKey } from "./liverelay.js";
 import { stepToSend, stepReceived } from "./livesteps.js";
 import { isLong } from "./livestates.js";
 import { gentlePlugin, gentleHistory, whatsLeft } from "./gentlesteps.js";
-import { anchorsKey, detachedOf } from "./anchors.js";
+import { anchorsKey, detachedAfter, detachedOf } from "./anchors.js";
 import { xrefMemory } from "./numbering.js";
 import { foldRefs, RefsStep } from "./refsstep.js";
 import { combineShared, becomes, putDropped, SharedStep } from "./sharedmerge.js";
 import { CommentStep } from "./commentsteps.js";
 import { threadsOf, sameThreads } from "./threads.js";
 import { newChangeId } from "./changeids.js";
+import { sharedSettings, withMine } from "./livesettings.js";
+import { CURSOR_EVERY, Moves, Pace, colourFor, endsOf, placeBefore, through } from "./livepeople.js";
+import { cursorsPlugin, drawCursors } from "./livecursors.js";
 import { schema } from "./schema.js";
 
 const PART = 200000;       // characters of the document in one message
@@ -41,6 +44,7 @@ export const TIMES = {
   first: 20000,            // the same for one never seen since you came
   alike: 10000,            // between two looks at whether the copies are alike
 };
+const HELD = 1000;         // others' changes waiting for longer than this are said to be
 const FRESH = 400;         // messages in the log since the last whole document, with nobody else here: a new one
 const copy = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 const json = (x) => JSON.stringify(x ?? null);
@@ -52,6 +56,7 @@ export function startSession(app, { key = newKey(), live = null, hooks, file = f
   const s = new LiveSession(app, live || start(key, options), { key, hooks, file, times, began: true, saved });
   s.keeper = s.live.me;
   s.agreed = app.view.state.doc;
+  s.placed = detachedOf(app.view.state);
   s.enter();
   gentleHistory(app.view.state);
   if (track !== undefined) s.tracked(track);
@@ -73,13 +78,15 @@ export function resumeSession(app, { key, live = null, hooks, kept, times, ...op
 export class LiveSession {
   constructor(app, live, { key = null, hooks = {}, file = false, began = false, saved = null, times, since = 0 } = {}) {
     Object.assign(this, { app, live, key, hooks, file, began, saved, since, times: { ...TIMES, ...times }, over: false, why: "", inbox: [], parts: new Map(), sending: false,
-      people: new Map(), here: [], keeper: null, agreed: null, ring: [], snap: null, turned: 0, awayAt: null, back: false, shut: false });
+      people: new Map(), here: [], keeper: null, agreed: null, ring: [], snap: null, turned: 0, awayAt: null, back: false, shut: false,
+      placed: new Map(), paths: new Moves(), gone: new Map(), cursor: null, trackBy: null, toldHeld: 0 });
+    this.pace = new Pace(CURSOR_EVERY, () => this.tellCursor());
     this.docId = app.docId;
     this.ready = new Promise((done) => { this.isReady = done; });
     this.said = json(this.settings());
     live.onNote((n) => this.note(n));
-    live.onSteps((batch) => { this.inbox.push({ batch, place: this.at() }); this.go(); });
-    live.onPresence?.((people) => { this.here = people; for (const p of people) this.compare(p.data?.alike); this.hook("changed"); });
+    live.onSteps((batch) => { this.inbox.push({ batch, place: this.at(), t: Date.now() }); this.go(); });
+    live.onPresence?.((people) => this.seen(people));
     live.onStatus((s) => {
       if (s.state === "stopped") return this.end(s.why);
       if (s.state === "away" && this.awayAt === null) { this.awayAt = Date.now(); this.plain = !this.track; }
@@ -104,7 +111,8 @@ export class LiveSession {
   // Whether this window has the starter's duties: the settings, Document Info, the repairs, the saves
   get starter() { return !!this.keeper && this.keeper === this.live.me; }
   // The other person (v1: two): their name as they gave it, where they are, whether they're here now
-  get others() { return [...this.people].filter(([id]) => id !== this.live.me).map(([id, p]) => ({ ...p, sender: id, here: this.here.some((h) => h.id === id) })); }
+  get others() { return [...this.people].filter(([id]) => id !== this.live.me).map(([id, p]) => ({ ...p, sender: id, here: this.here.some((h) => h.id === id), away: this.gone.get(id) ?? null })); }
+  get me() { return { ...(this.people.get(this.live.me) || { name: this.app.prefs?.user_name || "", colour: 0 }), sender: this.live.me, here: true, me: true }; }
   get other() { const all = this.others; return all.find((p) => p.here) || all.filter((p) => !p.left).pop() || null; }
 
   // 1. In and out
@@ -117,8 +125,10 @@ export class LiveSession {
     this.said = json(this.settings());   // (the settings as everyone has them: whoever has the duties says so when theirs are others)
     this.trackBefore = isSuggestChangesEnabled(state);
     app.live = this;
-    app.view.updateState(state.reconfigure({ plugins: [...state.plugins, gentlePlugin(), collab({ version, clientID: this.live.me })] }));
+    app.view.updateState(state.reconfigure({ plugins: [...state.plugins, gentlePlugin(), collab({ version, clientID: this.live.me }), cursorsPlugin(this)] }));
+    this.paths = new Moves(version, RING);
     this.remember(version, place);
+    this.listen(true);
     app.buildMenus?.();
     app.refreshUI();
     this.keeperSeen = Date.now() + this.times.first;
@@ -130,7 +140,7 @@ export class LiveSession {
   // where the comments on no words are, and the numbers of deleted figures, are kept beside it
   asItIs() {
     const { app, app: { view: { state } } } = this;
-    return { format: 1, name: app.name, doc: state.doc.toJSON(), detached: [...detachedOf(state)], references: app.references, track: this.track, keeper: this.keeper,
+    return { format: 1, name: app.name, doc: state.doc.toJSON(), detached: [...this.placed], references: app.references, track: this.track, trackBy: this.trackBy, keeper: this.keeper,
       people: [...this.people], saved: this.saved, clean: !app.dirty, ...this.settings(),
       meta: { ...app.meta, "prose-xref-numbers": Object.fromEntries(xrefMemory.numbers), "prose-xref-gone": Object.fromEntries(xrefMemory.gone) } };
   }
@@ -165,13 +175,15 @@ export class LiveSession {
     const { app } = this, s = JSON.parse(whole);
     if (s.format !== 1) return this.end("format");
     const own = this.hook("opening", s) || {};   // (the file this window has it from, and what's unsaved in it)
-    app.load({ docId: app.docId, path: own.path || null, name: s.name, doc: docFrom(s.doc), meta: s.meta, settings: { ...s.settings, id: own.id || null }, references: s.references, shared: true });
+    app.load({ docId: app.docId, path: own.path || null, name: s.name, doc: docFrom(s.doc), meta: s.meta, settings: { ...withMine(s.settings, own.settings, this.journals), copyOf: undefined, id: own.settings?.id || null }, references: s.references, shared: true });
     app.view.dispatch(app.view.state.tr.setMeta(anchorsKey, { saved: s.detached }).setMeta("addToHistory", false).setMeta("noDirty", true));
     this.docId = app.docId;
     this.keeper = s.keeper;
     this.people = new Map(s.people);
     this.saved = s.saved;
+    this.trackBy = s.trackBy ?? null;
     this.agreed = app.view.state.doc;
+    this.placed = detachedOf(app.view.state);
     // (steps from before it, on the way here: they're in it)
     this.inbox = this.inbox.filter((x) => !(x.batch && x.batch.version < version));
     this.enter(version);
@@ -185,11 +197,12 @@ export class LiveSession {
   // After a crash: the document as everyone had it at a place in the log, then your changes that weren't sent
   resumed(kept) {
     const { app } = this;
-    app.load({ docId: app.docId, path: app.path, name: kept.name, doc: docFrom(kept.doc), meta: kept.meta, settings: { ...kept.settings, id: app.settings.id }, references: kept.references, shared: true });
+    app.load({ docId: app.docId, path: app.path, name: kept.name, doc: docFrom(kept.doc), meta: kept.meta, settings: withMine(kept.settings, app.settings, this.journals), references: kept.references, shared: true });
     app.view.dispatch(app.view.state.tr.setMeta(anchorsKey, { saved: kept.detached }).setMeta("addToHistory", false).setMeta("noDirty", true));
     this.keeper = kept.keeper;
     this.people = new Map(kept.people);
     this.agreed = app.view.state.doc;
+    this.placed = detachedOf(app.view.state);
     // (what went out after the copy was kept, or whose answer never came, is in the log under the name of before)
     this.was = { id: kept.me, unsure: false, base: app.view.state.doc, threads: threads(app.comments.data()) };
     this.enter(kept.place.version, kept.place);
@@ -211,7 +224,7 @@ export class LiveSession {
   keep() {
     const { app } = this, last = this.ring[this.ring.length - 1];
     if (this.over || app.live !== this || !last?.place) return null;
-    return { id: this.live.keys?.id ?? null, me: this.live.me, place: last.place, doc: last.doc.toJSON(), detached: [...detachedOf(app.view.state)],
+    return { id: this.live.keys?.id ?? null, me: this.live.me, place: last.place, doc: last.doc.toJSON(), detached: [...this.placed],
       steps: (sendableSteps(app.view.state)?.steps || []).map(stepToSend), keeper: this.keeper, people: [...this.people], track: this.track, saved: this.saved, file: this.file, began: this.began,
       name: app.name, references: this.references0, ...this.settings(), said: this.said, t: this.awayAt ?? Date.now() };
   }
@@ -232,11 +245,14 @@ export class LiveSession {
     Object.assign(this, { over: true, why });
     clearTimeout(this.timer);
     clearInterval(this.clock);
+    this.pace.stop();
+    this.listen(false);
     if (close) this.live.stop("closed");
     const { app } = this;
     if (app.live === this) {
       app.live = null;
-      const gone = new Set(["collab$", "gentle$"]), { state } = app.view;
+      clearTimeout(this.drawSoon);
+      const gone = new Set(["collab$", "gentle$", "cursors$"]), { state } = app.view;
       app.view.updateState(state.reconfigure({ plugins: state.plugins.filter((p) => !gone.has(p.key)) }));
       this.tracked(this.trackBefore);   // (your own switch, as you had it before)
       app.buildMenus?.();
@@ -264,17 +280,22 @@ export class LiveSession {
   noted({ name, data, mine, from }) {
     if (name === "settings") { if (!mine) this.settled(data); }
     else if (name === "here") {
-      this.people.set(from, { name: String(data.name ?? "").slice(0, 80), id: data.id ?? null, file: !!data.file, began: !!data.began });
+      // (the colour: worked out here, in the log's order, so it's the same in every window: livepeople.js)
+      const colour = this.people.get(from)?.colour ?? colourFor(this.people, { id: data.id ?? null, was: data.was ?? null }), before = this.people.get(data.was);
+      this.people.set(from, { name: String(data.name ?? "").slice(0, 80), id: data.id ?? null, file: !!data.file, began: !!data.began, colour, since: before?.since ?? (Number(data.t) || Date.now() / 1000) });
+      if (!mine) { this.cursor = null; this.pace.ask(); this.hook("came", from, !!before); }   // (they have the text now: told where your cursor is again)
       // (back after a crash, as someone new to the relay: the duties were theirs, and are)
       if (data.was && data.was !== from) { this.people.delete(data.was); if (this.keeper === data.was) this.keptBy(from); }
     } else if (name === "left") {
       const p = this.people.get(from);
-      if (p) p.left = true;
+      if (p) p.left = Date.now();
       this.here = this.here.filter((h) => h.id !== from);
+      if (!mine) { drawCursors(this); this.hook("went", from); }
       if (from === this.keeper && !mine && !this.starter) this.takeDuties();
     } else if (name === "keeper") this.keptBy(data.to);
     else if (name === "track") {
       if (mine) this.turned--;
+      if (this.track !== !!data.on) { this.trackBy = { id: from, name: this.people.get(from)?.name || "", t: Date.now() / 1000 }; if (!mine) this.hook("trackTurned", !!data.on, from); }
       this.track = !!data.on;
       if (!this.turned) this.tracked(this.track);   // (turned at the same moment: the later in the log is how it is)
     } else if (name === "saved") {
@@ -286,10 +307,47 @@ export class LiveSession {
 
   tellHere() {
     const { prefs = {} } = this.app;
-    this.live.note("here", { name: prefs.user_name || "", id: prefs.user_id || null, file: this.file, began: this.began, ...(this.was ? { was: this.was.id } : {}) });
+    this.live.note("here", { name: prefs.user_name || "", id: prefs.user_id || null, file: this.file, began: this.began, t: Math.round(Date.now() / 1000), ...(this.was ? { was: this.was.id } : {}) });
     this.setPresence();
   }
-  setPresence() { this.live.setPresence?.({ name: this.app.prefs?.user_name || "", ...(this.alike ? { alike: this.alike } : {}) }); }
+  setPresence() { this.live.setPresence?.({ name: this.app.prefs?.user_name || "", ...(this.alike ? { alike: this.alike } : {}), ...(this.cursor ? { cur: this.cursor } : {}) }); }
+
+  // Who's at the relay just now, and what each last said of their text and their cursor
+  seen(people) {
+    const was = new Set(this.here.map((h) => h.id)), now = new Set(people.map((p) => p.id));
+    this.here = people;
+    for (const id of was) if (!now.has(id) && !this.people.get(id)?.left) { this.gone.set(id, Date.now()); this.hook("lostSight", id); }
+    for (const id of now) if (this.gone.delete(id)) this.hook("backAgain", id);
+    for (const p of people) this.compare(p.data?.alike);
+    drawCursors(this);
+    this.hook("changed");
+  }
+
+  // Where your cursor is, for the other person: in the text as everyone has it (livepeople.js). Not said when they can
+  // tell by what you type, nor while this window isn't the one in front
+  tellCursor() {
+    if (this.over || this.app.live !== this || this.hook("front") === false) return false;
+    const { state } = this.app.view, mine = sendableSteps(state)?.steps || [], now = endsOf(state.selection), there = this.cursor && this.paths.place(this.cursor, this.live.me);
+    if (there && this.paths.version - this.cursor[0] < RING / 2 && json(through(there, mine, 1)) === json(now)) return false;
+    const next = [this.paths.version, placeBefore(now[0], mine), placeBefore(now[1], mine), now[2]];
+    if (json(next) === json(this.cursor)) return false;
+    this.cursor = next;
+    this.setPresence();
+    return true;
+  }
+  /** Where the others' cursors are in the text here: [{id, name, colour, a, h, kind}]. steps: yours, not sent yet. */
+  places(steps) {
+    const size = this.app.view.state.doc.content.size, out = [];
+    for (const { id, data } of this.here) {
+      const p = this.people.get(id), at = data?.cur;
+      if (!p || p.left || id === this.live.me || !Array.isArray(at) || !at.slice(0, 3).every((x) => Number.isInteger(x) && x >= 0) || at[1] > size * 2 + 1e6 || at[2] > size * 2 + 1e6) continue;
+      const there = this.paths.place(at, id);
+      if (!there) continue;
+      const [a, h, kind] = through(there, steps, -1);
+      out.push({ id, name: p.name, colour: p.colour ?? 0, a, h, kind });
+    }
+    return out;
+  }
 
   // 3. Whose the starter's duties are: whoever the last "keeper" note in the log names, so they're one person's at
   // each place in it, and both see the same one. Given away by whoever has them (leaving; or to whoever
@@ -327,9 +385,22 @@ export class LiveSession {
   // letters go) and while a dialog or a menu is open, which has the place it was opened for in mind
   get held() {
     const { app } = this, { view } = app;
-    if (view.composing) { this.composingSince ??= Date.now(); if (Date.now() - this.composingSince < COMPOSING) return "composing"; } else this.composingSince = null;
+    if (view.composing || this.boxComposing) { this.composingSince ??= Date.now(); if (Date.now() - this.composingSince < COMPOSING) return "composing"; } else this.composingSince = null;
     return app.asking() ? "asking" : null;
   }
+
+  // (in a comment's box too, whose card is drawn again as a comment comes. And the window in front again: where the
+  // cursor went meanwhile is said)
+  listen(on) {
+    if (typeof window === "undefined" || !window.addEventListener || !!this.heard === on) return;
+    if (on) this.heard = { compositionstart: (e) => { this.boxComposing = !this.app.view.dom.contains?.(e.target); }, compositionend: () => { this.boxComposing = false; this.soon(AGAIN); }, focus: () => this.pace.ask() };
+    for (const [name, does] of Object.entries(this.heard)) window[on ? "addEventListener" : "removeEventListener"](name, does, true);
+    if (!on) this.heard = null;
+  }
+
+  /** How many of the others' changes have waited for longer than a moment: for a dialog of yours, a menu, a letter being composed. */
+  get heldBack() { const waiting = this.inbox.filter((x) => x.batch); return waiting.length && this.app.live === this && !this.paused && this.held && Date.now() - waiting[0].t > HELD ? waiting.length : 0; }
+  tellHeld() { const n = this.heldBack; if (n !== this.toldHeld) { this.toldHeld = n; this.hook("changed"); } }
 
   soon(ms = 0) { if (this.timer || this.over) return; this.timer = setTimeout(() => { this.timer = null; this.go(); }, ms); }
 
@@ -337,7 +408,7 @@ export class LiveSession {
     if (this.over || this.app.live !== this) return;
     while (this.inbox.length) {
       if (this.inbox[0].batch && this.paused) return;   // (leaving: this window has what it saved, and no more)
-      if (this.inbox[0].batch && this.held) return this.soon(AGAIN);
+      if (this.inbox[0].batch && this.held) { this.tellHeld(); return this.soon(AGAIN); }
       const x = this.inbox.shift();
       try {
         if (x.batch) this.take(x.batch); else this.noted(x);
@@ -349,8 +420,19 @@ export class LiveSession {
         return this.end("differs");
       }
     }
+    this.tellHeld();
+    this.placeCards();
     this.push();
     if (this.snapSoon && !this.waiting) this.snapshot();
+  }
+
+  // The comments on no words: their places as the log's changes, in their order, leave them; the same in every window.
+  // (Each editor takes them along by itself between: anchors.js. With something of yours not sent yet that can differ)
+  placeCards() {
+    const { view } = this.app, own = detachedOf(view.state);
+    if (sendableSteps(view.state) || (own.size === this.placed.size && [...own].every(([id, d]) => { const p = this.placed.get(id); return p && p.pos === d.pos && p.text === d.text && (p.was || null) === (d.was || null); }))) return;
+    this.app.rawDispatch(view.state.tr.setMeta(anchorsKey, { placed: this.placed }).setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
+    this.app.comments.render?.();
   }
 
   // The text as everyone has it at each version, for a little while: what a save is of
@@ -368,7 +450,9 @@ export class LiveSession {
     for (const step of got) {
       const { doc, failed } = step.apply(this.agreed);
       if (failed) throw new Error(failed);
+      this.placed = detachedAfter(this.placed, step, this.agreed, doc);
       this.agreed = doc;
+      this.paths.add(step.getMap(), clientID);
     }
     this.references0 = foldRefs(this.references0, got);
     const tr = receiveTransaction(state, got, ids, { mapSelectionBackward: true });
@@ -377,6 +461,7 @@ export class LiveSession {
     if (state.storedMarks) tr.setStoredMarks(state.storedMarks);   // (⌘B pressed, nothing typed yet)
     const kept = unplaced(state, tr);
     view.dispatch(tr);
+    this.pace.ask();   // (only now: what's told is of one version, the text's and the changes' alike)
     for (const [pos, inline] of kept.reverse()) putBack(view, pos, inline);
     // (a table that their change and one of yours left a cell short: filled up by one of you, turns.js)
     if (this.starter && tr.docChanged) view.dispatch(view.state.tr.setMeta("addToHistory", false));
@@ -431,6 +516,7 @@ export class LiveSession {
     // (its comments too: they're on the document, not in its text)
     app.rawDispatch(becomes(view.state.tr, this.agreed).step(new CommentStep({ do: "open", state: threadsOf(this.agreed).toJSON() })).setMeta("collab$", { version: this.version, unconfirmed: [] }).setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true }));
     app.references = foldRefs(this.references0, []);
+    this.placeCards();
     // (⌘Z starts again from here: what it had to take back is in the one step now)
     const { state } = view, { plugins } = state;
     view.updateState(state.reconfigure({ plugins: plugins.filter((p) => p.key !== "history$") }).reconfigure({ plugins }));
@@ -467,11 +553,12 @@ export class LiveSession {
   }
 
   // 6. What isn't in the text. The starter's settings and Document Info go to everyone as they change
-  // (which document this is, and the journal it waits for, are each window's own)
+  // (but each person's own: livesettings.js has both lists)
   settings() {
-    const { settings = {}, meta, name } = this.app, { id, copyOf, journalWanted, ...rest } = settings;
-    return { settings: { ...rest, ...(journalWanted ? { journal: journalWanted } : {}) }, meta, name };
+    const { settings = {}, meta, name } = this.app;
+    return { settings: sharedSettings(settings, this.journals), meta, name };
   }
+  get journals() { return this.app.info?.journals; }
   tellSettings() {
     const now = json(this.settings());
     if (now === this.said) return;
@@ -479,9 +566,8 @@ export class LiveSession {
     this.live.note("settings", JSON.parse(now));
   }
   settled({ settings, meta, name }) {
-    const { id, copyOf } = this.app.settings;
     Object.assign(this.app, { meta, name });
-    this.app.liveSettings({ ...settings, id, ...(copyOf ? { copyOf } : {}) });
+    this.app.liveSettings(withMine(settings, this.app.settings, this.journals));
     this.said = json(this.settings());
   }
 

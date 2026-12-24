@@ -12,6 +12,7 @@ import { sleep, until, wire, through } from "./liverelays.mjs";
 import { startSession, joinSession } from "../src/livesession.js";
 import { threadsOf } from "../src/threads.js";
 import { detachedOf } from "../src/anchors.js";
+import { sharedSettings } from "../src/livesettings.js";
 import { acceptAll, rejectAll, MARKER } from "../src/settle.js";
 import { acceptAt, rejectAt } from "../src/track.js";
 import { moveItem } from "../src/movefigure.js";
@@ -133,13 +134,11 @@ const lettersDoc = () => N.doc.create(null, [N.title.create(null, t(letters(0, 8
 const lettersIn = (doc) => { const seen = new Map(); doc.descendants((n) => { if (n.isText) for (const c of n.text) if (c >= letter(0)) seen.set(c, (seen.get(c) || 0) + 1); }); return seen; };
 
 // 4. How the copies differ, once everyone has everything
-// (places: false leaves out where the card of a comment whose words are all gone stands: each editor takes it along by
-// itself, and after a long time away it can stand a few words off)
-export function differences(people, { places = true } = {}) {
+export function differences(people) {
   const of = (a) => {
     const { attrs, ...text } = a.state.doc.toJSON();
-    return { text, "document's own": { ...attrs, comments: null }, comments: threadsOf(a.state.doc), detached: [...detachedOf(a.state)].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([id, d]) => [id, places ? d : { ...d, pos: 0 }]),
-      saved: Object.fromEntries(Object.entries(a.comments.data().comments).map(([id, c]) => [id, places || !c.detached ? c : { ...c, detached: { ...c.detached, at: 0 } }]).map(([id, c]) => [id, Object.fromEntries(Object.entries(c).sort(([x], [y]) => (x < y ? -1 : 1)))])), references: a.references, settings: Object.fromEntries(Object.entries(a.settings).filter(([k]) => k !== "id" && k !== "copyOf").sort(([x], [y]) => (x < y ? -1 : 1))) };
+    return { text, "document's own": { ...attrs, comments: null }, comments: threadsOf(a.state.doc), detached: [...detachedOf(a.state)].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([id, d]) => [id, d]),
+      saved: Object.fromEntries(Object.entries(a.comments.data().comments).map(([id, c]) => [id, Object.fromEntries(Object.entries(c).sort(([x], [y]) => (x < y ? -1 : 1)))])), references: a.references, settings: Object.fromEntries(Object.entries(sharedSettings(a.settings, a.info.journals)).sort(([x], [y]) => (x < y ? -1 : 1))) };
   };
   const [first, ...rest] = people.map(of), out = [];
   rest.forEach((b, i) => { for (const k of Object.keys(first)) { const x = JSON.stringify(first[k]), y = JSON.stringify(b[k]); if (x !== y) { let at = 0; while (x[at] === y[at]) at++; out.push(`${k} of ${people[0].author()} and ${people[i + 1].author()}, from letter ${at}:\n  ${x.slice(Math.max(0, at - 120), at + 160)}\n  ${y.slice(Math.max(0, at - 120), at + 160)}`); } } });

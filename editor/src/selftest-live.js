@@ -11,7 +11,8 @@ import { workerSocket } from "./livecarrier.js";
 import { startSession, joinSession } from "./livesession.js";
 import { stepReceived } from "./livesteps.js";
 import { inStages, whatDiffers, whereTheyStand } from "./selftest-livesays.js";
-import { TextSelection } from "prosemirror-state";
+import { NodeSelection, TextSelection } from "prosemirror-state";
+import { CellSelection } from "prosemirror-tables";
 import { undoDepth } from "prosemirror-history";
 import { isSuggestChangesEnabled } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
@@ -20,6 +21,9 @@ import { detachedOf } from "./anchors.js";
 import { threadsOf } from "./threads.js";
 import { rejectAll } from "./track.js";
 import { saysTracked } from "./selftest-tracked.js";
+import { cursorsKey } from "./livecursors.js";
+import { COMMANDS_THAT_WAIT, commandReads, commandWaits } from "./insession.js";
+import { READ_ONLY, waitingLine } from "./livesays.js";
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until2 = async (what, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await what()) return true; await wait(80); } return false; };
@@ -129,7 +133,7 @@ export async function liveChecks({ check, app }) {
         const find = () => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".ra-gate"));
         if (!await until(find, 20000)) return `no question ${together ? "writing together" : "on your own"}`;
         const dlg = find(), buttons = [...dlg.querySelectorAll(".dialog-buttons button")], first = buttons.find((b) => b.classList.contains("primary"));
-        seen[together ? "together" : "alone"] = `${/Checking the references waits until/.test(dlg.textContent)} ${first?.textContent} of ${buttons.map((b) => b.textContent).join(", ")}`;
+        seen[together ? "together" : "alone"] = `${/checking the references is for one person/.test(dlg.textContent)} ${first?.textContent} of ${buttons.map((b) => b.textContent).join(", ")}`;
         buttons.find((b) => b.textContent === "Cancel").click();
         if (await answer) return "Cancel exported";
       }
@@ -242,9 +246,8 @@ export async function liveChecks({ check, app }) {
 
   // The whole of it, as a person does it: from the menu and the line, with the shared file, the invitation and the relay
   const N = schema.nodes, t = (s) => schema.text(s), para = (s) => N.paragraph.create(null, t(s));
-  const dialogWith = (words) => [...document.querySelectorAll("dialog[open]")].find((d) => d.textContent.includes(words));
-  const pressIn = (d, label) => { const b = [...d.querySelectorAll("button")].find((x) => x.textContent === label); b?.click(); return !!b; };
-  const life = async (run) => {
+  const endForAll = async () => { app.run("liveEnd"); return await until(() => dialogWith("End writing together for everyone?"), 10000) && pressIn(dialogWith("End writing together for everyone?"), "End for Everyone"); };
+  const life = async (run, more = []) => {
     const was = await call("prefs_get"), prefs = app.prefs, carrier = app.together.carrier;
     try {
       return await inStages(async (at) => {
@@ -259,7 +262,7 @@ export async function liveChecks({ check, app }) {
         const info = await call("selftest_figure", app.docId), v = app.view;
         v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaves")), para("Leaves fell early in the autumn."),
           N.figure.create({ id: "fig-live", asset: info.asset, page: 1, width: 80, height: Math.round(80 * info.height / info.width), autocrop: false }, N.figcaption.create(null, t("Each point is a tree."))),
-          para("Roots grew deep in wet soil.")]));
+          para("Roots grew deep in wet soil."), ...more]));
         person(app, PAGE_KEYS).track(false);
         app.path = `${(await call("selftest_dir")).replace(/\\/g, "/")}/Written together ${++lives}.pwf`;
         app.name = `Written together ${lives}`;
@@ -323,7 +326,7 @@ export async function liveChecks({ check, app }) {
       if (app.dirty) return "this window has something unsaved after it";
       at("ended for everyone");
       await ann.all([["type", "Old", 0, "Very "]]);
-      app.run("liveEnd");
+      if (!await endForAll()) return "no question about ending it";
       if (!await until(() => app.together.state === "ended" && !app.live, 60000)) return `this window is still in it: ${app.together.state} ${app.together.said}`;
       got = await ben("ended");
       if (got !== true) return got;
@@ -354,7 +357,7 @@ export async function liveChecks({ check, app }) {
       at("the second window asks to come in");
       let got = await ben("knock", { link, pageKeys: PAGE_KEYS });
       if (got !== true) return got;
-      const asks = () => dialogWith("They must be");
+      const asks = () => dialogWith("Let them in only if");
       if (!await until(asks, 60000)) return "nobody asked in this window";
       const words = asks().querySelector(".live-words").textContent.trim(), theirs = await ben("words");
       if (words !== theirs || words.split(" ").length !== 4) return `two sets of words: ${words} / ${theirs}`;
@@ -372,7 +375,7 @@ export async function liveChecks({ check, app }) {
       wrong = await alike();
       if (wrong) return wrong;
       at("ended, the text theirs to keep");
-      app.run("liveEnd");
+      if (!await endForAll()) return "no question about ending it";
       if (!await until(() => app.together.state === "ended" && !app.live, 60000)) return `this window is still in it: ${app.together.state} ${app.together.said}`;
       got = await ben("ended", { copy: true });
       if (got !== true) return got;
@@ -382,12 +385,199 @@ export async function liveChecks({ check, app }) {
       return window.__proseErrors.length ? window.__proseErrors.slice(0, 3).join("; ") : true;
     });
   }, { limit: 270000 });
+
+  const table = () => { const cell = (s) => N.table_cell.create(null, para(s)), row = (...c) => N.table_row.create(null, c.map(cell));
+    return N.table_figure.create({ id: "tbl-see" }, [N.table_caption.create(null, t("Leaf sizes.")), N.table.create(null, [row("Leaf", "4"), row("Bark", "9")]), N.table_notes.create()]); };
+  const inBoth = async ({ at, live, path }) => {
+    at("the same file open in the second window");
+    let got = await ben("open", { path, pageKeys: PAGE_KEYS });
+    if (got !== true) return got;
+    at("started, and joined from the other window's line");
+    app.run("liveStart");
+    if (!await live("live")) return `not in 60 s: ${app.together.state} ${app.together.said} ${JSON.stringify(app.live?.live.status)}`;
+    got = await ben("joinFile");
+    if (got !== true) return got;
+    // (both as the window worked in: neither is on the screen here)
+    app.together.front = () => true;
+    await ben("front");
+    return await until(() => app.live?.other?.here, 30000) ? null : "nobody here in this window";
+  };
+  const caret = () => document.querySelector("#editor .their-caret");
+
+  await check("Writing together, the other person's cursor: at the place it is in a paragraph, a legend, a table's cell and across paragraphs, going along with what's typed; one colour each, the same in both windows; not in the file, a copy or an export; hidden by its switch, and gone when they are", () => {
+    if (missing()) return true;
+    return life(async ({ at, ann, both, alike, path }) => {
+      const no = await inBoth({ at, live: (state) => until(() => app.together.state === state, 60000), path }), v = app.view;
+      if (no) return no;
+      const drawn = () => { const el = caret(); return el ? v.posAtDOM(el.parentNode, [...el.parentNode.childNodes].indexOf(el)) : null; };
+      // (there, where its place in the text is on the page)
+      const shown = async (words, i) => {
+        if (!await until(() => drawn() === ann.find(words) + i, 30000)) return `“${words}” ${i}: the cursor is ${drawn() === null ? "nowhere" : `at ${drawn()}, not ${ann.find(words) + i}`} (${JSON.stringify(cursorsKey.getState(v.state)?.places)})`;
+        const r = caret().getBoundingClientRect(), c = v.coordsAtPos(ann.find(words) + i);
+        return Math.abs(r.left - c.left) < 4 && r.height > 8 && r.top < c.bottom && r.bottom > c.top ? null : `“${words}”: drawn at ${Math.round(r.left)},${Math.round(r.top)} (${Math.round(r.height)} high), its place is at ${Math.round(c.left)},${Math.round(c.top)}`;
+      };
+      let wrong = null;
+      for (const [words, i, where] of [["Roots grew", 6, "a paragraph"], ["Each point", 5, "a figure's legend"], ["Leaf sizes", 4, "a table's title"], ["Bark", 2, "a table's cell"], ["Leaves fell", 0, "a paragraph's start"]]) {
+        at(`the other's cursor in ${where}`);
+        await ben("cursor", { words, from: i });
+        wrong = await shown(words, i);
+        if (wrong) return wrong;
+      }
+      at("its name on it, and their colour");
+      const el = caret(), face = [...document.querySelectorAll("#status .live-face")].find((b) => /^Ben/.test(b.dataset.tipName));
+      if (el.dataset.name !== "Ben" || el.textContent || el.getAttribute("aria-hidden") !== "true") return `the flag has ${el.dataset.name}, the page the text “${el.textContent}”`;
+      if (!face || !face.classList.contains(`who-${el.dataset.who}`) || getComputedStyle(el).borderLeftColor !== getComputedStyle(face).borderTopColor) return `the cursor is ${el.className}, their disc ${face?.className}`;
+      const [mine, theirs] = [faces().replace(" (you)", ""), (await ben("faces")).replace(" (you)", "")];
+      if (mine !== theirs || new Set([...mine.matchAll(/who-\d/g)].map(String)).size !== 2) return `two windows, two sets of colours: ${mine} / ${theirs}`;
+      at("going along as both type");
+      await both([["type", "Leaves fell", 6, " slowly"]], [["type", "wet", 0, "very "]]);
+      wrong = await shown("very wet", 5) || await alike();
+      if (wrong) return wrong;
+      at("a selection across paragraphs");
+      await ben("cursor", { words: "early", to: "grew deep" });
+      const tinted = () => new Set([...document.querySelectorAll("#editor .their-selection")].map((x) => v.state.doc.resolve(v.posAtDOM(x, 0)).start()));
+      if (!await until(() => tinted().size >= 3, 30000)) return `tinted in ${tinted().size} blocks, not the two paragraphs and the legend between`;
+      wrong = await shown("grew deep", 0);
+      if (wrong) return wrong;
+      at("a figure and a table's cells selected");
+      await ben("cursor", { node: "figure" });
+      if (!await until(() => document.querySelector("#editor .their-node"), 30000)) return "the figure they selected isn't marked";
+      await ben("cursor", { cells: ["Leaf", "9"].map((x) => (x === "Leaf" ? "4" : x)) });
+      if (!await until(() => document.querySelectorAll("#editor .their-cell").length === 2, 30000)) return `${document.querySelectorAll("#editor .their-cell").length} cells marked, not 2`;
+      at("none of it in the file, in a copy or for an export");
+      await ben("cursor", { words: "early", to: "grew deep" });
+      if (!await until(() => tinted().size >= 3, 30000)) return "no selection to leave out";
+      const clean = (what, text) => (/their-|who-\d|data-name|Ben/.test(text) ? `it's in ${what}: ${text.slice(Math.max(0, text.search(/their-|who-\d|data-name|Ben/) - 60)).slice(0, 160)}` : null);
+      app.run("rejectAll");   // (the tracked words have a name of their own to them)
+      await alike();
+      const whole = TextSelection.create(v.state.doc, 1, v.state.doc.content.size - 1), copy = v.serializeForClipboard(whole.content());
+      if (!caret()) return "their cursor went with Reject All";
+      wrong = clean("the copy", copy.dom.innerHTML + copy.text) || clean("what's exported", JSON.stringify(app.payload(v.state.doc).pandoc));
+      if (wrong) return wrong;
+      if (!await app.save(false)) return `not saved: ${app.together.said}`;
+      const file = await call("open_document", path);
+      await call("close_document", file.docId);
+      wrong = clean("the file", JSON.stringify(file.pandoc));
+      if (wrong) return wrong;
+      if (!await until(() => /^Saved for both at /.test(document.querySelector("#status .live-saved")?.textContent || ""), 10000)) return `after a save the bar says “${document.querySelector("#status .live-people")?.textContent}”`;
+      at("the switch in View");
+      const none = () => !document.querySelector("#editor :is(.their-caret, .their-selection, .their-cell, .their-node)");
+      await app.run("toggleOtherCursors");
+      if (!await until(none, 10000)) return "switched off, it's still there";
+      if (app.prefs.view.otherCursors !== false) return "the switch isn't remembered";
+      await app.run("toggleOtherCursors");
+      if (!await until(() => !none(), 10000)) return "switched on again, it isn't there";
+      at("the other one cut off");
+      await ben("cut");
+      if (!await until(() => none() && / away/.test(faces()), 60000)) return `cut off, their cursor ${none() ? "went" : "stayed"}, and the discs are ${faces()}`;
+      if (!/^Ben is away, since /.test(document.querySelector("#status .shared-who").textContent)) return `the bar says ${document.querySelector("#status .shared-who").textContent}`;
+      at("and back");
+      await ben("back");
+      if (!await until(() => !none() && !/ away/.test(faces()), 60000)) return `back, their cursor ${none() ? "didn't come" : "came"}, and the discs are ${faces()}`;
+      at("the other one leaves");
+      const got = await ben("leave");
+      if (got !== true) return got;
+      if (!await until(none, 30000)) return "they've left, and their cursor hasn't";
+      return window.__proseErrors.length ? window.__proseErrors.slice(0, 3).join("; ") : true;
+    }, [table()]);
+  }, { limit: 270000 });
+
+  await check("Writing together, what comes in meanwhile: held with a word that says so while a dialog is open and while a letter is composed, which is finished as it was; a comment arrives with no focus taken and nothing scrolled; whatever waits says why, in the menus and the ribbon; settings are there to read", () => {
+    if (missing()) return true;
+    return life(async ({ at, ann, alike, path }) => {
+      const no = await inBoth({ at, live: (state) => until(() => app.together.state === state, 60000), path }), v = app.view, dom = v.dom;
+      if (no) return no;
+      const waits = () => document.querySelector("#status .live-waits")?.textContent || "", text = () => plainText(v.state.doc);
+      at("their words held while a dialog is open");
+      app.run("liveTogether");
+      if (!await until(() => dialogWith("During a session"), 10000)) return "no panel";
+      await ben("do", [["type", "wet", 0, "very "]]);
+      if (!await until(() => waits(), 30000)) return "nothing says that something is waiting";
+      if (!/^\d+ changes? waiting$/.test(waits()) || waits() !== waitingLine(app.live.heldBack)) return `it says “${waits()}” for ${app.live.heldBack}`;
+      if (text().includes("very wet")) return "they came in under the dialog";
+      pressIn(dialogWith("During a session"), "Close");
+      if (!await until(() => text().includes("very wet") && !waits(), 30000)) return `closed: “${waits()}”, ${text()}`;
+      at("a letter being composed as their words come");
+      ann.track(false);
+      await ann.select("Leaves fell", 6);
+      const place = v.domAtPos(v.state.selection.from), node = place.node.nodeType === 3 ? place.node : place.node.childNodes[place.offset - 1] || place.node.firstChild;
+      if (node?.nodeType !== 3) return "no text to compose in";
+      // (as an input method does it: the browser's own text changed as the word grows, the caret after it)
+      const fire = (type, data) => dom.dispatchEvent(new CompositionEvent(type, { data, bubbles: true, cancelable: true }));
+      const offset = node.data.indexOf("Leaves") + 6, put = (old, now) => { node.replaceData(offset, old.length, now); getSelection().collapse(node, offset + now.length); };
+      dom.focus();
+      fire("compositionstart", "");
+      put("", "に");
+      fire("compositionupdate", "に");
+      await wait(60);
+      put("に", "にほ");
+      fire("compositionupdate", "にほ");
+      if (!v.composing) return "the editor isn't composing";
+      await ben("do", [["type", "fell", 1, "ast f"], ["type", "early", 0, "rather "]]);
+      if (!await until(() => waits(), 30000)) return `nothing says that something is waiting (composing: ${v.composing})`;
+      if (!v.composing || !node.isConnected || !node.data.includes("にほ")) return `their words broke the word being composed: ${node.data}, ${node.isConnected}`;
+      put("にほ", "日本");
+      fire("compositionupdate", "日本");
+      fire("compositionend", "日本");
+      if (!await until(() => text().includes("Leaves日本 fast fell") && text().includes("rather early") && !waits(), 30000)) return `after it: “${waits()}”, ${text()}`;
+      let wrong = await alike();
+      if (wrong) return wrong;
+      if (text().split("日本").length !== 2) return `the word is there ${text().split("日本").length - 1} times: ${text()}`;
+      at("their comment, while this one writes");
+      await ann.select("Leaves", 2);
+      const scroller = app.el.scroller, was = { focus: document.activeElement, top: scroller.scrollTop, at: v.state.selection.from, active: app.comments.active, cards: document.querySelectorAll(".comment-card").length };
+      await ben("do", [["comment", "soil", "Which?"]]);
+      if (!await until(() => document.querySelectorAll(".comment-card").length > was.cards, 30000)) return "it didn't come";
+      await wait(400);
+      const now = { focus: document.activeElement, top: scroller.scrollTop, at: v.state.selection.from, active: app.comments.active };
+      if (now.focus !== was.focus || now.top !== was.top || now.at !== was.at || now.active !== was.active) return `it moved something: ${JSON.stringify([was, now].map((x) => ({ ...x, focus: x.focus?.className })))}`;
+      const card = [...document.querySelectorAll(".comment-card")].find((c) => /Which\?/.test(c.textContent)), dot = card?.querySelector(".who-dot"), disc = [...document.querySelectorAll("#status .live-face")].find((b) => /^Ben/.test(b.dataset.tipName));
+      if (!dot || getComputedStyle(dot).backgroundColor !== getComputedStyle(disc).borderTopColor) return `the comment has no dot in their colour (${dot?.className}, ${disc?.className})`;
+      at("why what waits does");
+      app.refreshUI();
+      const all = [], walk = (items) => { for (const it of items || []) { if (it.items) walk(it.items); else if (it.action) all.push(it); } };
+      for (const m of app.menuSpec()) walk(m.items);
+      const greyed = all.filter((it) => COMMANDS_THAT_WAIT.includes(it.action) && commandWaits(app, it.action)), dumb = greyed.filter((it) => it.enabled !== false || it.why !== commandWaits(app, it.action));
+      if (greyed.length < 10 || dumb.length) return `of ${greyed.length} that wait in the menus, these don't say why: ${dumb.map((it) => it.title).join(", ")}`;
+      document.querySelector('.ribbon-tab[data-tab="insert"]').click();
+      await until(() => app.ribbon.buttons.some((b) => b.el.disabled), 5000);
+      const buttons = app.ribbon.buttons.filter((b) => b.item?.action && commandWaits(app, b.item.action)), silent = buttons.filter((b) => !b.el.disabled || b.el.dataset.tipDesc !== commandWaits(app, b.item.action));
+      if (!buttons.length || silent.length) return `of ${buttons.length} that wait in the ribbon, these don't say why: ${silent.map((b) => b.item.label).join(", ")}`;
+      const unsaid = COMMANDS_THAT_WAIT.filter((name) => { const other = { live: { over: false, starter: false } }; return !commandWaits(other, name) && !commandReads(other, name); });
+      if (unsaid.length) return `no reason for ${unsaid.join(", ")}`;
+      at("one switch for tracked changes, said to be both's");
+      ann.track(true);
+      if (!await until(() => /for both/.test(document.querySelector(".status-track")?.textContent || "") && /You turned it on/.test(document.querySelector(".status-track").dataset.tipDesc), 20000)) return `it says ${document.querySelector(".status-track")?.outerHTML}`;
+      at("Document Info in the joiner's window");
+      const got = await ben("readOnly");
+      if (got !== true) return got;
+      wrong = await alike();
+      if (wrong) return wrong;
+      return window.__proseErrors.length ? window.__proseErrors.slice(0, 3).join("; ") : true;
+    });
+  }, { limit: 270000 });
+
+  await check("Writing together switched off: no menu item, button, switch, style, name or word of it in the window", async () => {
+    if (app.prefs.together) return "it's on in this window's settings";
+    app.buildMenus();
+    app.refreshUI();
+    const all = [], walk = (items) => { for (const it of items || []) { if (it.items) walk(it.items); else all.push(it); } };
+    for (const m of app.menuSpec()) walk(m.items);
+    const found = [...all.filter((it) => /^live[A-Z]|OtherCursors/.test(it.action || "")).map((it) => `the menu item ${it.title}`),
+      ...["#together-css", "#who-changes", ".live-people", ".live-face", ".their-caret", ".who-dot"].filter((x) => document.querySelector(x)),
+      ...app.ribbon.buttons.filter((b) => /^live|OtherCursors/.test(b.item?.action || "") && b.el.offsetParent).map((b) => `the button ${b.item.label}`)];
+    if (document.querySelector(".status-track .track-both")) found.push("Track Changes, for both");
+    return !found.length || found.join(", ");
+  });
 }
 
 let lives = 0;
+const dialogWith = (words) => [...document.querySelectorAll("dialog[open]")].find((d) => d.textContent.includes(words));
+const pressIn = (d, label) => { const b = [...d.querySelectorAll("button")].find((x) => x.textContent === label); b?.click(); return !!b; };
+const faces = () => [...document.querySelectorAll("#status .live-face")].map((b) => `${b.textContent} ${b.dataset.tipName} ${/who-\d/.exec(b.className)[0]}${b.classList.contains("away") ? " away" : ""}`).sort().join(", ");
 // (something done in the second window, and what it says)
 const there = async (expr, ms = 90000) => {
-  await call("selftest_second", "run", `window.__there = null; (async () => (${expr}))().then((v) => { window.__there = { v: v ?? null }; }, (e) => { window.__there = { e: String(e && e.stack || e) }; }); true`);
+  await call("selftest_second", "run", `window.__there = null; (async () => (${expr}))().then((v) => { window.__there = { v: v ?? null }; }, (e) => { window.__there = { e: String(e && e.message || e) + " at " + String(e && e.stack || "").slice(0, 300) }; }); true`);
   for (const end = Date.now() + ms; Date.now() < end;) {
     const said = await call("selftest_second", "run", "JSON.stringify(window.__there)"), got = said && JSON.parse(said);
     if (got) { if (got.e) throw new Error(`the other window: ${got.e}`); return got.v; }
@@ -395,8 +585,8 @@ const there = async (expr, ms = 90000) => {
   }
   throw new Error(`the other window didn't answer in ${ms / 1000} s: ${expr.slice(0, 80)}`);
 };
-const ben = (what, given) => there(`window.__proseSelfTest.secondPerson(${JSON.stringify(what)}, ${JSON.stringify(given ?? null)})`);
-async function secondWindow(at) {
+export const ben = (what, given) => there(`window.__proseSelfTest.secondPerson(${JSON.stringify(what)}, ${JSON.stringify(given ?? null)})`);
+export async function secondWindow(at) {
   at("the second window opened");
   if (!(await call("selftest_second", "open")).window) return "no second window came in 30 s";
   at("prose started in the second window");
@@ -424,8 +614,8 @@ const together = (session, there) => until2(async () => { const other = await th
 // Someone at the keyboard. On a Mac the keys are real ones, given to this window as AppKit gives them (api
 // selftest_keys); elsewhere, and there with PROSE_SELFTEST_KEYS=page, each is the page's key event, and where
 // nothing took that, the browser's own edit
-const PAGE_KEYS = !IS_MAC || new URLSearchParams(location.search).get("keys") === "page";
-function person(app, pageKeys) {
+export const PAGE_KEYS = !IS_MAC || new URLSearchParams(location.search).get("keys") === "page";
+export function person(app, pageKeys) {
   const v = app.view, KEYS = { Backspace: ["backspace", 8, "delete"], Enter: ["return", 13, "insertParagraph"] };
   const track = (on) => { if (isSuggestChangesEnabled(v.state) !== on) app.run("trackToggle"); };
   const key = async (name) => {
@@ -462,7 +652,7 @@ function person(app, pageKeys) {
       if (what === "comment") { await select(words, 0, words.length); app.comments.add(); app.comments.post(app.comments.active, at); }
     }
   };
-  return { track, select, all };
+  return { track, select, all, find };
 }
 
 // The other window's part. (cut: its connection gone, and none to be had until "back")
@@ -488,7 +678,7 @@ export async function secondPerson(what, given) {
     return true;
   };
   if (what === "open" || what === "knock") {
-    app.prefs = { ...app.prefs, user_name: "Ben", user_id: "id-ben" };
+    app.prefs = { ...app.prefs, user_name: given.name || "Ben", user_id: "id-ben" };
     app.together.carrier = cuttable;
   }
   if (what === "open") {
@@ -504,14 +694,14 @@ export async function secondPerson(what, given) {
     button().click();
     return joined();
   }
-  if (what === "knock") { app.dirty = false; second = person(app, given.pageKeys); app.together.joinLink(given.link); return await until(() => (document.querySelector("dialog[open] .live-words")?.textContent || "").trim().split(" ").length === 4, 60000) || `no words: ${said()}`; }
+  if (what === "knock") { for (const d of document.querySelectorAll("dialog[open]")) d.dispatchEvent(new Event("cancel")); app.dirty = false; second = person(app, given.pageKeys); app.together.joinLink(given.link); return await until(() => (document.querySelector("dialog[open] .live-words")?.textContent || "").trim().split(" ").length === 4, 60000) || `no words: ${said()}`; }
   if (what === "words") return document.querySelector("dialog[open] .live-words").textContent.trim();
   if (what === "letIn") return joined();
   if (what === "figure") {
     const fig = () => document.querySelector(".prose-figure.figure-away"), says = () => getComputedStyle(fig().querySelector(".figure-clip"), "::after").content;
     if (!await until(fig, 20000)) return "its figure isn't marked";
     if (!/isn’t in this copy/.test(says())) return `it says ${says()}`;
-    return /Its pictures stay with its file/.test(document.querySelector("#shared-strip .shared-text")?.textContent || "") || `the line says ${document.querySelector("#shared-strip .shared-text")?.textContent}`;
+    return /The pictures stay with Ann’s file/.test(document.querySelector("#shared-strip .shared-text")?.textContent || "") || `the line says ${document.querySelector("#shared-strip .shared-text")?.textContent}`;
   }
   if (what === "cut") { down = true; for (const s of sockets) { const { onclose } = s; s.close(); onclose?.({ code: 1006 }); } sockets.clear(); return true; }
   if (what === "back") { down = false; app.live?.live.retryNow(); return true; }
@@ -520,6 +710,32 @@ export async function secondPerson(what, given) {
     if (!await until(() => app.together.state === "ended" && !app.live, 60000)) return `the other window is still in it: ${said()}`;
     if (given?.copy) return (!app.path && app.dirty && /fell/.test(app.view.state.doc.textContent)) || `it should have the text, unsaved: ${app.path} ${app.dirty}`;
     return !app.dirty || "the other window has something unsaved";
+  }
+  // (where this one's cursor goes: a place in words, from one place to another, a figure, two of a table's cells)
+  if (what === "front") { app.together.front = () => true; app.live.pace.ask(); return true; }
+  if (what === "cursor") {
+    const { state } = app.view, { words, to, node, cells } = given;
+    if (words && !to) { await second.select(words, given.from ?? 0, given.end ?? given.from ?? 0); return true; }
+    const nodeAt = (name) => { let at = null; state.doc.descendants((n, pos) => { if (at === null && n.type.name === name) at = pos; }); return at; }, cell = (w) => state.doc.resolve(second.find(w)).before(-1);
+    app.view.dispatch(state.tr.setSelection(node ? NodeSelection.create(state.doc, nodeAt(node)) : cells ? CellSelection.create(state.doc, cell(cells[0]), cell(cells[1])) : TextSelection.create(state.doc, second.find(words), second.find(to))));
+    return true;
+  }
+  if (what === "faces") return faces();
+  if (what === "told") return JSON.stringify([app.live?.cursor, app.live?.paths.version, app.view.state.selection.toJSON()]);
+  if (what === "readOnly") {
+    app.run("docInfo");
+    if (!await until(() => document.querySelector("dialog[open] .dialog-reads"), 10000)) return `no reason in Document Info: ${said()}`;
+    const d = document.querySelector("dialog[open]"), open = [...d.querySelectorAll("input, select, textarea")].filter((x) => !x.disabled && !x.readOnly).length, buttons = [...d.querySelectorAll(".dialog-buttons button")].map((b) => b.textContent).join(), why = d.querySelector(".dialog-reads").textContent;
+    pressIn(d, "Close");
+    return (!open && buttons === "Close" && why === READ_ONLY) || `${open} fields to change, buttons ${buttons}, ${why}`;
+  }
+  if (what === "leave") {
+    app.run("liveLeave");
+    if (!await until(() => dialogWith("Leave writing together?"), 10000)) return `no question about leaving: ${said()}`;
+    const { textContent } = dialogWith("Leave writing together?");
+    if (!/Ann’s prose saves the document/.test(textContent)) return `it doesn't say who saves: ${textContent}`;
+    pressIn(dialogWith("Leave writing together?"), "Leave");
+    return await until(() => !app.live, 60000) || `still in it: ${said()}`;
   }
   if (what === "content") return oneOrder(app.payload(app.view.state.doc));
   if (what === "do") { await second.all(given); return window.__proseErrors.slice(0, 3).join("; ") || true; }

@@ -12,7 +12,8 @@
 import { WorkerLinter, LocalLinter, createBinaryModuleFromUrl, Dialect } from "harper.js";
 import { schema } from "./schema.js";
 import { call, fileUrl } from "./rpc.js";
-import { openDialog, message, esc } from "./dialogs.js";
+import { openDialog, message, esc, partToRead } from "./dialogs.js";
+import { waits } from "./insession.js";
 import { IS_MAC } from "./keys.js";
 import { BoxSpelling } from "./boxspell.js";
 import { grammarKey, DIALECTS, DEFAULTS, LT_CATEGORIES, LT_SPELLING_RULES, blockText, textblocks, harperCategory, ltCategory, ignoreKey,
@@ -426,6 +427,8 @@ export class Grammar {
         list.lastElementChild.querySelector(".ex-from").focus();
       }
     });
+    const reads = waits(this.app, "settings");   // (writing together: this document's own are whoever started's to change)
+    partToRead(body, '.ex-list[data-list="own"] :is(input, button), .ex-add[data-list="own"]', reads);
     const read = (name) => [...body.querySelectorAll(`.ex-list[data-list="${name}"] .ex-row`)]
       .map((r) => ({ from: r.querySelector(".ex-from").value.trim(), to: r.querySelector(".ex-to").value.trim() })).filter((e) => e.from && e.to && e.from !== e.to);
     const choice = await openDialog({ title: "Spelling Exchanges", body, width: 560,
@@ -433,8 +436,7 @@ export class Grammar {
       buttons: [{ label: "Cancel", value: null }, { label: "Save", value: "save" }, { label: "Save and Replace All", value: "all", primary: true }] });
     if (!choice) return;
     await this.savePrefs({ exchanges: read("mine") });
-    this.app.settings.exchanges = read("own");
-    this.app.markDirty();
+    if (!reads) { this.app.settings.exchanges = read("own"); this.app.markDirty(); }
     await this.run();
     if (choice === "all") {
       const v = this.app.view;

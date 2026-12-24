@@ -9,6 +9,7 @@ import threading
 import uuid
 
 from .. import docfile, live, pandoc_io, shared
+from . import awake
 from ..constants import DOC_EXT, DOC_KIND, doc_stem, with_doc_ext
 
 
@@ -25,6 +26,15 @@ class LiveApi:
 
     def _together(self) -> bool:
         return self.prefs_get().get("together") is True
+
+    def live_awake(self, on: bool = True) -> bool:
+        """This window's page kept awake while it's hidden, for as long as its session lasts (awake.py)."""
+        win = self._caller_win()
+
+        def webview():
+            from webview.platforms.cocoa import BrowserView
+            return BrowserView.instances[self._windows[win].uid].webview
+        return awake.awake(win, bool(on) and self._together(), webview) if win else False
 
     # Settings ▸ Write together
     def live_settings(self) -> dict:

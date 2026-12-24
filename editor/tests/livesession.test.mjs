@@ -19,7 +19,7 @@ import { grammarKey } from "../src/grammarcore.js";
 import { pagesKey } from "../src/pages.js";
 import { refsChange } from "../src/refsstep.js";
 import { acceptAt, rejectAt } from "../src/track.js";
-import { KINDS_THAT_WAIT, COMMANDS_THAT_WAIT, commandWaits, inSession, movesObject } from "../src/insession.js";
+import { KINDS_THAT_WAIT, COMMANDS_THAT_WAIT, commandReads, commandWaits, inSession, movesObject } from "../src/insession.js";
 import { stepReceived, stepToSend } from "../src/livesteps.js";
 import { SharedStep } from "../src/sharedmerge.js";
 import { orderSections } from "../src/structure.js";
@@ -266,7 +266,7 @@ test("a figure or a table isn't moved while two write together, whichever way, a
     const was = text(ann), items = [];
     for (const a of [ann, ben]) {
       select(a, N.table_figure, "tbl-a");
-      for (const dir of [1, -1]) { a.said.length = 0; moveItem(dir)(a.state, a.view.dispatch); assert.match(a.said.join(), /can’t be moved while you write together/); }
+      for (const dir of [1, -1]) { a.said.length = 0; moveItem(dir)(a.state, a.view.dispatch); assert.match(a.said.join(), /^Waits until you finish writing together: moving a figure/); }
       const at = select(a, N.figure, "fig-a"), node = a.state.doc.nodeAt(at);
       a.view.dispatch(a.state.tr.delete(at, at + node.nodeSize).insert(1 + a.state.doc.child(0).content.size + 1, node));   // (as a drag does)
       items.push(text(a));
@@ -653,13 +653,15 @@ test("the starter's journal puts the sections in its order while someone writes 
 
 // 6. What waits
 test("what would replace the document, or doesn't reach the other person yet, waits and says why; the starter keeps the journal", () => pair({}, async ({ ann, ben }) => {
-  for (const name of COMMANDS_THAT_WAIT) assert.ok(commandWaits(ben, name), name);
+  for (const name of COMMANDS_THAT_WAIT) assert.ok(commandWaits(ben, name) || commandReads(ben, name), name);
   for (const name of ["restoreBackup", "combine", "compare", "insertPicture", "addByDoi", "supplementOwnFile"]) assert.ok(commandWaits(ann, name), name);
-  for (const name of ["journal", "docInfo", "version:manage"]) { assert.equal(commandWaits(ann, name), null, name); assert.ok(commandWaits(ben, name), name); }
+  for (const name of ["journal", "docInfo", "version:manage"]) { assert.equal(commandWaits(ann, name), null, name); assert.equal(commandReads(ann, name), null, name); assert.ok(commandWaits(ben, name) || commandReads(ben, name), name); }
+  // (yours, whoever started: which version you look at, whose changes show, your details, your own spelling exchanges)
+  for (const name of ["version:show:Paper", "reviewers", "yourDetails", "keepPhrases", "spellingExchanges"]) assert.equal(commandWaits(ben, name) || commandReads(ben, name), null, name);
   for (const name of ["bold", "undo", "acceptAll", "leaveOut", "insertTable", "version:only:Paper", "save", "exportPdf", "newComment", "replace"]) for (const a of [ann, ben]) assert.equal(commandWaits(a, name), null, name);
   const was = ben.state.doc;
   ben.run("combine");
-  assert.match(ben.said.at(-1), /waits until you’ve stopped writing together/);
+  assert.match(ben.said.at(-1), /^Waits until you finish writing together: combining/);
   ben.applyCombined({ doc: fullDoc(), comments: [] }, "X");
   assert.equal(await ben.reopenFromDisk("/x.prose"), false);
   assert.deepEqual(ben.addReferences([{ key: "new", csl: { id: "new", title: "New" } }]), []);
@@ -670,10 +672,10 @@ test("what would replace the document, or doesn't reach the other person yet, wa
     for (const go of [() => a.checkReferences(true), () => a.checkFix({ key: "checkReferences" }), () => a.run("checkReferences")]) {
       const n = a.said.length;
       await go();
-      assert.match(a.said.slice(n).join(), /^Checking the references waits/);
+      assert.match(a.said.slice(n).join(), /^Waits until you finish writing together: checking the references/);
     }
     await a.checkFix({ key: "relabelFigures" });
-    assert.match(a.said.at(-1), /^Figures and data files can’t/);
+    assert.match(a.said.at(-1), /^Waits until you finish writing together: a new picture/);
   }
   assert.equal(ben.state.doc, was);
   assert.ok(KINDS_THAT_WAIT.length > 5);

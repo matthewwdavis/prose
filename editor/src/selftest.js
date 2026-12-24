@@ -48,6 +48,7 @@ import { refsChangesChecks } from "./selftest-refschanges.js";   // (references,
 import { trackedChecks } from "./selftest-tracked.js";   // (what Track Changes records, with the keys)
 import { liveChecks } from "./selftest-live.js";
 export { secondPerson } from "./selftest-live.js";   // (run in the other window: main.js's window.__proseSelfTest)   // (writing together: the relay)
+import { togetherScene as liveScene } from "./selftest-livepictures.js";
 import { sharingChecks, sharingScene } from "./selftest-sharing.js";   // (a document co-authors save too)
 import { layoutChecks, layoutScene } from "./selftest-layout.js";   // (the text agreeing with its pages: column marks, one version shown)
 import { figureDragChecks, figureDragScene } from "./selftest-figuredrag.js";   // (figures dragged in Print Layout, and to Here)
@@ -352,6 +353,7 @@ export async function refauditDocument(app) {
 }
 
 export async function scene(app, which) {
+  if (which.startsWith("live-")) return liveScene(app, which);   // (writing together: one session for all its pictures)
   const v = app.view, N = schema.nodes;
   app.dirty = false;
   if (which !== "preview") await app.newDocument(true);

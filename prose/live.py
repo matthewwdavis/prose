@@ -99,13 +99,36 @@ def keep_code(text: str | None) -> None:
         _store().delete()
 
 
+# What Try the Connection found, and what to do about it: {why: (what happened, what to do)}
+TRIED = {
+    "ok": ("The relay at {host} answers, and you can start sessions through it.", ""),
+    "empty": ("There’s no address yet.", "Type the relay’s address above, like relay.example.org. Whoever runs the relay has it."),
+    "address": ("That isn’t a relay’s address.", "It looks like relay.example.org, and the connection has to be a secure one (wss://)."),
+    "offline": ("prose found no computer called {host}.", "Check the address for a slip, and that this computer is online."),
+    "unreachable": ("{host} is there, but nothing answers at that address.", "The relay may be switched off: ask whoever runs it. If it’s meant to be on, check the address."),
+    "silent": ("{host} didn’t answer in {wait} seconds.", "Try again in a moment. If it stays like this, the relay may be off, or the network you’re on may be holding it back: try another network, such as your phone’s."),
+    "blocked": ("The network you’re on is stopping the connection to {host}.", "Networks at work, in hospitals and in hotels sometimes do. Sign in to the network if it asks for that in a browser, try another network, such as your phone’s, or ask your IT service to allow {host}."),
+    "forbidden": ("Something at {host} turned prose away before it reached a relay.", "Check the address first. If it’s right, the network you’re on may be stopping the connection: try another one, such as your phone’s, or ask your IT service to allow {host}."),
+    "certificate": ("{host} answers, but its connection can’t be trusted as a secure one.", "Often that’s the network you’re on looking into connections: try another one, such as your phone’s. If it’s the same there, ask whoever runs the relay to look at its certificate. The date and time of this computer have to be right too."),
+    "other": ("{host} answers, but it isn’t a relay for prose.", "Check the address: it’s whoever runs the relay who has it, without anything after the name."),
+    "code": ("The relay answers, but that isn’t its starting code.", "Type the code again, or ask whoever runs the relay for it. Capitals count."),
+    "nocode": ("The relay answers, and asks for a starting code.", "Type it above. Whoever runs the relay has it."),
+    "version": ("The relay answers, but it’s made for another version of prose.", "Update prose (prose ▸ Check for Updates…). If it’s up to date, the relay needs an update: ask whoever runs it."),
+    "busy": ("The relay answers, but it has as many sessions as it can take just now.", "Try again in a while."),
+    "refused": ("The relay answers, but turned this away.", "Try again in a moment; if it stays like this, ask whoever runs the relay."),
+}
+
+
 def try_relay(address: str | None, given: str | None = None, wait: float = WAIT) -> dict:
-    """Try the Connection: {"ok", "say"}. A session is started with the code, and forgotten at once. given: the
-    code typed and not saved yet, else the one kept."""
+    """Try the Connection: {"ok", "why" (a key of TRIED), "say"}. A session is started with the code, and
+    forgotten at once. given: the code typed and not saved yet, else the one kept."""
     at = relay_address(address)
+    host = (urlsplit(at).hostname or "") if at else ""
+
+    def said(why: str) -> dict:
+        return {"ok": why == "ok", "why": why, "say": " ".join(x for x in TRIED[why] if x).format(host=host, wait=f"{wait:.0f}")}
     if at is None:
-        return {"ok": False, "say": "That isn’t a relay’s address. It looks like relay.example.org, and the connection has to be a secure one (wss://)."}
-    host = urlsplit(at).hostname
+        return said("address" if str(address or "").strip() else "empty")
     secret = (code() if given is None else str(given)).strip()
     try:
         with _Line(at, wait) as line:
@@ -115,26 +138,35 @@ def try_relay(address: str | None, given: str | None = None, wait: float = WAIT)
             if got.get("t") == "welcome":
                 line.say(t="end")
                 line.hear()
-                return {"ok": True, "say": f"The relay at {host} answers and takes your sessions."}
-    except ssl.SSLError as exc:
-        why = getattr(exc, "verify_message", "") or type(exc).__name__
-        return {"ok": False, "say": f"{host} answers, but not with a secure connection prose can trust ({why})."}
+                return said("ok")
+    except ssl.SSLCertVerificationError:
+        return said("certificate")
+    except ssl.SSLError:
+        return said("blocked")   # (cut off, or answered with something else, before it was secure)
     except _NotARelay as exc:
-        return {"ok": False, "say": f"{host} answers, but there’s no relay for prose at that address ({exc})."}
+        return said(exc.why)
     except socket.gaierror:
-        return {"ok": False, "say": f"There’s no {host}: check the address, and that this computer is online."}
+        return said("offline")
     except TimeoutError:
-        return {"ok": False, "say": f"{host} didn’t answer in {wait:.0f} seconds."}
-    except OSError as exc:
-        return {"ok": False, "say": f"{host} couldn’t be reached ({exc.strerror or type(exc).__name__})."}
-    say = {"code": "The relay answers, but the starting code isn’t the one it asks for." if secret else "The relay answers, and asks for a starting code: type it above.",
-           "version": "The relay answers, but it’s made for another version of prose.",
-           "busy": "The relay answers, but it’s taking no new sessions just now. Try again in a while."}
-    return {"ok": False, "say": say.get(got.get("code"), f"The relay answers, but turned this away ({str(got.get('code') or got.get('t'))[:40]}).")}
+        return said("silent")
+    except ConnectionResetError:
+        return said("blocked")
+    except (OSError, ValueError):
+        return said("unreachable")
+    why = got.get("code")
+    return said(("code" if secret else "nocode") if why == "code" else why if why in ("version", "busy") else "refused")
+
+
+# (a proxy's, a gateway's or a sign-in page's answer, rather than the relay's own computer's)
+BLOCKS = re.compile(rb"HTTP/1\.[01] (?:30[12378]|407|451|511)\b")
 
 
 class _NotARelay(OSError):
-    pass
+    """An answer that isn't a relay's. why: whose it may be (TRIED)."""
+
+    def __init__(self, first: bytes):
+        super().__init__(first[:60].decode("latin-1").strip() or "it hung up")
+        self.why = "blocked" if BLOCKS.match(first) else "forbidden" if b" 403" in first[:13] else "other"
 
 
 def _b64(b: bytes) -> str:
@@ -157,7 +189,7 @@ class _Line:
                             f"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\n\r\n").encode("ascii"))
             first = self._line()
             if not re.match(rb"HTTP/1\.1 101\b", first):
-                raise _NotARelay(first[:60].decode("latin-1").strip() or "it hung up")
+                raise _NotARelay(first)
             for _ in range(100):
                 if not self._line().strip():
                     break

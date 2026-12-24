@@ -71,7 +71,7 @@ test("started from a saved document only, with a relay, and once: what each is t
   const asks = globalThis.fetch;
   globalThis.fetch = async (url, x) => (JSON.parse(x.body).method === "live_settings" ? { json: async () => ({ result: { on: true, relay: null, code: false } }) } : asks(url, x));
   await ann.app.together.start().finally(() => { globalThis.fetch = asks; });
-  assert.match(asked.at(-1), /^No relay yet: /);
+  assert.match(asked.at(-1), /^One thing to set up first: /);
   assert.ok(!ann.app.live && !ann.sockets.size);
   await ann.app.together.start();
   await live(ann);
@@ -103,7 +103,7 @@ test("back after a long time: what you wrote is tracked under your name, says so
   await alike(ann, ben);
   assert.deepEqual(by(ann.doc, "insertion"), { Ben: "Late rain. Wind. " });
   assert.ok(ann.doc.textContent.includes("Early sun. "));
-  assert.match(ben.app.sharing.model().line.text, /while you were away came in as tracked/);
+  assert.match(ben.app.sharing.model().line.text, /what you wrote went in as tracked changes/);
   undo(ben.app.state, ben.app.view.dispatch);
   assert.deepEqual(by(ben.doc, "insertion"), {});
   await alike(ann, ben);
@@ -165,17 +165,17 @@ test("a relay that isn't the one in Settings is used only once you say so, and n
   await live(ann);
   ben.app.prefs = { ...ben.app.prefs, relay: "wss://relay.example.org", relaysJoined: [] };
   await until(async () => await ben.app.together.look(), "the invitation");
-  say(/^Use this relay/, "Cancel");
+  say(/^Connect through /, "Cancel");
   assert.equal(await ben.app.together.join(), false);
   assert.match(asked.at(-1), /127\.0\.0\.1.*which isn’t the one in your Settings/);
   assert.equal(ben.sockets.size, 0, "nothing connected to before the answer");
-  say(/^Use this relay/, "Use It");
+  say(/^Connect through /, "Connect");
   await ben.app.together.join();
   await live(ben);
   assert.deepEqual(ben.app.prefs.relaysJoined, [relay.address]);
-  const times = asked.filter((x) => /^Use this relay/.test(x)).length;
+  const times = asked.filter((x) => /^Connect through /.test(x)).length;
   assert.equal(await ben.app.together.allowed(relay.address, "Ann"), true);
-  assert.equal(asked.filter((x) => /^Use this relay/.test(x)).length, times);
+  assert.equal(asked.filter((x) => /^Connect through /.test(x)).length, times);
 }));
 
 test("someone with the link who isn't let in has nothing: not the key, not a word; and the next session has another key", () => with2(async ({ w, ann, ben }) => {
@@ -183,7 +183,7 @@ test("someone with the link who isn't let in has nothing: not the key, not a wor
   await live(ann);
   const link = await ann.app.together.link(), { key } = ann.app.live, was = ben.doc;
   assert.ok(!link.includes(key));
-  say(/asks to come in/, "Refuse");
+  say(/asks to come in/, "Don’t Let In");
   assert.ok(!(await ben.app.together.joinLink(link)));
   assert.match(asked.at(-1), /^Not let in: /);
   assert.ok(ben.doc.eq(was) && !ben.app.live && !JSON.stringify(asked.filter((x) => !/^Ben asks/.test(x))).includes(key));
@@ -192,7 +192,7 @@ test("someone with the link who isn't let in has nothing: not the key, not a wor
   assert.equal(w.hidden.size, 0);
   // (the old invitation, kept by someone: the relay has no such session)
   const old = readInvitation(text);
-  say(/^Use this relay/, "Use It");
+  say(/^Connect through /, "Connect");
   assert.ok(!(await ben.app.together.enter({ relay: old.relay, key: old.key, from: old.from, file: true, by: "Ann" })));
   assert.ok(!ben.app.live);
   await ann.app.together.start();

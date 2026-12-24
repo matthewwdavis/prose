@@ -148,11 +148,13 @@ export class Sharing {
       this.app.el.status.before(this.strip);
     }
     const { who, line } = this.model();
-    const key = json([who, line && [line.key, line.text, line.desc, line.buttons.map((b) => b[0])]]);
+    const together = who?.element ? who.element() : null;   // (writing together: its own part, kept and changed in place: livepanel.js)
+    if (together && slot.firstChild !== together) slot.replaceChildren(together);
+    const key = json([together ? "together" : who, line && [line.key, line.text, line.desc, line.buttons.map((b) => b[0])]]);
     if (key === this.drawn) return;
     this.drawn = key;
     this.app.tips?.hide();
-    slot.replaceChildren();
+    if (!together) slot.replaceChildren();
     this.strip.replaceChildren();
     const el = (tag, cls, text, tip, desc) => {
       const e = document.createElement(tag);
@@ -161,7 +163,7 @@ export class Sharing {
       if (tip) { e.dataset.tipName = tip; e.dataset.tipDesc = desc || ""; }
       return e;
     };
-    if (who) {
+    if (who && !together) {
       const b = el("button", "shared-who", who.text, "Who Has It Open", `${who.text}. ${who.desc}`);
       b.onclick = () => (who.run ? who.run() : this.whoDialog());
       slot.append(b);

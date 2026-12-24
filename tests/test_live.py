@@ -7,6 +7,10 @@ import json
 import os
 import re
 import socket
+import ssl
+import subprocess
+import sys
+import threading
 import urllib.request
 
 import pytest
@@ -195,31 +199,61 @@ def test_the_code_is_in_the_credential_store_and_never_in_settings(home):  # noq
 
 def test_the_connection_tried_against_the_relay_itself(home, relays):  # noqa: F811
     at = f"ws://127.0.0.1:{relays().port}"
-    assert live.try_relay(at)["ok"] is True
+    assert live.try_relay(at) == {"ok": True, "why": "ok", "say": "The relay at 127.0.0.1 answers, and you can start sessions through it."}
     locked = f"ws://127.0.0.1:{relays(folder='locked', env={'RELAY_CODE': 'birch'}).port}"
-    assert "asks for a starting code" in live.try_relay(locked, "")["say"]
-    assert "isn’t the one" in live.try_relay(locked, "oak")["say"]
+    assert live.try_relay(locked, "")["why"] == "nocode"
+    assert live.try_relay(locked, "oak")["why"] == "code"
     assert live.try_relay(locked, "birch")["ok"] is True
 
 
 def test_what_isnt_a_relay_is_said_plainly(home, paper):  # noqa: F811
-    assert "isn’t a relay’s address" in live.try_relay("ws://relay.example.org")["say"]
+    assert live.try_relay("ws://relay.example.org")["why"] == "address"
+    assert live.try_relay(" ")["why"] == live.try_relay(None)["why"] == "empty"
     s = socket.create_server(("127.0.0.1", 0))
     port = s.getsockname()[1]
     try:
-        assert "didn’t answer" in live.try_relay(f"ws://127.0.0.1:{port}", wait=0.4)["say"]
+        assert live.try_relay(f"ws://127.0.0.1:{port}", wait=0.4)["why"] == "silent"
     finally:
         s.close()
-    assert "couldn’t be reached" in live.try_relay(f"ws://127.0.0.1:{port}", wait=20)["say"]
+    assert live.try_relay(f"ws://127.0.0.1:{port}", wait=20)["why"] in ("unreachable", "silent")   # (Windows tries a closed port for a while)
     srv = start_server(api_("Robin"))
     try:
-        assert "there’s no relay" in live.try_relay(f"ws://127.0.0.1:{srv.server_address[1]}")["say"]
+        assert live.try_relay(f"ws://127.0.0.1:{srv.server_address[1]}")["why"] == "forbidden"
     finally:
         srv.shutdown()
         srv.server_close()
 
 
 # 5. One prose writes the file, for both
+
+@pytest.mark.parametrize("answer, why", [
+    (b"HTTP/1.1 403 Forbidden\r\n\r\n", "forbidden"), (b"HTTP/1.1 302 Found\r\nLocation: http://login.example\r\n\r\n", "blocked"),
+    (b"HTTP/1.0 407 Proxy Authentication Required\r\n\r\n", "blocked"), (b"HTTP/1.1 511 Network Authentication Required\r\n\r\n", "blocked"),
+    (b"HTTP/1.1 200 OK\r\n\r\n<html>", "other"), (b"HTTP/1.1 426 Upgrade Required\r\n\r\n", "other"), (b"", "other")])
+def test_what_a_network_in_between_answers_is_told_from_another_server(home, answer, why):  # noqa: F811
+    with socket.create_server(("127.0.0.1", 0)) as srv:
+        def once():
+            s, _ = srv.accept()
+            with s:
+                s.recv(4096)
+                s.sendall(answer)
+        t = threading.Thread(target=once, daemon=True)
+        t.start()
+        got = live.try_relay(f"ws://127.0.0.1:{srv.getsockname()[1]}", "")
+        t.join(10)
+    assert got["why"] == why and got["say"].count(".") >= 2
+
+
+def test_every_answer_to_try_the_connection_says_what_to_do(home, monkeypatch):  # noqa: F811
+    for exc, why in ((ssl.SSLCertVerificationError(1, "self-signed"), "certificate"), (ssl.SSLEOFError(8, "eof"), "blocked"), (socket.gaierror(8, "no"), "offline"),
+                     (ConnectionResetError(), "blocked"), (ConnectionRefusedError(), "unreachable"), (TimeoutError(), "silent")):
+        def fail(*_a, exc=exc):
+            raise exc
+        monkeypatch.setattr(live, "_Line", fail)
+        assert live.try_relay("relay.example.org", "")["why"] == why
+    for why, (what, do) in live.TRIED.items():
+        assert what.endswith(".") and (do.endswith(".") or why == "ok"), why
+
 
 def test_the_others_save_is_known_here_as_ones_own_would_be(paper):  # noqa: F811
     robin, dana = Person("Robin", paper), Person("Dana", paper)
@@ -326,3 +360,44 @@ def test_pages_without_a_figures_file_show_its_place(paper):  # noqa: F811
         fh.write(source)
     assert typst.compile(main, root=ws.dir, format="pdf")[:5] == b"%PDF-"
     assert os.listdir(ws.assets) == [], "nothing is put where the document's own figures are"
+
+
+# What waits, in the Mac's menu bar ------------------------------------------------------------------
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the Mac's menu bar")
+def test_a_greyed_menu_item_has_its_reason_as_its_help_tag(tmp_path):
+    script = """
+import AppKit
+app = AppKit.NSApplication.sharedApplication()
+from prose.app import macmenu
+macmenu.build(None, None, [{"title": "File", "items": [{"title": "New", "action": "new"}, "-", {"title": "More", "items": [
+    {"title": "Compare", "action": "compare", "enabled": False, "why": "Waits, inside"}]}, {"title": "Restore", "action": "r", "enabled": False, "why": "Waits"}]}], [])
+m = app.mainMenu().itemAtIndex_(1).submenu()
+print([m.itemAtIndex_(i).toolTip() for i in range(m.numberOfItems())], m.itemAtIndex_(2).submenu().itemAtIndex_(0).toolTip())
+"""
+    env = {**os.environ, "PROSE_HOME": str(tmp_path / "home"), "PROSE_CACHE": str(tmp_path / "cache"), "PROSE_KEYSTORE": "file", "PYTHONPATH": os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}
+    out = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip() == "[None, None, None, 'Waits'] Waits, inside", out.stderr
+
+
+# A window kept awake while it's hidden -------------------------------------------------------------
+
+def test_a_window_is_kept_awake_only_in_a_session_and_with_the_switch_on(home, monkeypatch):  # noqa: F811
+    from prose.app import awake
+    api, asked = api_("Ana"), []
+    monkeypatch.setattr(awake, "awake", lambda win, on, webview=None: asked.append((win, on)) or on)
+    assert api.live_awake(True) is False and asked == []   # (no window)
+    api._add_window("1", object())
+    assert api.live_awake(True) is False and asked == [("1", False)]   # (Write together is off)
+    api.prefs_set({"together": True})
+    assert api.live_awake(True) is True and api.live_awake(False) is False
+    api._remove_window("1")
+    assert asked[1:] == [("1", True), ("1", False), ("1", False)]
+
+
+def test_the_mac_is_told_once_and_let_go():
+    from prose.app import awake
+    mac = sys.platform == "darwin"
+    assert awake.awake("9", True) is mac and awake.awake("9", True) is mac
+    assert len(awake._held) == (1 if mac else 0)
+    assert awake.awake("9", False) is False and not awake._held

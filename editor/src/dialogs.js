@@ -5,6 +5,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 // A dialog with a body and buttons; resolves with the chosen button's value (null if dismissed).
 // validate(value, dlg): for the primary button, a message to show instead of closing (or null)
 export function openDialog({ title, body, buttons = [{ label: "OK", value: true, primary: true }], width = 460, onOpen, validate }) {
+  const why = only;
+  if (why) buttons = [{ label: "Close", value: null, primary: true }];
   return new Promise((resolve) => {
     const dlg = document.createElement("dialog");
     dlg.className = "prose-dialog";
@@ -55,12 +57,47 @@ export function openDialog({ title, body, buttons = [{ label: "OK", value: true,
     });
     document.body.appendChild(dlg);
     dlg.showModal();
+    if (why) toRead(dlg, bodyEl, why);
     if (onOpen) onOpen(dlg, finish);
     else {
       const first = dlg.querySelector("input, textarea, select, math-field");
       if (first) first.focus();
     }
   });
+}
+
+// The dialogs `run` opens are to read only, with why in a line at their top (while writing together, the document's
+// settings, for whoever didn't start it: insession.js): nothing in them can be changed, and Close is their one button
+let only = null;
+export async function showOnly(why, run) {
+  if (only) return run();
+  only = why;
+  try { return await run(); } finally { only = null; }
+}
+export const showingOnly = () => only !== null;
+function toRead(dlg, body, why) {
+  const p = document.createElement("p");
+  p.className = "dialog-reads";
+  p.textContent = why;
+  body.before(p);
+  const lock = () => {
+    // (its tabs and folded parts still open)
+    for (const el of body.querySelectorAll("input, select, textarea, button:not([role=tab]):not([data-tab])")) if (!el.disabled) el.disabled = true;
+    for (const el of body.querySelectorAll("[contenteditable=true]")) el.setAttribute("contenteditable", "false");
+    for (const el of body.querySelectorAll("math-field")) el.readOnly = true;
+  };
+  lock();
+  setTimeout(lock, 0);
+  new MutationObserver(lock).observe(body, { childList: true, subtree: true });
+  dlg.querySelector(".dialog-buttons button")?.focus();
+}
+
+/** Part of a dialog's body to read only, with why under it (why null: nothing done). */
+export function partToRead(body, what, why) {
+  if (!why) return;
+  const els = [...body.querySelectorAll(what)];
+  for (const el of els) el.disabled = true;
+  if (els.length) els[els.length - 1].closest("label, table, .ex-list, p, div").insertAdjacentHTML("afterend", `<p class="dialog-reads">${esc(why)}</p>`);
 }
 
 export function message(title, text, label = "OK") {

@@ -5,7 +5,8 @@
 // (settings.houseKeep), the phrases yours (prefs.houseKeepPhrases).
 
 import { houseChanges, planHouse, keepKey, blockText } from "./housestyle.js";
-import { openDialog, esc } from "./dialogs.js";
+import { openDialog, esc, partToRead } from "./dialogs.js";
+import { waits } from "./insession.js";
 import { call } from "./rpc.js";
 
 // What right-click offers at a position: {label, run}, or null
@@ -40,6 +41,7 @@ function remember(app, block, start, from, to) {
   const { s } = blockText(block);
   const key = keepKey(s, from - start, to - start);
   const list = app.settings.houseKeep || [];
+  if (app.offNow?.("settings")) return;   // (writing together: the document's settings are whoever started's)
   if (!list.includes(key)) app.settings.houseKeep = [...list, key];
   app.markDirty();
   app.flash("Kept as typed here: switching journals and Check for Submission leave it too (Format ▸ Phrases Kept as Typed… keeps a phrase everywhere)", 7000);
@@ -53,6 +55,7 @@ export async function phrasesDialog(app) {
   body.innerHTML = `<p class="note">House style leaves these as you typed them wherever they are, in every document: “Replicate 3”, “2 h”, “1st generation”. One a line.</p>
     <textarea rows="10" spellcheck="false">${esc((app.prefs.houseKeepPhrases || []).join("\n"))}</textarea>
     ${(app.settings.houseKeep || []).length ? `<label class="check"><input type="checkbox" class="keep-clear"> Forget the ${app.settings.houseKeep.length} place${app.settings.houseKeep.length === 1 ? "" : "s"} kept as typed in this document</label>` : ""}`;
+  partToRead(body, ".keep-clear", waits(app, "settings"));
   const ok = await openDialog({ title: "Phrases Kept as Typed", body, width: 480, buttons: [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] });
   if (!ok) return null;
   const phrases = [...new Set(body.querySelector("textarea").value.split("\n").map((l) => l.trim()).filter(Boolean))];

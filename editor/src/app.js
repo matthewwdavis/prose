@@ -51,7 +51,7 @@ import { ZOOM_PRESETS, ZOOM_MIN, ZOOM_MAX, SLIDER_MAX, clampZoom, stepZoom, anch
 import { Navigation, Preview } from "./panes.js";
 import { PagesBeside, paced } from "./beside.js";
 import { Ribbon } from "./ribbon.js";
-import { openDialog, message, askSave, ask, esc } from "./dialogs.js";
+import { openDialog, message, askSave, ask, esc, showOnly, showingOnly } from "./dialogs.js";
 import { comboField, fontChoices, sameFont } from "./combofield.js";   // (a field to type in with ▾ for every choice: labapp's combo box)
 import { fontStack, setFallbacks } from "./fonts.js";
 import { altRequests, withAlts } from "./figalt.js";
@@ -91,7 +91,7 @@ import { recordChanges } from "./trackrecord.js";
 import { newChangeId } from "./changeids.js";
 import { tablesPlugin, tableShort, theirs, touches, passingOver } from "./turns.js";
 import { Together } from "./writetogether.js";   // (two writing at the same time, behind Settings ▸ Write together)
-import { inSession, waits, commandWaits, doesByItself, movesObject, breaksTable } from "./insession.js";   // (people writing together in this window: what waits meanwhile)
+import { inSession, waits, commandReads, commandWaits, doesByItself, movesObject, breaksTable } from "./insession.js";   // (people writing together in this window: what waits meanwhile)
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { RefAudit, who as refWho, printedParts, duplicateRecords, dupesText, doiCandidateText, DOI_ACCEPT, publishedHeldText, offersPublished } from "./refaudit.js";
 import { refsOf, withRefs, refsChange } from "./refsstep.js";
@@ -542,6 +542,7 @@ export class App {
     installSearchKey(this);   // (command search, ⇧⌘P: commandsearch.js)
     this.ribbon = new Ribbon(this.el.ribbon, this.ribbonTabs(), {
       waits: (action) => commandWaits(this, action),
+      tells: (action) => (action === "trackToggle" ? this.together.trackSays(isSuggestChangesEnabled(this.view.state)) : ""),
       compact: () => this.prefs.ribbonCompact !== false,   // (View ▸ Compact Ribbon, the default)
       menu: (items, x, y) => this.contextMenu.show(items, x, y),
       state: () => this.view.state,
@@ -1105,6 +1106,8 @@ export class App {
   run(name) {
     const why = commandWaits(this, name);
     if (why) { this.flash(why, 8000); return null; }
+    const reads = !showingOnly() && commandReads(this, name);   // (the document's settings, for whoever didn't start writing together: to read)
+    if (reads) return showOnly(reads, () => this.run(name));
     const v = this.view, st = () => v.state, d = (c) => { c(st(), v.dispatch); v.focus(); };
     const styleBy = (id) => cmd.styles.find((s) => s.id === id).run;
     const actions = {
@@ -1234,6 +1237,7 @@ export class App {
       togglePages: () => this.togglePages(), toggleNav: () => this.setView({ navigation: !this.prefs.view.navigation }),
       toggleBreakMarks: () => this.setView({ breakMarks: !this.breakMarks() }),
       toggleComments: () => this.setView({ comments: !this.prefs.view.comments }),
+      toggleOtherCursors: () => this.setView({ otherCursors: this.prefs.view.otherCursors === false }),   // (writing together: livecursors.js)
       zoomIn: () => this.zoomTo(stepZoom(this.zoomNow(), 1)), zoomOut: () => this.zoomTo(stepZoom(this.zoomNow(), -1)),
       zoomReset: () => this.zoomTo(1), zoomPageWidth: () => this.zoomFit("width"), zoomWholePage: () => this.zoomFit("page"),
       zoomDialog: () => this.zoomDialog(),
@@ -1320,7 +1324,7 @@ export class App {
   // 4. Documents: new, open, import, save
   async confirmDiscard() {
     if (inSession(this) && this.together.session) {
-      if (!(await confirmBox("Leave writing together?", "Another document in this window means leaving what you’re writing together. What you’ve both written is saved first.", "Leave"))) return false;
+      if (!(await this.together.question("another", {}, "Leave"))) return false;
       if (!(await this.together.leave())) return false;
     }
     if (!this.dirty) return true;
@@ -3467,6 +3471,7 @@ export class App {
       if (changes.markup === "original") this.flash("Original: the text before the changes, read only (All Markup to edit)", 5000);
     }
     if ("breakMarks" in changes) this.rawDispatch(this.view.state.tr.setMeta(pagesKey, { marks: this.breakMarks() }).setMeta("addToHistory", false));
+    if ("otherCursors" in changes) this.together.cursorsTurned();
     if ("layout" in changes) {
       this.rawDispatch(this.view.state.tr.setMeta(pagesKey, { mode: this.pagesMode() }).setMeta("addToHistory", false));
       this.fitAwayPane();   // (the room for moved figures' pictures: Print Layout only)
@@ -5315,7 +5320,7 @@ export class App {
     const render = () => {
       const now = track.reviewers(this.view.state.doc);
       body.innerHTML = now.length ? `<p class="hint">Whose changes show. A person's hidden changes show as if accepted; comments stay shown.</p>`
-        + now.map((r) => `<div class="rv-row" data-name="${esc(r.name)}"><label><input type="checkbox" ${this.hiddenReviewers.has(r.name) ? "" : "checked"}> <b>${esc(r.name)}</b></label>
+        + now.map((r) => `<div class="rv-row" data-name="${esc(r.name)}"><label><input type="checkbox" ${this.hiddenReviewers.has(r.name) ? "" : "checked"}> <b>${this.together.panes.dot(r.name)}${esc(r.name)}</b></label>
           <span class="note">${plural(r.insertions, "insertion")}, ${plural(r.deletions, "deletion")}</span>
           <span class="rv-acts"><button data-act="accept">Accept All</button><button data-act="reject">Reject All</button></span></div>`).join("")
         : `<p class="hint">No tracked changes in this document.</p>`;
@@ -5482,6 +5487,7 @@ export class App {
   }
 
   removeAbbreviation(short) {
+    if (this.offNow("settings")) return;
     this.settings.abbreviations = (this.settings.abbreviations || []).filter((d) => d.short !== short);
     this.markDirty();
     setTimeout(() => this.redrawAbbreviations(), 0);
@@ -7468,6 +7474,7 @@ export class App {
   }
 
   setJoinCitations(on) {
+    if (this.offNow("settings")) return;
     const was = this.settings.joinCitations !== false;
     this.settings.joinCitations = on ? undefined : false;
     if (was !== on) this.markDirty?.();
@@ -8481,7 +8488,7 @@ export class App {
     const got = await askChoices(kind, c, { authors: authors.length, blanks: authors.filter((a) => !a.orcid || !a.email).length, details: !!this.settings.coauthorDetails },
       given.google ? "Copy for Google Docs" : null);
     if (!got) return null;
-    if (c.details && got.details !== !!this.settings.coauthorDetails) { this.settings.coauthorDetails = got.details; this.markDirty(); }
+    if (c.details && got.details !== !!this.settings.coauthorDetails && !waits(this, "settings")) { this.settings.coauthorDetails = got.details; this.markDirty(); }
     return { ...got, google: got.google || given.google, details: c.details ? got.details : given.details };
   }
 
@@ -8842,14 +8849,17 @@ export class App {
     // (shown where the document has a Methods section: without one it would change nothing)
     if (body.querySelector(".wc-methods")) body.querySelector(".wc-methods").onchange = (e) => { withMethods = e.target.checked; rules = { ...rules, methods: withMethods }; recount(); paint(); };
     for (const input of body.querySelectorAll(".wc-limit")) input.oninput = paint;
+    const reads = waits(this, "settings");   // (writing together: the limits are the document's, whoever started's to set)
+    partToRead(body, ".wc-limit, .wc-methods", reads);
     for (const a of body.querySelectorAll(".wc-src")) a.onclick = (e) => { e.preventDefault(); call("open_url", a.dataset.url); };
     const choice = await openDialog({ title: "Word Count", body, width: 820,
-      buttons: [{ label: "Use the Journal's Limits", value: "reset" }, { label: "Cancel", value: false }, { label: "OK", value: true, primary: true }] });
+      buttons: [...(reads ? [] : [{ label: "Use the Journal's Limits", value: "reset" }]), { label: "Cancel", value: false }, { label: "OK", value: true, primary: true }] });
     if (!choice) return;
     // (the switch: kept for every document, as Word keeps its own)
     if (withCites !== (this.prefs.wordCountCitations === true)) {
       try { this.prefs = await call("prefs_set", { wordCountCitations: withCites }); } catch { this.prefs = { ...this.prefs, wordCountCitations: withCites }; }
     }
+    if (reads) { this.wcDoc = null; this.updateStatus(); return; }
     const next = {};
     if (choice !== "reset") {
       for (const tr of body.querySelectorAll("tr[data-key]")) {
@@ -8952,7 +8962,7 @@ export class App {
         + `${esc(label.text)}</button>`);
     }
     const on = isSuggestChangesEnabled(st);
-    parts.push(`<button class="status-track ${on ? "on" : ""}" title="Track Changes (${keyLabel("⇧⌘E")})" data-tip-name="Track Changes" data-tip-desc="Turn it ${on ? "off" : "on"}">Track Changes: ${on ? "On" : "Off"}</button>`);
+    parts.push(`<button class="status-track ${on ? "on" : ""}" title="Track Changes (${keyLabel("⇧⌘E")})" data-tip-name="Track Changes" data-tip-desc="${esc(this.together.trackSays(on) || `Turn it ${on ? "off" : "on"}`)}">Track Changes: ${on ? "On" : "Off"}${inSession(this) ? '<span class="track-both">, for both</span>' : ""}</button>`);
     parts.push(versions.statusButton(this));   // (the version shown, for a document with versions: versions.js)
     // (History: the draft that's open, when it isn't the document's first; a click opens History)
     if (this.historyDraft) parts.push(`<button class="status-draft" data-tip-name="History" title="The draft of this document that's open, from History (File ▸ History…)">Draft: ${esc(this.historyDraft.name)}</button>`);
@@ -9181,6 +9191,7 @@ export class App {
             width: "150px", options: () => [["all", "All Markup"], ["simple", "Simple Markup"], ["none", "No Markup"], ["original", "Original"]],
             value: () => this.prefs.view.markup || "all", change: (v) => this.setView({ markup: v }) }],
           [R("Reviewers", "comment", "reviewers", { title: "Whose changes show; accept or reject all of one person's" })]] },
+        { name: "Together", items: [R("Write Together", "writeTogether", "liveTogether", { shown: () => this.together.on, active: () => !!this.together.session, title: "Write in this document at the same time as a co-author: start, join, or see who’s here" })] },
         { name: "Compare", items: [this.compareButton(),
           R("Combine", "combine", "combine", { title: "Co-authors' copies (Word files back, Google Docs downloaded as Word) folded into this document: only what each changed since it was sent, tracked under their name" }),
           R("Annotated PDF", "pdfNotes", "annotatedPdf", { title: "A co-author's notes on a PDF of this document (Preview, Acrobat, an iPad): comments, strike-throughs and insertions as their tracked changes, handwriting and drawings as pictures" })] },
@@ -9230,6 +9241,7 @@ export class App {
           R("Print Layout", "print", "viewPrint", { active: () => this.layoutNow() === "print", title: "Pages as sheets of paper" })] },
         { name: "Show", items: [R("Typeset Pages", "pages", "togglePages", { active: () => this.typesetPagesShown(), title: "Show or hide the typeset pages (in Pages Beside: hidden, the text has the window to itself)" }), R("Navigation Pane", "nav", "toggleNav", { active: () => this.prefs.view.navigation }),
           R("Break Markers", "breakMarks", "toggleBreakMarks", { active: () => this.breakMarks(), title: "The dotted lines in the text where a page starts (“Page 4”) and the dashed ones where a second column does. Off: the text runs on without them, the pages as before" }),
+          R("Other People’s Cursors", "otherCursors", "toggleOtherCursors", { shown: () => this.together.on, active: () => this.prefs.view.otherCursors !== false, title: "While you write together: where the other person’s cursor is, and what they’ve selected" }),
           R("References", "reflist", "refsPane", { title: "The references cited, as the journal lists them", active: () => this.refPane.visible }),
           R("Print Preview", "printPreview", "printPreview", { keys: "⌥⌘P", title: "The pages as they'll print, filling the window" })] },
         { name: "Ribbon", items: [R("Compact Ribbon", "compactRibbon", "toggleRibbonCompact", { active: () => this.prefs.ribbonCompact !== false,
@@ -9345,7 +9357,7 @@ export class App {
 
   // (greyed: what waits while people write together, insession.js)
   menuSpec() {
-    const grey = (it) => (it === "-" ? it : it.items ? { ...it, items: it.items.map(grey) } : commandWaits(this, it.action) ? { ...it, enabled: false } : it);
+    const grey = (it) => (it === "-" ? it : it.items ? { ...it, items: it.items.map(grey) } : commandWaits(this, it.action) ? { ...it, enabled: false, why: commandWaits(this, it.action) } : it);
     return inSession(this) ? this.menuItems().map(grey) : this.menuItems();
   }
 
@@ -9383,7 +9395,7 @@ export class App {
         { title: "Print Layout", action: "viewPrint", check: this.layoutNow() === "print" }, "-",
         { title: "Typeset Pages", action: "togglePages", check: this.typesetPagesShown() }, { title: "Navigation Pane", action: "toggleNav", check: !!v.navigation },
         { title: "Page and Column Break Markers", action: "toggleBreakMarks", check: this.breakMarks() },
-        { title: "Comments", action: "toggleComments", check: !!v.comments }, { title: "References Pane", action: "refsPane", check: !!this.refPane && this.refPane.visible },
+        { title: "Comments", action: "toggleComments", check: !!v.comments }, ...(this.together.on ? [{ title: "Other People’s Cursors", action: "toggleOtherCursors", check: v.otherCursors !== false }] : []), { title: "References Pane", action: "refsPane", check: !!this.refPane && this.refPane.visible },
         // (View ▸ AI Agents: the chat pane, New Conversation, Stop, Settings; only while Settings ▸ AI agents is on)
         ...agentsMenuItems(agentsOn(this.prefs), { visible: !!this.agentsPane && this.agentsPane.visible, ...(this.agentsPane ? this.agentsPane.snapshot() : {}) }),
         versions.viewMenu(this),   // (Version: all, or one: versions.js)
@@ -9551,7 +9563,7 @@ export class App {
     const spec = this.menuSpec();
     bar.innerHTML = spec.map((m, i) => `<button type="button" class="menubar-top" data-i="${i}">${esc(m.title)}</button>`).join("");
     const items = (list) => list.map((it) => (it === "-" ? "-" : it.items ? { label: it.title, submenu: () => items(it.items) }
-      : { label: it.title, keys: it.keys, ...(it.check !== undefined ? { checked: !!it.check } : {}), disabled: it.enabled === false, run: () => this.run(it.action) }));
+      : { label: it.title, keys: it.keys, ...(it.check !== undefined ? { checked: !!it.check } : {}), disabled: it.enabled === false, why: it.why, run: () => this.run(it.action) }));
     for (const b of bar.querySelectorAll(".menubar-top")) {
       b.onmousedown = (e) => e.preventDefault();
       b.onclick = async () => {
@@ -9576,7 +9588,7 @@ export class App {
     const checks = {
       viewBeside: this.layoutNow() === "beside", viewPrint: this.layoutNow() === "print", togglePages: this.typesetPagesShown(), toggleNav: !!v.navigation, toggleBreakMarks: this.breakMarks(),
       markupAll: (v.markup || "all") === "all", markupSimple: v.markup === "simple", markupNone: v.markup === "none", markupOriginal: v.markup === "original",
-      toggleComments: !!v.comments, toggleSubmission: !!this.settings.submission, toggleNumbering: this.numberedHeadings(), toggleJustify: !this.settings.raggedRight, toggleHyphenate: !!this.settings.hyphenate, toggleFigrefs: this.prefs.figrefs !== false, toggleHouseStyle: this.prefs.houseStyle !== false, toggleOrdinals: this.prefs.ordinals !== false, abbreviations: !!this.abbrevPane && this.abbrevPane.visible, toggleItalics: this.prefs.italicAuto !== false, trackToggle: isSuggestChangesEnabled(this.view.state),
+      toggleComments: !!v.comments, ...(this.together.on ? { toggleOtherCursors: v.otherCursors !== false } : {}), toggleSubmission: !!this.settings.submission, toggleNumbering: this.numberedHeadings(), toggleJustify: !this.settings.raggedRight, toggleHyphenate: !!this.settings.hyphenate, toggleFigrefs: this.prefs.figrefs !== false, toggleHouseStyle: this.prefs.houseStyle !== false, toggleOrdinals: this.prefs.ordinals !== false, abbreviations: !!this.abbrevPane && this.abbrevPane.visible, toggleItalics: this.prefs.italicAuto !== false, trackToggle: isSuggestChangesEnabled(this.view.state),
       toggleMiniToolbar: this.prefs.miniToolbar !== false, toggleRibbonAuto: this.prefs.ribbonAuto !== false, toggleRibbonCompact: this.prefs.ribbonCompact !== false,
       refsPane: !!this.refPane && this.refPane.visible,
       themeLight: this.prefs.theme === "light", themeDark: this.prefs.theme === "dark", themeSystem: (this.prefs.theme || "system") === "system",

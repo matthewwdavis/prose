@@ -207,7 +207,7 @@ export function placeOf(state, id) {
 // The detached comments after a step, before → after: those there were, moved with the text; a comment
 // that lost the last of its words in it, where they were; a comment put on no words by the step itself
 // (commentsteps.js place). Nothing but the step and the document counts, so it's the same on every computer
-function detachedAfter(detached, step, before, after) {
+export function detachedAfter(detached, step, before, after) {
   const map = step.getMap(), place = step instanceof CommentStep && step.op.do !== "none" ? step.op.place : null;
   let next = detached;
   const change = () => (next === detached ? (next = new Map(detached)) : next);
@@ -262,6 +262,7 @@ export function commentAnchorsPlugin() {
           detached = detachedAfter(detached, step, tr.docs[i], tr.docs[i + 1] || tr.doc);
         });
         if (together) trail = trail.slice(Math.max(0, trail.length - unsent(tr, oldState)));
+        if (meta.placed) { detached = new Map(meta.placed); trail = []; }   // (writing together: as the log has them, livesession.js)
         if (meta.saved) detached = new Map([...detached, ...meta.saved]);   // (as the document was saved: restoreAnchors)
         // (typing on at the end of the words a comment just moved onto: kept while the cursor stays
         // there and the changes are in those words; Backspace straight after: only until the next change)

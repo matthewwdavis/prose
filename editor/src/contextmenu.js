@@ -471,6 +471,7 @@ export class ContextMenu {
     b.className = `cm-item${it.bold ? " cm-bold" : ""}${it.submenu ? " cm-sub" : ""}`;
     b.disabled = !!it.disabled;
     if (it.id) b.dataset.id = it.id;
+    if (it.why) { b.dataset.tipName = it.label; b.dataset.tipDesc = it.why; b.title = it.why; }   // (greyed: its callout says why)
     // (a menu bar's item, off the Mac: its tick when it's on)
     b.innerHTML = `${it.checked !== undefined ? `<span class="cm-tick">${it.checked ? "✓" : ""}</span>` : ""}<span>${esc(it.label)}</span>${it.keys ? `<span class="cm-keys">${esc(keyLabel(it.keys))}</span>` : ""}${it.submenu ? '<span class="cm-arrow">▸</span>' : ""}`;
     b.onmousedown = (e) => e.preventDefault();   // (the editor keeps its selection)

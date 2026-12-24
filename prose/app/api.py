@@ -25,6 +25,7 @@ from .. import themes
 from .._labapp import agentchat
 from .. import pictures as picture_files
 from ..citations import Citations
+from . import awake
 from .api_archive import ArchiveApi
 from .api_live import LiveApi
 from .api_shared import SharedApi
@@ -223,6 +224,7 @@ class Api(ArchiveApi, SharedApi, LiveApi, agentchat.AgentChatApi):   # (archive'
         """A window closed: its document's working folder and recovery copy go (it was saved,
         or closed without saving when asked)."""
         self._windows.pop(win, None)
+        awake.awake(win, False)
         state = self._win_state.pop(win, {})
         self._ready.discard(win)
         self._stop_agents(win)

@@ -751,7 +751,7 @@ dialog.prose-dialog p { margin: 0 0 8px; color: var(--ink); }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .dialog-buttons button, .prose-dialog button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 6px; padding: 5px 14px; }
 .dialog-buttons button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-.prose-dialog input[type=text], .prose-dialog input[type=search], .prose-dialog input:not([type]) { width: 100%; padding: 6px 8px; border: 1px solid var(--line-color); border-radius: 6px; font: inherit; }
+.prose-dialog input[type=text], .prose-dialog input[type=search], .prose-dialog input[type=password], .prose-dialog input:not([type]) { width: 100%; padding: 6px 8px; border: 1px solid var(--line-color); border-radius: 6px; font: inherit; }
 /* A field with ▾ for every choice (combofield.js: labapp's combo box): the field and its ▾ in one
    box, as the dialogs' other fields; the box takes the focus ring */
 .combo-field { display: inline-flex; align-items: stretch; box-sizing: border-box; vertical-align: baseline; border: 1px solid var(--line-color); border-radius: 6px; background: var(--surface); color: var(--ink); }

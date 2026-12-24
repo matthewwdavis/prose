@@ -8,7 +8,7 @@
 
 import { undo } from "prosemirror-history";
 import { call } from "./rpc.js";
-import { esc, message, openDialog, ask } from "./dialogs.js";
+import { esc, openDialog } from "./dialogs.js";
 import { startSession, joinSession, resumeSession } from "./livesession.js";
 import { openDoor, knock, readInvitation, readLink, writeInvitation } from "./livedoor.js";
 import { newKey, relayAddress } from "./liverelay.js";
@@ -17,13 +17,18 @@ import { workerSocket } from "./livecarrier.js";
 import { after, reason, together, LONG } from "./livestates.js";
 import { pandocToDoc } from "./pandoc.js";
 import { sameThreads } from "./threads.js";
-import { plural } from "./sharedtext.js";
+import { timeOf } from "./sharedtext.js";
 import { keyLabel } from "./keys.js";
+import * as says from "./livesays.js";
+import { LivePanel, askWith, clock, wordsHTML } from "./livepanel.js";
+import { drawCursors } from "./livecursors.js";
 
 const LOOK = 5000;               // between two looks for an invitation beside the document
 const AWAY_SAVE = 8000;          // a save waits this long for the connection to come back
 const ANSWER = 30000;            // for the other's prose to say it has saved
 const CATCH_UP = 20000;          // joining: for the rest of the log to be in, before what's here goes in
+const HUSH = 3000;               // a connection gone for less than this isn't mentioned
+const SLOW = 6000;               // not connected after this: said, with what's known of why
 const AGAIN = 6 * 3600000;       // the invitation is written again this often, as a sign that it's not a forgotten one
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const hostOf = (relay) => { try { return new URL(relay).host; } catch { return String(relay); } };
@@ -32,34 +37,49 @@ const comments = (review) => (review && review.comments) || {};
 export class Together {
   // (carrier, timing, times: the tests' own)
   constructor(app, { carrier = workerSocket, timing, times } = {}) {
-    Object.assign(this, { app, carrier, timing, times, state: "alone", session: null, said: "", door: null, found: null, asked: new Map(), invited: null, done: new Set() });
+    Object.assign(this, { app, carrier, timing, times, state: "alone", session: null, said: "", door: null, found: null, asked: new Map(), invited: null, done: new Set(), savedTime: null });
+    this.panes = new LivePanel(this);
+    // (whether this window is the one being worked in: where the cursor is goes to the other person only then)
+    this.front = () => typeof document === "undefined" || !document.hasFocus || (!document.hidden && document.hasFocus());
   }
 
   get on() { return this.app.prefs.together === true; }
-  get who() { return this.session?.other?.name || this.with || "The other person"; }
-  go(event) { this.state = after(this.state, event); this.draw(); }
-  draw() { this.app.sharing?.draw?.(); }
+  get who() { return this.session?.other?.name || this.with || says.SOMEONE; }
+  notice(kind, given = {}) { return askWith(says.ASK[kind](given), { buttons: [{ label: "OK", value: true, primary: true }] }); }
+  question(kind, given, label, more = {}) { return askWith(says.ASK[kind](given), { buttons: [{ label: more.no || "Cancel", value: null }, { label, value: true, primary: true }], ...more }); }
+  /** Everyone who's been in it, you first: {sender, name, colour, here, since, away, left, me}. */
+  everyone() { const { session } = this; return session ? [{ ...session.me, me: true }, ...session.others.filter((p) => !p.left || p.sender === session.other?.sender)] : []; }
+  async named() { if (!this.app.prefs.user_name) await this.app.askName?.(); }
+  go(event) {
+    const was = this.state;
+    this.state = after(was, event);
+    if (this.state !== was) this.stateAt = Date.now();
+    this.draw();
+  }
+  draw() { this.panes.wear(this.on); this.app.sharing?.draw?.(); }
 
   // 1. Starting, joining, coming back
 
-  options(more) { return { carrier: this.carrier, timing: this.timing, times: this.times, hooks: this.hooks(), ...more }; }
+  // (and from here to its end, this window isn't slowed while it's hidden: prose/app/awake.py)
+  options(more) { call("live_awake", true).catch(() => {}); return { carrier: this.carrier, timing: this.timing, times: this.times, hooks: this.hooks(), ...more }; }
 
   async start() {
     const { app } = this;
     if (!this.on || this.session || this.state === "starting") return false;
     const { relay } = await call("live_settings");
-    if (!relay) return void await message("No relay yet", "Writing together goes through a relay, a small server that passes sealed changes between you. Put its address in Settings ▸ Write together.");
-    if (!app.path) return void await message("Save the document first", "A co-author joins from the shared file, and your prose saves what you both write there. Save this document in a folder you share, then start.");
+    if (!relay) return void await this.notice("noRelay");
+    if (!app.path) return void await this.notice("saveFirst");
+    await this.named();
     const there = await this.look();
     if (there) {
-      const go = await openDialog({ title: "Someone has started already", width: 460, body: `<p>${esc(there.by || "Someone")} is writing together in this document. Join them?</p>`, buttons: [{ label: "Cancel", value: null }, { label: "Join", value: true, primary: true }] });
+      const go = await this.question("started", { by: there.by }, "Join");
       return go ? this.join() : false;
     }
     // (everyone starts from the file as it is: a co-author has it, or gets it)
     if (app.dirty && !((await app.save(false)) && !app.dirty)) return false;
     const key = newKey(), code = (await call("live_code")) || undefined;
     this.relay = relay;
-    this.said = "";
+    Object.assign(this, { said: "", savedTime: null });
     this.go("start");
     this.session = startSession(app, this.options({ relay, code, key, file: true, track: true, saved: await this.savedNow() }));
     app.updateTitle();
@@ -76,14 +96,15 @@ export class Together {
     const { app } = this;
     if (!this.on || this.session || this.state === "joining") return false;
     const found = await this.look();
-    if (!found) return void await message("Nobody has started", `Nobody is writing together in “${app.name}” just now, or their invitation (a small hidden file beside the document) hasn’t reached this computer yet. You can start it yourself.`);
-    if (found.newer) return void await message("A later prose started it", "Update prose to join.");
+    if (!found) return void await this.notice("nobody", { name: app.name });
+    if (found.newer) return void await this.notice("newer");
+    await this.named();
     if (!(await this.allowed(found.relay, found.by))) return false;
     return this.enter({ relay: found.relay, key: found.key, from: found.from, file: true, by: found.by });
   }
 
   enter({ relay, key, from = null, file, by = "" }) {
-    Object.assign(this, { relay, with: by, said: "", mine: null, resuming: false });
+    Object.assign(this, { relay, with: by, said: "", savedTime: null, mine: null, resuming: false });
     this.go("join");
     this.session = joinSession(this.app, this.options({ relay, key, from, file }));
     return this.session.ready.then((s) => !!s);
@@ -94,19 +115,29 @@ export class Together {
   async allowed(relay, by) {
     const { prefs } = this.app, known = [relayAddress(prefs.relay), ...(prefs.relaysJoined || [])];
     if (known.includes(relay)) return true;
-    const ok = await openDialog({ title: "Use this relay?", width: 500,
-      body: `<p>${by ? `${esc(by)}’s session` : "This session"} goes through the relay at <b>${esc(hostOf(relay))}</b>${relayAddress(prefs.relay) ? ", which isn’t the one in your Settings" : ""}. It passes on what you both write, sealed: it can’t read it.</p><p class="note">Use it if you know where the invitation comes from.</p>`,
-      buttons: [{ label: "Cancel", value: null }, { label: "Use It", value: true, primary: true }] });
+    const ok = await this.question("otherRelay", { by, host: hostOf(relay), have: !!relayAddress(prefs.relay) }, "Connect", { width: 500 });
     if (!ok) return false;
     this.app.prefs = await call("prefs_set", { relaysJoined: [relay, ...(prefs.relaysJoined || []).filter((x) => x !== relay)].slice(0, 5) });
     return true;
   }
 
+  // (someone came, went, or is away or back: their colour, the menu's own line about them, and a word for a screen reader)
+  seen(id, how) {
+    if (!this.session.people.has(id)) return;
+    this.panes.colours();
+    this.panes.hear(says.HEARD[how](this.nameOf(id)));
+    this.app.buildMenus?.();
+  }
+  nameOf(id) { return this.session?.people.get(id)?.name || says.SOMEONE; }
+
   hooks() {
-    const mine = {
+    const { app } = this, mine = {
       opening: (s) => this.opening(s), opened: (s) => this.opened(s), changed: (state) => this.changed(state), snapped: (at) => { this.from = at; this.invite(); },
       keeper: (me) => this.keeper(me), saved: (data, how) => this.saved(data, how), noted: (name, data, how) => this.noted(name, data, how),
       broughtIn: (what) => this.broughtIn(what), settledIn: () => this.go("ready"), over: (why) => this.over(why),
+      front: () => this.front(),
+      came: (id, again) => this.seen(id, again ? "again" : "came"), went: (id) => this.seen(id, "went"), lostSight: (id) => this.seen(id, "lost"), backAgain: (id) => this.seen(id, "again"),
+      trackTurned: (on, id) => app.flash(says.SAY.trackTurned({ who: this.nameOf(id), on }), 6000),
     };
     // (a session that's over, or was never this window's, says nothing any more)
     const me = this;
@@ -115,6 +146,8 @@ export class Together {
 
   changed(state) {
     const { session } = this;
+    if (state === "away" && this.state === "live") { clearTimeout(this.hush); this.hush = setTimeout(() => { if (this.session === session && this.state === "away") { this.panes.hear(says.HEARD.away()); this.toldAway = true; this.draw(); } }, this.times?.hush ?? HUSH); }
+    if (state === "live" && this.toldAway) { this.toldAway = false; this.panes.hear(says.HEARD.back()); }
     // (starting is over once the document's in the log and the invitation's there; joining, once it's here)
     if (state === "live" && together(this.state)) this.go(session.back ? "backLong" : "back");
     // (after a crash nothing's waited for but the connection, and what broughtBack does)
@@ -128,7 +161,7 @@ export class Together {
     const { app, session } = this, file = session.file;
     this.mine = file ? { doc: app.view.state.doc, comments: comments(app.comments.data()), dirty: app.dirty, name: app.name, meta: { ...app.meta }, settings: { ...app.settings }, references: app.references } : null;
     this.with = (s.people.find(([id]) => id === s.keeper) || [])[1]?.name || this.with;
-    return file ? { path: app.path, id: app.settings.id } : null;
+    return file ? { path: app.path, settings: { ...app.settings } } : null;
   }
 
   // It's here. From the shared file: this window's copy of the file may be older than the session's (it's replaced),
@@ -142,7 +175,7 @@ export class Together {
       this.go("ready");
       app.sharing.draw();
       const figures = app.usedAssets(app.view.state.doc).length;
-      this.say(`You’re writing in ${this.who}’s document. ${this.who}’s prose saves it; ${keyLabel("⌘S")} keeps a copy of your own.${figures ? " Its pictures stay with its file: here you see their places and legends" : ""}`);
+      this.say(says.SAY.linkGuest({ who: this.who, keys: keyLabel("⌘S"), figures }));
       return;
     }
     // (leaving or ending meanwhile waits for this; and if the session is over before, it goes into the text there is)
@@ -166,7 +199,7 @@ export class Together {
         app.load({ docId: app.docId, path: app.path, name: mine.name, doc: mine.doc, meta: mine.meta, settings: mine.settings, references: mine.references, review: { comments: mine.comments }, imported: {} });
         app.dirty = mine.dirty;
         app.updateTitle();
-        return void await message("Not joined", "This window’s document has changes prose can’t place in the session’s: it doesn’t have the version both started from. Nothing has changed here. Save, let the file reach your co-author, and join again.");
+        return void await this.notice("notPlaced");
       }
       const base = pandocToDoc(common.base.pandoc);
       session.bringIn({ base: base.doc, baseThreads: comments(common.base.review), doc: mine.doc, threads: mine.comments });
@@ -188,9 +221,7 @@ export class Together {
     for (const x of app.path ? await this.invitations() : []) if (x.key && (await sessionKeys(x.key)).id === kept.id) { key = x; break; }
     if (!key) return false;
     const other = (kept.people.find(([id]) => id !== kept.me) || [])[1]?.name;
-    const go = await openDialog({ title: "Go back to writing together?", width: 480,
-      body: `<p>You were writing${other ? ` with ${esc(other)}` : " together"} in this document when prose stopped. Going back brings in what was written since, and sends what you wrote.</p>`,
-      buttons: [{ label: "Not Now", value: null }, { label: "Go Back", value: true, primary: true }] });
+    const go = await this.question("goBack", { who: other }, "Go Back", { no: "Not Now" });
     if (!go || !(await this.allowed(key.relay, key.by))) return false;
     Object.assign(this, { relay: key.relay, with: other, said: "", from: key.from, mine: null, resuming: true });
     this.go("join");
@@ -223,7 +254,7 @@ export class Together {
     const sid = await call("live_invite", app.docId, app.path, text);
     if (this.session !== session || session.over || !session.starter) return void (sid && call("live_uninvite", app.docId));
     if (this.state === "starting") this.go("ready");
-    if (!sid) return this.say("prose can’t write beside the document, so nobody can join from the file. A link does it: Review ▸ Invite by Link…");
+    if (!sid) return this.say(says.SAY.noInvitation());
     this.invited = { path: app.path, at: Date.now() };
     // (another of this same session, left by a prose that stopped, or whoever had the duties before: one is enough, and
     // theirs stays until this one's there)
@@ -236,12 +267,18 @@ export class Together {
     const { app, session } = this;
     // (whoever was ending it went before it was saved: it's ended from here)
     if (me && session.closing) { session.shut = session.closing = false; session.go(); this.end(); }
-    if (me) { this.from = session.snap?.at ?? this.from; session.snapshot(); if (session.file && app.dirty) this.say(`${this.with || "The other person"} has gone: your prose saves the document now`); }
+    if (me) { this.from = session.snap?.at ?? this.from; session.snapshot(); if (session.file) app.flash(says.SAY.took({ who: this.gone() }), 8000); this.hadIt = true; }
+    else if (this.hadIt) { this.hadIt = false; app.flash(says.SAY.gave({ who: this.who }), 8000); }
     this.draw();
   }
 
+  // (whoever had the duties before: gone, so not session.other any more, maybe)
+  gone() { const { session } = this; return session.others.filter((p) => p.left || !p.here).pop()?.name || this.with || says.SOMEONE; }
+
   tick() {
     if (!this.on) return;
+    if (this.session && this.state !== "live") this.draw();   // (what's said as it lasts)
+    else if (!this.session) this.panes.wear(true);
     const { app, session } = this;
     if (!session) { if (app.path && !(Date.now() - (this.lookedAt ?? 0) < LOOK)) { this.lookedAt = Date.now(); this.look().catch(() => {}); } return; }
     if (this.state === "away" && session.awayAt && Date.now() - session.awayAt > LONG.minutes * 60000) this.go("long");
@@ -259,7 +296,7 @@ export class Together {
       if (this.state !== "apart" && !alone) {
         for (const end = Date.now() + (this.times?.awaySave ?? AWAY_SAVE); this.session === session && this.state === "away" && Date.now() < end;) await pause(50);
         if (this.session === session && this.state === "away") {
-          this.say(session.starter ? "Not saved: you’re not connected, and the document is saved for both of you. What you write is kept on this computer meanwhile" : `Not saved yet: ${this.who}’s prose saves this document, and you’re not connected. What you write is kept on this computer, and goes in when you’re back`);
+          this.say(session.starter ? says.SAY.notSavedMine() : says.SAY.notSavedTheirs({ who: this.who }));
           return null;
         }
         if (this.session === session) return this.save(false);
@@ -286,6 +323,9 @@ export class Together {
       if (!res && !session.over) session.live.note("unsaved", { ids, last });
     }
     if (!res || session.over) return res;
+    this.savedTime = Date.now();
+    this.draw();
+    app.flash(this.savedLine());
     session.live.note("saved", { v: this.wroteAt, mark: session.file ? res.base : null, saved: res.saved, by: app.prefs.user_name || "", ids, last });
     return res;
   }
@@ -330,8 +370,8 @@ export class Together {
       if (got && !got.mark && (session.moves ?? 0) !== of) got = null;   // (not saved, as the duties had just moved: asked again)
     }
     for (const id of ids) this.asked.delete(id);
-    if (got?.mark) { app.flash(`Saved in the shared file, by ${this.who}’s prose`); return { path: app.path, name: app.name, base: got.mark }; }
-    this.say(got ? `${this.who}’s prose didn’t save: it asked ${this.who} about it. What you both wrote is on both computers` : `${this.who}’s prose hasn’t said that it has saved yet. What you both wrote is on both computers`);
+    if (got?.mark) { app.flash(says.SAY.savedBy({ who: this.who })); return { path: app.path, name: app.name, base: got.mark }; }
+    this.say(says.SAY[got ? "notSavedAsked" : "notSavedSilent"]({ who: this.who }));
     return null;
   }
 
@@ -339,6 +379,7 @@ export class Together {
   async saved(data, { mine }) {
     const { app, session } = this;
     if (mine) return;
+    if (data.mark) { this.savedTime = Date.now(); this.draw(); }
     if (this.leaving && (data.ids || []).some((id) => this.asked.has(id))) session.paused = true;
     if (data.mark && session.file && this.state !== "joining") await this.known(data);
     for (const id of data.ids || []) this.asked.get(id)?.(data);
@@ -362,7 +403,7 @@ export class Together {
     try {
       if (!session.file) return await app.saveNow(false);
       const doc = app.view.state.doc, res = await call("live_copy", app.docId, { ...app.payload(doc), suggestedName: `${app.name} (copy)` });
-      if (res) app.flash(`Saved a copy, ${res.name}. You’re still writing in the shared document`, 7000);
+      if (res) app.flash(says.SAY.copied({ name: res.name }), 7000);
       return res;
     } finally { if (session.file) delete app.settings.copyOf; }
   }
@@ -385,7 +426,7 @@ export class Together {
     if (name === "unsaved") { for (const id of data.ids || []) this.asked.get(id)?.(data); if (data.last) { session.shut = session.closing = false; session.go(); } }   // (it goes on, then)
     if (name === "close") { await session.quiet(4000); session.shut = session.closing = true; session.live.note("done", {}); }
     if (name === "done") this.done.add(from);
-    if (name === "end?" && session.starter) { app.flash(`${this.who} ended writing together`, 6000); await this.end(); }
+    if (name === "end?" && session.starter) { app.flash(says.SAY.theyEnded({ who: this.nameOf(from) }), 6000); await this.end(); }
   }
 
   /** Leave: true once it's done. Whoever saves for both saves first, and hands that on; or, if nobody else has the file, ends it. */
@@ -466,15 +507,17 @@ export class Together {
       if (of !== (session.moves ?? 0)) { of = session.moves ?? 0; session.live.note("end?", {}); }
     }
     if (this.session !== session) return true;
-    this.say(`${this.who}’s prose hasn’t ended it: it saves the document first, and may be asking ${this.who} about that`);
+    this.say(says.SAY.notEnded({ who: this.who }));
     return false;
   }
 
   over(why) {
     const { app, session, state } = this;
-    this.why = why;
+    clearTimeout(this.hush);
+    Object.assign(this, { why, toldAway: false, hadIt: false });
     const had = this.invited || session.starter;
     this.session = null;
+    call("live_awake", false).catch(() => {});
     this.invited = null;
     this.from = undefined;
     this.since = undefined;
@@ -487,8 +530,8 @@ export class Together {
     for (const done of this.asked.values()) done(null);
     this.go(why === "closed" ? "closed" : why === "left" ? "leave" : "fault");
     if (this.state !== "ended") this.state = "ended";
-    const text = reason(why, this.with || "The other person");
-    if (state === "joining" && why !== "left") message("Couldn’t join", text);
+    const text = says.reason(why, this.with || says.SOMEONE);
+    if (state === "joining" && why !== "left") this.notice("couldnt", { why: text });
     else if (text) this.say(text);
     app.updateTitle();
     app.buildMenus?.();
@@ -500,26 +543,25 @@ export class Together {
   // four words, and only then does the session's key go to them (livedoor.js)
   async link() {
     const { app, session } = this;
-    if (!session || this.state !== "live") return void await message("Start first", "A link lets someone into what you’re writing together. Start that first (Review ▸ Start Writing Together).");
+    if (!session || this.state !== "live") return void await this.notice("startFirst");
     const code = (await call("live_code")) || undefined;
     this.closeDoor();
     this.door = openDoor({ invitation: () => this.invitation(), relay: this.relay, code, carrier: this.carrier, timing: this.timing, onAsk: (who) => this.asking(who),
-      onStatus: (s) => { if (s.state === "stopped" && s.why === "code") message("No link", reason("code")); } });
+      onStatus: (s) => { if (s.state === "stopped" && s.why === "code") askWith({ title: says.ASK.noLink().title, text: [says.reason("code")] }); } });
     // (there before the link is: whoever opens it at once would be told there's no such session)
     const { link, live } = this.door;
     for (const until = Date.now() + 10000; live.status.state !== "live" && live.status.state !== "stopped" && Date.now() < until;) await pause(20);
-    if (live.status.state !== "live") { this.closeDoor(); return void await message("No link", "The relay didn’t answer. Try again in a moment."); }
-    await openDialog({ title: "Invite by link", width: 520, body: `<p>Send this link to one co-author, in a message only they read. When they open it in prose (Review ▸ Join by Link…), you’re asked to let them in. It works while you’re writing together.</p><p><input type="text" readonly class="live-link" value="${esc(link)}" style="width:100%"></p>`,
-      buttons: [{ label: "Copy Link", value: "copy", primary: true }, { label: "Close", value: null }] }).then((v) => (v === "copy" ? call("copy_text", link).then(() => app.flash("Link copied")) : null));
+    if (live.status.state !== "live") { this.closeDoor(); return void await this.notice("noLink"); }
+    const v = await askWith(says.ASK.link(), { width: 520, extra: `<p><input type="text" readonly class="live-link" aria-label="Link" value="${esc(link)}"></p>`,
+      buttons: [{ label: "Close", value: null }, { label: "Copy Link", value: "copy", primary: true }], onOpen: (d) => { const at = d.querySelector(".live-link"); at?.focus?.(); at?.select?.(); } });
+    if (v === "copy") await call("copy_text", link).then(() => app.flash(says.SAY.linkCopied()));
     return link;
   }
   async invitation() { const { session } = this, snap = await session.snapshot() || session.snap; return { relay: this.relay, key: session.key, from: snap?.at ?? null, by: this.app.prefs.user_name || "" }; }
   async asking(who) {
     const { session } = this;
-    if (session?.other?.here) { this.app.flash(`${who.name || "Someone"} asked to come in by the link: two can write together for now`, 8000); return who.refuse(); }
-    const ok = await openDialog({ title: `${who.name || "Someone"} asks to come in`, width: 480,
-      body: `<p>Let them write in this document? To be sure who it is, ask them (by phone, say) for the four words their prose shows. They must be:</p><p class="live-words"><b>${esc(who.words.join(" "))}</b></p>`,
-      buttons: [{ label: "Refuse", value: null }, { label: "Let In", value: true, primary: true }] });
+    if (session?.other?.here) { this.app.flash(says.SAY.asksThird({ who: who.name }), 8000); return who.refuse(); }
+    const ok = await askWith(says.ASK.asks({ who: who.name }), { extra: wordsHTML(who.words), width: 500, buttons: [{ label: "Don’t Let In", value: null }, { label: "Let In", value: true, primary: true }] });
     if (!ok || !this.session) return who.refuse();
     await who.letIn();
     return this.closeDoor();
@@ -529,21 +571,24 @@ export class Together {
   async joinLink(typed = null) {
     const { app } = this;
     if (!this.on || this.session) return false;
-    const text = typed ?? await ask("Join by link", "Paste the link your co-author sent", "", "prose://join#…");
+    const paste = says.ASK.pasteLink();
+    const text = typed ?? await openDialog({ title: paste.title, body: `<label class="field">${esc(paste.text[0])}<input type="text" placeholder="prose://join#…"></label>`, buttons: [{ label: "Cancel", value: null }, { label: "Ask to Come In", value: (d) => d.querySelector("input").value, primary: true }] });
     if (!text) return false;
     const link = readLink(text);
-    if (!link || link.newer) return void await message("That isn’t a link to join by", link ? "It’s from a later prose: update prose to join." : "It starts with prose://join. Copy all of it from the message.");
+    if (!link || link.newer) return void await this.notice(link ? "newerLink" : "badLink");
+    await this.named();
     if (!(await this.allowed(link.relay, ""))) return false;
     if (!(await app.confirmDiscard())) return false;
-    let words = "", dialog = null;
-    const guest = knock(link, { name: app.prefs.user_name || "", carrier: this.carrier, timing: this.timing, onWords: (w) => { words = w.join(" "); const at = dialog?.querySelector(".live-words"); if (at) at.textContent = words; } });
+    // (the words' place in the dialog filled in as they come: a moment later, once the other prose has answered)
+    let words = [], dialog = null;
+    const guest = knock(link, { name: app.prefs.user_name || "", carrier: this.carrier, timing: this.timing, onWords: (w) => { words = w; const at = dialog?.querySelector(".live-words"); if (at) at.outerHTML = wordsHTML(w); } });
     this.guest = guest;
-    const waiting = openDialog({ title: "Asking to come in", width: 460, body: `<p>Waiting to be let in. If your co-author asks for the four words, they are:</p><p class="live-words"><b>${esc(words || "…")}</b></p>`, buttons: [{ label: "Cancel", value: "cancel" }], onOpen: (d) => { dialog = d; } });
+    const waiting = askWith(says.ASK.asking(), { extra: wordsHTML(words.length ? words : ["…"]), width: 500, buttons: [{ label: "Cancel", value: "cancel" }], onOpen: (d) => { dialog = d; } });
     const got = await Promise.race([guest.answer, waiting.then(() => "cancel")]);
     this.guest = null;
     if (got === "cancel") { guest.close(); return false; }
     dialog?.dispatchEvent(new Event("cancel"));
-    if (!got) return void await message("Not let in", "Your co-author didn’t let you in, or the link isn’t in use any more. Ask them for a new one.");
+    if (!got) return void await this.notice("notIn");
     app.dirty = false;
     await app.newDocument(true);
     return this.enter({ relay: got.relay, key: got.key, from: got.from, file: false, by: got.by });
@@ -552,57 +597,71 @@ export class Together {
   // 6. What's said, in the line above the status bar and the chip in it (sharing.js model)
   say(text) { this.said = text; this.draw(); }
   broughtIn({ id, n, ids }) {
-    this.app.sharing.brought?.(id, `What you wrote while you were away came in as tracked changes (${plural(n, "change")})`, ids);
+    this.app.sharing.brought?.(id, says.LINE.returned(n), ids);
     this.session?.live.note("returned", { n });
   }
+  savedLine() { return this.savedTime ? says.savedAt(clock(this.savedTime)) : ""; }
+
+  // {who: the chip's part, with what livepanel.js draws it from; line: {key, text, buttons, close}}
   model() {
     if (!this.on) return null;
-    const { session, state, found } = this, name = this.who, button = (label, desc, run) => [label, desc, run], out = { who: null, line: null };
+    const { session, found } = this, who = this.who, out = { who: null, line: null }, detail = session?.live.status.detail || "";
+    const button = ([label, desc], run) => [label, desc, run], stuck = (Date.now() - (this.stateAt ?? 0)) > (this.times?.slow ?? SLOW);
     if (session) {
-      const here = session.other?.here, text = { starting: "Starting…", joining: "Joining…", returning: "Back: bringing in what you wrote…",
-        away: "Not connected: keep writing", apart: "Not connected for a while: keep writing", live: here ? `Writing with ${name}` : "Writing together: nobody else is here yet" }[state] || "Writing together";
-      const saver = session.starter ? "your prose saves the document" : `${name}’s prose saves the document`;
-      out.who = { text, desc: `${session.file || session.starter ? saver.replace(/^./, (c) => c.toUpperCase()) : "The document is your co-author’s"}. Leave and End are under Review`, run: () => this.panel() };
-      if (state === "away" || state === "apart") out.line = { key: `away${state}`, text: state === "away" ? "The connection is gone. It comes back by itself; what you write is kept here and goes in then" : `You’ve been away from ${name} for more than ${LONG.minutes} minutes. What you write comes in as tracked changes when you’re back`,
-        buttons: [button("Save It Myself", "Saves the document in the shared file the ordinary way, and ends writing together in this window. Your co-author gets your changes, tracked, at their next save", () => this.apart())] };
-    } else if (found) {
-      out.line = { key: `found${found.sid}`, text: `${found.by || "Someone"} is writing together in this document`, buttons: [button("Join", "Write in it at the same time. What you haven’t saved comes in as tracked changes", () => this.join())] };
-    }
+      // (a moment without the connection is nothing to mention)
+      const state = this.state === "away" && Date.now() - (session.awayAt ?? 0) < (this.times?.hush ?? HUSH) ? "live" : this.state;
+      const { other } = session, waiting = session.heldBack;
+      const text = (says.CHIP[state] || says.CHIP.joining)({ who, here: !!other?.here, met: !!other, away: other && !other.here ? clock(other.left || other.away || Date.now()) : "" });
+      out.who = { text, desc: `${this.savedTime ? `${this.savedLine()}. ` : ""}${says.chipDesc({ mine: session.starter, who, file: session.file || session.starter })}`, run: () => this.panel(), people: this.everyone(), saved: this.savedLine(), waiting,
+        waitingDesc: waiting ? says.waitingDesc(who, this.app.view.composing || session.boxComposing) : "" };
+      out.who.element = () => this.panes.strip(out.who);
+      if (state === "away") out.line = { key: "away", text: says.LINE.away({ since: clock(session.awayAt), detail }), buttons: [button(says.DO.saveSelf, () => this.apart())] };
+      else if (state === "apart") out.line = { key: "apart", text: says.LINE.apart({ who, minutes: LONG.minutes }), buttons: [button(says.DO.saveSelf, () => this.apart())] };
+      else if ((state === "starting" || state === "joining") && stuck && session.live.status.state !== "live") out.line = { key: state, text: says.LINE[state]({ detail }), buttons: [button(says.DO.stop, () => session.leave())] };
+    } else if (found) out.line = { key: `found${found.sid}`, text: says.LINE.found(found), buttons: [button(says.DO.join, () => this.join())] };
     if (this.said && !out.line) out.line = { key: `said${this.said}`, text: this.said, buttons: [], close: () => this.say("") };
     return out.who || out.line ? out : null;
   }
-  panel() {
-    const { session } = this;
-    if (!session) return null;
-    return openDialog({ title: "Writing together", width: 460, body: `<p>${esc(this.model().who.text)}.</p><p>${esc(this.model().who.desc)}.</p>`, buttons: [{ label: "End for Everyone", value: "end" }, { label: "Leave", value: "leave" }, { label: "Close", value: null, primary: true }] })
-      .then((v) => (v === "end" ? this.end() : v === "leave" ? this.leave() : null));
-  }
+  panel() { return this.panes.open(); }
+
   menu() {
     if (!this.on) return [];
-    const s = this.session;
-    return ["-", ...(s ? [{ title: "Invite by Link…", action: "liveLink" }, { title: "Leave Writing Together", action: "liveLeave" }, { title: "End Writing Together for Everyone", action: "liveEnd" }]
+    const s = this.session, other = s?.other;
+    return ["-", ...(s ? [{ title: "Writing Together…", action: "liveTogether" }, { title: "Invite by Link…", action: "liveLink" }, ...(other ? [{ title: says.PANEL.go[0], action: "liveGoTo", ...(other.here ? {} : { enabled: false }) }] : []), { title: "Leave Writing Together…", action: "liveLeave" }, { title: "End Writing Together for Everyone…", action: "liveEnd" }]
       : [{ title: "Start Writing Together", action: "liveStart" }, { title: "Join Writing Together", action: "liveJoin" }, { title: "Join by Link…", action: "liveJoinLink" }])];
   }
-  run(what) { return this.on ? { liveStart: () => this.start(), liveJoin: () => this.join(), liveJoinLink: () => this.joinLink(), liveLink: () => this.link(), liveLeave: () => this.leave(), liveEnd: () => this.end() }[what]() : null; }
+  // (leaving and ending from a menu or the panel are asked about, with what becomes of the file; not as prose does it itself)
+  async sure(kind, label) {
+    const { session, who } = this, { other } = session || {};
+    return !!session && !!await this.question(kind, { who, mine: session.starter, file: session.file, alone: !other || !!other.left }, label) && this.session === session;
+  }
+  run(what) {
+    return this.on ? { liveTogether: () => this.panel(), liveStart: () => this.start(), liveJoin: () => this.join(), liveJoinLink: () => this.joinLink(), liveLink: () => this.link(), liveGoTo: () => this.session?.other && this.panes.goTo(this.session.other.sender),
+      liveLeave: async () => (await this.sure("leave", "Leave")) && this.leave(), liveEnd: async () => (await this.sure("end", "End for Everyone")) && this.end() }[what]() : null;
+  }
+  // (View ▸ Other People's Cursors turned)
+  cursorsTurned() { if (this.session) drawCursors(this.session); }
+  /** What the one Track Changes switch says of itself during a session; "" outside one. */
+  trackSays(on) { const { session } = this, by = session?.trackBy; return session ? says.trackDesc({ on, by: by ? (by.id === session.live.me ? "You" : by.name || says.SOMEONE.replace(/^./, "Y")) : "", time: by ? timeOf(by.t) : "" }) : ""; }
 
   // 7. Settings ▸ Write together
   settingsHTML() {
     const { prefs } = this.app, joined = prefs.relaysJoined || [];
-    return `<h3 class="together-head">Write together (trying it out)</h3>
-      <label class="check"><input type="checkbox" class="together-on" ${this.on ? "checked" : ""}> Write in one document at the same time as a co-author. Off: prose shows none of it and connects to nothing for it</label>
+    return `<h3 class="together-head">${esc(says.SETTINGS.head)}</h3>
+      <label class="check"><input type="checkbox" class="together-on" ${this.on ? "checked" : ""}> ${esc(says.SETTINGS.on)}</label>
       <div class="together-more" ${this.on ? "" : "hidden"}>
-        <label class="field">Relay<input class="together-relay" placeholder="relay.example.org" value="${esc(prefs.relay || "")}"></label>
-        <label class="field">Starting code (kept with this computer’s passwords)<input class="together-code" type="password" autocomplete="off" placeholder=""></label>
-        <div class="pp-row"><p class="muted together-said">Only whoever starts needs these. The relay passes on what you both write, sealed: it can’t read it.</p><button type="button" class="together-try">Try the Connection</button></div>
-        ${joined.length ? `<label class="check"><input type="checkbox" class="together-joined" checked> Also use the relays of sessions you’ve joined: ${esc(joined.map(hostOf).join(", "))}</label>` : ""}</div>`;
+        <label class="field">${esc(says.SETTINGS.relay)}<input class="together-relay" placeholder="relay.example.org" value="${esc(prefs.relay || "")}"></label>
+        <label class="field">${esc(says.SETTINGS.code)}<input class="together-code" type="password" autocomplete="off" placeholder=""></label>
+        <p class="muted together-said" role="status">${esc(says.SETTINGS.about)}</p><p><button type="button" class="together-try">${esc(says.SETTINGS.test)}</button></p>
+        ${joined.length ? `<label class="check"><input type="checkbox" class="together-joined" checked> ${esc(says.SETTINGS.joined(joined.map(hostOf).join(", ")))}</label>` : ""}</div>`;
   }
   wireSettings(body) {
     const at = (c) => body.querySelector(c), said = at(".together-said"), on = at(".together-on");
     if (!on) return;
     on.onchange = () => { at(".together-more").hidden = !on.checked; };
-    if (this.on) call("live_settings").then((got) => { if (got.code) at(".together-code").placeholder = "One is kept; type to change it"; }).catch(() => {});
+    if (this.on) call("live_settings").then((got) => { if (got.code) at(".together-code").placeholder = says.SETTINGS.kept; }).catch(() => {});
     at(".together-try").onclick = async () => {
-      said.textContent = "Trying…";
+      said.textContent = says.SETTINGS.trying;
       try { said.textContent = (await call("live_try", at(".together-relay").value, at(".together-code").value || null, on.checked)).say; } catch (e) { said.textContent = e.message; }
     };
   }
@@ -615,7 +674,7 @@ export class Together {
   async settingsSaved(was) {
     if (this.typed) await call("live_code_set", this.typed);
     this.typed = "";
-    if (this.app.prefs.relay && !relayAddress(this.app.prefs.relay)) await message("That isn’t a relay’s address", "It looks like relay.example.org, and the connection has to be a secure one (wss://). Nothing can start until it’s put right.");
+    if (this.app.prefs.relay && !relayAddress(this.app.prefs.relay)) await this.notice("badAddress");
     if (!this.on && this.session) await this.leave();
     if (!!was.together !== this.on) { this.found = null; this.app.buildMenus(); }
     this.draw();

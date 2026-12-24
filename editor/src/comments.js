@@ -581,7 +581,8 @@ export class Comments {
         const box = editing ? `<div class="comment-editing"><textarea class="comment-edit-box" rows="2"></textarea><div class="comment-actions"><button class="edit-cancel">Cancel</button><button class="edit-save">Save</button></div></div>` : "";
         // (under its words: the edited mark on the left, Edit and Delete on the right)
         const foot = edited || tools ? `<div class="comment-msg-foot">${edited}<span class="comment-msg-tools">${tools}</span></div>` : "";
-        return `<div class="comment-msg${editing ? " editing" : ""}" data-msg="${esc(m.id || "")}"><div class="comment-who">${esc(m.author)}<span>${m.date ? esc(new Date(m.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })) : ""}</span></div>${m.image ? `<img class="comment-image" alt="${m.handwriting ? "Handwriting" : "A drawing"}" src="${assetUrl(this.app.docId, m.image)}">` : ""}<div class="comment-text${m.handwriting ? " handwriting" : ""}">${esc(m.text)}</div>${box}${foot}</div>`;
+        const dot = this.app.together?.panes.dot(m.author);   // (during a session: whose, in their colour)
+        return `<div class="comment-msg${editing ? " editing" : ""}" data-msg="${esc(m.id || "")}"><div class="comment-who">${dot ? `<b>${dot}${esc(m.author)}</b>` : esc(m.author)}<span>${m.date ? esc(new Date(m.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })) : ""}</span></div>${m.image ? `<img class="comment-image" alt="${m.handwriting ? "Handwriting" : "A drawing"}" src="${assetUrl(this.app.docId, m.image)}">` : ""}<div class="comment-text${m.handwriting ? " handwriting" : ""}">${esc(m.text)}</div>${box}${foot}</div>`;
       }).join("");
       // (what it was on: typed over, "was: …", always shown; its words deleted, what they were)
       const d = place.detached;
