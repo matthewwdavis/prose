@@ -2045,7 +2045,9 @@ export class App {
     if (!saveAs && !force && !round && !(await this.sharing.beforeSave())) return null;
     // (writing together: the text as both have it, not a word that's still on its way)
     let live = !saveAs && this.path && inSession(this) && this.together.session ? this.together : null;
+    const session = live?.session, another = () => live && live.session && live.session !== session;
     if (live && this.live.unsent) await live.combined();   // (what beforeSave has just put back in)
+    if (another()) return null;   // (left meanwhile, and going back in: this save was the one before's)
     if (live && !live.session) live = null;   // (over meanwhile: an ordinary save)
     const doc = live ? live.content() : this.view.state.doc;
     const title = doc.firstChild.type === N.title ? doc.firstChild.textContent.trim() : "";
@@ -2063,6 +2065,7 @@ export class App {
       // two combined and saved again, or asked: sharing.js)
       const choice = await this.sharing.conflict(res, round);
       if (live && choice) await live.combined();
+      if (another()) return null;
       if (choice === "again") return this.saveNow(false, suggested, false, historyChoice, round + 1);
       if (choice === "force") return this.saveNow(false, suggested, true);
       if (choice === "copy") return this.saveNow(true, suggested);

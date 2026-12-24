@@ -390,9 +390,9 @@ export class Together {
     const { pandoc, review } = this.app.payload(doc);
     return { doc: pandocToDoc(JSON.parse(JSON.stringify(pandoc))).doc, comments: comments(review) };
   }
-  content() { const s = this.session.shared(); this.writing = { ...s, rest: JSON.stringify(this.session.settings()) }; return s.doc; }
+  content() { const s = this.session.shared(); this.writing = { ...s, session: this.session, rest: JSON.stringify(this.session.settings()) }; return s.doc; }
   wrote(res) {
-    const { app, session, writing } = this;
+    const { app, writing } = this, session = this.session === writing.session ? this.session : null;   // (left meanwhile, or in another one by now)
     this.wroteAt = writing.version;
     if (session) session.saved = { mark: res.base, saved: res.saved, v: writing.version };
     app.dirty = !(writing.doc.eq(app.view.state.doc) && sameThreads(writing.doc, app.view.state.doc) && (!session || JSON.stringify(session.settings()) === writing.rest));

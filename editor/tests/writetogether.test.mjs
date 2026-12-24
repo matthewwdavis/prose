@@ -633,3 +633,19 @@ test("the duties come as it was being ended, and what waits in line is its end: 
   await sleep(60);   // (past the moment a save would be due: QUICK's 20 ms)
   assert.equal(together.why, "closed");
 }));
+
+test("a save still waiting when its session is left and another begun: it isn't the other's", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  const { live: s, together } = ann.app, other = { live: {} }, had = inFile(w);
+  await write(ann, "Late rain. ", 11);
+  ann.app.live.paused = true;
+  together.combined = async () => { s.end("closed"); together.session = other; };
+  Object.defineProperty(s, "unsent", { get: () => 11 });
+  assert.equal(await ann.app.saveNow(false), null);
+  assert.equal(inFile(w), had);
+  // (and one whose session is another by the time it's written: that one hears nothing of it)
+  together.writing = { session: s, version: 11, doc: ann.app.state.doc, rest: "" };
+  together.wrote({ base: "mark", saved: {} });
+  assert.deepEqual([together.session, "saved" in other], [other, false]);
+  together.session = null;
+}));

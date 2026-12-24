@@ -35,7 +35,7 @@ async function many(relay, lives, options, seconds) {
         child.stdout.on("data", (d) => { said += d; });
         child.stderr.on("data", (d) => { errors = (errors + d).slice(-4000); });
         child.on("error", fail);
-        child.on("close", (code) => { try { done(JSON.parse(said.trim().split("\n").pop())); } catch { fail(new Error(`seeds from ${job[0]}: the process ended with ${code}: ${errors}`)); } });
+        child.on("close", (code) => { try { done(JSON.parse(said.trim().split("\n").pop())); } catch { done({ wrong: [[`from ${job[0]}`, `the process ended with ${code}: ${errors}`]], stats: {} }); } });
       });
       wrong.push(...out.wrong);
       for (const [k, x] of Object.entries(out.stats)) stats[k] = (stats[k] || 0) + x;
