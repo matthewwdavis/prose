@@ -30,34 +30,55 @@ export async function liveChecks({ check, app }) {
     const { relay, why } = await call("selftest_live_relay");
     if (why) return why;
     if (!relay) return true;   // (not a checkout: no relay here to talk to)
-    const was = await call("prefs_get");
-    const tried = (make) => new Promise((done) => {
+    const was = await call("prefs_get"), { address: there } = await call("selftest_live_listener", "open");
+    // (how it ended: what a web view says of a connection its policy refuses is its own affair. Safari's engine closes
+    // it, Chrome's gives an error and no close. What counts is that none opens, and that nothing reached the listener)
+    const tried = (make, ms = 15000) => new Promise((done) => {
       let s;
-      try { s = make(); } catch { return done("refused"); }
-      const end = (what) => { clearTimeout(t); try { s.close(); } catch { /* never open */ } done(what); }, t = setTimeout(() => end("no answer"), 15000);
+      try { s = make(); } catch (e) { return done(`threw ${e.name}`); }
+      const end = (what) => { clearTimeout(t); s.onopen = s.onclose = s.onerror = null; try { s.close(); } catch { /* never open */ } done(what); }, t = setTimeout(() => end("no answer"), ms);
       s.onopen = () => end("open");
       s.onclose = () => end("closed");
+      s.onerror = () => setTimeout(() => end("error"), 300);   // (its close, if there is one, comes first)
     });
-    const page = (url) => new Promise((done) => {
-      const heard = (e) => { if (/connect-src/.test(e.violatedDirective || e.effectiveDirective)) end("refused"); };
-      // (it's meant to be refused: no error of the window's)
-      const end = (what) => { document.removeEventListener("securitypolicyviolation", heard); window.__proseErrors = window.__proseErrors.filter((x) => !(x.includes("connect-src") && x.includes(url))); done(what); };
-      document.addEventListener("securitypolicyviolation", heard);
-      tried(() => new WebSocket(url)).then((got) => setTimeout(() => end(got), 500));
-    });
-    const at = `${relay}/v1/${"ab".repeat(16)}`;
+    // (what the page may not do is said as an error of the window's: it's meant to be, here)
+    const page = async (url) => {
+      const got = await tried(() => new WebSocket(url));
+      await wait(300);
+      window.__proseErrors = window.__proseErrors.filter((x) => !(x.includes("connect-src") && x.includes(there)));
+      return got;
+    };
+    const settings = (together, relay) => call("prefs_set", { together, relay, relaysJoined: [] });
+    const reached = async (name) => (await call("selftest_live_listener", "seen")).seen.filter((x) => x === `/${name}` || !x).length;
+    const wrong = [];
+    // (the listener hears what's allowed, first and last: so its silence in between is worth something)
+    const allowed = async (name) => {
+      await settings(true, there);
+      const got = await tried(() => workerSocket(`${there}/${name}`)), n = await until2(() => reached(name), 5000) ? await reached(name) : 0;
+      if (!n) wrong.push(`${name}: a connection was to reach the listener; none did, and the window saw “${got}”`);
+    };
+    const never = async (name, set, how) => {
+      await set();
+      const got = await how(`${there}/${name}`);
+      await wait(300);
+      const n = await reached(name);
+      if (got === "open" || n) wrong.push(`${name}: nothing was to reach the listener; ${n} connection${n === 1 ? "" : "s"} did, and the window saw “${got}”`);
+    };
+    const worker = (url) => tried(() => workerSocket(url), 5000);
     try {
-      await call("prefs_set", { together: true, relay });
-      const got = { relay: await tried(() => workerSocket(at)), page: await page(at) };
-      await call("prefs_set", { together: true, relay: `ws://127.0.0.1:${location.port}` });
-      got.other = await tried(() => workerSocket(at));   // (it answered a moment ago: only Settings has changed)
-      await call("prefs_set", { together: true, relay: "" });
-      got.none = await tried(() => workerSocket(at));
-      await call("prefs_set", { together: false, relay });
-      got.off = await tried(() => workerSocket(at));
-      return JSON.stringify(got) === JSON.stringify({ relay: "open", page: "refused", other: "closed", none: "closed", off: "closed" }) || JSON.stringify(got);
+      await settings(true, relay);
+      const real = await tried(() => workerSocket(`${relay}/v1/${"ab".repeat(16)}`));
+      if (real !== "open") wrong.push(`the relay in Settings: it was to open; the window saw “${real}”`);
+      await allowed("the-address-in-Settings");
+      await never("another-address-than-in-Settings", () => settings(true, relay), worker);
+      await never("the-page-itself", () => settings(true, there), page);
+      await never("no-relay-in-Settings", () => settings(true, ""), worker);
+      await never("switched-off", () => settings(false, there), worker);
+      await allowed("the-address-in-Settings-again");
+      return !wrong.length || wrong.join("; ");
     } finally {
-      await call("prefs_set", { together: was.together, relay: was.relay });
+      await call("prefs_set", { together: was.together, relay: was.relay, relaysJoined: was.relaysJoined || [] });
+      await call("selftest_live_listener", "close");
       await call("selftest_live_relay", false);
     }
   });

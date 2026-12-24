@@ -248,6 +248,47 @@ class SharedApi:
             return {"relay": None, "why": f"the relay on this computer stopped as it started (exit code {p.wait(timeout=30)})"}
         return {"relay": f"ws://127.0.0.1:{json.loads(said)['port']}"}
 
+    # Something listening on this computer that isn't a relay, for the self-test to show what the editor can't
+    # reach: "open" gives its address, "seen" the paths asked of it (a connection that asked nothing: ""), "close"
+    # stops it. Every connection counts, whatever the web view says became of it
+    def selftest_live_listener(self, what: str = "open") -> dict:
+        import socket
+        import threading
+        was = getattr(self, "_selftest_listener", None)
+        if what == "seen":
+            return {"seen": list(was[1]) if was else None}
+        if was:
+            try:
+                was[0].shutdown(socket.SHUT_RDWR)   # (Linux: a thread waiting in accept() isn't woken by close alone)
+            except OSError:
+                pass
+            was[0].close()
+            self._selftest_listener = None
+        if what != "open":
+            return {}
+        at, seen = socket.create_server(("127.0.0.1", 0)), []
+
+        def hear(c, n):
+            with c:
+                c.settimeout(5)
+                try:
+                    seen[n] = (c.recv(4096).split(b"\r\n")[0].split(b" ") + [b"", b""])[1].decode("latin-1")
+                    c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                except OSError:
+                    pass
+
+        def listen():
+            while True:
+                try:
+                    c, _ = at.accept()
+                except OSError:   # (closed)
+                    return
+                seen.append("")
+                threading.Thread(target=hear, args=(c, len(seen) - 1), daemon=True).start()
+        threading.Thread(target=listen, daemon=True).start()
+        self._selftest_listener = (at, seen)
+        return {"address": f"ws://127.0.0.1:{at.getsockname()[1]}"}
+
     # The self-test's second window (editor/src/selftest-live.js: two people writing together, each in a window of
     # their own): "open" opens a blank document in one, "run" runs a script in it and gives back what it says,
     # "close" closes it
