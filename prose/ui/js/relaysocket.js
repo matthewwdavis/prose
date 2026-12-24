@@ -7,11 +7,15 @@ let socket = null;
 self.onmessage = ({ data: m }) => {
   if (m.do === "open") {
     try { socket = new WebSocket(m.url); } catch (e) { self.postMessage({ is: "error", why: e.name }); self.postMessage({ is: "close", code: 1006 }); return; }
+    const s = socket, closed = (code) => { if (!told) { told = true; self.postMessage({ is: "close", code }); } };
+    let told = false;
     socket.binaryType = "arraybuffer";
     socket.onopen = () => self.postMessage({ is: "open" });
     socket.onmessage = (e) => self.postMessage({ is: "message", data: e.data }, typeof e.data === "string" ? [] : [e.data]);
-    socket.onerror = () => self.postMessage({ is: "error" });
-    socket.onclose = (e) => self.postMessage({ is: "close", code: e.code });
+    socket.onclose = (e) => closed(e.code);
+    // (a connection the policy refuses ends with an error alone in Chrome's engine, on Windows and Linux, and with
+    // a close after it in Safari's: the other end is told it's closed either way)
+    socket.onerror = () => { self.postMessage({ is: "error" }); setTimeout(() => { if (s.readyState === 3) closed(1006); }, 0); };
   } else if (m.do === "send") {
     if (socket?.readyState === 1) socket.send(m.data);
   } else if (m.do === "close") {

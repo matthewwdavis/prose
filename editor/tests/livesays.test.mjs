@@ -34,6 +34,8 @@ test("every reason it can end has its words, what the relay's client and prose i
   assert.ok(given.size > 14, [...given].join());
   for (const why of FAULTS) for (const who of ["Ben", undefined]) sentence(reason(why, who), why);
   assert.match(reason("something new"), /You have everything you wrote/);
+  // (whoever came by a link has no shared file, and isn't told of one)
+  for (const why of ["closed", ...FAULTS, "something new"]) { sentence(reason(why, "Ben", false), why); assert.doesNotMatch(reason(why, "Ben", false), /shared file|next save/, why); }
   assert.equal(reason("left"), "");
 });
 

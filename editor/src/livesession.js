@@ -361,9 +361,6 @@ export class LiveSession {
     this.taking = false;
     if (was === to) return;
     this.moves = (this.moves || 0) + 1;   // (how often they've moved: what was asked of whoever had them may have been missed, though they're back where they were)
-    // (changed here in the moment the duties went, and never said: whoever started has them back soon, and says it
-    // then; anyone else has it as everyone has)
-    if (was === this.live.me && !(this.began && this.file) && json(this.settings()) !== this.said) this.settled(JSON.parse(this.said));
     this.app.buildMenus?.();
     this.app.refreshUI();
     this.hook("keeper", this.starter);
@@ -378,6 +375,7 @@ export class LiveSession {
     const files = this.others.filter((p) => p.here && p.file), began = files.find((p) => p.began) || (this.file ? null : files[0]);
     if (this.starter && !this.began && began && !this.busy && !this.going && !this.shut && this.gave !== began.sender) { this.gave = began.sender; this.give(began.sender); }
     if (this.starter && !here.size && !this.waiting && this.at()?.n - (this.snapAt ?? 0) >= FRESH) this.snapshot();
+    this.sameSettings();
     if (now - (this.alikeAt ?? 0) > this.times.alike) { this.alikeAt = now; this.lookAlike(); }
   }
 
@@ -423,6 +421,7 @@ export class LiveSession {
     this.tellHeld();
     this.placeCards();
     this.push();
+    this.sameSettings();
     if (this.snapSoon && !this.waiting) this.snapshot();
   }
 
@@ -514,7 +513,7 @@ export class LiveSession {
     // the text, bold say: its place is another one now, and the combine sees to it)
     const rest = mine.filter((s) => s.getMap() === StepMap.empty && s.from === undefined && s.pos === undefined && !(s instanceof CommentStep) && !(s instanceof SharedStep));
     // (its comments too: they're on the document, not in its text)
-    app.rawDispatch(becomes(view.state.tr, this.agreed).step(new CommentStep({ do: "open", state: threadsOf(this.agreed).toJSON() })).setMeta("collab$", { version: this.version, unconfirmed: [] }).setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true }));
+    app.rawDispatch(becomes(view.state.tr, this.agreed).step(new CommentStep({ do: "open", state: threadsOf(this.agreed).toJSON() })).setMeta("collab$", { version: this.version, unconfirmed: [] }).setMeta(anchorsKey, { agreed: true }).setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true }));
     app.references = foldRefs(this.references0, []);
     this.placeCards();
     // (⌘Z starts again from here: what it had to take back is in the one step now)
@@ -564,6 +563,12 @@ export class LiveSession {
     if (now === this.said) return;
     this.said = now;
     this.live.note("settings", JSON.parse(now));
+  }
+  // Settings changed here as the duties went, or just before prose stopped, and never said: whoever started has the
+  // duties back soon, and says them then; anyone else has them as everyone has
+  sameSettings() {
+    if (this.over || this.starter || (this.began && this.file) || this.waiting || this.back || this.was?.unsure) return;
+    if (json(this.settings()) !== this.said) this.settled(JSON.parse(this.said));
   }
   settled({ settings, meta, name }) {
     Object.assign(this.app, { meta, name });

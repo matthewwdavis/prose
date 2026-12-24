@@ -55,27 +55,30 @@ export const DO = {
 
 // 3. Why it ended. Nothing is lost in any of them: the document here is whole, an ordinary one again
 const NEXT = "Save, and your co-author’s next save brings the two together";
+// (whoever came by a link has no shared file: what they have is theirs to keep, and to send)
+const SEND = (who) => `Save to keep a copy of your own, and send it to ${who}: Review ▸ Combine brings your changes in there`;
 export const WHY_ENDED = {
   left: () => "",
-  closed: (who) => `${cap(who)} ended writing together. You have everything, and it’s saved in the shared file`,
-  ended: () => `This session is over: the server that connected you no longer has it. You have everything you wrote. ${NEXT}`,
+  closed: (who, next, file) => `${cap(who)} ended writing together. You have everything${file ? ", and it’s saved in the shared file" : " you both wrote. Save to keep a copy of your own"}`,
+  ended: (who, next) => `This session is over: the server that connected you no longer has it. You have everything you wrote. ${next}`,
   "no-session": () => "That session has ended, or it’s from another day. Start a new one, or ask your co-author to",
   address: () => "The relay’s address in Settings ▸ Write together isn’t complete. It looks like relay.example.org",
   code: () => "The starting code in Settings ▸ Write together isn’t the right one. Ask whoever runs the relay for it",
   version: () => "The server that connects you is made for another version of prose. Update prose; if it’s up to date, whoever runs the server has to update that",
   window: () => "This computer’s system is too old for writing together: it can’t seal what you write. Updating the system helps",
-  altered: () => `Something arrived that isn’t what your co-author’s prose sent, so writing together has stopped. You have everything up to then. ${NEXT}`,
-  forked: () => `The server gave the two of you different versions of what was written, so writing together has stopped. You have everything you wrote. ${NEXT}`,
-  lost: () => `The server has lost some of what was written, so writing together has stopped. You have everything you wrote. ${NEXT}`,
-  withheld: () => `The server isn’t passing on all that your co-author wrote, so writing together has stopped. You have everything you wrote. ${NEXT}`,
-  protocol: () => `The server answered in a way prose doesn’t understand, so writing together has stopped. You have everything you wrote. ${NEXT}`,
-  differs: () => `The two copies had begun to differ, so prose stopped writing together before it got worse. You have everything you wrote. ${NEXT}`,
+  altered: (who, next) => `Something arrived that isn’t what your co-author’s prose sent, so writing together has stopped. You have everything up to then. ${next}`,
+  forked: (who, next) => `The server gave the two of you different versions of what was written, so writing together has stopped. You have everything you wrote. ${next}`,
+  lost: (who, next) => `The server has lost some of what was written, so writing together has stopped. You have everything you wrote. ${next}`,
+  withheld: (who, next) => `The server isn’t passing on all that your co-author wrote, so writing together has stopped. You have everything you wrote. ${next}`,
+  protocol: (who, next) => `The server answered in a way prose doesn’t understand, so writing together has stopped. You have everything you wrote. ${next}`,
+  differs: (who, next) => `The two copies had begun to differ, so prose stopped writing together before it got worse. You have everything you wrote. ${next}`,
   full: () => "This session has become as long as one can be. Everything is in your document: save it, and start a new one",
-  "too-big": () => `Something you put in is too large to send, so writing together has stopped. It’s in your document. ${NEXT}`,
+  "too-big": (who, next) => `Something you put in is too large to send, so writing together has stopped. It’s in your document. ${next}`,
   format: () => "Your co-author has a later prose than this one. Update prose, then join again",
   apart: () => "You saved the shared file yourself, so writing together has ended in this window. Your co-author gets your changes, tracked, at their next save",
 };
-export const reason = (why, who = SOMEONE) => (WHY_ENDED[why] ?? (() => `Writing together has stopped. You have everything you wrote. ${NEXT}`))(who);
+/** Why it ended, for who has the shared file, or (file: false) came by a link. */
+export const reason = (why, who = SOMEONE, file = true) => (WHY_ENDED[why] ?? ((_, next) => `Writing together has stopped. You have everything you wrote. ${next}`))(who, file ? NEXT : SEND(who), file);
 
 // 4. What's said once, in passing or in the line until it's closed
 export const SAY = {

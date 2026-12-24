@@ -11,6 +11,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import urllib.error
 import urllib.request
 
 import pytest
@@ -20,6 +21,9 @@ from prose.app.server import start_server
 from test_history import home, payload, text_of  # noqa: F401
 from test_live_relay import relays  # noqa: F401
 from test_shared_documents import Person, api_, paper  # noqa: F401
+
+# (Windows' rules for a hidden file and for a lock somebody holds, on a Mac and Linux too: conftest.py)
+pytestmark = pytest.mark.usefixtures("windows_hidden", "windows_locks")
 
 KEY = base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
 RELAY = "wss://relay.example.org"
@@ -59,7 +63,7 @@ def on(api, relay=RELAY, **more):
 
 # 1. The invitation
 
-def test_an_invitation_is_seen_written_again_and_gone(folder, windows_hidden):
+def test_an_invitation_is_seen_written_again_and_gone(folder):
     c = Clocks()
     robin, dana, doc = live.Invitations(c.now, c.steady), live.Invitations(c.now, c.steady), str(folder / "Leaf paper.pwf")
     sid = robin.write("r", doc, note(c.now()))
@@ -85,7 +89,9 @@ def test_an_old_or_half_written_invitation_isnt_one(folder):
     assert [x["quiet"] for x in dana.others("d", doc)] == [0.0]
     ahead.t += live.GONE + 1
     assert dana.others("d", doc) == []
-    (folder / left(folder)[0]).write_bytes(note(c.now()).encode()[:40])
+    # (half of it here yet; written into, as Windows makes no hidden file anew over itself)
+    with open(folder / left(folder)[0], "r+b") as fh:
+        fh.truncate(40)
     assert live.Invitations().others("d", doc) == []
 
 
@@ -321,6 +327,29 @@ def on_disk_text(path):
     return text_of(docfile.load(str(path), None)["pandoc"])
 
 
+# The self-test's listener (selftest-live.js: what the editor can't reach): it hears every connection, one that asks for
+# nothing too, or its silence would say nothing
+
+def test_the_listener_of_the_self_test_hears_every_connection(paper):  # noqa: F811
+    import time
+    api = Person("Robin", paper).api
+    assert api.selftest_live_listener("seen") == {"seen": None}
+    port = int(api.selftest_live_listener("open")["address"].rsplit(":", 1)[1])
+    try:
+        assert api.selftest_live_listener("seen") == {"seen": []}
+        with pytest.raises(urllib.error.HTTPError) as said:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/the-relay", timeout=30)
+        assert said.value.code == 403
+        said.value.close()
+        socket.create_connection(("127.0.0.1", port), timeout=30).close()
+        end = time.monotonic() + 30
+        while len(api.selftest_live_listener("seen")["seen"]) < 2 and time.monotonic() < end:
+            time.sleep(0.02)
+        assert api.selftest_live_listener("seen") == {"seen": ["/the-relay", ""]}
+    finally:
+        api.selftest_live_listener("close")
+
+
 # 6. After a crash, and where the key is
 
 def test_a_recovery_copy_has_the_way_back_and_the_key_is_only_in_the_invitation(paper, home):  # noqa: F811
@@ -333,7 +362,15 @@ def test_a_recovery_copy_has_the_way_back_and_the_key_is_only_in_the_invitation(
     robin.save("Leaves fall early.")
     raw, sealed = bytes(range(32)), KEY.encode()
     where = [os.path.join(d, f) for top in (home / "home", home / "cache", folder) for d, _, files in os.walk(top) for f in files]
-    has = [f for f in where if sealed in (data := open(f, "rb").read()) or raw in data]
+    held = [f for f in where if f.endswith("lock")]   # (Windows lets nobody read a lock that's held, but says its size)
+    assert all(os.path.getsize(f) == 0 for f in held), "a lock file holds nothing"
+    has = []
+    for f in where:
+        if f not in held:
+            with open(f, "rb") as fh:
+                data = fh.read()
+            if sealed in data or raw in data:
+                has.append(f)
     assert has == [os.path.join(folder, left(folder)[0])]
     api.recovery_save(robin.doc, {**payload("Leaves fall early!", robin.settings), "live": back}, robin.path, "Leaf paper")
     got = api.recovery_restore(robin.doc)

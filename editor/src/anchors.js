@@ -256,7 +256,9 @@ export function commentAnchorsPlugin() {
         // back to where they were before yours: trail, one for each)
         const together = !!oldState["collab$"], back = tr.getMeta("rebased") || 0;
         if (back && trail.length >= back) { detached = trail[trail.length - back]; trail = trail.slice(0, trail.length - back); }
-        tr.steps.forEach((step, i) => {
+        // (back after a long time: the text is as everyone has it again, and so are these, without what your own did)
+        if (meta.agreed) { detached = trail.length ? trail[0] : detached; trail = []; }
+        else tr.steps.forEach((step, i) => {
           if (i < back) return;
           if (together) trail = [...trail, detached];
           detached = detachedAfter(detached, step, tr.docs[i], tr.docs[i + 1] || tr.doc);

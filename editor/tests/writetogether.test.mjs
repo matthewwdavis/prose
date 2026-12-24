@@ -8,6 +8,7 @@ import { undo } from "prosemirror-history";
 import { answers, asked, pair } from "./lifecycles.mjs";
 import { relayProcess, until } from "./liverelays.mjs";
 import { differences } from "./fulllive.mjs";
+import { commentSpans, detachedOf } from "../src/anchors.js";
 import { FAULTS, LONG, STATES, after, isLong, reason } from "../src/livestates.js";
 import { KINDS_THAT_WAIT, commandWaits, waits } from "../src/insession.js";
 import { readInvitation } from "../src/livedoor.js";
@@ -300,7 +301,7 @@ test("whoever came by a link has the duties for a moment: a save, and an end, ar
   await alike(ann, ben);
   const text = () => JSON.stringify(w.files.get(w.file).pandoc);
   // (as when Ann's connection was gone for a minute)
-  const lend = async () => { ann.app.live.give(ben.app.live.live.me); await until(() => ben.app.live.starter, "Ben has them"); };
+  const lend = async () => { ben.app.live.gave = ann.app.live.live.me; /* (not given back by itself) */ ann.app.live.give(ben.app.live.live.me); await until(() => ben.app.live.starter, "Ben has them"); };
   await lend();
   assert.ok(await ann.app.save(false));
   assert.ok(text().includes("Late") && !ann.app.dirty);
@@ -317,11 +318,82 @@ test("a setting changed as the duties go to the other: one setting for both, and
   await both(ann, ben);
   const { live: a } = ann.app, { live: b } = ben.app, alikeNow = () => JSON.stringify(a.settings()) === JSON.stringify(b.settings());
   a.give(b.live.me);   // (as when her connection was gone for a minute)
-  ann.app.settings.lineNumbers = !ann.app.settings.lineNumbers;
-  const { lineNumbers } = ann.app.settings;
+  ann.app.settings.hyphenate = !ann.app.settings.hyphenate;
+  const { hyphenate } = ann.app.settings;
   await until(() => a.starter && !b.starter && a.moves >= 2, "Ann has them back");
   await until(alikeNow, "the same settings");
-  assert.equal(ben.app.settings.lineNumbers, lineNumbers);
+  assert.equal(ben.app.settings.hyphenate, hyphenate);
+}));
+
+for (const crashed of [false, true]) test(`back ${crashed ? "after prose stopped" : "after a long time"}: a comment whose words went meanwhile, or that came and went, leaves the same behind for both`, () => with2(async ({ ann, ben }) => {
+  const comment = async (x, from, to, words) => { x.app.select(from, to); assert.ok(x.app.comments.add()); const id = x.app.comments.active; x.app.comments.post(id, words); return id; };
+  await both(ann, ben);
+  const first = await comment(ann, 24, 28, "Sure?");
+  const second = await comment(ann, 40, 44, "And this?");
+  await alike(ann, ben);
+  ben.app.run("trackToggle");
+  await until(() => !ann.app.live.track, "Track Changes off for both");
+  ben.drop();
+  const own = await comment(ben, 60, 64, "Mine");
+  for (const id of [own, first]) { const { from, to } = commentSpans(ben.doc).get(id); ben.app.view.dispatch(ben.app.state.tr.delete(from, to)); }
+  undo(ben.app.state, ben.app.view.dispatch);
+  await write(ann, "Early sun. ", 77);
+  const { from, to } = commentSpans(ann.doc).get(second);
+  ann.app.view.dispatch(ann.app.state.tr.delete(from, to));
+  if (crashed) {
+    ben.app.recoveredRev = null;
+    ben.app.dirty = true;
+    assert.ok(await ben.app.writeRecovery());
+    const kept = await ben.crash();
+    kept.t = 1;
+    assert.ok(await ben.app.together.recovered(kept));
+    await live(ben);
+  } else {
+    ben.app.live.awayAt = Date.now() - LONG.minutes * 60000 - 1000;
+    ben.app.together.tick();
+    ben.back();
+  }
+  await until(() => detachedOf(ben.app.state).has(second), "Ann's change at Ben's");
+  await alike(ann, ben);
+}));
+
+test("a setting changed here that never went out, by a prose that stopped as the duties moved: it goes back to everyone's", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  ben.app.live.gave = ann.app.live.live.me;   // (Ben keeps them, though Ann started)
+  ann.app.live.give(ben.app.live.live.me);
+  await until(() => ben.app.live.starter, "Ben has them");
+  const { hyphenate } = ann.app.settings;
+  ben.drop();
+  ben.app.settings.hyphenate = !hyphenate;
+  ben.app.recoveredRev = null;
+  ben.app.dirty = true;
+  assert.ok(await ben.app.writeRecovery());
+  const kept = await ben.crash();
+  await until(() => ann.app.live.starter, "Ann has them back");
+  assert.ok(await ben.app.together.recovered(kept));
+  await live(ben);
+  await alike(ann, ben);
+  await until(() => JSON.stringify(ann.app.live.settings()) === JSON.stringify(ben.app.live.settings()), "the same settings", 5000);
+  assert.equal(ben.app.settings.hyphenate, hyphenate);
+}));
+
+test("ended while whoever came by a link was cut off: what they wrote meanwhile stays with them, unsaved, and they're told", () => with2(async ({ ann, ben }) => {
+  await ann.app.together.start();
+  await live(ann);
+  const link = await ann.app.together.link();
+  say(/asks to come in/, "Let In");
+  await ben.app.together.joinLink(link);
+  await live(ben);
+  await alike(ann, ben);
+  ben.app.dirty = false;
+  ben.drop();
+  await write(ben, "Late rain. ", 11);
+  await ann.app.together.end();
+  ben.back();
+  await until(() => !ben.app.live, "Ben out of it");
+  assert.ok(ben.doc.textContent.includes("Late rain. ") && ben.app.dirty);
+  assert.notEqual(ben.app.together.why, "closed");
+  assert.ok(ben.app.together.said.length > 20);
 }));
 
 test("the starter leaves: the other's prose saves from then on, and hands it back when the starter returns", () => with2(async ({ w, ann, ben }) => {
