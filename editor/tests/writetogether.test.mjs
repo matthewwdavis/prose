@@ -688,3 +688,11 @@ test("the duties go to the other and come back in the middle of a save: it's mad
   assert.ok(await together.save(false));
   assert.ok(inFile(w).includes("Late rain. ") && !ann.app.dirty);
 }));
+
+test("ended by the other in the moment this window's own end goes on, its save not made: over, with no error", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  const { live: s, together } = ann.app;
+  together.write = async () => { s.keptBy(ben.app.live.live.me); s.go = () => { delete s.go; s.end("closed"); }; return null; };
+  assert.equal(await together.end(), true);
+  assert.ok(!ann.app.live);
+}));

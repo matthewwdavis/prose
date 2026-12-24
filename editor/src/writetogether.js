@@ -607,6 +607,7 @@ export class Together {
   // (asked of whoever has the duties, who saves and ends it: again if they move meanwhile)
   async endAsked() {
     const { session } = this;
+    if (!session) return true;   // (what was waiting has ended it)
     let of = null;
     for (const end = Date.now() + (this.times?.answer ?? ANSWER); this.session === session && Date.now() < end; await pause(50)) {
       if (session.starter) return this.end();
