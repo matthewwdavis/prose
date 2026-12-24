@@ -60,6 +60,7 @@ const SEND = (who) => `Save to keep a copy of your own, and send it to ${who}: R
 export const WHY_ENDED = {
   left: () => "",
   closed: (who, next, file) => `${cap(who)} ended writing together. You have everything${file ? ", and it’s saved in the shared file" : " you both wrote. Save to keep a copy of your own"}`,
+  closedBefore: (who) => `${cap(who)} ended writing together just before your last words arrived. They’re here in your window, and not in the shared file yet: save the document to put them there`,
   ended: (who, next = NEXT) => `This session is over: the server that connected you no longer has it. You have everything you wrote. ${next}`,
   "no-session": () => "That session has ended, or it’s from another day. Start a new one, or ask your co-author to",
   address: () => "The relay’s address in Settings ▸ Write together isn’t complete. It looks like relay.example.org",

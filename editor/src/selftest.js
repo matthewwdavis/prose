@@ -12241,6 +12241,7 @@ export async function runSelfTest(app) {
     // R writes them again: with Track Changes on, the changes are R's
     app.run("trackToggle");
     await call("selftest_linked_files", [["Tree", "Height (m)"], ["SFL1", "4.4"], ["SFL2", "3.8"]], { n_trees: "52" });
+    app.checkingLinks = new Promise((done) => setTimeout(() => { app.checkingLinks = null; done(); }, 200));   // (as prose's own look, still going)
     await app.checkLinkedData(true);
     const changes = [];
     v.state.doc.descendants((n) => { for (const m of n.marks) if (m.type.name === "insertion" || m.type.name === "deletion") changes.push(`${m.type.name}:${m.attrs.author}:${n.isText ? n.text : n.attrs.text}`); return true; });

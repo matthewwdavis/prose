@@ -552,7 +552,8 @@ export class Together {
     for (const done of this.asked.values()) done(null);
     this.go(why === "closed" ? "closed" : why === "left" ? "leave" : "fault");
     if (this.state !== "ended") this.state = "ended";
-    const text = says.reason(why, this.with || says.SOMEONE, session.file !== false);
+    // (ended by the other as you wrote, or as you'd only just joined: what you wrote is here alone)
+    const text = says.reason(why === "closed" && session.file && app.dirty ? "closedBefore" : why, this.with || says.SOMEONE, session.file !== false);
     if (state === "joining" && why !== "left") this.notice("couldnt", { why: text });
     else if (text) this.say(text);
     app.updateTitle();

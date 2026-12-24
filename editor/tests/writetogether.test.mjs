@@ -12,6 +12,7 @@ import { commentSpans, detachedOf } from "../src/anchors.js";
 import { FAULTS, LONG, STATES, after, isLong, reason } from "../src/livestates.js";
 import { KINDS_THAT_WAIT, commandWaits, waits } from "../src/insession.js";
 import { readInvitation } from "../src/livedoor.js";
+import { pandocToDoc } from "../src/pandoc.js";
 
 let relay, n = 0;
 before(async () => { relay = await relayProcess("--sessions", "1000"); });
@@ -21,7 +22,7 @@ const with2 = async (run, options) => { const p = await pair(relay.address, `t${
 // (how a question is answered from here on, in this test)
 const say = (question, answer) => answers.unshift([question, answer]);
 const live = (x) => until(() => x.live, () => `${x.name}: ${x.app.together.state} ${x.app.together.said}`);
-const both = async (ann, ben) => { await ann.app.together.start(); await live(ann); await until(async () => await ben.app.together.look(), "the invitation"); await ben.app.together.join(); await live(ben); await alike(ann, ben); };
+const both = async (ann, ben) => { await ann.app.together.start(); await live(ann); await until(async () => await ben.app.together.look(), "the invitation"); await ben.app.together.join(); await live(ben); await alike(ann, ben); await until(() => ann.app.live.other?.here && ben.app.live.other?.here, "each knows of the other"); };
 const alike = async (ann, ben) => {
   await until(() => [ann, ben].every((x) => x.live && !x.app.live.waiting && !x.app.live.back) && ann.app.live.live.last === ben.app.live.live.last, "both have everything");
   assert.deepEqual(differences([ann.app, ben.app]), []);
@@ -444,6 +445,28 @@ test("the starter leaves: the other's prose saves from then on, and hands it bac
   await alike(ann, ben);
   assert.ok(ann.doc.textContent.includes("More. Late rain. "), ann.doc.textContent);
   assert.equal([ann, ben].filter((x) => x.app.live.starter).length, 1);
+}));
+
+test("the starter leaves in the moment the other has joined, before knowing of them: their words stay with them, they're told so, and a save puts them in the file", () => with2(async ({ w, ann, ben }) => {
+  await ann.app.together.start();
+  await live(ann);
+  // (what tells Ann that somebody's there is late)
+  ann.app.live.seen = () => {};
+  const { noted } = ann.app.live;
+  ann.app.live.noted = function (x) { if (x.name !== "here" || x.mine) noted.call(this, x); };
+  await until(async () => await ben.app.together.look(), "the invitation");
+  await ben.app.together.join();
+  await live(ben);
+  ben.app.live.paused = true;   // (and what Ben types isn't on its way yet)
+  await write(ben, "Late rain. ", 11);
+  await ann.app.together.leave();
+  await until(() => !ben.app.live, "Ben out of it");
+  assert.ok(ben.doc.textContent.includes("Late rain. ") && ben.app.dirty && !ann.doc.textContent.includes("Late rain. "));
+  assert.match(ben.app.together.said, /not in the shared file yet/);
+  const inFile = () => pandocToDoc(structuredClone(w.files.get(w.file)).pandoc).doc.textContent.includes("Late rain. ");
+  assert.ok(!inFile());
+  assert.ok(await ben.app.save(false));
+  assert.ok(inFile());
 }));
 
 test("browsing History goes on in a session; Restore, Combine and Compare wait, and say why", () => with2(async ({ ann, ben }) => {

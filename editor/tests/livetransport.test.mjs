@@ -115,8 +115,9 @@ async function exchange(a, b, count, { during = async () => {} } = {}) {
 
 const limit = { timeout: 900000 };
 
+// (2,000 on GitHub, where Windows takes minutes over 10,000)
 test("a good network: 10,000 messages from two people, one log", limit, async () => {
-  await exchange(...await two(), (MANY || 10000) / 2);
+  await exchange(...await two(), (MANY || (process.env.CI ? 2000 : 10000)) / 2);
 });
 
 const each = (n) => (MANY || n) / 2;
