@@ -496,7 +496,7 @@ export async function liveChecks({ check, app }) {
       if (!/^Ben is away, since /.test(document.querySelector("#status .shared-who").textContent)) return `the bar says ${document.querySelector("#status .shared-who").textContent}`;
       at("and back");
       await ben("back");
-      if (!await until(() => !none() && !/ away/.test(faces()), 60000)) return `back, their cursor ${none() ? "didn't come" : "came"}, and the discs are ${faces()}`;
+      if (!await until(() => !none() && !/ away/.test(faces()), 60000)) return `back, their cursor ${none() ? "didn't come" : "came"}, and the discs are ${faces()}; ${JSON.stringify([stand(app.live), await ben("stand")])}`;
       at("the other one leaves");
       const got = await ben("leave");
       if (got !== true) return got;

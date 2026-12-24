@@ -130,7 +130,8 @@ class Live {
   place() { return !this.chains.length ? null : { n: this.last, version: this.version, chain: b64(this.chains[this.last - this.base]) }; }
 
   /** Try the relay at once rather than when it's next due. */
-  retryNow() { if (this.retryAt) { this.retryAt = 1; this.tick(); } }
+  // (the network is back: should the first try not get through yet, the next ones come soon again, not after half a minute)
+  retryNow() { if (this.status.state === "live" || this.status.state === "stopped") return; this.status = { ...this.status, tries: 0 }; if (this.retryAt) { this.retryAt = 1; this.tick(); } }
 
   /** Leave, once what's on its way has arrived (or 2 s; five times that where the connection is gone for the moment and there's
    *  something to say). end: the relay forgets the session, for everyone. */
