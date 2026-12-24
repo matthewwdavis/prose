@@ -275,8 +275,30 @@ export class Together {
   // (whoever had the duties before: gone, so not session.other any more, maybe)
   gone() { const { session } = this; return session.others.filter((p) => p.left || !p.here).pop()?.name || this.with || says.SOMEONE; }
 
+  // Settings ▸ Write together switched on or off, here or in another window: off, all of it goes, the session too
+  async switched() {
+    const { app } = this;
+    this.wasOn = this.on;
+    if (!this.on) {
+      Object.assign(this, { found: null, said: "" });
+      this.closeDoor();
+      const { session } = this;
+      if (session) await this.leave().catch(() => false);
+      // (not saved, say: it's left all the same. What's here stays here, unsaved, and the other has what they have)
+      if (session && !session.over && !this.on) await session.leave().catch(() => {});
+      if (!this.on) this.said = "";
+    }
+    app.buildMenus?.();
+    this.draw();
+    app.refreshUI?.();
+  }
+
   tick() {
+    if (this.wasOn === undefined) this.wasOn = this.on;
+    else if (this.wasOn !== this.on) this.switched();
     if (!this.on) return;
+    // (another window's Settings may have switched it off: asked now and then, while it's on)
+    if (Date.now() - (this.askedOn ?? 0) >= LOOK) { this.askedOn = Date.now(); call("live_settings").then((s) => { if (s?.on === false && this.on) this.app.prefs = { ...this.app.prefs, together: false }; }).catch(() => {}); }
     if (this.session && this.state !== "live") this.draw();   // (what's said as it lasts)
     else if (!this.session) this.panes.wear(true);
     const { app, session } = this;
@@ -675,9 +697,7 @@ export class Together {
     if (this.typed) await call("live_code_set", this.typed);
     this.typed = "";
     if (this.app.prefs.relay && !relayAddress(this.app.prefs.relay)) await this.notice("badAddress");
-    if (!this.on && this.session) await this.leave();
-    if (!!was.together !== this.on) { this.found = null; this.app.buildMenus(); }
-    this.draw();
+    if (!!was.together !== this.on) await this.switched(); else this.draw();
   }
 }
 

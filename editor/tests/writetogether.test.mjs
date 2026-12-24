@@ -63,6 +63,38 @@ test("switched off, it's nowhere: no menu, nothing asked of Python, nothing conn
   assert.equal(ann.sockets.size, 0);
 }));
 
+test("switched off in the middle of a session, here or in another window: it's left with everything saved, and all of it goes", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ben, "Late rain. ");
+  await alike(ann, ben);
+  const asks = globalThis.fetch, told = [];
+  let on = true;
+  globalThis.fetch = (url, x) => { const { method, args } = JSON.parse(x.body); told.push(method + (method === "live_awake" ? ` ${args}` : "")); return method === "live_settings" && !on ? Promise.resolve({ json: async () => ({ result: { on: false, relay: null, code: false } }) }) : asks(url, x); };
+  try {
+    // (Ben's: another window's Settings; it's heard of at the next look)
+    on = false;
+    ben.app.together.askedOn = 0;
+    ben.app.together.tick();
+    await until(() => !ben.app.together.on, "heard of");
+    on = true;
+    ben.app.together.tick();
+    await until(() => !ben.app.live && !ben.app.together.session, "Ben's has gone");
+    assert.equal(ben.app.together.model(), null);
+    assert.ok(told.includes("live_awake false"), told.join(" "));
+    assert.ok(ben.doc.textContent.includes("Late rain. "));
+    // (Ann's: this window's Settings, as they're saved)
+    const was = ann.app.prefs;
+    ann.app.prefs = { ...was, together: false };
+    await ann.app.together.settingsSaved(was);
+    assert.ok(!ann.app.live && !ann.app.together.session && !ann.app.dirty);
+    assert.equal(ann.app.together.model(), null);
+    await until(() => w.hidden.size === 0, "no invitation left");
+    told.length = 0;
+    for (const x of [ann, ben]) for (let i = 0; i < 3; i++) x.app.together.tick();
+    assert.deepEqual(told, []);
+  } finally { globalThis.fetch = asks; }
+}));
+
 test("started from a saved document only, with a relay, and once: what each is told", () => with2(async ({ w, ann, ben }) => {
   const { path } = ann.app;
   ann.app.path = null;

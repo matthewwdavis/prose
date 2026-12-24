@@ -238,6 +238,9 @@
     of it: 15 KB a minute with both reading, 100 with an arrow key held down all the time, 200 with one typing 5 letters a
     second (16 of it presence), 490 with both. Not shown beside the pages: a page is typeset after the text, and
     a mark on it would be behind or beside the place it means.
+  - *Switched off* (`writetogether.js` switched), in this window's Settings or another's: a session is left first (saved, and the saving
+    handed on), then the styles, the menu items, the buttons and the status bar's part go. A window looks every 5 seconds, while it's
+    on, whether another has switched it off.
   - *A hidden window* (`prose/app/awake.py`): macOS slows the page of a window behind others and rests the app, and whoever is in such a
     window would seem away. For as long as its session lasts, that one page and the app aren't slowed; the Mac still sleeps as it would.
   - *Whose settings* (`livesettings.js`, the one list): what makes the document what it is on the page is everyone's, and
