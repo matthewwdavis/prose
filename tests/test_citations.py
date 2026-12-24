@@ -187,8 +187,8 @@ ENTRIES = [
      "author": [{"family": "Bradaï", "given": "Fatiha"}, {"family": "Sánchez-Romero", "given": "Carolina"}], "issued": {"date-parts": [[2019]]}},
     {"id": "DAmico2022", "title": "Genetic diversity of hazel", "author": [{"family": "D’Amico-Ferrante", "given": "Lucia"}],
      "issued": {"date-parts": [[2022]]}, "DOI": "10.5555/hr.2022.001"},
-    {"id": "Nik2012", "title": "Mutational processes in 21 birch genomes", "container-title": "Cell",
-     "author": [{"family": "Nik-Hassan"}, {"family": "Langerød"}, {"family": "Børresen-Dale"}], "issued": {"date-parts": [[2012]]}},
+    {"id": "Ost2012", "title": "Growth rings in 21 birch trees", "container-title": "Journal of Tree Cell Studies",
+     "author": [{"family": "Ost-Halvorsen"}, {"family": "Fjellerød"}, {"family": "Bøllingsen-Vik"}], "issued": {"date-parts": [[2012]]}},
     {"id": "Wang2019", "title": "Climate and lipid profiles", "author": [{"family": "Wang"}], "issued": {"date-parts": [[2019]]}},
     {"id": "Li2020", "title": "Leaf development", "author": [{"family": "Li", "given": "Wei"}, {"family": "Zhu"}],
      "issued": {"date-parts": [[2020]]}, "container-title": "Ann. Bot."},
@@ -211,7 +211,7 @@ def test_search_finds_what_it_missed(monkeypatch):
     for q in ("Bradai", "Sanchez-Romero", "sanchez", "Carolina Sanchez", "Bradaï, 2019", "Bradai et al. 2019",
               "olive embryo", "Sci Hortic", "2019 bradai"):
         assert keys(q) == ["Bradai2019-yf"], q
-    assert keys("Langerod") == keys("Borresen") == keys("cell birch") == ["Nik2012"]
+    assert keys("Fjellerod") == keys("Bollingsen") == keys("cell birch") == ["Ost2012"]
     assert keys("D'Amico") == keys("damico") == keys("https://doi.org/10.5555/hr.2022.001") == ["DAmico2022"]
     assert keys("(Li and Zhu, 2020)") == ["Li2020"]
     # (the paper by Li before those with "li" inside a word)
