@@ -1176,7 +1176,8 @@ export class App {
       commentAttach: () => (this.comments.active ? this.comments.attach(this.comments.active) : this.flash("Click the comment's card first, then select the words to attach it to")),
       toggleRibbonAuto: () => this.toggleRibbonAuto(),
       toggleRibbonCompact: () => this.toggleRibbonCompact(),
-      trackToggle: () => (inSession(this)?.toggleTrack ? this.live.toggleTrack() : d(toggleSuggestChanges)),   // (writing together: one switch for both) accept: () => d(track.acceptAt), reject: () => d(track.rejectAt),
+      // (writing together: one switch for both)
+      trackToggle: () => (inSession(this)?.toggleTrack ? this.live.toggleTrack() : d(toggleSuggestChanges)), accept: () => d(track.acceptAt), reject: () => d(track.rejectAt),
       acceptAll: () => d(track.acceptAll), rejectAll: () => d(track.rejectAll),
       prevChange: () => d(track.goToSuggestion(-1)), nextChange: () => d(track.goToSuggestion(1)),
       newComment: () => this.comments.add(),

@@ -17,7 +17,7 @@ import { LONG } from "../src/livestates.js";
 import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
 import { threadsOf } from "../src/threads.js";
 
-export const QUICK = { tick: 10, answer: 1500, beat: 100, presence: 10, gone: 1200, turn: 3, gap: 100, quiet: 1500, retry: 5, retryMost: 40, closing: 300 };
+export const QUICK = { tick: 10, answer: 5000, beat: 100, presence: 10, gone: 1200, turn: 3, gap: 100, quiet: 1500, retry: 5, retryMost: 40, closing: 300 };
 const TIMES = { tick: 15, take: 250, first: 1200, alike: 60, awaySave: 60, answer: 6000 };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const inOrder = (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);

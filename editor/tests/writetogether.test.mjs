@@ -140,6 +140,26 @@ test("Track Changes is one switch for both, whoever presses it, and each has the
   assert.equal(left, before[1]);
 }));
 
+test("Accept and Reject of the change at the cursor, alone and in a session, the other's change too", () => with2(async ({ ann, ben }) => {
+  const at = (x, text) => { let pos = null; x.doc.descendants((n, p) => { if (n.isText && n.text.includes(text.trim())) pos ??= p + n.text.indexOf(text.trim()) + 1; }); x.app.select(pos); };
+  if (!by(ann.doc, "insertion").Ann) { ann.app.run("trackToggle"); await write(ann, "Alone. ", 11); if (!by(ann.doc, "insertion").Ann) { ann.app.run("trackToggle"); await write(ann, "Alone. ", 11); } }
+  at(ann, "Alone. ");
+  ann.app.run("accept");
+  assert.ok(!by(ann.doc, "insertion").Ann && ann.doc.textContent.includes("Alone. "));
+  await both(ann, ben);
+  if (!ann.app.live.track) { ann.app.run("trackToggle"); await until(() => ben.app.live.track, "on for both"); }
+  for (const [text, what] of [["Kept. ", "accept"], ["Refused. ", "reject"]]) {
+    await write(ben, text, 11);
+    await alike(ann, ben);
+    assert.ok(by(ann.doc, "insertion").Ben.includes(text.trim()));
+    at(ann, text);
+    ann.app.run(what);
+    await alike(ann, ben);
+    assert.ok(!by(ben.doc, "insertion").Ben, what);
+    assert.equal(ben.doc.textContent.includes(text.trim()), what === "accept");
+  }
+}));
+
 test("a relay that isn't the one in Settings is used only once you say so, and not asked about again", () => with2(async ({ ann, ben }) => {
   await ann.app.together.start();
   await live(ann);
