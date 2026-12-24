@@ -281,6 +281,7 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
   try {
     ann.app = ann.editor(`${key}-Ann`, { doc: startDoc(), settings: { id: "paper-1" }, references: [] });
     for (const c of lettersIn(ann.doc).keys()) every.add(c);
+    everSeen = new Set(every);   // (what it begins with is nobody's: without the relay the first check may be of two who never met)
     watch(ann.app);
     ann.app.path = w.file;
     await ann.app.save(false);

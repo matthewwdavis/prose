@@ -74,7 +74,9 @@ for (const track of [false, true]) test(`every letter another one${track ? ", tr
   const stats = await many("list", n(200, 20000), { kind: "letters", track }), few = stats.letters / 1000;
   wordsKept(stats, stats.sessions);
   assert.ok((stats["a letter typed, there twice"] || 0) <= few);
-  assert.ok((stats["letters back that someone took out"] || 0) <= few * 10);   // (a deletion that would leave no paragraph at all isn't done: hundreds of letters at once)
+  assert.ok((stats["letters back that someone took out"] || 0) <= few * 5, JSON.stringify(stats));
+  // (a deletion that would leave no paragraph at all isn't done: hundreds of letters at once, so it's counted by the time and not by the letter. 1 or 2 in 200 sessions, 8 at most)
+  assert.ok((stats["a deletion of nearly everything, not done"] || 0) <= 10 + stats.sessions / 50, JSON.stringify(stats));
 });
 for (const track of [false, true]) test(`every letter another one, with a table and a figure${track ? ", tracked" : ""}: what's typed in a cell or a legend isn't lost or doubled, whatever is taken out round it`, limit, async () => {
   const stats = await many("list", n(200, 20000), { kind: "letters, tables", track }), few = stats.letters / 1000;

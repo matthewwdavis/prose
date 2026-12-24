@@ -223,7 +223,10 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
       for (const s of sessions) if (s.over) wrong.push(`${when}: ${s.app.author()}'s session ended: ${s.why}`);
       if (byLetter) {
         const now = lettersIn(apps[0].state.doc);
-        for (const c of every) { const many = now.get(c) || 0; const by = again.has(c) ? "put back" : "typed"; if (many > 1) count(`a letter ${by}, there twice`); if (!many && !out.has(c)) { count(`a letter ${by}, gone`); log?.(`${when}: ${c}, ${by}, is gone`); } if (many && out.has(c)) count("letters back that someone took out"); }
+        let back = 0;
+        for (const c of every) { const many = now.get(c) || 0; const by = again.has(c) ? "put back" : "typed"; if (many > 1) count(`a letter ${by}, there twice`); if (!many && !out.has(c)) { count(`a letter ${by}, gone`); log?.(`${when}: ${c}, ${by}, is gone`); } if (many && out.has(c)) back++; }
+        // (a deletion from the title to the end isn't done where the other's change leaves no paragraph for it: all its letters at once)
+        if (back > every.size / 4) count("a deletion of nearly everything, not done"); else if (back) count("letters back that someone took out", back);
         count("letters", every.size);
         if ([...every].some((c) => !now.has(c) && !out.has(c) && !again.has(c))) stats[`typed letters gone, seed ${seed}`] = 1;
       }

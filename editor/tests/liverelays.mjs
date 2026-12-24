@@ -42,8 +42,11 @@ export async function relayProcess(...more) {
       for (const l of lines) self.log.push(JSON.parse(l));
     });
     const from = self.log.length;
-    const started = await until(() => self.log.slice(from).find((l) => l.event === "started") || (child.exitCode !== null && "gone"), "the relay's start");
-    if (started === "gone") throw new Error(`the relay didn't start: ${errors}`);
+    let started;
+    try {
+      started = await until(() => self.log.slice(from).find((l) => l.event === "started") || (child.exitCode !== null && "gone"), "the relay's start");
+      if (started === "gone") throw new Error(`the relay didn't start: ${errors}`);
+    } catch (error) { child.kill("SIGKILL"); await self.over; throw error; }   // (left running, it would keep the test's file from ending)
     self.port = started.port;
     self.errors = () => errors;
     self.address = `ws://127.0.0.1:${self.port}`;
