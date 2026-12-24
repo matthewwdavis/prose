@@ -49,14 +49,13 @@ export function touches(tr, type) {
 }
 const PLACES = new Set(["at", "from", "to", "start", "end"]);
 
+// Whether a table anywhere is a cell short
+export function tableShort(state) { try { return !!fixTables(state); } catch { return false; } }
+
 // prosemirror-tables' plugin, which fills up a table's short rows after any change, made to keep to that. Two
 // people's changes together can leave a row short (a row put in as a column is): that's filled up with the next
 // thing done here, a click in the table, before a command meets it. Once, not by each of them: by the one who
 // started (mine: insession.js doesByItself), as soon as the others' change is in (livesession.js take)
-// (the same for a whole document, as a change; null where no table needs it)
-export function tablesFilled(state) {
-  try { return fixTables(state)?.setMeta("addToHistory", false) || null; } catch (e) { console.warn("The table couldn't be put right:", e); return null; }
-}
 export function tablesPlugin(mine = () => true) {
   const { appendTransaction, ...spec } = tableEditing().spec;
   let late = false;

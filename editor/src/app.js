@@ -89,7 +89,7 @@ import { legendsPlugin, undoLegend, planLegends, fixLegends, describeLegends, se
 import { combineOne } from "./combine.js";
 import { recordChanges } from "./trackrecord.js";
 import { newChangeId } from "./changeids.js";
-import { tablesPlugin, tablesFilled, theirs, touches, passingOver } from "./turns.js";
+import { tablesPlugin, tableShort, theirs, touches, passingOver } from "./turns.js";
 import { inSession, waits, commandWaits, doesByItself, movesObject, breaksTable } from "./insession.js";   // (people writing together in this window: what waits meanwhile)
 import { ArchiveLink, freeKey, sameArchive } from "./archivelink.js";
 import { RefAudit, who as refWho, printedParts, duplicateRecords, dupesText, doiCandidateText, DOI_ACCEPT, publishedHeldText, offersPublished } from "./refaudit.js";
@@ -1261,8 +1261,7 @@ export class App {
       const did = together(state, dispatch);
       // (a table it leaves a cell short, with someone else's row or column in it: filled up now, as after their
       // change, by the starter: turns.js)
-      const filled = did && dispatch && doesByItself(this) ? tablesFilled(this.view.state) : null;
-      if (filled) this.view.dispatch(filled);
+      if (did && dispatch && doesByItself(this) && tableShort(this.view.state)) this.view.dispatch(this.view.state.tr.setMeta("addToHistory", false));
       return did;
     };
   }
