@@ -90,6 +90,38 @@ def test_a_crashed_proses_copy_is_offered_and_taken_over(home):
     assert recovery.left_behind() == [], "taken over: this prose holds it now"
 
 
+def test_a_copy_someone_is_reading_just_then_is_taken_over_all_the_same(home, monkeypatch, windows_locks):
+    """Windows moves no folder with a file open in it: another prose looking whether the lock is free, or a
+    virus scanner, holds one for a moment. Taking the copy over waits for that, and has lost nothing if it lasts."""
+    import threading
+    from prose import recovery
+    from prose._labapp import kept
+    from prose._labapp.oslock import try_lock
+    monkeypatch.setattr(kept, "ON_WINDOWS", True)
+    recovery.save_copy("crashed", payload("Unsaved words."), None, "Untitled", str(home / "assets"))
+    recovery._unlock("crashed")
+    lock = os.path.join(recovery.folder("crashed"), "owner.lock")
+
+    def hold(seconds):
+        fd = os.open(lock, os.O_RDWR)
+        assert try_lock(fd)
+        t = threading.Timer(seconds, os.close, [fd])
+        t.start()
+        return t
+    monkeypatch.setattr(kept.replace, "__defaults__", (0.1,))
+    t = hold(1)
+    with pytest.raises(PermissionError):
+        recovery.restore("crashed", "newdoc", str(home / "new"))
+    t.join()
+    assert [e["session"] for e in recovery.left_behind()] == ["crashed"], "still there, and offered"
+    monkeypatch.setattr(kept.replace, "__defaults__", (30.0,))
+    t = hold(0.3)
+    got = recovery.restore("crashed", "newdoc", str(home / "new"))
+    t.join()
+    assert got["pandoc"]["blocks"][0]["c"][0]["c"] == "Unsaved words."
+    assert recovery.left_behind() == [] and not os.path.exists(recovery.folder("crashed"))
+
+
 def test_a_running_proses_copy_is_left_alone(home):
     from prose import recovery
     proc = run_prose_python(

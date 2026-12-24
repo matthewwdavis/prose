@@ -373,8 +373,12 @@ def test_a_recovery_copy_has_the_way_back_and_the_key_is_only_in_the_invitation(
                 has.append(f)
     assert has == [os.path.join(folder, left(folder)[0])]
     api.recovery_save(robin.doc, {**payload("Leaves fall early!", robin.settings), "live": back}, robin.path, "Leaf paper")
-    got = api.recovery_restore(robin.doc)
-    assert got["live"] == back
+    from prose import recovery
+    assert api.recovery_left() == [], "a document that's open isn't offered"
+    recovery._unlock(robin.doc)   # (prose stopped: its lock is free)
+    later = on(api_("Robin"))
+    assert [e["session"] for e in later.recovery_left()] == [robin.doc]
+    assert later.recovery_restore(robin.doc)["live"] == back
 
 
 # 7. Someone who joined by a link has no figures' files: their places show, and the pages come out all the same
