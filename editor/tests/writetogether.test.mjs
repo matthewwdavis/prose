@@ -610,3 +610,16 @@ test("two whole documents on their way at once, as the duties move: whoever join
   assert.deepEqual([ann.app.live.starter, ben.app.live.starter], [false, true]);
   assert.equal(ann.app.live.keeper, ben.app.live.live.me, "both know whose they are");
 }));
+
+test("quitting in the middle of it: what both have is in the file first, and what the other writes on is saved by theirs", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ann, "Late rain. ", 11);
+  const quit = ann.app.saveToClose();   // (File ▸ Close, Quit: app/closing.py)
+  await write(ben, "Some wind. ", ben.doc.content.size - 3);
+  assert.equal(await quit, true);
+  assert.ok(!ann.app.dirty && !ann.app.live, "nothing left to save, and out of it");
+  assert.ok(inFile(w).includes("Late rain. "));
+  ann.app.together.saveSoon();   // (out of it: nothing's to be saved for both, and nothing goes wrong)
+  await until(() => ben.app.live.starter && !ben.app.dirty, "Ben's prose saves");
+  for (const x of ["Late rain. ", "Some wind. "]) assert.equal(times(inFile(w), x), 1, inFile(w));
+}));

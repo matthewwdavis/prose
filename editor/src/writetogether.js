@@ -282,6 +282,7 @@ export class Together {
   saveSoon() {
     const { app, session } = this;
     clearTimeout(this.due);
+    if (!session) return;   // (over already: ended from here as the duties came, say)
     this.due = setTimeout(() => {
       if (this.session !== session || !session.starter || !session.file || !app.dirty || this.leaving || session.going || session.shut) return;
       if (this.state !== "live" || app.asking?.()) return this.saveSoon();
