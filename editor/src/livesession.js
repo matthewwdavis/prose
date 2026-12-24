@@ -518,7 +518,8 @@ export class LiveSession {
     // the text, bold say: its place is another one now, and the combine sees to it)
     const rest = mine.filter((s) => s.getMap() === StepMap.empty && s.from === undefined && s.pos === undefined && !(s instanceof CommentStep) && !(s instanceof SharedStep));
     // (its comments too: they're on the document, not in its text)
-    app.rawDispatch(becomes(view.state.tr, this.agreed).step(new CommentStep({ do: "open", state: threadsOf(this.agreed).toJSON() })).setMeta("collab$", { version: this.version, unconfirmed: [] }).setMeta(anchorsKey, { agreed: true }).setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true }));
+    // (them first: that step puts the comments on the same words in order, and the text everyone has may have them in another)
+    app.rawDispatch(becomes(view.state.tr.step(new CommentStep({ do: "open", state: threadsOf(this.agreed).toJSON() })), this.agreed).setMeta("collab$", { version: this.version, unconfirmed: [] }).setMeta(anchorsKey, { agreed: true }).setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true }));
     app.references = foldRefs(this.references0, []);
     this.placeCards();
     // (⌘Z starts again from here: what it had to take back is in the one step now)

@@ -322,6 +322,14 @@ test("a deletion across a paragraph's end that waits in all three: words typed o
   const over = (...typed) => [p("Leaves grow", del(" fast", "Robin", 7)), p(...typed), p(del("Bark ", "Robin", 7), "is thick.")];
   const two = go(doc(...over(), A), doc(...over("Stems bend."), A), doc(...over("Roots drink."), A));
   assert.deepEqual([by(two.doc, "insertion"), two.dropped, clean(two.doc).textContent.split("Leaves grow").length - 1], [["Dana:Roots drink."], [], 2]);   // (once here, once in the last one)
+  // (and where hers deleted it again, with more in it: under another id. Or has typed over one side of it, so it waits on the other alone)
+  const twoOf = (id, more, first, ...rest) => [p(...first), p(del(`Bark ${more}`, "Robin", id), ...rest)];
+  const again = go(doc(...twoOf(7, "", ["Leaves grow", del(" fast", "Robin", 7)], "is thick."), A), doc(...twoOf(7, "", ["Leaves grow", del(" fast", "Robin", 7)], "is thick."), A),
+    doc(...twoOf(9, "", ["Leaves", del(" grow fast", "Robin", 9)], "Roots drink. ", "is thick."), A));
+  assert.deepEqual([by(again.doc, "insertion"), again.dropped, again.doc.textContent.split("is thick").length - 1], [["Dana:Roots drink. "], [], 1]);
+  const over1 = go(doc(...twoOf(7, "", ["Leaves grow", del(" fast", "Robin", 7)], "is thick."), A), doc(...twoOf(7, "", ["Leaves grow", del(" fast", "Robin", 7)], "is thick."), A),
+    doc(...twoOf(7, "", ["Leaves fall early."], "is thick."), A));
+  assert.deepEqual([over1.dropped, over1.doc.textContent.split("is thick").length - 1, clean(over1.doc).textContent.includes("fall early")], [[], 1, true]);
   // (hers has taken it as made: one paragraph there, and nothing twice)
   const cut = doc(p("Leaves grow fast", del(" in the shade.", "Robin", 7)), p(del("Bark ", "Robin", 7), "is thick and brown."), A);
   const r = go(cut, doc(...cut.content.content.slice(1, 3), p("Green leaves grow in spring.")), doc(p("Leaves grow fastis often thick and brown."), A));

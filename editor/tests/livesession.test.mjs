@@ -343,6 +343,20 @@ test("the same words replaced by two people at the same moment, by Replace All o
   });
 });
 
+test("back after a long time, where two comments are on the same words, put there one after the other: the text as everyone has it stays so", () => pair({}, async ({ ann, ben, sessions, together }) => {
+  const { from, to } = at(ann, "deeper"), words = (a) => a.state.doc.resolve(at(a, "deeper").from + 1).nodeAfter.marks.map((m) => m.attrs.id).filter((id) => id?.[1] === "-");
+  for (const id of ["c-late", "c-early"]) ann.rawDispatch(ann.state.tr.addMark(from, to, on(id)));
+  await together();
+  assert.deepEqual(words(ben), ["c-late", "c-early"]);
+  sessions[1].back = true;   // (away for long: what's written goes in combined)
+  ben.select(at(ben, "Results").from);
+  await ben.type("Many ");
+  await together();
+  assert.equal(sessions[1].back, false);
+  assert.deepEqual([words(ann), words(ben)], [["c-late", "c-early"], ["c-late", "c-early"]]);
+  assert.deepEqual(differences([ann, ben]), []);
+}));
+
 test("the starter's settings and Document Info reach the others; theirs can't change", () => pair({}, async ({ ann, ben, together }) => {
   ann.settings.raggedRight = true;
   ann.meta.running = "Leaves";

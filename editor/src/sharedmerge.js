@@ -64,13 +64,39 @@ function endAt(n, i, by) {   // the paragraph's end after (by: 1) or before (-1)
   }
   return null;
 }
-function struckEnds(doc) {   // the paragraphs' ends that wait to be deleted, by the changes' ids on each side
-  const out = new Set(), look = (n) => {
+// (the words struck out beside an end: a few, enough to tell it by where the deletion has another id in one of them, made
+// again with more in it)
+function wordsAt(n, by) {
+  let t = "";
+  for (let i = by > 0 ? n.childCount - 1 : 0; t.length < 8 && struck(n.maybeChild(i)); i -= by) { const w = n.child(i).text || "\ufffc"; t = by > 0 ? w + t : t + w; }
+  return by > 0 ? t.slice(-8) : t.slice(0, 8);
+}
+function struckEnds(doc) {   // the paragraphs' ends that wait to be deleted ({name: the changes' ids on each side, words}), and each side alone
+  const ends = [], sides = new Set(), look = (n) => {
     if (n.isTextblock) return;
-    n.forEach((c, _, i) => { look(c); const end = endAt(n, i, 1); if (end) out.add(end); });
+    n.forEach((c, _, i) => {
+      look(c);
+      const [l, r] = [edge(c, 1), edge(c, -1)], name = endAt(n, i, 1);
+      if (l !== undefined) sides.add(`${l}|`);
+      if (r !== undefined) sides.add(`|${r}`);
+      if (!name) return;
+      let next = i + 1;
+      while (`${l}|${edge(n.child(next), -1)}` !== name) next++;
+      ends.push({ name, sides: [`${l}|`, `|${name.split("|")[1]}`], words: [wordsAt(c, 1), wordsAt(n.child(next), -1)] });
+    });
   };
   look(doc);
-  return out;
+  return { ends, sides };
+}
+// Those that all three have, by name in the version both know and in theirs. One that waits in the version and has only one
+// side still waiting in another is an end there all the same
+function endsInAll(base, mine, theirs) {
+  const alike = ({ words: [l, r] }, { words: [k, q] }) => !!(l && r && k && q) && (l.endsWith(k) || k.endsWith(l)) && (r.startsWith(q) || q.startsWith(r));   // (more struck out in one)
+  const [b, a, c] = [base, mine, theirs].map(struckEnds), once = (list, e) => list.filter((x) => alike(e, x)).length === 1;
+  const same = (e, x, list) => e.name === x.name || e.sides.some((s) => x.sides.includes(s)) || (alike(e, x) && once(b.ends, x) && once(list, e));
+  const has = (d, e) => e.sides.some((s) => d.sides.has(s)) || d.ends.some((x) => same(e, x, d.ends));
+  const kept = b.ends.filter((e) => has(a, e) && has(c, e));
+  return { base: new Set(kept.map((e) => e.name)), theirs: new Set(c.ends.filter((x) => kept.some((e) => same(e, x, c.ends))).map((x) => x.name)) };
 }
 function endsKept(doc, ends) {
   const walk = (n) => {
@@ -143,8 +169,7 @@ function intoStruck(base, theirs, doc, notes) {
 // and `resolved` ({comment: whether it's resolved now}: marked by them, not by you). threads: {base,
 // ours, theirs}, by comment. said: how the notes name them, where the changes are under words that are no name
 export function combineShared(base, mine, theirs, { author, said = author, firstId, threads = {}, me = "", noteId, strict = false } = {}) {
-  const [a, b] = [mine, theirs].map((d) => struckEnds(d)), ends = new Set([...struckEnds(base)].filter((x) => a.has(x) && b.has(x)));
-  const hersKept = endsKept(theirs, ends), from = cleanCopy(endsKept(base, ends)), to = cleanCopy(hersKept);
+  const ends = endsInAll(base, mine, theirs), hersKept = endsKept(theirs, ends.theirs), from = cleanCopy(endsKept(base, ends.base)), to = cleanCopy(hersKept);
   const ours = threads.ours || {}, past = threads.base || {}, hers = {}, resolved = {};
   for (const [id, th] of Object.entries(threads.theirs || {})) {
     if (past[id] && !ours[id]) continue;   // (a comment you've deleted since doesn't come back)
