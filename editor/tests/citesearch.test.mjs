@@ -14,8 +14,8 @@ const REFS = [
   { id: "Bradai2019-yf", title: "Somatic embryogenesis in olive", author: [{ family: "Bradaï", given: "Fatiha" }, { family: "Sánchez-Romero", given: "Carolina" }],
     "container-title": "Sci. Hortic. (Amsterdam)", issued: { "date-parts": [[2019]] } },
   { id: "DAmico2022", title: "Genetic diversity of hazel", author: [{ family: "D’Amico-Ferrante", given: "Lucia" }], issued: { "date-parts": [[2022]] }, DOI: "https://doi.org/10.5555/hr.2022.001" },
-  { id: "Nik2012", title: "Mutational processes in 21 birch genomes", author: [{ family: "Nik-Hassan" }, { family: "Langerød" }, { family: "Børresen-Dale" }],
-    "container-title": "Cell", issued: { "date-parts": [[2012]] } },
+  { id: "Ost2012", title: "Growth rings in 21 birch trees", author: [{ family: "Ost-Halvorsen" }, { family: "Fjellerød" }, { family: "Bøllingsen-Vik" }],
+    "container-title": "Journal of Tree Cell Studies", issued: { "date-parts": [[2012]] } },
   { id: "Wang2019", title: "Climate and lipid profiles", author: [{ family: "Wang" }], issued: { "date-parts": [[2019]] } },
   { id: "Li2020", title: "Leaf development", author: [{ family: "Li", given: "Wei" }, { family: "Zhu" }], issued: { "date-parts": [[2020]] }, "container-title": "Ann. Bot." },
   { id: "Muller1990", title: "Weeds", author: [{ family: "Müller", given: "Jürgen" }], issued: { "date-parts": [[1990]] } },
@@ -23,14 +23,14 @@ const REFS = [
 const find = (q) => searchEntries(q, REFS).map((r) => r.id);
 
 test("accents, apostrophes and special letters are ignored both ways", () => {
-  assert.equal(fold("Bradaï Müller Børresen D’Amico Straße"), "bradai muller borresen damico strasse");
+  assert.equal(fold("Bradaï Müller Bøllingsen D’Amico Straße"), "bradai muller bollingsen damico strasse");
   assert.deepEqual(find("Bradai"), ["Bradai2019-yf"]);
   assert.deepEqual(find("Sanchez-Romero"), ["Bradai2019-yf"]);
   assert.deepEqual(find("sanchezromero"), ["Bradai2019-yf"]);
   assert.deepEqual(find("muller"), ["Muller1990"]);
   assert.deepEqual(find("Müller"), ["Muller1990"]);
-  assert.deepEqual(find("Langerod"), ["Nik2012"]);
-  assert.deepEqual(find("Borresen"), ["Nik2012"]);
+  assert.deepEqual(find("Fjellerod"), ["Ost2012"]);
+  assert.deepEqual(find("Bollingsen"), ["Ost2012"]);
   assert.deepEqual(find("D'Amico"), ["DAmico2022"]);
   assert.deepEqual(find("damico"), ["DAmico2022"]);
 });
@@ -40,8 +40,8 @@ test("any author, any title word, in any order, part of a word, given names, yea
   assert.deepEqual(find("olive embryo"), ["Bradai2019-yf"]);          // (any order, part of a word)
   assert.deepEqual(find("Carolina Sanchez"), ["Bradai2019-yf"]);      // (a given name)
   assert.deepEqual(find("Sci Hortic"), ["Bradai2019-yf"]);            // (the journal)
-  assert.deepEqual(find("cell birch"), ["Nik2012"]);
-  assert.deepEqual(find("2012"), ["Nik2012"]);
+  assert.deepEqual(find("cell birch"), ["Ost2012"]);
+  assert.deepEqual(find("2012"), ["Ost2012"]);
 });
 
 test("citations typed as they print still find the paper", () => {
