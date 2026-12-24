@@ -6,6 +6,7 @@
 
 import { Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
+import { touchedBy } from "./touched.js";
 
 export const LONG = 22;
 const RUN = new RegExp(`[^\\s\\uFFFC]{${LONG},}`, "gu");
@@ -44,12 +45,7 @@ export function longWordsPlugin() {
         if (!tr.docChanged) return set;
         set = set.map(tr.mapping, tr.doc);
         // (only the textblocks the change touched are looked at again)
-        const ranges = [];
-        tr.mapping.maps.forEach((map, i) => map.forEach((oldStart, oldEnd, newStart, newEnd) => {
-          const rest = tr.mapping.slice(i + 1);
-          ranges.push([rest.map(newStart, -1), rest.map(newEnd, 1)]);
-        }));
-        for (const [a, b] of ranges) {
+        for (const [a, b] of touchedBy(tr)) {
           const from = Math.max(0, Math.min(a, tr.doc.content.size)), to = Math.max(from, Math.min(b, tr.doc.content.size));
           // (the whole textblocks around the change)
           const $a = tr.doc.resolve(from), $b = tr.doc.resolve(to);

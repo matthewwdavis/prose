@@ -17,6 +17,7 @@ import { closeHistory, undo } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
 import { straightAfter } from "./turns.js";
+import { touchedBy } from "./touched.js";
 
 const N = schema.nodes, M = schema.marks;
 const OBJ = "￼";   // (anything that isn't plain text)
@@ -425,12 +426,7 @@ export function legendsPlugin(opts) {
         if (tr.docChanged) {
           // (only the legends the change touched are looked at again: typing stays fast)
           decos = decos.map(tr.mapping, tr.doc);
-          const touched = [];
-          tr.mapping.maps.forEach((map, i) => map.forEach((a, b, c, d) => {
-            const rest = tr.mapping.slice(i + 1);
-            touched.push([rest.map(c, -1), rest.map(d, 1)]);
-          }));
-          for (const [a, b] of touched) {
+          for (const [a, b] of touchedBy(tr)) {
             const lo = Math.max(0, a), hi = Math.min(newState.doc.content.size, b);
             newState.doc.nodesBetween(lo, hi, (node, pos) => {
               if (node.type === N.figure || node.type === N.table_figure) {

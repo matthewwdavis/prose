@@ -485,6 +485,9 @@ def two_column_half(j: dict) -> float | None:
     return j["page"]["width_mm"] / MM_PER_PT / 2
 
 
+FIGURE_AWAY = "This picture isn’t in this copy"   # (as the editor says it: nodeviews.js)
+
+
 class Renderer:
     def __init__(self, workspace):
         self.ws = workspace
@@ -533,8 +536,33 @@ class Renderer:
         variables = typst_variables(key, bool(settings.get("submission")), document_styles(settings, key), head, logo, settings.get("look"))
         variables["hyphenate"] = bool(settings.get("hyphenate"))   # (Layout ▸ Hyphenate: no word broken with a hyphen unless it's on)
         numbered, _ = heading_numbering(settings)
-        return pandoc_io.json_to_typst(pandoc_doc, key, variables, refs, j["csl"] if refs else None, cwd=self.ws.dir,
-                                       numbering="on" if numbered else "off", ragged=bool(settings.get("raggedRight")))
+        return self._figures_away(pandoc_doc, pandoc_io.json_to_typst(pandoc_doc, key, variables, refs, j["csl"] if refs else None, cwd=self.ws.dir,
+                                                                      numbering="on" if numbered else "off", ragged=bool(settings.get("raggedRight"))))
+
+    def _figures_away(self, pandoc_doc: dict, source: str) -> str:
+        """The source with a frame of each picture's size, which says so, where the picture isn't in this copy of the
+        document: a co-author's figures aren't sent to someone who joined by a link (editor/src/writetogether.js)."""
+        lacks = {n for n in re.findall(r'truesize\("assets/([^"]+)"', source) if not os.path.isfile(os.path.join(self.ws.assets, n))}
+        if not lacks:
+            return source
+        from .exporting import _images, _mm
+        images: list = []
+        _images(pandoc_doc, images)
+        folder = os.path.join(self.ws.dir, "figures-away")
+        os.makedirs(folder, exist_ok=True)
+        for name in sorted(lacks):
+            kv = next((dict(img["c"][0][2]) for img in images if img["c"][2][0] == f"assets/{name}"), {})
+            w = _mm(kv.get("width")) or 80.0
+            h = _mm(kv.get("height")) or w * 0.6
+            file = re.sub(r"\W+", "-", name) + f"-{w:.0f}x{h:.0f}.svg"
+            size = min(3.2, w / 17)
+            with open(os.path.join(folder, file), "w", encoding="utf-8") as fh:
+                fh.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:.3f}mm" height="{h:.3f}mm" viewBox="0 0 {w:.3f} {h:.3f}">'
+                         f'<rect x="0.2" y="0.2" width="{w - 0.4:.3f}" height="{h - 0.4:.3f}" fill="#f4f4f4" stroke="#999" stroke-width="0.25" stroke-dasharray="1.5 1"/>'
+                         f'<text x="{w / 2:.3f}" y="{h / 2:.3f}" text-anchor="middle" font-family="Helvetica, Arial, Liberation Sans, sans-serif" font-size="{size:.2f}" fill="#555">'
+                         f"{FIGURE_AWAY}</text></svg>\n")
+            source = source.replace(f'truesize("assets/{name}"', f'truesize("figures-away/{file}"')
+        return source
 
     def _template_file(self, j: dict, name: str) -> str | None:
         """A file from a template's folder (a logo), copied into the document's folder, where

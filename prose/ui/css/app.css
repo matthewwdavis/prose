@@ -897,6 +897,10 @@ label.ce-row:hover { background: var(--hover); }
    handles on the frame as in Word, and a bar of millimetres below) */
 .prose-figure .figure-clip { overflow: hidden; flex: none; background: var(--figure-bg); }   /* (on white, as printed, on a dark page too) */
 .prose-figure .figure-clip img { display: block; }
+/* (a picture that isn't in this copy of the document: its place, and why it's empty) */
+.prose-figure.figure-away .figure-clip { outline: 1px dashed var(--line-color); min-height: 20mm; display: flex; align-items: center; justify-content: center; }
+.prose-figure.figure-away .figure-clip img { display: none; }
+.prose-figure.figure-away .figure-clip::after { content: "This picture isn’t in this copy"; font: 12px/1.4 var(--ui); color: #555; padding: 4px 8px; text-align: center; }
 .figure-crop-switch { color: var(--accent-ink); text-decoration: none; border-bottom: 1px dotted var(--accent-line); cursor: pointer; }
 .prose-figure.cropping .figure-clip { overflow: visible; position: relative; outline: none; }
 .figure-crop-layer { position: absolute; inset: 0; }

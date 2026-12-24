@@ -29,7 +29,10 @@ export function whatsLeft(from, to, mapping) {
   let on = to > from ? [[from, to]] : [];
   const back = new Map();   // (a map → what comes back with it)
   for (let i = first; i < end; i++) {
-    const map = maps[i], twin = mapping.maps ? mapping.getMirror(i) : null, returns = twin != null && twin > i && twin < end, next = [];
+    const map = maps[i], next = [];
+    // (looked for only where something of it goes: it's a search through all of them)
+    let twin;
+    const returns = () => { if (twin === undefined) twin = mapping.maps ? mapping.getMirror(i) ?? null : null; return twin !== null && twin > i && twin < end; };
     for (const piece of on) {
       let parts = [piece], k = -1;
       map.forEach((s, e) => {
@@ -37,7 +40,7 @@ export function whatsLeft(from, to, mapping) {
         parts = parts.flatMap(([a, b]) => {
           if (e < a || s > b || (s === e && (s === a || s === b))) return [[a, b]];
           const x = Math.max(a, s), y = Math.min(b, e);
-          if (returns && y > x) back.set(twin, [...(back.get(twin) || []), [x, y].map((p) => k + (p - s) * 65536)]);   // (as StepMap.recover reads it)
+          if (y > x && returns()) back.set(twin, [...(back.get(twin) || []), [x, y].map((p) => k + (p - s) * 65536)]);   // (as StepMap.recover reads it)
           return [[a, Math.min(b, s)], [Math.max(a, e), b]].filter(([p, q]) => q > p);
         });
       });

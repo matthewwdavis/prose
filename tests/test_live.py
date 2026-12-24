@@ -304,3 +304,25 @@ def test_a_recovery_copy_has_the_way_back_and_the_key_is_only_in_the_invitation(
     api.recovery_save(robin.doc, {**payload("Leaves fall early!", robin.settings), "live": back}, robin.path, "Leaf paper")
     got = api.recovery_restore(robin.doc)
     assert got["live"] == back
+
+
+# 7. Someone who joined by a link has no figures' files: their places show, and the pages come out all the same
+
+def test_pages_without_a_figures_file_show_its_place(paper):  # noqa: F811
+    robin = Person("Robin", paper)
+    ws = robin.api.workspace(robin.doc)
+    if ws.renderer is None:
+        from prose.render import Renderer
+        ws.renderer = Renderer(ws)
+    attr = [["fig-a", [], []], [None, [{"t": "Plain", "c": [{"t": "Str", "c": "Leaves"}]}]],
+            [{"t": "Plain", "c": [{"t": "Image", "c": [["", [], [["width", "80mm"], ["height", "50mm"], ["page", "1"]]], [], ["assets/" + "ab" * 32 + ".pdf", ""]]}]}]]
+    doc = payload("Leaves fall.", robin.settings)["pandoc"]
+    doc["blocks"].append({"t": "Figure", "c": attr})
+    source = ws.renderer.typst_source(doc, robin.settings, [])
+    assert 'truesize("assets/' not in source and 'truesize("figures-away/' in source
+    import typst
+    main = os.path.join(ws.dir, "away.typ")
+    with open(main, "w", encoding="utf-8") as fh:
+        fh.write(source)
+    assert typst.compile(main, root=ws.dir, format="pdf")[:5] == b"%PDF-"
+    assert os.listdir(ws.assets) == [], "nothing is put where the document's own figures are"

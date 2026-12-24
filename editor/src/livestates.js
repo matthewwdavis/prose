@@ -4,8 +4,8 @@
 
 // Away longer than this, or with more changes waiting than this, what you wrote meanwhile comes in as tracked
 // changes with one Undo; a shorter time away, and it simply goes on. Minutes: past a coffee, the other person has
-// moved on from the text as you knew it. Changes: a day's worth of typing sent at once is laid on theirs one by one
-// (docs/design.md has the measurements).
+// moved on from the text as you knew it. Changes (a letter is one): several paragraphs they haven't seen, to be read
+// and accepted like any other work.
 export const LONG = { minutes: 10, changes: 2000 };
 export const isLong = (ms, changes) => changes > 0 && (ms > LONG.minutes * 60000 || changes > LONG.changes);
 

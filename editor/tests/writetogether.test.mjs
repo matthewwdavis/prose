@@ -1,0 +1,275 @@
+// Writing together as this window has it (writetogether.js), two whole editors and the real relay on this computer: what
+// each of its parts does, one at a time. Whole lives at random are in lifecycles.test.mjs.
+import { after as afterAll, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { undo } from "prosemirror-history";
+import { answers, asked, pair } from "./lifecycles.mjs";
+import { relayProcess, until } from "./liverelays.mjs";
+import { differences } from "./fulllive.mjs";
+import { FAULTS, LONG, STATES, after, isLong, reason } from "../src/livestates.js";
+import { KINDS_THAT_WAIT, commandWaits, waits } from "../src/insession.js";
+import { readInvitation } from "../src/livedoor.js";
+
+let relay, n = 0;
+before(async () => { relay = await relayProcess("--sessions", "1000"); });
+afterAll(async () => { await relay.close(); });
+
+const with2 = async (run, options) => { const p = await pair(relay.address, `t${++n}#`, options), was = answers.length; try { return await run(p); } finally { answers.splice(0, answers.length - was); p.over(); } };
+// (how a question is answered from here on, in this test)
+const say = (question, answer) => answers.unshift([question, answer]);
+const live = (x) => until(() => x.live, () => `${x.name}: ${x.app.together.state} ${x.app.together.said}`);
+const both = async (ann, ben) => { await ann.app.together.start(); await live(ann); await until(async () => await ben.app.together.look(), "the invitation"); await ben.app.together.join(); await live(ben); await alike(ann, ben); };
+const alike = async (ann, ben) => {
+  await until(() => [ann, ben].every((x) => x.live && !x.app.live.waiting && !x.app.live.back) && ann.app.live.live.last === ben.app.live.live.last, "both have everything");
+  assert.deepEqual(differences([ann.app, ben.app]), []);
+};
+const by = (doc, kind) => { const out = {}; doc.descendants((x) => { for (const m of x.marks) if (m.type.name === kind && x.isText) out[m.attrs.author] = (out[m.attrs.author] || "") + x.text; return true; }); return out; };
+const write = async (x, text, at = 3) => { x.app.select(at); await x.app.type(text); };
+
+test("the states: each event leads somewhere known, every state can end, and what means nothing changes nothing", () => {
+  for (const [name, events] of Object.entries(STATES)) {
+    for (const to of Object.values(events)) assert.ok(STATES[to], `${name} leads to ${to}`);
+    if (!["alone", "ended"].includes(name)) for (const e of ["fault", "leave"]) assert.equal(after(name, e), "ended", `${name}, ${e}`);
+    assert.equal(after(name, "nothing of the kind"), name);
+  }
+  assert.deepEqual(["start", "ready", "lost", "back", "lost", "long", "backLong", "ready", "leave"].reduce((s, e) => [...s, after(s.at(-1), e)], ["alone"]),
+    ["alone", "starting", "live", "away", "live", "away", "apart", "returning", "live", "ended"]);
+  for (const why of FAULTS) assert.ok(reason(why, "Ben").length > 20 && !reason(why, "Ben").includes("stopped ("), why);
+});
+
+test("a time away is long past the minutes or the changes, and never with nothing written", () => {
+  const ms = LONG.minutes * 60000;
+  assert.deepEqual([isLong(ms, 1), isLong(ms + 1, 1), isLong(ms * 100, 0), isLong(1, LONG.changes), isLong(1, LONG.changes + 1)], [false, true, false, false, true]);
+});
+
+test("switched off, it's nowhere: no menu, nothing asked of Python, nothing connected to", () => with2(async ({ ann }) => {
+  const { app } = ann, { together } = app, asks = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (...x) => { calls++; return asks(...x); };
+  try {
+    app.prefs = { ...app.prefs, together: false };
+    assert.deepEqual(together.menu(), []);
+    assert.equal(together.model(), null);
+    for (let i = 0; i < 5; i++) together.tick();
+    assert.equal(await together.look(), null);
+    for (const what of ["liveStart", "liveJoin", "liveJoinLink", "liveLink"]) assert.ok(!(await together.run(what)));
+    assert.equal(await together.start(), false);
+    assert.equal(await together.joinLink("prose://join#x"), false);
+  } finally { globalThis.fetch = asks; }
+  assert.equal(calls, 0);
+  assert.equal(ann.sockets.size, 0);
+}));
+
+test("started from a saved document only, with a relay, and once: what each is told", () => with2(async ({ w, ann, ben }) => {
+  const { path } = ann.app;
+  ann.app.path = null;
+  await ann.app.together.start();
+  assert.match(asked.at(-1), /^Save the document first: /);
+  ann.app.path = path;
+  const asks = globalThis.fetch;
+  globalThis.fetch = async (url, x) => (JSON.parse(x.body).method === "live_settings" ? { json: async () => ({ result: { on: true, relay: null, code: false } }) } : asks(url, x));
+  await ann.app.together.start().finally(() => { globalThis.fetch = asks; });
+  assert.match(asked.at(-1), /^No relay yet: /);
+  assert.ok(!ann.app.live && !ann.sockets.size);
+  await ann.app.together.start();
+  await live(ann);
+  say(/^Someone has started already/, "Join");
+  await ben.app.together.start();   // (Ben presses Start too: it's one session, not two)
+  await live(ben);
+  assert.equal(ben.app.live.key, ann.app.live.key);
+  await alike(ann, ben);
+  assert.equal(w.hidden.size, 1);
+}));
+
+test("back after a long time: what you wrote is tracked under your name, says so, and one ⌘Z takes it out whole, at the other's too", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  ben.app.run("trackToggle");   // (off, for both)
+  await until(() => !ann.app.live.track, "Track Changes off for both");
+  const before = ben.doc.textContent;
+  ben.drop();
+  await until(() => ben.app.together.state === "away", "away");
+  await write(ben, "Late rain. ", 11);
+  await write(ben, "Wind. ", 55);
+  await write(ann, "Early sun. ", 77);
+  const said = ann.doc.textContent;
+  ben.app.live.awayAt = Date.now() - LONG.minutes * 60000 - 1000;
+  ben.app.together.tick();
+  assert.equal(ben.app.together.state, "apart");
+  assert.match(ben.app.together.model().line.text, /more than 10 minutes/);
+  ben.back();
+  await until(() => ann.doc.textContent !== said, "Ben's words at Ann's");
+  await alike(ann, ben);
+  assert.deepEqual(by(ann.doc, "insertion"), { Ben: "Late rain. Wind. " });
+  assert.ok(ann.doc.textContent.includes("Early sun. "));
+  assert.match(ben.app.sharing.model().line.text, /while you were away came in as tracked/);
+  undo(ben.app.state, ben.app.view.dispatch);
+  assert.deepEqual(by(ben.doc, "insertion"), {});
+  await alike(ann, ben);
+  assert.equal(ann.doc.textContent.replace("Early sun. ", ""), before);
+}));
+
+test("back after a short time: what you wrote goes in as it is, with nothing said", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  ben.app.run("trackToggle");
+  await until(() => !ann.app.live.track, "Track Changes off for both");
+  ben.drop();
+  await write(ben, "Late rain. ", 11);
+  await write(ann, "Early sun. ", 77);
+  ben.back();
+  await until(() => ann.doc.textContent.includes("Late rain. "), "Ben's words at Ann's");
+  await alike(ann, ben);
+  assert.deepEqual(by(ann.doc, "insertion"), {});
+}));
+
+test("Track Changes is one switch for both, whoever presses it, and each has their own back afterwards", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  const first = ann.app.live.track;
+  assert.equal(ben.app.live.track, first);
+  for (const x of [ben, ann, ben]) {
+    const was = ann.app.live.track;
+    x.app.run("trackToggle");
+    await until(() => ann.app.live.track === !was && ben.app.live.track === !was, `${x.name} turned it`);
+  }
+  const before = [ann, ben].map((x) => x.app.live.trackBefore);
+  let left = null;
+  const { tracked } = ben.app.live;
+  ben.app.live.tracked = function said(is) { left = is; return tracked.call(this, is); };
+  await ben.app.together.leave();
+  assert.equal(left, before[1]);
+}));
+
+test("a relay that isn't the one in Settings is used only once you say so, and not asked about again", () => with2(async ({ ann, ben }) => {
+  await ann.app.together.start();
+  await live(ann);
+  ben.app.prefs = { ...ben.app.prefs, relay: "wss://relay.example.org", relaysJoined: [] };
+  await until(async () => await ben.app.together.look(), "the invitation");
+  say(/^Use this relay/, "Cancel");
+  assert.equal(await ben.app.together.join(), false);
+  assert.match(asked.at(-1), /127\.0\.0\.1.*which isn’t the one in your Settings/);
+  assert.equal(ben.sockets.size, 0, "nothing connected to before the answer");
+  say(/^Use this relay/, "Use It");
+  await ben.app.together.join();
+  await live(ben);
+  assert.deepEqual(ben.app.prefs.relaysJoined, [relay.address]);
+  const times = asked.filter((x) => /^Use this relay/.test(x)).length;
+  assert.equal(await ben.app.together.allowed(relay.address, "Ann"), true);
+  assert.equal(asked.filter((x) => /^Use this relay/.test(x)).length, times);
+}));
+
+test("someone with the link who isn't let in has nothing: not the key, not a word; and the next session has another key", () => with2(async ({ w, ann, ben }) => {
+  await ann.app.together.start();
+  await live(ann);
+  const link = await ann.app.together.link(), { key } = ann.app.live, was = ben.doc;
+  assert.ok(!link.includes(key));
+  say(/asks to come in/, "Refuse");
+  assert.ok(!(await ben.app.together.joinLink(link)));
+  assert.match(asked.at(-1), /^Not let in: /);
+  assert.ok(ben.doc.eq(was) && !ben.app.live && !JSON.stringify(asked.filter((x) => !/^Ben asks/.test(x))).includes(key));
+  const text = [...w.hidden.values()][0].text;
+  await ann.app.together.end();
+  assert.equal(w.hidden.size, 0);
+  // (the old invitation, kept by someone: the relay has no such session)
+  const old = readInvitation(text);
+  say(/^Use this relay/, "Use It");
+  assert.ok(!(await ben.app.together.enter({ relay: old.relay, key: old.key, from: old.from, file: true, by: "Ann" })));
+  assert.ok(!ben.app.live);
+  await ann.app.together.start();
+  await live(ann);
+  assert.notEqual(ann.app.live.key, key);
+}));
+
+test("the first words typed, not sent yet as the document goes out whole again: in it once", () => with2(async ({ ann, ben }) => {
+  await ann.app.together.start();
+  await live(ann);
+  const typing = write(ann, "First words. ", 11);
+  assert.ok(ann.app.live.waiting && !ann.app.live.version);
+  const invited = ann.app.together.invitation();   // (as when someone is let in by a link at that moment)
+  await typing;
+  await invited;
+  await until(async () => await ben.app.together.look(), "the invitation");
+  await ben.app.together.join();
+  await live(ben);
+  await alike(ann, ben);
+  assert.equal(ben.doc.textContent.split("First words. ").length, 2);
+}));
+
+test("two whole documents on their way at once, written between: whoever joins takes the one their invitation is for", () => with2(async ({ ann, ben }) => {
+  await ann.app.together.start();
+  await live(ann);
+  await write(ann, "Early sun. ", 11);
+  await until(() => !ann.app.live.waiting, "sent");
+  const { live: log } = ann.app.live, real = log.note.bind(log), held = [];
+  log.note = (name, data) => (name === "doc" ? new Promise((done) => { held.push(() => done(real(name, data))); }) : real(name, data));
+  ann.app.live.snapshot();   // (its answer is slow)
+  await write(ann, "Late rain. ", 11);
+  await until(() => !ann.app.live.waiting, "sent");
+  const invited = ann.app.together.invitation();
+  await until(() => held.length === 2, "the second");
+  log.note = real;
+  for (const go of held) go();
+  const { from } = await invited, { session } = ann.app.together;
+  assert.ok(from.version > 1);
+  await ben.app.together.enter({ relay: ann.app.together.relay, key: session.key, from, file: true, by: "Ann" });
+  await live(ben);
+  await alike(ann, ben);
+}));
+
+test("the session's key is in the invitation alone: not in the file, a recovery copy, the settings, or on the relay's disk; nor is a word of the text there", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ann, "Unpublished birch leaves. ", 14);
+  await alike(ann, ben);
+  const { key } = ann.app.live, raw = Buffer.from(key, "base64url");
+  for (const x of [ann, ben]) { x.app.recoveredRev = null; x.app.dirty = true; assert.ok(await x.app.writeRecovery()); }
+  assert.ok(await ann.app.save(false));
+  assert.ok([...w.hidden.values()].every((x) => x.text.includes(key)));
+  const places = { file: [...w.files.values()], recovery: [...w.recovery.values()], settings: [ann, ben].map((x) => [x.app.prefs, x.app.settings]) };
+  for (const [what, x] of Object.entries(places)) assert.ok(!JSON.stringify(x).includes(key), what);
+  const disk = readdirSync(relay.folder).map((f) => readFileSync(join(relay.folder, f)));
+  assert.ok(disk.length && disk.every((d) => !d.includes(key) && !d.includes(raw) && !d.includes("Unpublished") && !d.includes("birch")));
+}));
+
+test("the other's save is made by the starter's prose, and both know which text is on disk", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ben, "Late rain. ", 11);
+  const saves = [...w.files.values()].at(-1).stamp;
+  assert.ok(await ben.app.save(false));
+  const f = w.files.get(w.file);
+  assert.notEqual(f.stamp, saves);
+  assert.match(f.by, /Ann/);
+  assert.ok(!ann.app.dirty && !ben.app.dirty);
+  assert.equal(ann.app.sharing.base, f.mark);
+  assert.equal(ben.app.sharing.base, f.mark);
+  // (written on: unsaved at both)
+  await write(ann, "x", 14);
+  await alike(ann, ben);
+  assert.ok(ann.app.dirty && ben.app.dirty);
+}));
+
+test("the starter leaves: the other's prose saves from then on, and hands it back when the starter returns", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ben, "Late rain. ", 11);
+  await ann.app.together.leave();
+  await until(() => ben.app.live.starter, "Ben has the duties");
+  assert.ok(!ann.app.dirty, "saved as it was handed on");
+  await until(() => w.hidden.size === 1 && [...w.hidden.keys()][0].includes("Ben"), "one invitation, Ben's");
+  await write(ben, "More. ", 11);
+  assert.ok(await ben.app.save(false));
+  assert.match(w.files.get(w.file).by, /Ben/);
+  await until(async () => await ann.app.together.look(), "the invitation");
+  await ann.app.together.join();
+  await live(ann);
+  await alike(ann, ben);
+  assert.ok(ann.doc.textContent.includes("More. Late rain. "), ann.doc.textContent);
+  assert.equal([ann, ben].filter((x) => x.app.live.starter).length, 1);
+}));
+
+test("browsing History goes on in a session; Restore, Combine and Compare wait, and say why", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  assert.ok(!commandWaits(ann.app, "history"));
+  for (const kind of ["restore", "combine"]) { assert.match(waits(ann.app, kind), /writ/, kind); assert.ok(ann.app.offNow(kind)); }
+  await ben.app.together.end();
+  await until(() => !ann.app.live && !ben.app.live, "both out of it");
+  for (const kind of KINDS_THAT_WAIT) assert.ok(!waits(ann.app, kind), kind);
+}));

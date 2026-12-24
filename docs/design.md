@@ -189,6 +189,49 @@
   on every computer. Whatever settles or lists changes goes by the number and the author.
 - **What's put right after a change** (ids, table notes, defined terms, a table's short rows: `turns.js`) is put
   right by whoever made it: nothing is added to a change that came from another copy, or after ⌘Z.
+- **Writing together** (`writetogether.js`, `livesession.js`; `prose/live.py`, `app/api_live.py`; off unless Settings ▸
+  Write together is on, and then nothing of it runs until someone starts or joins):
+  - *States* (`livestates.js`): alone → starting or joining → live → away (no connection; tried again by itself) → live, or
+    after a long time returning → live; each can end, and an ended session is an ordinary document taking turns again.
+    An end is one's own (left), the other's (closed), or a fault the protocol names (`altered`, `forked`, `lost`,
+    `withheld`, `protocol`, `differs`). In every state you can write, and what you write is kept.
+  - *A long time away* is more than 10 minutes with something written, or more than 2,000 changes (`LONG`). What was written in
+    a shorter one is laid on what came meanwhile, as if sent late. After a long one the others' text is taken first,
+    and what you wrote comes in as tracked changes under your name, as one step with one Undo: as it is where Track
+    Changes was on all along, else combined word by word as a co-author's save is. What has no place any more (words
+    in a paragraph that has gone) becomes a tracked paragraph of its own; nothing is left out silently. The limits aren't
+    for want of speed (after 10,000 letters away the text is one again in under a second): past them, what you wrote is a
+    stretch of work your co-author hasn't seen, to be read and accepted like any other.
+  - *The duties* (saving the file, the invitation, the document whole for whoever joins, settings, repairs) are one person's: whoever the
+    last `keeper` note in the log names. The relay puts the log in one order, so both sides see the same
+    one at each place in it. Someone away who had them may not know they've moved, so while away nothing saves the file
+    for both: ⌘S says so, and after a long time it's an ordinary save that ends it there. Whoever has them gives them away on
+    leaving, and back to whoever started once they return with the file. They're taken from someone who has been gone
+    35 seconds (20 until the relay's silence means gone, 15 more), and that person learns so from the log before
+    anything else of theirs goes out.
+  - *Joining* starts from a whole document in the log, not from its beginning: whoever has the duties puts one there at the
+    start, on taking the duties, when someone is let in by a link, and after 400 messages with nobody else there. The
+    invitation says where it is and the log's running hash there, so the relay can't put another in its place. It
+    has the text with its marks, comments and where the detached ones stood, references, settings, Document Info and the
+    journal's name. A journal this computer lacks is fetched as for any document, or General shown with the usual bar.
+  - *From the shared file*: anyone who can open it sees a line with Join. What they hadn't saved, or had saved and the session
+    doesn't have, comes in tracked from the newest version both know; with none in common they aren't joined, and
+    nothing changes. *By a link*: once let in they have the text, tracked changes and comments. Figures' files don't go
+    through the relay; each figure is a frame of its size that says so, on the page and in print (`render.py`).
+  - *Saving*: one prose writes the shared file, with the text at one version of the log. The other's ⌘S asks it, and both then
+    know the version on disk (`saved`), so the file's coming later to the other's folder is no change. Someone outside
+    who saves the file is combined at the next save, as always, and what that brings goes into the session in small
+    steps. Whoever joined by a link saves a copy of their own, which says of what and when (settings, `copyOf`).
+    History has a checkpoint of each save, and while editing as usual, by both names; Restore waits, looking doesn't.
+  - *After a crash* the recovery copy has the text as the relay had it, the changes not sent, and the place in the log. prose asks,
+    then goes back into the session from the invitation: a short gap goes on, a long one comes in tracked. What had been sent as
+    prose stopped is found in the log and not sent twice.
+  - *Leaving* saves first (or asks for a save) and hands the duties on. *Ending* has everyone send what's left and stop, saves,
+    then has the relay forget the session. The key is gone with it: it was in the invitation alone.
+  - *What may be connected to*: the editor's page can reach no relay at all. A worker script of a few lines
+    (`relaysocket.js`) carries the sealed messages, and `server.py` serves it with a Content-Security-Policy that names
+    the relay in Settings and those of sessions you said yes to, and nothing else; with the switch off, nothing.
+    An invitation that names another relay is asked about first: it's a file in a folder others can write to.
 - **Word import tidying** (`wordimport.py`): comment replies, which Word ties to their first
   comment in `commentsExtended.xml` and pandoc reads as separate comments, go back into threads.
   Each reply's own start marker would otherwise run to the end of the document. Empty headings
@@ -228,10 +271,10 @@
 
 - **Sharing with co-authors who use prose:**
   - turns are there (section 3); next a private GitHub backup as the shared place
-  - then typing at the same time (prosemirror-collab). What carries it is there, and not used by the editor yet:
-    the protocol ([live-protocol.md](live-protocol.md)), the relay that orders sealed messages it can't
-    read ([`relay/`](../relay/README.md)), prose's side of it (`livecrypt.js`, `liverelay.js`, `livedoor.js`), and the session that joins two editors
-    (`livesession.js`), which only the tests and the self-test load
+  - typing at the same time is there (section 3, "Writing together"), and off until it has been tried: the protocol
+    ([live-protocol.md](live-protocol.md)), the relay that orders sealed messages it can't read
+    ([`relay/`](../relay/README.md)), prose's side of it (`livecrypt.js`, `liverelay.js`, `livedoor.js`), the session
+    that joins two editors (`livesession.js`) and this window's part in it (`writetogether.js`). Next, what it looks like
     - a change says no more than what's different (`smallsteps.js`), and comes apart where someone else wrote
       in the middle of it (`gentlesteps.js`)
     - what prose does by itself is done by one of the two (`turns.js`, `insession.js`), and what would replace

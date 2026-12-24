@@ -45,8 +45,13 @@ used again. It says nothing about the person or the computer.
 **From the shared file's folder.** prose writes the *invitation* in a hidden file beside the document:
 
 ```json
-{"prose-live": 1, "relay": "wss://relay.example.org", "key": "<S, base64url>"}
+{"prose-live": 1, "relay": "wss://relay.example.org", "key": "<S, base64url>",
+ "from": {"n": 214, "version": 180, "chain": "<chain(214), base64url>"}, "by": "Robin", "since": 1800000000.0, "at": 1800000300.0}
 ```
+
+`from` is where to join: a place in the log with the whole document after it (section 5), or null for the log's
+beginning. `by` and `since` say who started and when, `at` when the file was last written. A copy of prose passes over an
+invitation nobody has written again for two days.
 
 Whoever can open the document can read it, and nobody else has been given it. It is removed when the session
 ends. Whoever runs the shared folder can read this file; they can read the document as well.
@@ -74,8 +79,8 @@ prose://join#1.<relay address, base64url>.<L, base64url>
 5. Host: `in` `{to, sealed}`, or `no` `{to}`. `sealed` is the session's invitation under AES-256-GCM; its key
    is HKDF-SHA-256 of the ECDH secret of `P` and `Q`, salt `L`, info `door seal` || `P` || `Q`. That
    key seals one message, so the nonce is twelve zero bytes.
-6. The newcomer opens it, leaves the door, and joins the session. The host ends the door session when the
-   link is taken back or the live session ends.
+6. The newcomer opens it, says `got`, leaves the door, and joins the session. The host ends the door session when
+   someone has come in (after their `got`, or 5 seconds), the link is taken back or the live session ends.
 
 A forwarded link therefore gives a place at the door and nothing more, and someone who records the relay's
 traffic and gets the link later still can't work out `S`: both private keys are gone. The commitment in step
@@ -145,6 +150,27 @@ Content of a log message, as JSON:
 - Notes: `{"k": "n", "n": <name>, "d": <anything>}`, for what must be ordered and kept but isn't a step: the
   document as the session starts, a save, the door's messages. A refused note is sealed again and sent after
   what came.
+
+**The notes of a session** (what they are for: [design.md](design.md), "Writing together"):
+
+| `n` | `d` | |
+|---|---|---|
+| `doc` | `{id, at, v, i, of, text}` | A part of the whole document, as JSON, as it was at the place `at` (null: the beginning) |
+| `here` | `{name, id, file, began, was?}` | Someone is in: whether they have the shared file, whether they started; `was`, the sender id they had before prose stopped |
+| `left` | `{}` | They have left |
+| `keeper` | `{to}` | Who has the starter's duties from here on, by sender id |
+| `track` | `{on}` | The one Track Changes switch |
+| `settings` | `{settings, meta, name}` | The document's settings and Document Info, from whoever has the duties |
+| `save?` | `{id}` | A save asked for |
+| `saved` | `{v, mark, saved, by, ids, last}` | The shared file has the document at version `v`; `ids`, the asks it answers; `last`, the session ends with it |
+| `unsaved` | `{ids, last}` | A save that didn't happen |
+| `returned` | `{n}` | What someone wrote during a long time away came in tracked |
+| `end?` | `{}` | An end for everyone, asked of whoever has the duties |
+| `close`, `done` | `{}` | The end begins: everyone sends what they have and stops; the others' answer |
+
+**Joining later.** Whoever joins at `from` takes `from.chain` as the running hash there and checks every frame after it
+(section 4), the document's among them. Those frames are sealed and chained like any other, so a relay can neither
+make up a document nor pass off an older one: a frame from elsewhere in the log doesn't open in that place.
 
 **Turns.** Someone near the relay who writes without a pause could always be first. So whoever is refused because
 others came first has the next number to themselves for up to a second: anyone else who sends it meanwhile gets

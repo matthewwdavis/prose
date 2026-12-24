@@ -15,7 +15,7 @@
 import { collab, sendableSteps, receiveTransaction, getVersion } from "prosemirror-collab";
 import { Slice } from "prosemirror-model";
 import { Selection, TextSelection } from "prosemirror-state";
-import { Mapping, StepMap, insertPoint } from "prosemirror-transform";
+import { StepMap, insertPoint } from "prosemirror-transform";
 import { isSuggestChangesEnabled, suggestChangesKey, toggleSuggestChanges } from "@handlewithcare/prosemirror-suggest-changes";
 import { closeHistory } from "prosemirror-history";
 import { start, join, newKey } from "./liverelay.js";
@@ -62,7 +62,7 @@ export function startSession(app, { key = newKey(), live = null, hooks, file = f
 
 // (from: a place in the log with a whole document after it, from the invitation)
 export const joinSession = (app, { key, live = null, hooks, file = false, from = null, times, ...options }) =>
-  new LiveSession(app, live || join(key, { ...options, place: from || undefined }), { key, hooks, file, times });
+  new LiveSession(app, live || join(key, { ...options, place: from || undefined }), { key, hooks, file, times, since: from?.version });
 
 export function resumeSession(app, { key, live = null, hooks, kept, times, ...options }) {
   const s = new LiveSession(app, live || join(key, { ...options, place: kept.place }), { key, hooks, times, file: kept.file, began: kept.began, saved: kept.saved });
@@ -71,8 +71,8 @@ export function resumeSession(app, { key, live = null, hooks, kept, times, ...op
 }
 
 export class LiveSession {
-  constructor(app, live, { key = null, hooks = {}, file = false, began = false, saved = null, times } = {}) {
-    Object.assign(this, { app, live, key, hooks, file, began, saved, times: { ...TIMES, ...times }, over: false, why: "", inbox: [], parts: new Map(), sending: false,
+  constructor(app, live, { key = null, hooks = {}, file = false, began = false, saved = null, times, since = 0 } = {}) {
+    Object.assign(this, { app, live, key, hooks, file, began, saved, since, times: { ...TIMES, ...times }, over: false, why: "", inbox: [], parts: new Map(), sending: false,
       people: new Map(), here: [], keeper: null, agreed: null, ring: [], snap: null, turned: 0, awayAt: null, back: false, shut: false });
     this.docId = app.docId;
     this.ready = new Promise((done) => { this.isReady = done; });
@@ -88,7 +88,7 @@ export class LiveSession {
         if (this.awayAt !== null && isLong(Date.now() - this.awayAt, this.unsent)) this.back = true;
         // (whoever has the duties: not seen while away doesn't count, and a moment more to be heard of)
         const now = Date.now(), seen = this.keeperSeen ?? now + this.times.first;
-        this.keeperSeen = this.awayAt === null ? seen : Math.max(seen + now - this.awayAt, now - this.times.take / 2);
+        this.keeperSeen = this.awayAt === null ? seen : Math.min(now, Math.max(seen + now - this.awayAt, now - this.times.take / 2));
         this.awayAt = null;
         this.go();
       }
@@ -138,7 +138,7 @@ export class LiveSession {
    *  from, once all of it is in the log ({n, version, chain}; null: the log's beginning), or null when it can't be now. */
   async snapshot() {
     if (this.over || !this.starter) return null;
-    if (this.version && this.waiting) { this.snapSoon = true; return null; }   // (at the first moment it can: go())
+    if (this.waiting) { this.snapSoon = true; return null; }   // (at the first moment it can: go(). The first words typed count too: they'd be in it, and sent besides)
     this.snapSoon = false;
     // (at: the place in the log this is the document of. Whoever joins there checks every message from it on
     // against the log's running hash, so nobody without the key can have put another document there)
@@ -247,7 +247,8 @@ export class LiveSession {
   // 2. Notes, in the log's order with the steps
   note({ name, data, mine, from }) {
     if (name === "doc") {
-      if (this.app.live === this || this.over) return;
+      // (an earlier one, still on its way as the one you were told of was made: what was written between them isn't in it)
+      if (this.app.live === this || this.over || (data.v ?? 0) < this.since) return;
       const id = data.id ?? "", got = this.parts.get(id) || [];
       this.parts.set(id, got);
       got[data.i] = data.text;
@@ -553,21 +554,27 @@ function sum(doc) {
 function unplaced(state, tr) {
   const mine = sendableSteps(state)?.steps || [], left = [];
   if (!tr.docChanged) return left;
-  const maps = mine.map((s) => s.getMap()), wrote = [];
+  let wrote = [];
   // (not what gives way by itself: a word replaced by the thousand, an undo)
-  maps.forEach((m, i) => mine[i].back || m.forEach((a, b, from, to) => { if (to > from) wrote.push(...whatsLeft(from, to, new Mapping(maps.slice(i + 1)))); }));
-  wrote.sort((a, b) => a[0] - b[0]);
-  let last = 0;
-  for (let [from, to] of wrote) {
-    from = Math.max(from, last);
-    last = Math.max(last, to);
-    if (to <= from) continue;
+  for (const s of mine) {
+    const map = s.getMap(), on = wrote.flatMap(([a, b]) => whatsLeft(a, b, map));
+    if (!s.back) map.forEach((a, b, from, to) => { if (to > from) on.push([from, to]); });
+    // (letters typed one after another are one stretch: an hour's writing is a few, not ten thousand)
+    wrote = on.sort((a, b) => a[0] - b[0]).reduce((out, [a, b]) => { const p = out[out.length - 1]; if (p && p[1] >= a) p[1] = Math.max(p[1], b); else out.push([a, b]); return out; }, []);
+  }
+  for (const [from, to] of wrote) {
     state.doc.nodesBetween(from, to, (n, pos) => {
       if (!n.isTextblock) return true;
       const f = Math.max(from, pos + 1), t = Math.min(to, pos + 1 + n.content.size);
-      if (t <= f || whatsLeft(f, t, tr.mapping).length) return false;
-      const words = n.content.cut(f - pos - 1, t - pos - 1), before = left[left.length - 1];
-      if (before && before[2] === f) { before[1] = before[1].append(words); before[2] = t; } else left.push([tr.mapping.map(f), words, t]);
+      const gone = (a, b) => {
+        const words = n.content.cut(a - pos - 1, b - pos - 1), before = left[left.length - 1];
+        if (before && before[2] === a) { before[1] = before[1].append(words); before[2] = b; } else left.push([tr.mapping.map(a), words, b]);
+      };
+      if (t <= f) return false;
+      const there = whatsLeft(f, t, tr.mapping).reduce((sum, [a, b]) => sum + b - a, 0);
+      if (!there) gone(f, t);
+      // (some of the stretch: which letters)
+      else if (there < t - f) for (let p = f; p < t; p++) if (!whatsLeft(p, p + 1, tr.mapping).length) gone(p, p + 1);
       return false;
     });
   }

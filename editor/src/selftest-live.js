@@ -40,7 +40,8 @@ export async function liveChecks({ check, app }) {
     });
     const page = (url) => new Promise((done) => {
       const heard = (e) => { if (/connect-src/.test(e.violatedDirective || e.effectiveDirective)) end("refused"); };
-      const end = (what) => { document.removeEventListener("securitypolicyviolation", heard); done(what); };
+      // (it's meant to be refused: no error of the window's)
+      const end = (what) => { document.removeEventListener("securitypolicyviolation", heard); window.__proseErrors = window.__proseErrors.filter((x) => !(x.includes("connect-src") && x.includes(url))); done(what); };
       document.addEventListener("securitypolicyviolation", heard);
       tried(() => new WebSocket(url)).then((got) => setTimeout(() => end(got), 500));
     });
@@ -71,7 +72,8 @@ export async function liveChecks({ check, app }) {
     try {
       const key = newKey(), logs = [[], []];
       let people = [];
-      const a = start(key, { relay }), b = join(key, { relay });
+      await call("prefs_set", { together: true, relay });
+      const carrier = workerSocket, a = start(key, { relay, carrier }), b = join(key, { relay, carrier });
       all.push(a, b);
       a.onSteps((e) => logs[0].push(...e.steps));
       b.onSteps((e) => logs[1].push(...e.steps));
@@ -80,7 +82,7 @@ export async function liveChecks({ check, app }) {
       if (!await until(() => a.status.state === "live")) return `a: ${JSON.stringify(a.status)}`;
       let c = b;
       if (!await until(() => b.status.state !== "connecting") || b.status.state !== "live") {
-        c = join(key, { relay });
+        c = join(key, { relay, carrier });
         all.push(c);
         logs[1].length = 0;
         c.onSteps((e) => logs[1].push(...e.steps));
@@ -97,15 +99,16 @@ export async function liveChecks({ check, app }) {
       if (!await until(() => logs[0].length === 40 && logs[1].length === 40)) return `logs of ${logs.map((l) => l.length)}: ${JSON.stringify([a.status, c.status])}`;
       if (JSON.stringify(logs[0]) !== JSON.stringify(logs[1])) return "two different logs";
       if (!await until(() => people[0]?.data?.name === "Dana")) return "nobody seen";
-      const door = openDoor({ invitation: { relay, key }, onAsk: (x) => { if (x.name === "Robin") x.letIn(); } });
+      const door = openDoor({ invitation: { relay, key }, carrier, onAsk: (x) => { if (x.name === "Robin") x.letIn(); } });
       all.push(door.live);
       if (!await until(() => door.live.status.state === "live")) return `door: ${JSON.stringify(door.live.status)}`;
-      const guest = knock(readLink(door.link), { name: "Robin" });
+      const guest = knock(readLink(door.link), { name: "Robin", carrier });
       all.push(guest.live);
       const got = await Promise.race([guest.answer, new Promise((done) => setTimeout(done, 30000))]);
       return got?.key === key || `the door gave ${JSON.stringify(got)}`;
     } finally {
       for (const h of all) h.stop("closed");
+      await call("prefs_set", { together: false, relay: "" });
       await call("selftest_live_relay", false);
     }
   });
@@ -146,16 +149,6 @@ export async function liveChecks({ check, app }) {
     const N = schema.nodes, para = (s) => N.paragraph.create(null, s ? schema.text(s) : null), was = app.prefs;
     const BASE = ["Leaves fell early in the autumn.", "Roots grew deep in wet soil.", "Shoots were counted twice.", "Trees stood alone."];
     // (something done in the other window, and what it says)
-    const there = async (expr, ms = 90000) => {
-      await call("selftest_second", "run", `window.__there = null; (async () => (${expr}))().then((v) => { window.__there = { v: v ?? null }; }, (e) => { window.__there = { e: String(e && e.stack || e) }; }); true`);
-      for (const end = Date.now() + ms; Date.now() < end;) {
-        const said = await call("selftest_second", "run", "JSON.stringify(window.__there)"), got = said && JSON.parse(said);
-        if (got) { if (got.e) throw new Error(`the other window: ${got.e}`); return got.v; }
-        await wait(60);
-      }
-      throw new Error(`the other window didn't answer in ${ms / 1000} s: ${expr.slice(0, 80)}`);
-    };
-    const ben = (what, given) => there(`window.__proseSelfTest.secondPerson(${JSON.stringify(what)}, ${JSON.stringify(given ?? null)})`);
     let session = null;
     try {
       return await inStages(async (at) => {
@@ -166,7 +159,7 @@ export async function liveChecks({ check, app }) {
         at("this window's document");
         app.dirty = false;
         await app.newDocument(true);
-        app.prefs = { ...was, user_name: "Ann", user_id: "id-ann" };
+        app.prefs = { ...(await call("prefs_set", { together: true, relay })), user_name: "Ann", user_id: "id-ann" };
         const v = app.view, ann = person(app, PAGE_KEYS);
         ann.track(false);
         const cell = (s) => N.table_cell.create(null, para(s)), row = (...c) => N.table_row.create(null, c.map(cell));
@@ -177,16 +170,12 @@ export async function liveChecks({ check, app }) {
         app.comments.post(app.comments.active, "By whom?");
         const base = v.state.doc;
         ann.track(true);
-        at("the second window opened");
-        if (!(await call("selftest_second", "open")).window) return "no second window came in 30 s";
-        at("prose started in the second window");
-        if (!await until2(async () => await call("selftest_second", "run", "!!(window.PR && PR.app && PR.app.view && PR.app.docId && window.__proseSelfTest)"), 60000)) {
-          return `not in 60 s: ${await call("selftest_second", "run", "JSON.stringify([document.readyState, !!window.PR, !!(window.PR && PR.app && PR.app.view), !!window.__proseSelfTest, (window.__proseErrors || []).slice(0, 3)])")}`;
-        }
+        const no = await secondWindow(at);
+        if (no) return no;
         at("this window reached the relay");
         // (what the relay's changes, in its order, make of the document both begin with: which of two that differ is wrong)
         let inOrder = v.state.doc;
-        session = startSession(app, { relay });
+        session = startSession(app, { relay, carrier: workerSocket });
         session.live.onSteps(({ steps }) => { for (const s of steps) inOrder = inOrder && stepReceived(s).apply(inOrder).doc; });
         if (!await until(() => session.live.status.state === "live")) return `not in 30 s: ${JSON.stringify(session.live.status)}`;
         at("the second window joined");
@@ -243,13 +232,181 @@ export async function liveChecks({ check, app }) {
       await session?.leave({ end: true }).catch(() => {});
       await call("selftest_second", "close").catch(() => {});
       await call("selftest_live_relay", false).catch(() => {});
+      await call("prefs_set", { together: was.together === true, relay: was.relay || "" });
       person(app, true).track(false);
       app.prefs = was;
       app.dirty = false;
       await app.newDocument(true);
     }
   }, { limit: 270000 });
+
+  // The whole of it, as a person does it: from the menu and the line, with the shared file, the invitation and the relay
+  const N = schema.nodes, t = (s) => schema.text(s), para = (s) => N.paragraph.create(null, t(s));
+  const dialogWith = (words) => [...document.querySelectorAll("dialog[open]")].find((d) => d.textContent.includes(words));
+  const pressIn = (d, label) => { const b = [...d.querySelectorAll("button")].find((x) => x.textContent === label); b?.click(); return !!b; };
+  const life = async (run) => {
+    const was = await call("prefs_get"), prefs = app.prefs, carrier = app.together.carrier;
+    try {
+      return await inStages(async (at) => {
+        at("the relay started on this computer");
+        const { relay, why } = await call("selftest_live_relay");
+        if (why) return why;
+        if (!relay) return true;   // (not a checkout: no relay here)
+        at("this window's document, saved");
+        app.dirty = false;
+        await app.newDocument(true);
+        app.prefs = { ...(await call("prefs_set", { together: true, relay })), user_name: "Ann", user_id: "id-ann" };
+        const info = await call("selftest_figure", app.docId), v = app.view;
+        v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaves")), para("Leaves fell early in the autumn."),
+          N.figure.create({ id: "fig-live", asset: info.asset, page: 1, width: 80, height: Math.round(80 * info.height / info.width), autocrop: false }, N.figcaption.create(null, t("Each point is a tree."))),
+          para("Roots grew deep in wet soil.")]));
+        person(app, PAGE_KEYS).track(false);
+        app.path = `${(await call("selftest_dir")).replace(/\\/g, "/")}/Written together ${++lives}.pwf`;
+        app.name = `Written together ${lives}`;
+        if (!await app.save(false)) return "it wasn't saved";
+        const no = await secondWindow(at);
+        if (no) return no;
+        const ann = person(app, PAGE_KEYS), live = (state) => until(() => app.together.state === state, 60000);
+        const both = async (mine, theirs) => {
+          const other = ben("do", theirs).catch((e) => e.message), here = ann.all(mine).then(() => true, (e) => e.message), [a, b] = await Promise.all([here, other]);
+          if (a !== true || b !== true) throw new Error([a === true ? null : `this window: ${a}`, b === true ? null : `the other: ${b}`].filter(Boolean).join("; "));
+        };
+        const alike = async () => (await together(app.live, there) ? whatDiffers(summary(app), await ben("summary"), []) : whereTheyStand(stand(app.live), await ben("stand")));
+        return await run({ at, ann, both, alike, live, path: app.path });
+      }, 225000);
+    } finally {
+      app.together.carrier = carrier;
+      for (const d of document.querySelectorAll("dialog[open]")) d.dispatchEvent(new Event("cancel"));
+      if (app.live) await app.together.end().catch(() => {});
+      app.live?.end("test over");
+      await call("selftest_second", "close").catch(() => {});
+      await call("selftest_live_relay", false).catch(() => {});
+      await call("prefs_set", { together: was.together === true, relay: was.relay || "", relaysJoined: was.relaysJoined || [] });
+      app.prefs = prefs;
+      person(app, true).track(false);
+      app.dirty = false;
+      await app.newDocument(true);
+      app.buildMenus();
+    }
+  };
+
+  await check("Writing together, a whole session from the shared file: started from the Review menu, joined from the line in the other window, both typing, one gone for a moment and back, the other's save made by the starter's prose, ended for both: the file is what both windows have, and nothing of the session stays", () => {
+    if (missing()) return true;   // (said by the check before)
+    return life(async ({ at, ann, both, alike, live, path }) => {
+      at("the same file open in the second window");
+      let got = await ben("open", { path, pageKeys: PAGE_KEYS });
+      if (got !== true) return got;
+      at("started from the Review menu");
+      app.buildMenus();
+      app.run("liveStart");
+      if (!await live("live")) return `not in 60 s: ${app.together.state} ${app.together.said} ${JSON.stringify(app.live?.live.status)} ${dialogWith("")?.textContent || ""}`;
+      at("the invitation seen in the second window, and joined from its line");
+      got = await ben("joinFile");
+      if (got !== true) return got;
+      let wrong = await alike();
+      if (wrong) return wrong;
+      if (!await until(() => /^Writing with Ben/.test(document.querySelector("#status .shared-who")?.textContent || ""))) return `the status bar says ${document.querySelector("#status .shared-who")?.textContent}`;
+      at("both typing");
+      await both([["type", "Leaves fell", 6, " slowly"]], [["type", "wet", 0, "very "], ["comment", "soil", "Which?"]]);
+      wrong = await alike();
+      if (wrong) return wrong;
+      at("the second window cut off, both typing on, and back by itself");
+      await ben("cut");
+      if (!await until(() => app.live && !app.live.other?.here, 60000)) return "this window still sees the other";
+      await both([["type", "Roots", 0, "Old "]], [["type", "autumn", 0, "warm "]]);
+      await ben("back");
+      wrong = await alike();
+      if (wrong) return wrong;
+      at("a save asked for in the second window, made by this one");
+      got = await ben("save");
+      if (got !== true) return got;
+      if (app.dirty) return "this window has something unsaved after it";
+      at("ended for everyone");
+      await ann.all([["type", "Old", 0, "Very "]]);
+      app.run("liveEnd");
+      if (!await until(() => app.together.state === "ended" && !app.live, 60000)) return `this window is still in it: ${app.together.state} ${app.together.said}`;
+      got = await ben("ended");
+      if (got !== true) return got;
+      at("the file as both windows have it");
+      const file = await call("open_document", path), here = oneOrder(app.payload(app.view.state.doc)), theirs = await ben("content"), inFile = oneOrder(file);
+      await call("close_document", file.docId);
+      if (inFile !== here) return `the file isn't what this window has: ${whereApart(inFile, here)}`;
+      if (inFile !== theirs) return `the file isn't what the other window has: ${whereApart(inFile, theirs)}`;
+      for (const x of ["Very Old Roots", "very wet", "warm autumn", "slowly"]) if (!plainText(app.view.state.doc).includes(x)) return `no “${x}” in ${plainText(app.view.state.doc)}`;
+      if (app.dirty || !await until(async () => (await app.sharing.lookNow())?.state === "same", 20000)) return `something is left to save (${app.dirty}), or the file reads as changed`;
+      at("nothing of the session left");
+      if ((await call("live_invitations", "nobody", path)).length) return "the invitation is still beside the document";
+      return window.__proseErrors.length ? window.__proseErrors.slice(0, 3).join("; ") : true;
+    });
+  }, { limit: 270000 });
+
+  await check("Writing together by a link: whoever has it asks to come in, both windows show the same four words, and once let in they have the text, tracked changes and comments, with the pictures' places marked as not in their copy, and keep a copy of their own at the end", () => {
+    if (missing()) return true;
+    return life(async ({ at, both, alike, live, path }) => {
+      at("started, and a link made");
+      app.run("liveStart");
+      if (!await live("live")) return `not in 60 s: ${app.together.state} ${app.together.said} ${JSON.stringify(app.live?.live.status)}`;
+      app.run("liveLink");
+      if (!await until(() => document.querySelector("dialog[open] .live-link"), 60000)) return `no link: ${dialogWith("")?.textContent}`;
+      const link = document.querySelector("dialog[open] .live-link").value;
+      if (!/^prose:\/\/join#/.test(link) || link.includes(app.live.key)) return `the link isn't one, or has the session's key in it: ${link}`;
+      pressIn(document.querySelector("dialog[open]"), "Close");
+      at("the second window asks to come in");
+      let got = await ben("knock", { link, pageKeys: PAGE_KEYS });
+      if (got !== true) return got;
+      const asks = () => dialogWith("They must be");
+      if (!await until(asks, 60000)) return "nobody asked in this window";
+      const words = asks().querySelector(".live-words").textContent.trim(), theirs = await ben("words");
+      if (words !== theirs || words.split(" ").length !== 4) return `two sets of words: ${words} / ${theirs}`;
+      at("let in");
+      if (!pressIn(asks(), "Let In")) return "no Let In";
+      got = await ben("letIn");
+      if (got !== true) return got;
+      let wrong = await alike();
+      if (wrong) return wrong;
+      at("the figure's place in the second window");
+      got = await ben("figure");
+      if (got !== true) return got;
+      at("both typing");
+      await both([["type", "wet", 0, "very "]], [["type", "Leaves fell", 6, " slowly"], ["comment", "soil", "Which?"]]);
+      wrong = await alike();
+      if (wrong) return wrong;
+      at("ended, the text theirs to keep");
+      app.run("liveEnd");
+      if (!await until(() => app.together.state === "ended" && !app.live, 60000)) return `this window is still in it: ${app.together.state} ${app.together.said}`;
+      got = await ben("ended", { copy: true });
+      if (got !== true) return got;
+      const file = await call("open_document", path), here = oneOrder(app.payload(app.view.state.doc)), inFile = oneOrder(file);
+      await call("close_document", file.docId);
+      if (inFile !== here) return `the file isn't what this window has: ${whereApart(inFile, here)}`;
+      return window.__proseErrors.length ? window.__proseErrors.slice(0, 3).join("; ") : true;
+    });
+  }, { limit: 270000 });
 }
+
+let lives = 0;
+// (something done in the second window, and what it says)
+const there = async (expr, ms = 90000) => {
+  await call("selftest_second", "run", `window.__there = null; (async () => (${expr}))().then((v) => { window.__there = { v: v ?? null }; }, (e) => { window.__there = { e: String(e && e.stack || e) }; }); true`);
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    const said = await call("selftest_second", "run", "JSON.stringify(window.__there)"), got = said && JSON.parse(said);
+    if (got) { if (got.e) throw new Error(`the other window: ${got.e}`); return got.v; }
+    await wait(60);
+  }
+  throw new Error(`the other window didn't answer in ${ms / 1000} s: ${expr.slice(0, 80)}`);
+};
+const ben = (what, given) => there(`window.__proseSelfTest.secondPerson(${JSON.stringify(what)}, ${JSON.stringify(given ?? null)})`);
+async function secondWindow(at) {
+  at("the second window opened");
+  if (!(await call("selftest_second", "open")).window) return "no second window came in 30 s";
+  at("prose started in the second window");
+  if (await until2(async () => await call("selftest_second", "run", "!!(window.PR && PR.app && PR.app.view && PR.app.docId && window.__proseSelfTest)"), 60000)) return null;
+  return `not in 60 s: ${await call("selftest_second", "run", "JSON.stringify([document.readyState, !!window.PR, !!(window.PR && PR.app && PR.app.view), !!window.__proseSelfTest, (window.__proseErrors || []).slice(0, 3)])")}`;
+}
+// A document's text and comments as the file has them, whatever order their fields are in
+const oneOrder = ({ pandoc, review }) => inOneOrder([pandoc.blocks, review?.comments || {}]);
+const whereApart = (a, b) => { let i = 0; while (a[i] === b[i] && i < a.length) i++; return `${a.slice(Math.max(0, i - 60), i + 120)} / ${b.slice(Math.max(0, i - 60), i + 120)}`; };
+const plainText = (doc) => doc.textBetween(0, doc.content.size, " / ", "#");
 
 // Everything the two must have alike (selftest-livesays.js PARTS: the first three are the document's own, which
 // the relay's changes make). What's in an object in one order, whoever made it
@@ -308,21 +465,65 @@ function person(app, pageKeys) {
   return { track, select, all };
 }
 
-// The other window's part
-let ben = null;
+// The other window's part. (cut: its connection gone, and none to be had until "back")
+let second = null, down = false;
+const sockets = new Set();
+const cuttable = (url) => { if (down) throw new Error("no network"); const s = workerSocket(url); sockets.add(s); return s; };
+const said = () => `${window.PR.app.together.state} ${window.PR.app.together.said} ${[...document.querySelectorAll("dialog[open]")].map((d) => d.textContent.trim().slice(0, 200)).join(" | ")} ${JSON.stringify(window.PR.app.live?.live.status ?? null)}`;
 export async function secondPerson(what, given) {
   const { app } = window.PR;
   if (what === "join") {
     app.dirty = false;
     app.prefs = { ...app.prefs, user_name: "Ben", user_id: "id-ben" };
-    const session = joinSession(app, given);
+    const session = joinSession(app, { ...given, carrier: workerSocket });
     if (!await Promise.race([session.ready, wait(40000)])) return `not in 40 s, or refused: ${session.why} ${JSON.stringify(session.live.status)}`;
-    ben = { ...person(app, given.pageKeys), session };
-    ben.track(true);
+    second = { ...person(app, given.pageKeys), session };
+    second.track(true);
     return true;
   }
-  if (what === "do") { await ben.all(given); return window.__proseErrors.slice(0, 3).join("; ") || true; }
-  if (what === "stand") return stand(ben.session);
-  if (what === "version") return settled(ben.session) ? ben.session.live.version : -1;
+  // (a whole session: from the shared file, or by a link)
+  const joined = async () => {
+    if (!await until(() => app.together.state === "live" && app.live, 60000)) return `not joined in 60 s: ${said()}`;
+    second.session = app.live;
+    return true;
+  };
+  if (what === "open" || what === "knock") {
+    app.prefs = { ...app.prefs, user_name: "Ben", user_id: "id-ben" };
+    app.together.carrier = cuttable;
+  }
+  if (what === "open") {
+    app.dirty = false;
+    app.elsewhere = async () => false;   // (one prose has a document in one window: here the second stands in for another computer's)
+    await app.openPath(given.path);
+    second = person(app, given.pageKeys);
+    return app.path ? true : `not opened: ${said()}`;
+  }
+  if (what === "joinFile") {
+    const line = () => document.querySelector("#shared-strip"), button = () => [...(line()?.querySelectorAll("button") || [])].find((b) => b.textContent === "Join");
+    if (!await until(button, 60000)) return `no line to join from: ${line()?.textContent} ${said()}`;
+    button().click();
+    return joined();
+  }
+  if (what === "knock") { app.dirty = false; second = person(app, given.pageKeys); app.together.joinLink(given.link); return await until(() => (document.querySelector("dialog[open] .live-words")?.textContent || "").trim().split(" ").length === 4, 60000) || `no words: ${said()}`; }
+  if (what === "words") return document.querySelector("dialog[open] .live-words").textContent.trim();
+  if (what === "letIn") return joined();
+  if (what === "figure") {
+    const fig = () => document.querySelector(".prose-figure.figure-away"), says = () => getComputedStyle(fig().querySelector(".figure-clip"), "::after").content;
+    if (!await until(fig, 20000)) return "its figure isn't marked";
+    if (!/isn’t in this copy/.test(says())) return `it says ${says()}`;
+    return /Its pictures stay with its file/.test(document.querySelector("#shared-strip .shared-text")?.textContent || "") || `the line says ${document.querySelector("#shared-strip .shared-text")?.textContent}`;
+  }
+  if (what === "cut") { down = true; for (const s of sockets) { const { onclose } = s; s.close(); onclose?.({ code: 1006 }); } sockets.clear(); return true; }
+  if (what === "back") { down = false; app.live?.live.retryNow(); return true; }
+  if (what === "save") return (await app.save(false)) ? (!app.dirty || "it has something unsaved after it") : `not saved: ${said()}`;
+  if (what === "ended") {
+    if (!await until(() => app.together.state === "ended" && !app.live, 60000)) return `the other window is still in it: ${said()}`;
+    if (given?.copy) return (!app.path && app.dirty && /fell/.test(app.view.state.doc.textContent)) || `it should have the text, unsaved: ${app.path} ${app.dirty}`;
+    return !app.dirty || "the other window has something unsaved";
+  }
+  if (what === "content") return oneOrder(app.payload(app.view.state.doc));
+  if (what === "do") { await second.all(given); return window.__proseErrors.slice(0, 3).join("; ") || true; }
+  if (what === "stand") return stand(second.session);
+  if (what === "version") return settled(second.session) ? second.session.live.version : -1;
   return summary(app);
 }

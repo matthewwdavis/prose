@@ -74,7 +74,8 @@ def _run_one(name: str, limit: int) -> dict:
         if res.get("total", 0) != 1:
             return {"ok": False, "detail": f"ran {res.get('total')} checks, not 1 (the name matched another's?)", "seconds": round(time.monotonic() - started)}
         failed = (res.get("failed") or []) + (res.get("errors") or [])
-        detail = "" if not failed else str(failed[0].get("detail") or failed[0].get("error") or failed[0])[:600]
+        first = failed[0] if failed else {}   # (a check, or an error's own words)
+        detail = "" if not failed else str(first.get("detail") or first.get("error") or first if isinstance(first, dict) else first)[:1200]
         return {"ok": not failed, "detail": detail, "seconds": round(time.monotonic() - started)}
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

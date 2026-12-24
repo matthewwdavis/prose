@@ -58,8 +58,8 @@ def pytest_runtest_call(item):
 @pytest.fixture
 def windows_hidden(monkeypatch):
     """Windows' rule for a hidden file (the note beside an open document, prose/presence.py; the invitation to write
-    together, prose/live.py), on a Mac and
-    Linux too: it can be read and written into, but not made anew over itself ("w": Permission denied)."""
+    together, prose/live.py), on a Mac and Linux too: it can be read and written into, but not made anew over
+    itself ("w": Permission denied)."""
     if os.name == "nt":
         return
     import builtins

@@ -106,6 +106,9 @@ class FigureView {
     this.clip.className = "figure-clip";
     this.img = document.createElement("img");
     this.img.draggable = false;
+    // (a picture that isn't in this copy of the document: a co-author's figures aren't sent to whoever joins by a link)
+    this.img.addEventListener("error", () => { if (this.node.attrs.asset) this.dom.classList.add("figure-away"); });
+    this.img.addEventListener("load", () => this.dom.classList.remove("figure-away"));
     this.clip.appendChild(this.img);
     this.art.appendChild(this.clip);
     this.meta = document.createElement("div");
