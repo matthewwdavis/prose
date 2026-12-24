@@ -22,7 +22,7 @@ import { start, join, newKey } from "./liverelay.js";
 import { stepToSend, stepReceived } from "./livesteps.js";
 import { isLong } from "./livestates.js";
 import { gentlePlugin, gentleHistory, whatsLeft } from "./gentlesteps.js";
-import { anchorsKey, detachedOf } from "./anchors.js";
+import { anchorsKey, detachedAgreed, detachedOf } from "./anchors.js";
 import { xrefMemory } from "./numbering.js";
 import { foldRefs, RefsStep } from "./refsstep.js";
 import { combineShared, becomes, putDropped, SharedStep } from "./sharedmerge.js";
@@ -211,7 +211,7 @@ export class LiveSession {
   keep() {
     const { app } = this, last = this.ring[this.ring.length - 1];
     if (this.over || app.live !== this || !last?.place) return null;
-    return { id: this.live.keys?.id ?? null, me: this.live.me, place: last.place, doc: last.doc.toJSON(), detached: [...detachedOf(app.view.state)],
+    return { id: this.live.keys?.id ?? null, me: this.live.me, place: last.place, doc: last.doc.toJSON(), detached: [...detachedAgreed(app.view.state)],
       steps: (sendableSteps(app.view.state)?.steps || []).map(stepToSend), keeper: this.keeper, people: [...this.people], track: this.track, saved: this.saved, file: this.file, began: this.began,
       name: app.name, references: this.references0, ...this.settings(), said: this.said, t: this.awayAt ?? Date.now() };
   }
@@ -303,9 +303,6 @@ export class LiveSession {
     this.taking = false;
     if (was === to) return;
     this.moves = (this.moves || 0) + 1;   // (how often they've moved: what was asked of whoever had them may have been missed, though they're back where they were)
-    // (changed here in the moment the duties went, and never said: whoever started has them back soon, and says it
-    // then; anyone else has it as everyone has)
-    if (was === this.live.me && !(this.began && this.file) && json(this.settings()) !== this.said) this.settled(JSON.parse(this.said));
     this.app.buildMenus?.();
     this.app.refreshUI();
     this.hook("keeper", this.starter);
@@ -320,6 +317,7 @@ export class LiveSession {
     const files = this.others.filter((p) => p.here && p.file), began = files.find((p) => p.began) || (this.file ? null : files[0]);
     if (this.starter && !this.began && began && !this.busy && !this.going && !this.shut && this.gave !== began.sender) { this.gave = began.sender; this.give(began.sender); }
     if (this.starter && !here.size && !this.waiting && this.at()?.n - (this.snapAt ?? 0) >= FRESH) this.snapshot();
+    this.sameSettings();
     if (now - (this.alikeAt ?? 0) > this.times.alike) { this.alikeAt = now; this.lookAlike(); }
   }
 
@@ -350,6 +348,7 @@ export class LiveSession {
       }
     }
     this.push();
+    this.sameSettings();
     if (this.snapSoon && !this.waiting) this.snapshot();
   }
 
@@ -429,7 +428,7 @@ export class LiveSession {
     // the text, bold say: its place is another one now, and the combine sees to it)
     const rest = mine.filter((s) => s.getMap() === StepMap.empty && s.from === undefined && s.pos === undefined && !(s instanceof CommentStep) && !(s instanceof SharedStep));
     // (its comments too: they're on the document, not in its text)
-    app.rawDispatch(becomes(view.state.tr, this.agreed).step(new CommentStep({ do: "open", state: threadsOf(this.agreed).toJSON() })).setMeta("collab$", { version: this.version, unconfirmed: [] }).setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true }));
+    app.rawDispatch(becomes(view.state.tr, this.agreed).step(new CommentStep({ do: "open", state: threadsOf(this.agreed).toJSON() })).setMeta("collab$", { version: this.version, unconfirmed: [] }).setMeta(anchorsKey, { agreed: true }).setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true }));
     app.references = foldRefs(this.references0, []);
     // (⌘Z starts again from here: what it had to take back is in the one step now)
     const { state } = view, { plugins } = state;
@@ -477,6 +476,12 @@ export class LiveSession {
     if (now === this.said) return;
     this.said = now;
     this.live.note("settings", JSON.parse(now));
+  }
+  // Settings changed here as the duties went, or just before prose stopped, and never said: whoever started has the
+  // duties back soon, and says them then; anyone else has them as everyone has
+  sameSettings() {
+    if (this.over || this.starter || (this.began && this.file) || this.waiting || this.back || this.was?.unsure) return;
+    if (json(this.settings()) !== this.said) this.settled(JSON.parse(this.said));
   }
   settled({ settings, meta, name }) {
     const { id, copyOf } = this.app.settings;

@@ -70,6 +70,8 @@ export function detachedOf(state) {
   const st = anchorsKey.getState(state);
   return st ? st.detached : new Map();
 }
+// The same as everyone has them, without what your own changes not yet sent did (writing together)
+export function detachedAgreed(state) { const { trail, detached } = anchorsKey.getState(state); return trail.length ? trail[0] : detached; }
 
 // A place in a paragraph near pos (a detached comment's card and Word comment go there)
 function textPos(doc, pos) {
@@ -256,7 +258,9 @@ export function commentAnchorsPlugin() {
         // back to where they were before yours: trail, one for each)
         const together = !!oldState["collab$"], back = tr.getMeta("rebased") || 0;
         if (back && trail.length >= back) { detached = trail[trail.length - back]; trail = trail.slice(0, trail.length - back); }
-        tr.steps.forEach((step, i) => {
+        // (back after a long time: the text is as everyone has it again, and so are these, without what your own did)
+        if (meta.agreed) { detached = trail.length ? trail[0] : detached; trail = []; }
+        else tr.steps.forEach((step, i) => {
           if (i < back) return;
           if (together) trail = [...trail, detached];
           detached = detachedAfter(detached, step, tr.docs[i], tr.docs[i + 1] || tr.doc);

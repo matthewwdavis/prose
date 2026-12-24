@@ -407,10 +407,15 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
     // (the file is what both have, and it's saved for both)
     if (rough) await until(() => !people.some((x) => x.app.dirty), "saved", 2000).catch(() => {});
     if (rough && linked && a.app.dirty) { count("ended by turns"); if (!(await a.app.save(false))) wrong.push(`the end: ${a.name}'s save`); return done(); }
-    if (rough && !linked && people.some((x) => x.app.dirty)) { await alone(true); return done(); }
+    // (or saved, with something in it the other never got before the cut: their prose sees the file has changed)
+    const news = async () => { for (const x of people) if ((await x.app.sharing.lookNow())?.state !== "same") return true; return false; };
+    if (rough && !linked && (people.some((x) => x.app.dirty) || await news())) { await alone(true); return done(); }
     const f = w.files.get(w.file), same = (x) => plain(clone(x));
     for (const x of people) {
-      if (linked && x === b) { if (JSON.stringify(x.doc.toJSON()) !== JSON.stringify(a.doc.toJSON())) wrong.push(`the end: ${x.name}'s text isn't ${a.name}'s`); continue; }
+      // (cut off as it ended, whoever came by a link has no file to take turns with: what they wrote is theirs still,
+      // unsaved, and they're told it's over: writetogether.test.mjs)
+      if (rough && linked && x === b && x.app.dirty && x.app.together.why !== "closed" && /has everything you wrote/.test(x.app.together.said)) { count("ended with words of the one who came by a link"); continue; }
+      if (linked && x === b) { if (JSON.stringify(x.doc.toJSON()) !== JSON.stringify(a.doc.toJSON())) wrong.push(`the end: ${x.name}'s text isn't ${a.name}'s (${x.app.dirty ? "unsaved" : "saved"}, ${x.app.together.why}, “${x.app.together.said}”; ${last.name} ended it)\n  ${show(x.doc)}\n  ${show(a.doc)}`); continue; }
       const now = x.app.payload(x.doc);
       if (same(now.pandoc) !== same(f.pandoc)) wrong.push(`the end: the file isn't what ${x.name} has (saved by ${f.by}, ${f.stamp}; ${last.name} ended it; the duties: ${a0}):\n  ${show(x.doc)}\n  ${show(pandocToDoc(clone(f.pandoc)).doc)}`);
       // (where the card of a comment whose words are all gone stands is each editor's own guess, a few words apart at times)
