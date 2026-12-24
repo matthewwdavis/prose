@@ -304,3 +304,19 @@ test("200 pairs of versions made at random: every new word of both is there, her
     assert.deepEqual([next.changes, next.dropped.length], [1, 0], `${k}, one change more`);
   }
 });
+
+test("a deletion across a paragraph's end that waits in all three: words typed on either side of it come in there, once", () => {
+  // (taken as made, the two are one paragraph: "…early" and "often grows" ran together, and hers came as "earlyoften")
+  const words = "leaf root bark stem trunk grows falls slowly early late river under over soil light rain thick brown winter spring".split(" ");
+  for (let k = 0; k < 400; k++) {
+    const left = [...words], take = (n) => left.splice(0, n), [first, gone, more, next] = [take(1 + (k % 6)), take(k % 4), take(1 + (k % 3)), take(1 + (k % 5))], at = k % (next.length + 1);
+    const cut = (...typed) => { const x = [...next]; x.splice(at, 0, ...typed); return [p(first.join(" "), del(` ${gone.join(" ")}`, "Robin", 7)), p(del(`${more.join(" ")} `, "Robin", 7), x.join(" "))]; };
+    const r = go(doc(...cut(), A), doc(...cut(), p("Green leaves grow in spring.")), doc(...cut("often"), A));
+    assert.deepEqual([by(r.doc, "insertion").map((x) => x.replaceAll(" ", "")), r.notes, r.dropped], [["Dana:often"], [], []], `${k}: ${r.doc}`);
+    assert.equal(accept(r.doc).content.size, accept(doc(...cut("often"), p("Green leaves grow in spring."))).content.size, `${k}: ${r.doc}`);
+  }
+  // (hers has taken it as made: one paragraph there, and nothing twice)
+  const cut = doc(p("Leaves grow fast", del(" in the shade.", "Robin", 7)), p(del("Bark ", "Robin", 7), "is thick and brown."), A);
+  const r = go(cut, doc(...cut.content.content.slice(1, 3), p("Green leaves grow in spring.")), doc(p("Leaves grow fastis often thick and brown."), A));
+  assert.equal(clean(r.doc).textContent.split("brown").length, 2);
+});

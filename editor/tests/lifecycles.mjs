@@ -18,7 +18,7 @@ import { docToPandoc, pandocToDoc } from "../src/pandoc.js";
 import { threadsOf } from "../src/threads.js";
 
 export const QUICK = { tick: 10, answer: 5000, beat: 100, presence: 10, gone: 1200, turn: 3, gap: 100, quiet: 1500, retry: 5, retryMost: 40, closing: 300 };
-const TIMES = { tick: 15, take: 250, first: 1200, alike: 60, awaySave: 60, answer: 6000 };
+const TIMES = { tick: 15, take: 250, first: 1200, alike: 60, awaySave: 60, answer: 6000, due: 20 };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const inOrder = (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
 const plain = (x) => JSON.stringify(x, inOrder);   // (the order of a comment's fields is no difference)
@@ -47,10 +47,11 @@ export const asked = [];
 
 // 2. The shared folder and each computer's Python: what's kept for each document open, by its working folder's name
 export class World {
-  constructor({ relay, key }) { Object.assign(this, { relay, folder: `/shared/${key}`, file: `/shared/${key}/Birch.pwf`, files: new Map(), hidden: new Map(), here: new Map(), n: 0, log: [], recovery: new Map(), wrong: [] }); }
+  constructor({ relay, key }) { Object.assign(this, { relay, folder: `/shared/${key}`, file: `/shared/${key}/Birch.pwf`, files: new Map(), hidden: new Map(), here: new Map(), n: 0, log: [], recovery: new Map(), stopped: new Set(), wrong: [] }); }
   computer(name) { return { name, prefs: { user_name: name, user_id: `id-${name}`, view: {}, together: true, relay: this.relay, relaysJoined: [this.relay] } }; }
-  track(doc) { if (!this.here.has(doc)) this.here.set(doc, { line: [], kept: new Map(), awaited: null }); return this.here.get(doc); }
-  has(track, saved) { for (const x of [saved.id, ...saved.line]) if (!track.line.includes(x)) track.line.push(x); track.line = [saved.id, ...saved.line, ...track.line].filter((x, i, a) => a.indexOf(x) === i).slice(0, 60); }
+  track(doc) { if (!this.here.has(doc)) this.here.set(doc, { line: [], kept: new Map(), awaited: null, both: null }); return this.here.get(doc); }
+  has(track, saved) { for (const x of [saved.id, ...saved.line]) if (!track.line.includes(x)) track.line.push(x); track.line = [saved.id, ...saved.line, ...track.line].filter((x, i, a) => a.indexOf(x) === i).slice(0, 60); this.reaches(track, saved.both); }
+  reaches(track, both) { if (both && !(track.both && track.both.s === both.s && track.both.v >= both.v)) track.both = both; }
   put(path, parts, saved, by) {
     const kept = clone({ pandoc: parts.pandoc, review: parts.review, references: parts.references, settings: parts.settings }), { id, ...own } = kept.settings;
     void own;
@@ -79,16 +80,17 @@ export class World {
       live_invitation_over: (path, sid) => { for (const [k, x] of w.hidden) if (x.sid === sid) w.hidden.delete(k); return true; },
       live_common: (d, uid, line) => {
         const tr = w.track(d), id = tr.line.find((x) => line.includes(x) && [...tr.kept.values()].some((v) => v.saved.id === x));
-        return { ahead: tr.line.length > 0 && !line.includes(tr.line[0]), base: id ? [...tr.kept.values()].find((v) => v.saved.id === id) : null };
+        return { ahead: tr.line.length > 0 && !line.includes(tr.line[0]), base: id ? [...tr.kept.values()].find((v) => v.saved.id === id) : null, baseBoth: id ? [...tr.kept.values()].find((v) => v.saved.id === id).saved.both || null : null };
       },
       live_saved: (d, path, payload, mark, saved) => { const tr = w.track(d); tr.kept.set(mark, clone({ ...payload, saved, mark })); w.has(tr, saved); tr.awaited = mark; const f = w.files.get(path); if (f?.mark === mark) { tr.awaited = null; return { stamp: f.stamp }; } return { stamp: null }; },
       live_copy: () => null,
       shared_look: (d, path, seen, base) => ({ ...w.look(w.track(d), path, seen, base), others: [], copies: [] }),
       save_document: (d, payload, path, saveAs, expected, force, choice, base) => {
         const tr = w.track(d);
-        if (!path) { path = `${w.folder}/own copy of ${d}.pwf`; payload.settings.id = `copy-${d}`; tr.line = []; }
+        if (!path) { path = `${w.folder}/own copy of ${d}.pwf`; payload.settings.id = `copy-${d}`; tr.line = []; tr.both = null; }
         else if (expected) { const now = w.look(tr, path, expected, base); if (now.state === "changed" && !force) return { conflict: true, path, changed: 1, ...now }; }
-        const f = w.put(path, payload, { id: `v${++w.n}`, line: tr.line.slice(0, 60), by: d }, d);
+        w.reaches(tr, payload.both);
+        const f = w.put(path, payload, { id: `v${++w.n}`, line: tr.line.slice(0, 60), by: d, ...(tr.both ? { both: tr.both } : {}) }, d);
         w.has(tr, f.saved);
         tr.kept.set(f.mark, clone({ ...payload, saved: f.saved, mark: f.mark }));
         w.recovery.delete(d);
@@ -99,10 +101,10 @@ export class World {
         const both = f.saved.line.filter((x) => tr.line.includes(x)), from = last && both[0] === last.saved.id ? last : kept.find((v) => both.includes(v.saved.id)) || null;
         if (!from) return { state: "nobase", by: f.saved.by };
         tr.kept.set(f.mark, clone(f));
-        return clone({ state: "ok", stamp: f.stamp, token: f.mark, mark: f.mark, kept: true, by: f.saved.by, how: "prose", t: 1, renamed: [], base: from, theirs: { pandoc: f.pandoc, review: f.review, references: [], allReferences: f.references, settings: f.settings } });
+        return clone({ state: "ok", stamp: f.stamp, token: f.mark, mark: f.mark, kept: true, by: f.saved.by, how: "prose", t: 1, renamed: [], base: from, both: f.saved.both || null, baseBoth: from.saved.both || null, theirs: { pandoc: f.pandoc, review: f.review, references: [], allReferences: f.references, settings: f.settings } });
       },
       shared_combined: (d, token, forget) => { const tr = w.track(d); if (forget) tr.line = tr.before || tr.line; else { tr.before = [...tr.line]; w.has(tr, tr.kept.get(token).saved); } return tr.line; },
-      recovery_save: (d, payload, path, name) => { w.recovery.set(d, clone({ payload, path, name, line: w.track(d).line, kept: w.track(d).kept.get(payload.shared?.base) || null })); return true; },
+      recovery_save: (d, payload, path, name) => { w.recovery.set(d, clone({ payload, path, name, line: w.track(d).line, both: w.track(d).both, kept: w.track(d).kept.get(payload.shared?.base) || null })); return true; },
       prefs_set: (x) => x,
     };
     if (!python[method]) throw new Error(`no ${method} here`);
@@ -127,6 +129,7 @@ globalThis.fetch = async (url, { body }) => {
   const { method, args } = JSON.parse(body), w = [...worlds].find(([k]) => JSON.stringify(args).includes(k))?.[1] || world;
   await null;
   let out;
+  if (w?.stopped.has(args[0])) return new Promise(() => {});   // (a prose that has stopped asks for nothing more: a save it was in the middle of)
   try { out = { result: w.call(method, clone(args)) ?? null }; } catch (e) { out = { error: e.message }; }
   return { json: async () => clone(out) };
 };
@@ -178,6 +181,7 @@ export class Person {
     this.drop();
     if (s) { s.hooks = {}; s.end("killed"); }
     app.together.session = null;
+    w.stopped.add(app.docId);
     for (const x of ["baseDispatch"]) app[x] = () => {};
     this.crashes++;
     const docId = `${this.key}-${this.name}-${this.crashes}`, left = w.hidden.get(app.docId);
@@ -188,6 +192,7 @@ export class Person {
     if (!copy) { this.open(); return null; }
     const tr = w.track(docId);
     tr.line = copy.line;
+    tr.both = copy.both;
     if (copy.kept) tr.kept.set(copy.payload.shared.base, copy.kept);
     const { payload } = copy;
     within(() => this.app.loadResult({ docId, path: copy.path, name: copy.name, pandoc: payload.pandoc, review: payload.review, references: payload.references, settings: payload.settings, stamp: payload.shared.stamp, base: payload.shared.base }, true));
@@ -288,6 +293,7 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
     // (the relay is gone for good: what each goes on writing is kept, and they're back to taking turns with the file)
     // over: it ended with something of someone's not in the file, on a network that kept going: the same, by turns
     const alone = async (over = false) => {
+      const last = people.map((x) => x.app.together.has()), agreed = last[0]?.s === last[1]?.s ? last[0]?.ring.find((x) => x.version === Math.min(...last.map((h) => h.v)))?.doc : null;
       count(over ? "ended by turns" : "the relay gone for good");
       if (!over) {
         tell("the relay is gone");
@@ -298,12 +304,23 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
         w.hidden.clear();   // (a day old, for whoever meets one: prose/live.py)
       }
       for (const x of over ? [] : people) { await until(() => x.app.together.state === "away", () => `${x.name} is away: ${x.app.together.state}`); x.app.live.awayAt = Date.now() - LONG.minutes * 60000 - 1000; x.app.together.tick(); }
-      const [x, y] = r.chance(0.5) ? [ann, ben] : [ben, ann], had = people.map((g) => standing(g.doc)), words = (m) => [...m.keys()].filter((c) => c >= letter(0));
+      const [x, y] = r.chance(0.5) ? [ann, ben] : [ben, ann], texts = people.map((g) => g.doc), had = texts.map(standing), words = (m) => [...m.keys()].filter((c) => c >= letter(0));
+      const asks = people.some((g) => g.app.sharing.undone().length);   // (someone's changes taken back out: a save asks, and may bring them in again)
       for (const g of over ? [x, y, x] : [x, y]) if (!(await g.app.save(false))) wrong.push(`${stage}: ${g.name}'s save: ${g.app.together.said} ${asked.slice(-2)}`);
       for (const g of people) if (g.app.live || !["ended", "alone"].includes(g.app.together.state)) wrong.push(`${stage}: ${g.name} is still in it: ${g.app.together.state}`);
       const f = lettersIn(pandocToDoc(clone(w.files.get(w.file)).pandoc).doc), said = JSON.stringify(people.map((g) => [g.app.comments.data(), g.app.sharing.dropped || []]));
       const lack = words(had[0]).filter((c) => had[1].has(c) && !f.has(c) && !said.includes(c));
       if (lack.length) wrong.push(`${stage}: in both their texts, and not in the file: ${lack.join("")}`);
+      // (nor anything there twice that was once with each who had it. In a paragraph one of them has written in since,
+      // Combine may read what's left of it as a new one, and keeps both: said in a note on it, mostly. Counted, and
+      // seldom: lifecycles.test.mjs. One neither has touched is never there twice)
+      const end = pandocToDoc(clone(w.files.get(w.file)).pandoc).doc, now = standing(end), twice = words(now).filter((c) => now.get(c) > Math.max(...had.map((m) => m.get(c) || 0), 1));
+      // (its text and marks, and whether it's run together with the one before or after by a deletion that waits)
+      const cut = (n) => !!n?.marks.some((m) => m.type.name === "deletion"), run = (x, y) => !!(x && y) && cut(x.lastChild) && cut(y.firstChild);
+      const where = (doc, c) => { const out = []; doc.descendants((n, _, above, i) => { if (n.isTextblock && n.textContent.includes(c)) out.push([run(above.maybeChild(i - 1), n), show(N.doc.create(null, n)), run(n, above.maybeChild(i + 1))].join()); return !n.isTextblock; }); return out.join("|"); };
+      const untouched = asks ? [] : twice.filter((c) => !agreed || texts.every((d) => where(d, c) === where(agreed, c)));
+      if (twice.length) count("a paragraph written in, twice");
+      if (untouched.length) wrong.push(`${stage}: in the file twice, and neither had touched it: ${untouched.join("")}\n  ${[agreed, ...texts, end].map((d) => d && show(d)).join("\n  ")}`);
       for (const g of people) { const mine = words(had[people.indexOf(g)]).filter((c) => !everSeen.has(c) && !f.has(c) && !said.includes(c)); if (mine.length) wrong.push(`${stage}: ${g.name} wrote it meanwhile, and it isn't in the file: ${mine.join("")}`); }
       // (one left by a prose that stopped is nobody's to take away here: with no relay to ask, it may be a live one. It's passed
       // over in two days, or taken away by whoever tries it: the relay has no such session)
@@ -347,7 +364,7 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
         tr.insert(r.pick(at), schema.text(add));
         for (const c of add) every.add(c);
         tell(`   the file: ${show(doc)}\n   Cleo's: ${show(tr.doc)}`);
-        w.put(w.file, { ...f, pandoc: docToPandoc(tr.doc, meta, {}) }, { id: `v${++w.n}`, line: [f.saved.id, ...f.saved.line], by: "Cleo" }, "Cleo");
+        w.put(w.file, { ...f, pandoc: docToPandoc(tr.doc, meta, {}) }, { id: `v${++w.n}`, line: [f.saved.id, ...f.saved.line], by: "Cleo", ...(f.saved.both ? { both: f.saved.both } : {}) }, "Cleo");
         // (whoever joined by a link has no file to save: only while the other's cut off can they have the duties)
         await until(() => people.some((g) => g.app.live?.starter && g.app.live.file), "someone with the file has the duties", 20000);
         const saver = people.find((g) => g.app.live.starter && g.app.live.file);

@@ -941,7 +941,9 @@ class Api(ArchiveApi, SharedApi, LiveApi, agentchat.AgentChatApi):   # (archive'
             # saved: its id's last save was as another file, still there with this id)
             settings["id"] = uuid.uuid4().hex
         if settings["id"] != (payload.get("settings") or {}).get("id"):
-            track.line = []   # (a document of its own from here: Save As, a Finder copy's first save)
+            track.line, track.both = [], None   # (a document of its own from here: Save As, a Finder copy's first save)
+        else:
+            track.reaches(shared.clean_both(payload.get("both")))
         # What the file holds now, kept before it's saved over (never in the way of the save)
         if outside:
             self._keep_outside(settings["id"], path, name)

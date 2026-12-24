@@ -10,6 +10,7 @@
 // and SharedStep goes with it in the same undo step, so taking it back takes back what isn't in the text.
 // (Browser-free: tests/sharedmerge.test.mjs.)
 
+import { Fragment } from "prosemirror-model";
 import { Step, StepMap, StepResult, ReplaceStep, Transform, insertPoint } from "prosemirror-transform";
 import { schema } from "./schema.js";
 import { combineOne } from "./combine.js";
@@ -41,6 +42,43 @@ function blocksOf(doc) {
     return false;
   });
   return out;
+}
+
+// Two paragraphs that a deletion still waiting runs across are one when it's taken as made, and two as long as it
+// waits. Where it waits in all three, the paragraph's end is left alone in the two that are read with their changes
+// made: what's struck out on each side of it goes, and the end stays, so they're the paragraphs yours has. (Run
+// together, what was typed in the second one brought the words of the first with it, a second time: 24 Dec 2026.)
+const struck = (n) => (n && n.marks.find((m) => m.type === M.deletion)) || null;
+function struckEnds(doc) {   // the paragraphs' ends that wait to be deleted, by the changes' ids on each side
+  const out = new Set(), look = (n) => {
+    if (n.isTextblock) return;
+    n.forEach(look);
+    for (let i = 1; i < n.childCount; i++) {
+      const [a, b] = [n.child(i - 1), n.child(i)], x = a.isTextblock && struck(a.lastChild), y = b.isTextblock && struck(b.firstChild);
+      if (x && y) out.add(`${x.attrs.id}|${y.attrs.id}`);
+    }
+  };
+  look(doc);
+  return out;
+}
+function endsKept(doc, ends) {
+  const walk = (n) => {
+    if (n.isTextblock || n.isLeaf) return n;
+    const list = [], apart = new Set();
+    n.forEach((c, _, i) => {
+      const next = i + 1 < n.childCount ? n.child(i + 1) : null, x = c.isTextblock && struck(c.lastChild), y = next?.isTextblock && struck(next.firstChild);
+      if (x && y && ends.has(`${x.attrs.id}|${y.attrs.id}`)) apart.add(i).add(i + 1);
+    });
+    n.forEach((c, _, i) => {
+      if (!apart.has(i)) return void list.push(walk(c));
+      const left = [];
+      c.forEach((k) => { if (!struck(k)) left.push(k); });
+      // (one struck out from end to end goes)
+      if (left.length) list.push(c.copy(Fragment.fromArray(left)));
+    });
+    return list.length ? n.copy(Fragment.fromArray(list)) : n;
+  };
+  return ends.size ? walk(doc) : doc;
 }
 
 // 3. Everything in a document that a combine could drop, as a set: words, figures' files, citations,
@@ -98,7 +136,8 @@ function intoStruck(base, theirs, doc, notes) {
 // and `resolved` ({comment: whether it's resolved now}: marked by them, not by you). threads: {base,
 // ours, theirs}, by comment. said: how the notes name them, where the changes are under words that are no name
 export function combineShared(base, mine, theirs, { author, said = author, firstId, threads = {}, me = "", noteId, strict = false } = {}) {
-  const from = cleanCopy(base), to = cleanCopy(theirs);
+  const [a, b] = [mine, theirs].map((d) => struckEnds(d)), ends = new Set([...struckEnds(base)].filter((x) => a.has(x) && b.has(x)));
+  const hersKept = endsKept(theirs, ends), from = cleanCopy(endsKept(base, ends)), to = cleanCopy(hersKept);
   const ours = threads.ours || {}, past = threads.base || {}, hers = {}, resolved = {};
   for (const [id, th] of Object.entries(threads.theirs || {})) {
     if (past[id] && !ours[id]) continue;   // (a comment you've deleted since doesn't come back)
@@ -115,7 +154,7 @@ export function combineShared(base, mine, theirs, { author, said = author, first
     relabel(tr, author, said, ids);
     yours = tr.doc;
   }
-  const res = combineOne(from, yours, theirs, { author: said, firstId, threads: hers, ours, me, ...(noteId ? { noteId } : {}) });
+  const res = combineOne(from, yours, hersKept, { author: said, firstId, threads: hers, ours, me, ...(noteId ? { noteId } : {}) });
   const out = new Transform(res.doc);
   if (said !== author) relabel(out, said, author, (m) => ids(m) || (m.attrs.id >= res.ids[0] && m.attrs.id < res.ids[1]));
   // (strict: where nobody reads what couldn't be placed, gone, that's dropped too)

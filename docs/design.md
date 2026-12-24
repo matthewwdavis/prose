@@ -148,7 +148,9 @@
     has it among the settings. The versions of the file seen here (opened, saved, combined) are kept,
     each with a checksum, in the document's working folder (`shared/`) and with its recovery copy; the
     version two sides started from is the newest id in both lines, from there or from History
-    (`history-saved.json` says which checkpoint is which save). Not found: asked, never guessed.
+    (`history-saved.json` says which checkpoint is which save). Not found: asked, never guessed. A text that two people
+    wrote together in a session (below) also says how far it has that session: `both`, the start of the session's public
+    id and a number in its log, never its key.
   - *A save:* `save_document` compares the file's time and size (`stamp`), then its contents
     (`mark`: the ZIP directory's names, sizes and checksums, so a file only touched is no change). A
     changed file is a conflict; one that isn't a whole ZIP, is held by another program or isn't
@@ -251,11 +253,19 @@
     is open or a letter is being composed (20 seconds at most); after 1 second the status bar says how many wait.
   - *A comment whose words are all gone* has its card at the place the log's changes leave it (`detachedAfter`), so it's the
     same in every window.
+  - *By turns again*, with the relay gone or someone cut off: both may have changes the last common version of the file lacks, and
+    read against that all of it would be news of both, and come in twice. So a window that has had a session keeps its
+    text at each of the last 400 versions of the log until it's closed, and Combine starts from the last one both sides
+    have (`both`, above; `Together.common`). Without it (the window was closed since, or prose stopped) it's the
+    common version of the file, as ever: then words may be there twice, tracked, and none are lost.
   - *After a crash* the recovery copy has the text as the relay had it, the changes not sent, and the place in the log. prose asks,
     then goes back into the session from the invitation: a short gap goes on, a long one comes in tracked. What had been sent as
     prose stopped is found in the log and not sent twice.
-  - *Leaving* saves first (or asks for a save) and hands the duties on. *Ending* has everyone send what's left and stop, saves,
-    then has the relay forget the session. The key is gone with it: it was in the invitation alone.
+  - *Leaving* saves first (or asks for a save) and hands the duties on. From the moment it starts nothing more can be typed in that
+    window, and the other's changes wait in line: what this window has sent is waited for, that text is saved, and the
+    note that hands the duties on says which version of the log the file has. Whoever takes them compares that with the text at
+    that place in the log, and saves a second later if there's more; so does someone who takes them from a person who is gone.
+    *Ending* has everyone send what's left and stop, saves, then has the relay forget the session. The key is gone with it: it was in the invitation alone.
   - *What may be connected to*: the editor's page can reach no relay at all. A worker script of a few lines
     (`relaysocket.js`) carries the sealed messages, and `server.py` serves it with a Content-Security-Policy that names
     the relay in Settings and those of sessions you said yes to, and nothing else; with the switch off, nothing.

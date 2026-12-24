@@ -44,12 +44,17 @@ async function many(relay, lives, options, seconds) {
   await Promise.all(Array.from({ length: HANDS }, hand));
   const lost = Object.keys(stats).filter((k) => k.startsWith("letters gone, seed"));
   console.log(`${JSON.stringify(options)}, seeds from ${FROM}: ${JSON.stringify(Object.fromEntries(Object.entries(stats).filter(([k]) => !k.startsWith("letters gone, seed"))))}`);
+  if (BIG) for (const [seed, what] of wrong) console.log(`--- ${seed}\n${String(what).slice(0, 3000)}`);
   assert.deepEqual(wrong.slice(0, 3), [], `${wrong.length} of ${dealt} went wrong: seeds ${wrong.map(([s]) => s).slice(0, 20)}`);
   assert.equal(stats.lives, dealt);
   if (!SHORT) assert.equal(dealt, lives);
   // (words gone that nobody took out themselves: 1 life in 1,000 or so, where one takes a stretch back with Undo as the
   // other deletes across it, and both are right. Not one is lost by a coming back, a combine or an end: those are above)
   assert.ok(lost.length <= Math.max(3, dealt / 200), `${lost.length} of ${dealt} lost words: ${lost.slice(0, 10).join("; ")}`);
+  // (by turns again, after what they wrote together: a paragraph either has written in since may be there twice, with a
+  // note: 1 end in 10 or so, since words the two typed at the same place can't be told apart. One neither touched never)
+  const turns = (stats["the relay gone for good"] || 0) + (stats["ended by turns"] || 0), twice = stats["a paragraph written in, twice"] || 0;
+  assert.ok(twice <= Math.max(8, turns / 4), `${twice} of ${turns} ended with a paragraph twice`);
   return stats;
 }
 

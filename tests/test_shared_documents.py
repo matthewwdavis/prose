@@ -356,6 +356,19 @@ def test_a_crash_keeps_the_version_the_changes_were_made_on(paper):
     assert text_of(both["base"]["pandoc"]) == "Leaves grow." and text_of(both["theirs"]["pandoc"]) == "Leaves grow fast."
 
 
+def test_a_crash_keeps_how_far_the_document_had_what_two_wrote_together(paper):
+    me, here = Person("Robin", paper), {"s": "0123456789abcdef", "v": 12}
+    writes(me, "Leaves grow in spring.", here)
+    me.api.recovery_save(me.doc, {**payload("Green leaves grow in spring.", me.settings), "shared": {"stamp": me.stamp, "base": me.base}}, me.path, "paper")
+    from prose import recovery
+    recovery._unlock(me.doc)   # (prose stopped: its lock is free)
+    back = api_("Robin")
+    got = back.recovery_restore([e for e in back.recovery_left() if e["path"] == me.path][0]["session"])
+    assert back._track(back.workspace(got["docId"])).both == here
+    assert not back.save_document(got["docId"], payload("Green leaves grow in spring.", got["settings"]), me.path, expected=got["stamp"], base=got["base"]).get("conflict")
+    assert saved_in(paper)["both"] == here
+
+
 def test_a_recovery_copy_is_kept_though_the_version_behind_it_cant_be(paper, monkeypatch):
     from prose import recovery, shared
     me, dana = Person("Robin", paper), Person("Dana", paper)
@@ -547,6 +560,58 @@ def test_the_file_says_its_version_and_who_saved_it_and_nothing_more(paper):
     me.save("Leaves grow very well.")
     with zipfile.ZipFile(paper) as z:
         assert set(json.loads(z.read("settings.json"))["saved"]) == {"id", "line", "t"}, "no name while it's off"
+
+
+def saved_in(path):
+    with zipfile.ZipFile(path) as z:
+        return json.loads(z.read("settings.json"))["saved"]
+
+
+def writes(person, text, both, path=None):
+    """A save of a text that has a session's up to `both` (writetogether.js)."""
+    res = person.api.save_document(person.doc, {**payload(text, person.settings), "both": both}, path or person.path, expected=None if path else person.stamp, base=None if path else person.base)
+    assert not res.get("conflict"), res
+    if path is None:
+        person.stamp, person.base, person.text = res["stamp"], res["base"], text
+    return res
+
+
+def test_a_file_says_how_far_it_has_what_two_wrote_together_and_goes_on_saying_it(paper):
+    me, dana = Person("Robin", paper), Person("Dana", paper)
+    here = {"s": "0123456789abcdef", "v": 12}
+    writes(me, "Leaves grow in spring.", here)
+    assert saved_in(paper)["both"] == here
+    got = dana.read("Leaves grow. Roots too.")
+    assert (got["both"], got["baseBoth"]) == (here, None), "theirs has it, the version behind both hasn't"
+    # (combined into Dana's: hers has it now, saved by a prose that says nothing of a session)
+    assert not dana.save("Leaves grow in spring. Roots too.").get("conflict")
+    assert saved_in(paper)["both"] == here
+    kim = Person("Kim", paper)
+    kim.save("Leaves grow in spring. Roots too. Stems.")
+    assert saved_in(paper)["both"] == here, "whoever opens the file and saves it carries it on"
+    # (of one session the furthest; another session's instead; and nothing that isn't one)
+    writes(kim, "Leaves grow in spring. Roots.", {**here, "v": 9})
+    assert saved_in(paper)["both"]["v"] == 12
+    writes(kim, "Leaves grow in spring. Roots", {**here, "v": 30})
+    assert saved_in(paper)["both"]["v"] == 30
+    writes(kim, "Leaves grow in spring", {"s": "fedcba9876543210", "v": 2})
+    assert saved_in(paper)["both"] == {"s": "fedcba9876543210", "v": 2}
+    for i, bad in enumerate(("x", {"s": 5, "v": 1}, {"s": "a", "v": -1}, {"s": "a", "v": True}, {"s": "a"}, [])):
+        writes(kim, f"Leaves grow {i}.", bad)
+        assert saved_in(paper)["both"] == {"s": "fedcba9876543210", "v": 2}, bad
+
+
+def test_a_combine_that_wasnt_kept_leaves_how_far_it_was_and_a_copy_starts_anew(paper, tmp_path):
+    me, dana = Person("Robin", paper), Person("Dana", paper)
+    here = {"s": "0123456789abcdef", "v": 12}
+    writes(me, "Leaves grow in spring.", here)
+    track = dana.api._track(dana.api.workspace(dana.doc))
+    dana.read("Leaves grow. Roots too.")
+    assert track.both == here
+    dana.api.shared_combined(dana.doc, dana.base, True)
+    assert track.both is None, "taken back"
+    writes(me, "Leaves grow in spring.", None, str(tmp_path / "Own.pwf"))
+    assert "both" not in saved_in(tmp_path / "Own.pwf"), "a document of its own"
 
 
 def test_an_agents_change_to_the_file_isnt_put_down_to_who_saved_it_last(paper):

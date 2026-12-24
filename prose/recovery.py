@@ -23,6 +23,7 @@ import time
 
 from ._labapp import kept as _shared
 from .constants import SETTINGS_DIR
+from .shared import clean_both
 
 # The locks on the recovery folders this prose owns, and the files-kept-once helpers, are the
 # shared library's (_labapp/kept.py)
@@ -84,7 +85,7 @@ def save_copy(session: str, payload: dict, path: str | None, name: str, assets_d
             pass
     seen = payload.get("shared") if track is not None else None
     if seen:   # (the version first, then the copy that names it: a crash between the two leaves the copy before)
-        seen = {**seen, "line": track.line}
+        seen = {**seen, "line": track.line, **({"both": track.both} if track.both else {})}
         try:
             track.copy_to(os.path.join(d, "shared"), seen.get("base"))
         except OSError as exc:   # (your words are kept all the same: a co-author's save is then asked about)
@@ -153,6 +154,7 @@ def restore(old: str, new: str, assets_dir: str, track=None) -> dict:
     if track is not None and copy.get("shared"):
         track.take_from(os.path.join(src, "shared"))
         track.line = [x for x in copy["shared"].get("line") or [] if isinstance(x, str)]
+        track.both = clean_both(copy["shared"].get("both"))
     # (tried again for a moment where Windows says a file in it is open: a virus scanner's reading it, or another
     # prose is looking whether its lock is free)
     _shared.rmtree(dst)

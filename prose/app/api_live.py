@@ -137,7 +137,7 @@ class LiveApi:
             if base:
                 break
         return {"ahead": bool(track.line) and track.line[0] not in has,
-                "base": base and {k: base.get(k) for k in ("pandoc", "review", "references", "settings")}}
+                "base": base and {k: base.get(k) for k in ("pandoc", "review", "references", "settings")}, "baseBoth": shared.both_of(base)}
 
     def live_copy(self, doc_id: str, payload: dict, path: str | None = None) -> dict | None:
         """Save As while writing together: a copy, a document of its own (settings' copyOf says of what, and

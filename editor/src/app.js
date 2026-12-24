@@ -523,7 +523,8 @@ export class App {
       clipboardTextParser: (text, $context) => ($context.parent.type.spec.code ? null : textWithMath(text, schema)),
       // (a figure clicked: WebKit moves the browser's selection into its legend a moment later)
       createSelectionBetween: (view, $anchor, $head) => figureStillSelected(view.state, $anchor, $head),
-      editable: () => (this.prefs?.view?.markup || "all") !== "original",
+      // (and not in the moment between the last save and leaving what's written together: writetogether.js hold)
+      editable: () => (this.prefs?.view?.markup || "all") !== "original" && !this.live?.still,
       // Pasting: Word's, Google Docs' and web pages' HTML made prose's (paste.js), pictures as figures
       transformPastedHTML: (html) => this.tidyPaste(html),
       transformPasted: (slice) => this.freshIds(slice),
@@ -2049,7 +2050,7 @@ export class App {
     const doc = live ? live.content() : this.view.state.doc;
     const title = doc.firstChild.type === N.title ? doc.firstChild.textContent.trim() : "";
     const payload = { ...this.payload(doc), ...(this.together.with && inSession(this) ? { together: this.together.who } : {}),
-      suggestedName: suggested || (this.path ? this.name : (title || this.name).slice(0, 80).replace(/[/:]/g, "-")) };
+      both: saveAs ? null : this.together.both, suggestedName: suggested || (this.path ? this.name : (title || this.name).slice(0, 80).replace(/[/:]/g, "-")) };
     const rev = this.editRev;
     let res;
     try { res = await call("save_document", this.docId, payload, this.path, saveAs, saveAs ? null : this.fileStamp, force, historyChoice, this.sharing.base); } catch (e) {

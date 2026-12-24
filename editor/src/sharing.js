@@ -383,6 +383,9 @@ export class Sharing {
     if (docId !== app.docId) return { state: "closed" };
     if (got.state !== "ok") return got;
     let base = got.base && pandocToDoc(got.base.pandoc), from = got.base;
+    // (written together since that version: from the last text both have)
+    const later = base && app.together.common(got.both, got.baseBoth);
+    if (later) { base = { ...base, doc: later.doc }; from = { ...from, review: { comments: later.comments } }; }
     if (!base) {
       const chosen = await app.chooseSentVersion(got.by ? `${got.by}’s version` : app.name, true);
       if (!chosen || docId !== app.docId) return { state: "closed" };
@@ -400,7 +403,7 @@ export class Sharing {
     this.merge = merge;
     this.seen = this.seen && { ...this.seen, ...(copy ? { copies: this.seen.copies.filter((c) => c.path !== copy) } : { state: "same" }) };
     this.draw();
-    setTimeout(() => { if (this.merge === merge) { this.merge = null; this.draw(); } }, LINE);
+    setTimeout(() => { if (this.merge === merge) { this.merge = null; this.draw(); } }, LINE).unref?.();
     return { state: "ok", merge };
   }
 

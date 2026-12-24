@@ -28,6 +28,7 @@ const AWAY_SAVE = 8000;          // a save waits this long for the connection to
 const ANSWER = 30000;            // for the other's prose to say it has saved
 const CATCH_UP = 20000;          // joining: for the rest of the log to be in, before what's here goes in
 const HUSH = 3000;               // a connection gone for less than this isn't mentioned
+const DUE = 1000;                // after the duties come from someone who's gone: what they hadn't saved is
 const SLOW = 6000;               // not connected after this: said, with what's known of why
 const AGAIN = 6 * 3600000;       // the invitation is written again this often, as a sign that it's not a forgotten one
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -133,7 +134,7 @@ export class Together {
   hooks() {
     const { app } = this, mine = {
       opening: (s) => this.opening(s), opened: (s) => this.opened(s), changed: (state) => this.changed(state), snapped: (at) => { this.from = at; this.invite(); },
-      keeper: (me) => this.keeper(me), saved: (data, how) => this.saved(data, how), noted: (name, data, how) => this.noted(name, data, how),
+      keeper: (me, how) => this.keeper(me, how), saved: (data, how) => this.saved(data, how), noted: (name, data, how) => this.noted(name, data, how),
       broughtIn: (what) => this.broughtIn(what), settledIn: () => this.go("ready"), over: (why) => this.over(why),
       front: () => this.front(),
       came: (id, again) => this.seen(id, again ? "again" : "came"), went: (id) => this.seen(id, "went"), lostSight: (id) => this.seen(id, "lost"), backAgain: (id) => this.seen(id, "again"),
@@ -159,7 +160,7 @@ export class Together {
   // The session's document is about to take this one's place: what's here that it may not have
   opening(s) {
     const { app, session } = this, file = session.file;
-    this.mine = file ? { doc: app.view.state.doc, comments: comments(app.comments.data()), dirty: app.dirty, name: app.name, meta: { ...app.meta }, settings: { ...app.settings }, references: app.references } : null;
+    this.mine = file ? { doc: app.view.state.doc, comments: comments(app.comments.data()), dirty: app.dirty, name: app.name, meta: { ...app.meta }, settings: { ...app.settings }, references: app.references, past: this.past?.docId === app.docId ? this.past : null } : null;
     this.with = (s.people.find(([id]) => id === s.keeper) || [])[1]?.name || this.with;
     return file ? { path: app.path, settings: { ...app.settings } } : null;
   }
@@ -187,22 +188,25 @@ export class Together {
     // (what came after it in the log first: what's been saved since)
     await session.caughtUp(CATCH_UP);
     const known = () => { const { saved } = session; return call("live_common", docId, app.settings.id || null, saved ? [saved.saved.id, ...saved.saved.line] : []); };
-    let common = await known();
+    let common = await known(), { base } = common;
+    // (someone who was in it before has all of it up to then)
+    const before = mine.past ? this.common({ s: session.live.keys?.id.slice(0, 16), v: Infinity }, common.baseBoth, mine.past) : null;
     // (the file here is newer than the session has: someone else saved it. The next save there brings that in)
-    if ((mine.dirty || common.ahead) && !common.base && !session.over && await this.request()) common = await known();
+    if ((mine.dirty || common.ahead) && !before && !base && !session.over && await this.request()) ({ base } = common = await known());
     if (app.docId !== docId || app.path !== path) return;
     const { saved } = session;
     this.mine = null;
     if (mine.dirty || common.ahead) {
-      if (!common.base) {
+      if (!before && !base) {
         if (!session.over) await session.leave();
+        this.past = mine.past;
         app.load({ docId: app.docId, path: app.path, name: mine.name, doc: mine.doc, meta: mine.meta, settings: mine.settings, references: mine.references, review: { comments: mine.comments }, imported: {} });
         app.dirty = mine.dirty;
         app.updateTitle();
         return void await this.notice("notPlaced");
       }
-      const base = pandocToDoc(common.base.pandoc);
-      session.bringIn({ base: base.doc, baseThreads: comments(common.base.review), doc: mine.doc, threads: mine.comments });
+      const from = before || { doc: pandocToDoc(base.pandoc).doc, comments: comments(base.review) };
+      session.bringIn({ base: from.doc, baseThreads: from.comments, doc: mine.doc, threads: mine.comments });
     }
     if (session.over || this.session !== session) return;
     // (which version of the file it is: the last one saved, where this window has the text of it; else one's asked for)
@@ -263,13 +267,26 @@ export class Together {
 
   async uninviteAll(key) { for (const x of await this.invitations()) if (x.key === key) await call("live_invitation_over", this.app.path, x.sid); }
 
-  keeper(me) {
+  keeper(me, { left = false, taken = false } = {}) {
     const { app, session } = this;
     // (whoever was ending it went before it was saved: it's ended from here)
     if (me && session.closing) { session.shut = session.closing = false; session.go(); this.end(); }
+    if (me && (left || taken)) this.saveSoon();
     if (me) { this.from = session.snap?.at ?? this.from; session.snapshot(); if (session.file) app.flash(says.SAY.took({ who: this.gone() }), 8000); this.hadIt = true; }
     else if (this.hadIt) { this.hadIt = false; app.flash(says.SAY.gave({ who: this.who }), 8000); }
     this.draw();
+  }
+
+  // Whoever had the duties left, or is gone: what they hadn't saved is in the file a moment later, without anyone asking.
+  // (Not where a save would have to ask something: that waits for ⌘S)
+  saveSoon() {
+    const { app, session } = this;
+    clearTimeout(this.due);
+    this.due = setTimeout(() => {
+      if (this.session !== session || !session.starter || !session.file || !app.dirty || this.leaving || session.going || session.shut) return;
+      if (this.state !== "live" || app.asking?.()) return this.saveSoon();
+      if (!app.sharing.toAsk().length) this.write();
+    }, this.times?.due ?? DUE);
   }
 
   // (whoever had the duties before: gone, so not session.other any more, maybe)
@@ -330,6 +347,26 @@ export class Together {
     return res;
   }
   // (app.js saveNow: what to save, and that it's been)
+  // What the document here has of what's been written together, for the file to say (prose/shared.py): which session,
+  // up to which change of its log. null: nothing
+  get both() { const { s, v } = this.has() || {}; return s ? { s, v } : null; }
+  // (with the text at each of the last changes, this session's or the last one's in this document)
+  has(session = this.session) {
+    const id = session?.live.keys?.id, { ring = [] } = session || {};
+    if (session?.agreed && id && ring.length) return { s: id.slice(0, 16), v: ring[ring.length - 1].version, ring, docId: session.docId };
+    return this.past?.docId === this.app.docId ? this.past : null;
+  }
+  // The text both have, where that's later than the version of the file both know: they wrote together until one was
+  // cut off, say, and each has saved their own since. Read against the older one all of it is news of both, and may
+  // come in twice. (24 Dec 2026: 1 made-up session in 5,400 over a bad connection ended with a paragraph twice.)
+  // theirs, file: how far the other text and that version go. {doc, comments}, or null
+  common(theirs, file, mine = this.has()) {
+    if (!mine || theirs?.s !== mine.s || file === "?") return null;
+    const v = Math.min(mine.v, theirs.v), after = file?.s === mine.s ? file.v : -1, { doc } = mine.ring.filter((x) => x.version <= v && x.version > after).pop() || {};
+    if (!doc) return null;
+    const { pandoc, review } = this.app.payload(doc);
+    return { doc: pandocToDoc(JSON.parse(JSON.stringify(pandoc))).doc, comments: comments(review) };
+  }
   content() { const s = this.session.shared(); this.writing = { ...s, rest: JSON.stringify(this.session.settings()) }; return s.doc; }
   wrote(res) {
     const { app, session, writing } = this;
@@ -342,11 +379,9 @@ export class Together {
     const { session } = this;
     if (!session) return;
     // (while leaving or ending, too: nothing else goes out then, but this has to)
-    const { shut, paused } = session;
-    Object.assign(session, { shut: false, paused: false });
-    session.go();
-    await session.settle(10000);
-    Object.assign(session, { shut, paused });
+    // (counted, not put back as it was: someone may start leaving while this waits)
+    session.letIn = (session.letIn || 0) + 1;
+    try { session.go(); await session.settle(10000); } finally { session.letIn--; }
   }
 
   async request() {
@@ -421,6 +456,8 @@ export class Together {
     if (mine) return;
     // (asked of someone who came by a link, and has no file to save: whoever has it does it themselves)
     const theirs = !session.file && session.people.get(from)?.file;
+    // (leaving: it's asked again of whoever has the duties next)
+    if (["save?", "end?"].includes(name) && this.leaving) return;
     if (["save?", "end?"].includes(name) && session.starter && theirs) return void session.give(from);
     if (name === "save?" && session.starter) await this.write({ ids: data.id ? [data.id] : [] });
     if (name === "unsaved") { for (const id of data.ids || []) this.asked.get(id)?.(data); if (data.last) { session.shut = session.closing = false; session.go(); } }   // (it goes on, then)
@@ -439,26 +476,59 @@ export class Together {
     if (this.state === "live") {
       await session.met();
       // (someone whose connection is gone for the moment has it handed to them all the same: they see so when they're back)
+      if (session.over) return true;
       const { other } = session, mine = session.starter;
       if (mine && !(other?.file && !other.left)) return this.end();
-      if (mine) {
-        // (from here on what the other writes stays with them: this window has the file as it's saved)
-        await session.quiet(2000);
-        session.paused = session.going = true;
-        for (let i = 0; i < 3 && app.dirty && session.file; i++) if (!(await this.write())) {
-          session.paused = session.going = false;
-          session.go();
-          return !session.starter && this.session === session ? this.leave() : this.session !== session;   // (the duties went to whoever started, just then: asked of them)
-        }
-        if (this.session !== session) return true;
-        await session.give(other.sender);
-      } else if (session.file) {
-        this.leaving = true;
-        try { for (let i = 0; i < 4 && app.dirty && this.session === session; i++) { session.paused = false; session.go(); if (!(await this.request())) break; } } finally { this.leaving = false; }   // (again, where the other wrote on meanwhile)
-      }
+      const free = this.hold();
+      try {
+        if (mine) {
+          const got = await this.lastSave();
+          if (got !== "saved") {
+            session.paused = session.going = false;
+            session.go();
+            if (got === "over") return true;
+            if (got === "not") return false;
+          } else await session.give(other.sender, session.file && !app.dirty ? session.version : null);
+          if (got === "theirs") { free(); return this.leave(); }   // (the duties went to whoever started, just then: asked of them)
+        } else if (!session.file) await session.settle(4000);
+        else for (let i = 0; i < 4 && app.dirty && this.session === session; i++) { session.paused = false; session.go(); if (!(await this.request())) break; }   // (again, where the other wrote on meanwhile)
+      } finally { free(); }
     }
     await session.leave();
     return true;
+  }
+
+  // Typing held for the moment a last save takes, so that what's saved is all there is
+  hold(leaving = true) {
+    const { app, session } = this, { view } = app, had = view.hasFocus();
+    const set = (on) => { session.still = on; if (leaving) this.leaving = on; view.updateState(view.state); };
+    set(true);
+    let held = true;
+    return () => { if (held) { held = false; set(false); if (had) view.focus(); } };
+  }
+
+  // Before the duties are handed on: everything in the log up to one place is in the text here, nothing more comes in
+  // (what the other writes from then on stays with them), and that's what's saved. Again where something of one's own came
+  // in between. "saved"; "not": it couldn't be; "theirs": the duties have moved; "over"
+  async lastSave() {
+    const { app, session } = this;
+    session.going = true;
+    for (let i = 0; i < 5; i++) {
+      session.paused = false;
+      // (a save under way first: it may be letting changes in, to put someone else's version in the text)
+      while (app.saveBusy) await app.saveBusy.catch(() => {});
+      session.go();
+      await session.settle(2000);
+      if (this.session !== session) return "over";
+      if (!session.starter) return "theirs";
+      if (app.saveBusy) continue;
+      session.paused = true;
+      if (!session.file) return "saved";
+      if (app.dirty && !(await this.write())) return this.session !== session ? "over" : session.starter ? "not" : "theirs";
+      if (this.session !== session) return "over";
+      if (!app.dirty && !app.saveBusy && !session.unsent) return "saved";
+    }
+    return "saved";
   }
 
   /** End for everyone: the last of what's written saved, the session forgotten by the relay. */
@@ -470,6 +540,7 @@ export class Together {
     if (this.state !== "live") { session.end("left"); return true; }
     if (!session.starter) return this.endAsked();
     await session.met();
+    if (session.over) return true;
     // (with no file here to save: whoever has it ends it)
     if (!session.file && session.other?.file && session.other.here) { await session.give(session.other.sender); return this.endAsked(); }
     this.with = this.who;
@@ -480,10 +551,16 @@ export class Together {
       session.live.note("close", {});
       for (const end = Date.now() + (other.here ? 6000 : 2000); here() && !heard() && Date.now() < end && !session.over;) await pause(20);
     }
-    await session.settle(this.times?.answer ?? 8000);
     if (session.over) return true;
-    session.shut = true;
-    if (!(await this.write({ last: true })) && !session.over) {
+    const free = this.hold(false);
+    let wrote = null;
+    try {
+      await session.settle(this.times?.answer ?? 8000);
+      if (session.over) return true;
+      session.shut = true;
+      wrote = await this.write({ last: true });
+    } finally { free(); }
+    if (!wrote && !session.over) {
       // (nothing's ended before it's saved: it goes on, or, where the duties went to the other just now, they end it)
       session.shut = session.going = false;
       session.go();
@@ -516,6 +593,7 @@ export class Together {
     clearTimeout(this.hush);
     Object.assign(this, { why, toldAway: false, hadIt: false });
     const had = this.invited || session.starter;
+    this.past = this.has();
     this.session = null;
     call("live_awake", false).catch(() => {});
     this.invited = null;

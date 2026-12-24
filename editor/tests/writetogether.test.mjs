@@ -6,7 +6,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { undo } from "prosemirror-history";
 import { answers, asked, pair } from "./lifecycles.mjs";
-import { relayProcess, until } from "./liverelays.mjs";
+import { relayProcess, sleep, until } from "./liverelays.mjs";
+import { pandocToDoc } from "../src/pandoc.js";
 import { differences } from "./fulllive.mjs";
 import { commentSpans, detachedOf } from "../src/anchors.js";
 import { FAULTS, LONG, STATES, after, isLong, reason } from "../src/livestates.js";
@@ -414,6 +415,86 @@ test("the starter leaves: the other's prose saves from then on, and hands it bac
   assert.equal([ann, ben].filter((x) => x.app.live.starter).length, 1);
 }));
 
+const inFile = (w) => pandocToDoc(JSON.parse(JSON.stringify(w.files.get(w.file).pandoc))).doc.textContent;
+const sameFile = (w, x) => assert.equal(inFile(w), x.doc.textContent, `${x.name}'s text is what's on disk`);
+
+test("whoever saves leaves as a save is under way: what they leave behind is on disk, and what came after goes there by itself", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ben, "Late rain. ", 11);
+  await alike(ann, ben);
+  // (a save that has something to put in the text first, and waits for it to be in the log: as with someone else's version)
+  const { session } = ann.app.together, settle = session.settle.bind(session), look = ann.app.sharing.beforeSave;
+  let left = null, once = true;
+  ann.app.sharing.beforeSave = async () => {
+    ann.app.sharing.beforeSave = look;
+    await write(ann, "Early sun. ", 77);
+    session.settle = async (ms) => { session.settle = settle; left = ann.app.together.leave(); const got = await settle(ms); await sleep(80); return got; };
+    return true;
+  };
+  // (and the other writes between the last save and the duties going over)
+  const give = session.give.bind(session);
+  session.give = async (...x) => {
+    if (once) { once = false; await write(ben, "More wind. ", 11); await until(() => session.live.version > session.version || ann.doc.textContent.includes("More wind."), "Ben's words at Ann's prose"); session.go(); await sleep(30); }
+    return give(...x);
+  };
+  ann.app.save(false);
+  await until(() => left, "leaving");
+  assert.ok(await left);
+  assert.ok(!ann.app.dirty, "nothing unsaved");
+  assert.ok(ann.doc.textContent.includes("Early sun. ") && !ann.doc.textContent.includes("More wind."), ann.doc.textContent);
+  assert.ok([...w.track(ann.app.docId).kept.values()].some((x) => pandocToDoc(JSON.parse(JSON.stringify(x.pandoc))).doc.textContent === ann.doc.textContent), "what Ann has was saved");
+  // (nobody presses ⌘S)
+  await until(() => inFile(w).includes("More wind."), "Ben's prose saves what Ann's hadn't", 5000);
+  await until(() => !ben.app.dirty, "and says so");
+  sameFile(w, ben);
+}));
+
+test("something put in the text as the last save is made: saved again before the duties go", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ann, "Late rain. ", 11);
+  const { session } = ann.app.together, write1 = ann.app.saveNow.bind(ann.app);
+  let first = true, held = null;
+  ann.app.saveNow = async (...x) => {
+    const res = await write1(...x);
+    if (first) { first = false; held = session.still; await write(ann, "By itself. ", 11); await sleep(60); }   // (a linked table's new numbers, say)
+    return res;
+  };
+  assert.ok(await ann.app.together.leave());
+  assert.equal(held, true, "typing waits");
+  assert.ok(!session.still && !ann.app.together.leaving);
+  assert.ok(!ann.app.dirty);
+  sameFile(w, ann);
+  assert.ok(inFile(w).includes("By itself. "));
+}));
+
+test("whoever saves is gone without a word: the other's prose saves what they hadn't, unasked", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ann, "Late rain. ", 11);
+  await write(ben, "Wind. ", 55);
+  await alike(ann, ben);
+  assert.ok(!inFile(w).includes("Late rain."));
+  ann.drop();
+  await until(() => ben.app.live.starter, "Ben has the duties", 20000);
+  await until(() => inFile(w).includes("Late rain. ") && !ben.app.dirty, "saved", 5000);
+  sameFile(w, ben);
+}));
+
+test("whoever came by a link has the duties, and leaves: the shared file has everything, unasked", () => with2(async ({ w, ann, ben }) => {
+  await ann.app.together.start();
+  await live(ann);
+  const link = await ann.app.together.link();
+  say(/asks to come in/, "Let In");
+  await ben.app.together.joinLink(link);
+  await live(ben);
+  ben.app.live.gave = ann.app.live.live.me;   // (not given back by itself)
+  ann.app.live.give(ben.app.live.live.me);
+  await until(() => ben.app.live.starter, "Ben has them");
+  await write(ben, "Late rain. ", 11);
+  assert.ok(await ben.app.together.leave());
+  await until(() => inFile(w).includes("Late rain. ") && !ann.app.dirty, "saved by Ann's prose", 5000);
+  sameFile(w, ann);
+}));
+
 test("browsing History goes on in a session; Restore, Combine and Compare wait, and say why", () => with2(async ({ ann, ben }) => {
   await both(ann, ben);
   assert.ok(!commandWaits(ann.app, "history"));
@@ -421,4 +502,79 @@ test("browsing History goes on in a session; Restore, Combine and Compare wait, 
   await ben.app.together.end();
   await until(() => !ann.app.live && !ben.app.live, "both out of it");
   for (const kind of KINDS_THAT_WAIT) assert.ok(!waits(ann.app, kind), kind);
+}));
+
+// (the connection gone for good, long enough that each may save on their own)
+const cutOff = async (...people) => {
+  for (const x of people) x.drop();
+  for (const x of people) { await until(() => x.app.together.state === "away", `${x.name} away`); x.app.live.awayAt = Date.now() - LONG.minutes * 60000 - 1000; x.app.together.tick(); }
+};
+const times = (text, words) => text.split(words).length - 1;
+
+test("cut off for good, each saves their own: what they had written together is there once, and what they had taken out stays out", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  // (none of this is in the file yet: a paragraph made two, words in both, some taken out again)
+  await write(ann, "Late rain fell. ", 11);
+  ann.app.select(20);
+  ann.app.press("Enter");
+  await ann.app.type("Roots drank it. ");
+  await write(ann, "Mistaken words. ", 11);
+  for (let i = 0; i < 16; i++) ann.app.press("Backspace");
+  await alike(ann, ben);
+  assert.ok(!inFile(w).includes("Roots drank it. ") && !ann.doc.textContent.includes("Mistaken"));
+  await cutOff(ann, ben);
+  await write(ann, "Early sun. ", 11);
+  await write(ben, "Some wind. ", ben.doc.content.size - 3);
+  assert.ok(await ann.app.save(false));
+  assert.ok(await ben.app.save(false));
+  const text = inFile(w);
+  for (const x of ["Roots drank it. ", "Early sun. ", "Some wind. ", "rain"]) assert.equal(times(text, x), 1, `${x}: ${text}`);
+  assert.ok(!text.includes("Mistaken"), text);
+  assert.deepEqual([ben.app.sharing.dropped, Object.keys(w.files.get(w.file).review.comments || {})], [[], []], "nothing to choose between");
+  // (which session, up to where: its public id's start and a number, nothing that lets anyone in)
+  const said = w.files.get(w.file).saved.both;
+  assert.deepEqual([Object.keys(said).sort(), /^[0-9a-f]{16}$/.test(said.s), Number.isInteger(said.v)], [["s", "v"], true, true]);
+}));
+
+test("cut off, written on alone, and back in the same session: only what's new comes in, tracked", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ben, "Roots drank it. ", 11);
+  await alike(ann, ben);
+  await cutOff(ben);
+  await write(ben, "Early sun. ", 11);
+  assert.ok(await ben.app.save(false));
+  assert.ok(!ben.app.live, "on their own");
+  await write(ann, "Some wind. ", ann.doc.content.size - 3);
+  ben.back();
+  await until(async () => await ben.app.together.look(), "the invitation");
+  await ben.app.together.join();
+  await live(ben);
+  await alike(ann, ben);
+  for (const x of ["Roots drank it. ", "Early sun. ", "Some wind. "]) assert.equal(times(ann.doc.textContent, x), 1, `${x}: ${ann.doc.textContent}`);
+}));
+
+test("two whole documents on their way at once, as the duties move: whoever joins after the later one takes that, and knows whose the duties are", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  await write(ann, "Late rain. ", 11);
+  await alike(ann, ben);
+  // (each one's document kept back: Ann's, of just before the duties moved, gets into the log after they did)
+  const held = { Ann: [], Ben: [] };
+  for (const x of [ann, ben]) { const { live: line } = x.app.live, note = line.note.bind(line); line.note = (name, data) => (name === "doc" ? new Promise((go) => { held[x.name].push(() => go(note(name, data))); }) : note(name, data)); }
+  const first = ann.app.live.snapshot();
+  await until(() => held.Ann.length, "Ann's document");
+  ben.app.live.gave = ann.app.live.live.me;   // (they stay with Ben: not given back to whoever began)
+  await ann.app.live.give(ben.app.live.live.me);
+  await until(() => ben.app.live.starter && held.Ben.length, "Ben has the duties");
+  assert.ok(!ann.app.live.starter);
+  for (const go of held.Ann) go();
+  await first;
+  for (const go of held.Ben) go();
+  await until(() => ben.app.live.snap?.at?.n === ben.app.live.snapAt, "Ben's document in the log");
+  ann.crash();
+  await until(async () => (await ann.app.together.look())?.from?.n === ben.app.live.snapAt, "the invitation, at its place");
+  await ann.app.together.join();
+  await live(ann);
+  await alike(ann, ben);
+  assert.deepEqual([ann.app.live.starter, ben.app.live.starter], [false, true]);
+  assert.equal(ann.app.live.keeper, ben.app.live.live.me, "both know whose they are");
 }));

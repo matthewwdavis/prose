@@ -19,6 +19,12 @@ Each is written with its own checksum: one that's missing or damaged is no base,
 It isn't always the version this prose saw last: when two saves met in a sync service, the co-author's was made
 from an earlier one, and comparing it with yours would show your own changes as deleted by them. The ids
 tell: the base is the newest version that's behind both (Track.line and the file's own line).
+
+Two people who write together (live.py) have more in common than the last save: when one is cut off and saves
+what they have, all that both had by then is in both. So "saved" says how far a file has it, too: "both", {"s"
+(which session: the start of its public id, never its key), "v" (up to which change of its log)}. It goes on
+from version to version, and a prose that still has the session's text at that change combines from there
+(writetogether.js).
 """
 from __future__ import annotations
 
@@ -165,7 +171,21 @@ def clean_saved(given) -> dict | None:
         out["by"] = "".join(c for c in given["by"] if c.isprintable()).strip()[:80]
     if isinstance(given.get("t"), (int, float)):
         out["t"] = float(given["t"])
+    if both := clean_both(given.get("both")):
+        out["both"] = both
     return out
+
+
+def clean_both(given) -> dict | None:
+    """How far a text has what two people wrote together ({"s", "v"}), or None."""
+    if not isinstance(given, dict) or not isinstance(given.get("s"), str) or type(given.get("v")) is not int or given["v"] < 0:
+        return None
+    return {"s": given["s"][:16], "v": given["v"]}
+
+
+def both_of(version: dict | None) -> dict | str | None:
+    """How far a version kept (Track, or History) has it; "?" for one that doesn't say (History keeps no "saved")."""
+    return "?" if version and not version.get("saved") else ((version or {}).get("saved") or {}).get("both")
 
 
 def ident(saved: dict | None, mark: str) -> dict:
@@ -217,6 +237,7 @@ class Track:
         self.line: list[str] = []          # the ids of the versions the document in the editor has in it, newest first
         self.looked: dict[str, dict] = {}  # stamp -> what examine() said of it
         self.awaited: str | None = None    # writing together: the mark of a version saved elsewhere, not seen here yet
+        self.both: dict | None = None      # how far the document has what two people wrote together (clean_both)
 
     def keep(self, parts: dict, mark: str, saved: dict | None) -> str | None:
         """A version kept; its token (its mark), or None when it couldn't be (then a save asks)."""
@@ -275,11 +296,18 @@ class Track:
                 self.line.remove(x)
             self.line.insert(0, x)
         del self.line[LINE_MOST:]
+        self.reaches((saved or {}).get("both"))
+
+    def reaches(self, both: dict | None) -> None:
+        """The document has a session's text up to there (of one session, the furthest it's been)."""
+        if both and not (self.both and self.both["s"] == both["s"] and self.both["v"] >= both["v"]):
+            self.both = both
 
     def next(self, by: str | None, now: float | None = None) -> dict:
         """What the file about to be saved says of itself."""
         return {"id": uuid.uuid4().hex[:12], "line": self.line[:LINE_MOST],
-                "t": round(time.time() if now is None else now, 1), **({"by": by[:80]} if by else {})}
+                "t": round(time.time() if now is None else now, 1), **({"by": by[:80]} if by else {}),
+                **({"both": self.both} if self.both else {})}
 
     # With the recovery copy (recovery.py)
     def copy_to(self, folder: str, token: str | None) -> bool:

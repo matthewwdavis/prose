@@ -67,7 +67,7 @@ export function startSession(app, { key = newKey(), live = null, hooks, file = f
 
 // (from: a place in the log with a whole document after it, from the invitation)
 export const joinSession = (app, { key, live = null, hooks, file = false, from = null, times, ...options }) =>
-  new LiveSession(app, live || join(key, { ...options, place: from || undefined }), { key, hooks, file, times, since: from?.version });
+  new LiveSession(app, live || join(key, { ...options, place: from || undefined }), { key, hooks, file, times, since: from?.n });
 
 export function resumeSession(app, { key, live = null, hooks, kept, times, ...options }) {
   const s = new LiveSession(app, live || join(key, { ...options, place: kept.place }), { key, hooks, times, file: kept.file, began: kept.began, saved: kept.saved });
@@ -265,8 +265,9 @@ export class LiveSession {
   // 2. Notes, in the log's order with the steps
   note({ name, data, mine, from }) {
     if (name === "doc") {
-      // (an earlier one, still on its way as the one you were told of was made: what was written between them isn't in it)
-      if (this.app.live === this || this.over || (data.v ?? 0) < this.since) return;
+      // (an earlier one, still on its way as the one you were told of was made: what was written between them isn't in it,
+      // nor who has the duties since, with not a word written: by its place in the log, then)
+      if (this.app.live === this || this.over || (data.at?.n ?? 0) < this.since) return;
       const id = data.id ?? "", got = this.parts.get(id) || [];
       this.parts.set(id, got);
       got[data.i] = data.text;
@@ -292,7 +293,7 @@ export class LiveSession {
       this.here = this.here.filter((h) => h.id !== from);
       if (!mine) { drawCursors(this); this.hook("went", from); }
       if (from === this.keeper && !mine && !this.starter) this.takeDuties();
-    } else if (name === "keeper") this.keptBy(data.to);
+    } else if (name === "keeper") this.keptBy(data.to, { v: data.v, from });
     else if (name === "track") {
       if (mine) this.turned--;
       if (this.track !== !!data.on) { this.trackBy = { id: from, name: this.people.get(from)?.name || "", t: Date.now() / 1000 }; if (!mine) this.hook("trackTurned", !!data.on, from); }
@@ -353,9 +354,10 @@ export class LiveSession {
   // each place in it, and both see the same one. Given away by whoever has them (leaving; or to whoever
   // started, when they're back); taken when their prose has gone from the relay for long enough that it knows so
   // itself, and has stopped using them (it learns from the log, before it's live again, that they've moved)
-  give(to) { return this.live.note("keeper", { to }); }
+  // (v: the version the shared file is as they go, from someone leaving; null: it's behind)
+  give(to, v) { return this.live.note("keeper", { to, ...(v === undefined ? {} : { v }) }); }
   takeDuties() { if (!this.taking) { this.taking = true; this.give(this.live.me).then((r) => { if (!r.accepted) this.taking = false; }); } }
-  keptBy(to) {
+  keptBy(to, { v, from = null } = {}) {
     const was = this.keeper;
     this.keeper = to;
     this.taking = false;
@@ -363,7 +365,10 @@ export class LiveSession {
     this.moves = (this.moves || 0) + 1;   // (how often they've moved: what was asked of whoever had them may have been missed, though they're back where they were)
     this.app.buildMenus?.();
     this.app.refreshUI();
-    this.hook("keeper", this.starter);
+    // (whether the file has what everyone has, at this place in the log: not what came in between the last save and this)
+    const file = v === undefined || v === null ? null : this.docAt(v), behind = v !== undefined && !(file && file.eq(this.agreed) && sameThreads(file, this.agreed));
+    if (this.starter && this.file && behind) this.app.dirty = true;
+    this.hook("keeper", this.starter, { left: v !== undefined, taken: from === to });
   }
 
   tick() {
@@ -405,7 +410,7 @@ export class LiveSession {
   go() {
     if (this.over || this.app.live !== this) return;
     while (this.inbox.length) {
-      if (this.inbox[0].batch && this.paused) return;   // (leaving: this window has what it saved, and no more)
+      if (this.inbox[0].batch && this.paused && !this.letIn) return;   // (leaving: this window has what it saved, and no more)
       if (this.inbox[0].batch && this.held) { this.tellHeld(); return this.soon(AGAIN); }
       const x = this.inbox.shift();
       try {
@@ -476,7 +481,7 @@ export class LiveSession {
   }
 
   push() {
-    if (this.sending || this.over || this.shut) return;
+    if (this.sending || this.over || (this.shut && !this.letIn)) return;
     if (this.back || this.was?.unsure) return this.broughtBack();
     if (this.starter) this.tellSettings();
     const mine = sendableSteps(this.app.view.state);

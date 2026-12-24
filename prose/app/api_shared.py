@@ -162,6 +162,8 @@ class SharedApi:
         added = set(merged["added"])
         return {"state": "ok", "stamp": look["stamp"], "token": token, "mark": got["mark"], "kept": kept, **who, "renamed": merged["renamed"],
                 "base": was and {k: was.get(k) for k in ("pandoc", "review", "references", "settings")},
+                # (how far each has what two people wrote together; the base's, "?" where that isn't known)
+                "both": (saved or {}).get("both"), "baseBoth": shared.both_of(was),
                 "theirs": {**parts, "pandoc": rename_cites(pd, merged["renames"]),
                            "references": [e for e in merged["entries"] if e.get("id") in added],
                            # (all of theirs, named as here: the details they corrected are said)
@@ -174,9 +176,10 @@ class SharedApi:
         track = self._track(self.workspace(doc_id))
         saved = (track.read(token) or {}).get("saved")
         if forget:
-            track.line = list(getattr(track, "before", track.line))
+            line, track.both = getattr(track, "before", (track.line, track.both))
+            track.line = list(line)
         else:
-            track.before = list(track.line)
+            track.before = (list(track.line), track.both)
             track.has(saved)
         return track.line
 
