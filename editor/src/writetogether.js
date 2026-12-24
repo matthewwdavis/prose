@@ -343,8 +343,14 @@ export class Together {
       }
       return this.apart();
     }
-    // (the duties can go back to the other in the middle of it, to whoever started: then it's asked of them)
-    return (session.starter && await this.write()) || (this.session === session && !session.starter ? this.request() : null);
+    // (the duties can move in the middle of it, to and fro even: then it's asked of whoever has them. Never dropped without a word)
+    let res = null;
+    for (let i = 0; i < 4 && !res && this.session === session; i++) {
+      const { moves } = session;
+      res = await (session.starter ? this.write() : this.request());
+      if (session.moves === moves) break;
+    }
+    return res;
   }
 
   // The shared file, as everyone has the text at a version; then said, with the version

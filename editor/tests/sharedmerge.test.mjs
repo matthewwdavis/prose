@@ -318,6 +318,10 @@ test("a deletion across a paragraph's end that waits in all three: words typed o
     assert.deepEqual([by(r.doc, "insertion").map((x) => x.replaceAll(" ", "")), r.notes, r.dropped], [["Dana:often"], [], []], `${k}: ${r.doc}`);
     assert.equal(accept(r.doc).content.size, accept(doc(...(k % 2 ? [N.author_block.create()] : []), ...cut("often"), p("Green leaves grow in spring."))).content.size, `${k}: ${r.doc}`);
   }
+  // (and across an empty paragraph, where both have typed since: 1 made-up session in 40,000)
+  const over = (...typed) => [p("Leaves grow", del(" fast", "Robin", 7)), p(...typed), p(del("Bark ", "Robin", 7), "is thick.")];
+  const two = go(doc(...over(), A), doc(...over("Stems bend."), A), doc(...over("Roots drink."), A));
+  assert.deepEqual([by(two.doc, "insertion"), two.dropped, clean(two.doc).textContent.split("Leaves grow").length - 1], [["Dana:Roots drink."], [], 2]);   // (once here, once in the last one)
   // (hers has taken it as made: one paragraph there, and nothing twice)
   const cut = doc(p("Leaves grow fast", del(" in the shade.", "Robin", 7)), p(del("Bark ", "Robin", 7), "is thick and brown."), A);
   const r = go(cut, doc(...cut.content.content.slice(1, 3), p("Green leaves grow in spring.")), doc(p("Leaves grow fastis often thick and brown."), A));

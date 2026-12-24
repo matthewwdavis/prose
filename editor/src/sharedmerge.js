@@ -50,13 +50,24 @@ function blocksOf(doc) {
 // together, what was typed in the second one brought the words of the first with it, a second time: 24 Dec 2026.)
 const struck = (n) => (n && n.marks.find((m) => m.type === M.deletion)) || null;
 // (the authors' block, made from Document Info, is in the window alone and never in a file: between two paragraphs, it's no
-// part of either's text)
-const beside = (n, i, by) => { for (let k = i + by; k >= 0 && k < n.childCount; k += by) if (n.child(k).type !== N.author_block) return n.child(k); return null; };
-const endOf = (a, b) => { const x = a?.isTextblock && struck(a.lastChild), y = b?.isTextblock && struck(b.firstChild); return x && y ? `${x.attrs.id}|${y.attrs.id}` : null; };
+// part of either's text. And a deletion that runs across an empty paragraph has both its sides still where someone has
+// typed in that one since)
+const edge = (n, by) => (n?.isTextblock && struck(by > 0 ? n.lastChild : n.firstChild))?.attrs?.id;
+function endAt(n, i, by) {   // the paragraph's end after (by: 1) or before (-1) the i-th in n, struck out on both sides: its two ids
+  const id = edge(n.child(i), by);
+  for (let k = i + by, next = true; id !== undefined && k >= 0 && k < n.childCount; k += by) {
+    const c = n.child(k), other = edge(c, -by);
+    if (c.type === N.author_block) continue;
+    if (!c.isTextblock) break;
+    if (other !== undefined && (next || other === id)) return by > 0 ? `${id}|${other}` : `${other}|${id}`;
+    next = false;
+  }
+  return null;
+}
 function struckEnds(doc) {   // the paragraphs' ends that wait to be deleted, by the changes' ids on each side
   const out = new Set(), look = (n) => {
     if (n.isTextblock) return;
-    n.forEach((c, _, i) => { look(c); const end = endOf(c, beside(n, i, 1)); if (end) out.add(end); });
+    n.forEach((c, _, i) => { look(c); const end = endAt(n, i, 1); if (end) out.add(end); });
   };
   look(doc);
   return out;
@@ -66,7 +77,7 @@ function endsKept(doc, ends) {
     if (n.isTextblock || n.isLeaf) return n;
     const list = [];
     n.forEach((c, _, i) => {
-      if (!ends.has(endOf(beside(n, i, -1), c)) && !ends.has(endOf(c, beside(n, i, 1)))) return void list.push(walk(c));
+      if (!ends.has(endAt(n, i, -1)) && !ends.has(endAt(n, i, 1))) return void list.push(walk(c));
       const left = [];
       c.forEach((k) => { if (!struck(k)) left.push(k); });
       // (one struck out from end to end goes)

@@ -380,7 +380,8 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
         await check(`${stage}, someone outside's changes in`);
         count("saves by someone outside");
         // (someone a cut has just put out of it has them from the file, by turns: alone() sees to that)
-        for (const g of rough ? people.filter((o) => o.app.live) : people) { const has = lettersIn(g.doc), said = JSON.stringify([g.app.comments.data(), people.map((o) => o.app.sharing.dropped || [])]);   // (words that can't go in are asked about: sharing.js)
+        // (nor does whoever's left in it have them, where the one who saved was cut off just then and went on by themselves)
+        for (const g of rough ? people.filter((o) => o === saver || (o.app.live && saver.app.live)) : people) { const has = lettersIn(g.doc), said = JSON.stringify([g.app.comments.data(), people.map((o) => o.app.sharing.dropped || [])]);   // (words that can't go in are asked about: sharing.js)
           for (const c of add) if (!has.has(c) && !out.has(c) && !said.includes(c)) wrong.push(`${stage}: ${g.name} hasn't what Cleo wrote (${c})`); }
       } else if (k < 92 && !linked) {
         const copied = r.chance(0.7);

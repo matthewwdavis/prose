@@ -649,3 +649,20 @@ test("a save still waiting when its session is left and another begun: it isn't 
   assert.deepEqual([together.session, "saved" in other], [other, false]);
   together.session = null;
 }));
+
+test("the duties go to the other and come back in the middle of a save: it's made all the same", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ann, "Late rain. ", 11);
+  const { live: s, together } = ann.app, made = together.write.bind(together);
+  let first = true;
+  together.write = async (...x) => {
+    if (!first) return made(...x);
+    first = false;
+    s.keptBy(ben.app.live.live.me);
+    await null;
+    s.keptBy(s.live.me);
+    return null;   // (they weren't this window's as it looked)
+  };
+  assert.ok(await together.save(false));
+  assert.ok(inFile(w).includes("Late rain. ") && !ann.app.dirty);
+}));
