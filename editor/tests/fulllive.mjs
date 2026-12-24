@@ -222,6 +222,7 @@ export async function fullSession(seed, { people = ["Ann", "Ben"], turns = 24, t
         const now = lettersIn(apps[0].state.doc);
         for (const c of every) { const many = now.get(c) || 0; const by = again.has(c) ? "put back" : "typed"; if (many > 1) count(`a letter ${by}, there twice`); if (!many && !out.has(c)) { count(`a letter ${by}, gone`); log?.(`${when}: ${c}, ${by}, is gone`); } if (many && out.has(c)) count("letters back that someone took out"); }
         count("letters", every.size);
+        if ([...every].some((c) => !now.has(c) && !out.has(c) && !again.has(c))) stats[`typed letters gone, seed ${seed}`] = 1;
       }
       if (!track) return;
       const doc = apps[0].state.doc;
