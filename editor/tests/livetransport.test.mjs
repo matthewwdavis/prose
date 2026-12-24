@@ -115,8 +115,19 @@ async function exchange(a, b, count, { during = async () => {} } = {}) {
 
 const limit = { timeout: 900000 };
 
+// (2,000 on GitHub, where Windows takes minutes over 10,000)
 test("a good network: 10,000 messages from two people, one log", limit, async () => {
-  await exchange(...await two(), (MANY || 10000) / 2);
+  await exchange(...await two(), (MANY || (process.env.CI ? 2000 : 10000)) / 2);
+});
+
+test("the network is back after a long time: when the first try doesn't get through either, the next ones come soon", limit, async () => {
+  let asked = [];
+  const h = live(join(newKey(), { relay: relay.address, timing: { retry: 4, retryMost: 60000, tick: 2 }, carrier: () => { asked.push(Date.now()); throw new Error("no network"); } }));
+  await until(() => h.status.tries >= 9, "tried for a while");   // (the next try is a second or more away)
+  asked = [];
+  h.retryNow();
+  await until(() => asked.length >= 4, "four more", 900);
+  assert.ok(h.status.tries < 9, String(h.status.tries));
 });
 
 const each = (n) => (MANY || n) / 2;

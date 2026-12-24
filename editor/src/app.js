@@ -7153,15 +7153,17 @@ export class App {
   // tracked changes); a file moved with the project folder is found from the document's folder; a
   // file gone keeps its last values, said once
   async checkLinkedData(now = false) {
+    // (asked for while the look prose takes by itself is going: looked again after it, as the file may be newer)
+    while (now && this.checkingLinks) await this.checkingLinks;
     if (this.checkingLinks || !this.view) return;
     const rel = this.settings.linkedRel || {};
     const links = linksOf(this.view.state.doc, this.valueStamps).map((l) => ({ ...l, rel: l.rel || rel[l.path] || null }));
     // (a dissertation's chapters from papers: each paper's file)
     for (const { node } of paperChapters(this.view.state.doc)) if (node.attrs.path) links.push({ kind: "paper", path: node.attrs.path, rel: node.attrs.rel, stamp: node.attrs.stamp });
     if (!links.length) { if (now) this.flash("Nothing in this document is linked to a file"); return; }
-    this.checkingLinks = true;
-    let got = [];
-    try { got = await call("check_linked_data", links, this.path || null); } catch { got = []; } finally { this.checkingLinks = false; }
+    let got = [], looked;
+    this.checkingLinks = new Promise((done) => { looked = done; });
+    try { got = await call("check_linked_data", links, this.path || null); } catch { got = []; } finally { this.checkingLinks = null; looked(); }
     for (const u of got.filter((x) => x.missing || x.error)) {
       const key = `${u.path}|${u.error || ""}`;
       if (!this.missingLinks.has(key) || now) this.flash(u.error ? `${fileName(u.path)}: ${u.error}` : `${fileName(u.path)} wasn't found: what came from it keeps its last values`, 7000);

@@ -82,6 +82,7 @@ export const reason = (why, who = SOMEONE, file = true) => (WHY_ENDED[why] ?? ((
 
 // 4. What's said once, in passing or in the line until it's closed
 export const SAY = {
+  closedBefore: ({ who }) => `${cap(who)} ended writing together just before your last words arrived. They’re here in your window, and not in the shared file yet: save the document to put them there`,
   linkGuest: ({ who, keys, figures }) => `You’re writing in ${of(who)} document, which is saved there. ${keys} keeps a copy of your own.${figures ? ` The pictures stay with ${of(who)} file: you see their places and legends` : ""}`,
   took: ({ who }) => `Your prose saves the document for both of you from now on: ${who} has gone`,
   gave: ({ who }) => `${of(cap(who))} prose saves the document for both of you again`,

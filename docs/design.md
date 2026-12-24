@@ -245,6 +245,7 @@
     on, whether another has switched it off.
   - *A hidden window* (`prose/app/awake.py`): macOS slows the page of a window behind others and rests the app, and whoever is in such a
     window would seem away. For as long as its session lasts, that one page and the app aren't slowed; the Mac still sleeps as it would.
+    WebKit's switches alone don't do it (the page's process still goes to the background class): a script the app waits on for as long does.
   - *Whose settings* (`livesettings.js`, the one list): what makes the document what it is on the page is everyone's, and
     whoever started changes it; each person's own are which version is shown and in which journal's pages, the
     spelling and grammar notes ignored, the Google Docs it was sent to, that it's a copy, and a journal this computer hasn't got yet. A

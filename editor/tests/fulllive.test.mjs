@@ -54,6 +54,7 @@ const limit = { timeout: 7200000 };
 const n = (few, lots) => (BIG ? lots : few);
 // (a quarter on a test machine of GitHub's, whose hour has the Python tests and the self-test in it too: CI)
 const some = (few) => (process.env.CI ? few / 4 : few);
+const slow = (few) => (process.env.CI ? few / 10 : few);   // (through the relay: 8 minutes on GitHub's Windows at a quarter)
 
 for (const [name, sessions, options] of [
   ["everything people do", n(300, 20000), { kind: "whole" }],
@@ -83,7 +84,7 @@ for (const track of [false, true]) test(`every letter another one, with a table 
 test("through the relay, on a bad network: the same document for everyone, two people and three", limit, async () => {
   const relay = await relayProcess("--sessions", "100000", "--members", "3");
   try {
-    for (const [sessions, options] of [[n(some(1600), 30000), { kind: "whole" }], [n(some(1200), 30000), { kind: "whole", track: true }], [n(some(400), 10000), { kind: "whole", track: true, people: ["Ann", "Ben", "Cy"] }], [n(some(400), 10000), { kind: "letters" }]]) {
+    for (const [sessions, options] of [[n(slow(1600), 30000), { kind: "whole" }], [n(slow(1200), 30000), { kind: "whole", track: true }], [n(slow(400), 10000), { kind: "whole", track: true, people: ["Ann", "Ben", "Cy"] }], [n(slow(400), 10000), { kind: "letters" }]]) {
       const stats = await many("through", sessions, { ...options, takeBack: options.kind !== "whole" || BIG }, [relay.port]);
       if (options.kind === "letters") wordsKept(stats, sessions);
     }
