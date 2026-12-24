@@ -2508,6 +2508,7 @@ export class App {
       ours: { meta: this.meta, settings: like(this.settings, this.settings), references: this.references },
       theirs: { meta: them.meta, settings: like(got.theirs.settings, this.settings), references: got.theirs.references } });
     this.applyCombinedRest(rest);
+    await this.joinHeld(got.theirs.references);   // (the draft's holds from the PDF or the page, joined into this one's)
     const added = this.addVersionsUsed(got.theirs.settings && got.theirs.settings.versions);
     let entry;
     try {
@@ -2546,6 +2547,25 @@ export class App {
     this.markDirty();
     this.refreshUI();
     return got.added;
+  }
+
+  // Another copy's holds from the PDF or the page (labapp evidencehold) joined into this document's
+  // references of the same key (theirs: their references, named by this document's keys): Combine, a
+  // co-author's save, History's Combine. A hold only holds, so it is joined outside Undo (an Undo of the
+  // combining never drops one) and saved with the document; how many references gained one
+  async joinHeld(theirs) {
+    const held = (theirs || []).filter((r) => r && r.id && r._archive_evidence_held);
+    if (!held.length || !(this.references || []).length) return 0;
+    const docId = this.docId;
+    let got = null;
+    try { got = await call("refs_held_joined", this.references, held); } catch { got = null; }
+    if (this.docId !== docId || !got || !Object.keys(got).length) return 0;
+    const tr = refsChange(this.view.state, this.references, got);
+    if (!tr) return 0;
+    this.rawDispatch(tr.setMeta("addToHistory", false).setMeta(suggestChangesKey, { skip: true }));
+    this.markDirty();
+    this.refAudit?.refreshSoon?.();
+    return Object.keys(got).length;
   }
 
   // Document Info, settings and references from the other side (combinerest.js), into the document
@@ -4773,6 +4793,7 @@ export class App {
       this.applyCombined(res, who);
       // (their references merged with these by paper, not by key: archivelink.py, 4.7 rule 7)
       this.addReferenceRecords(got.references || [], true);   // (the same Undo as the combined text: refsstep.js)
+      await this.joinHeld(got.allReferences);   // (their copy's holds from the PDF or the page, joined into ours)
       this.archive.saidRenamed(got.renamed, `${who}’s copy`);
       // (the same paper with other details in their copy: each field shown, theirs taken only if ticked,
       // never dropped unseen: refaudit.js; one Undo)
@@ -6945,10 +6966,19 @@ export class App {
 
   // The same paper twice: its citations all by the first key, the others' references gone; one Undo
   // puts both back (the citations' change, tracked when Track Changes is on, and the references' step
-  // joined to it in the editor's history: refsstep.js)
-  mergeDuplicateReferences(keys) {
+  // joined to it in the editor's history: refsstep.js). A hold a check of the PDF or the page found that a
+  // dropped copy carries is joined into the one kept (labapp evidencehold: never lost in a merge)
+  async mergeDuplicateReferences(keys) {
     const [keep, ...drop] = keys;
     if (this.offNow("references")) return;
+    const kept = (this.references || []).find((r) => r.id === keep);
+    const others = (this.references || []).filter((r) => drop.includes(r.id) && r._archive_evidence_held).map((r) => ({ ...r, id: keep }));
+    let joined = null;
+    if (kept && others.length) {
+      try { joined = (await call("refs_held_joined", [kept], others))[keep] || null; } catch { joined = null; }
+      // (no answer: each dropped copy's hold kept on the one kept as it was written, never lost)
+      if (!joined) joined = { ...kept, _archive_evidence_held: others[0]._archive_evidence_held };
+    }
     this.rawDispatch(closeHistory(this.view.state.tr));
     const tr = this.view.state.tr;
     this.view.state.doc.descendants((n, pos) => {
@@ -6959,7 +6989,7 @@ export class App {
       return true;
     });
     if (tr.docChanged) this.view.dispatch(tr);
-    const gone = refsChange(this.view.state, this.references, Object.fromEntries(drop.map((k) => [k, null])));
+    const gone = refsChange(this.view.state, this.references, { ...Object.fromEntries(drop.map((k) => [k, null])), ...(joined ? { [keep]: joined } : {}) });
     if (gone) {
       if (tr.docChanged) gone.setMeta("appendedTransaction", tr);   // (the same Undo as the citations')
       else closeHistory(gone);

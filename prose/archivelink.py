@@ -42,6 +42,23 @@ check M2 of 22 Dec 2026)
   changes only this note on the reference, never what prints. A preprint whose DOI is such a DOI has
   no published version offered, swapped in or added (labapp preprints.held: _published_of).
 
+A hold a check of the paper's PDF or the publisher's page found (labapp evidencehold, audit rules 11:
+"_archive_evidence_held")
+  It goes with the reference as the found DOI's record does, and is only ever joined, never dropped for
+  the other side's: cited from a library (the library's details carry it), Add Them, Add to Library and
+  found_add (documents.for_library), Use Mine (the library's copy, with this document's own holds
+  joined), Update My Library (the library's own holds kept, the document's joined), Combine and a
+  co-author's save (held_joined: their copy's holds joined into ours), the duplicates merge, and
+  held_records, which joins into each document copy the holds its library reference carries that nobody
+  set aside here (asked with found_records, before Check References and every export check). prose has
+  no PDFs and asks no publisher's page, so it never clears a hold by itself: archive settles it, or a
+  person sets the finding aside in Check References.
+
+Add Them never adds a second copy of a paper the library has (add_missing's guard): a document's
+reference nearly matching one of the library's (match "close"), or cited by a key a reference of the
+library already has, is offered as that match instead (Same Paper / Different Paper in the References
+pane, and in Use Mine for All), and only Different Paper adds it as a new reference.
+
 Preprints that have since been published (labapp.references.preprints)
   A document's citations are never changed by themselves. A cited preprint whose published paper
   the reader's library knows (folded into the paper, linked to it, or a published version archive
@@ -59,6 +76,7 @@ Preprints that have since been published (labapp.references.preprints)
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -68,7 +86,7 @@ import time
 import uuid
 
 from ._labapp import applink
-from ._labapp.references import documents, doifound, locate, lookup, match, preprintrule, preprints
+from ._labapp.references import documents, doifound, evidencehold, locate, lookup, match, preprintrule, preprints
 from ._labapp.references import ids as idmod
 from ._labapp.references import format as rfmt
 from ._labapp.references.index import Index
@@ -632,6 +650,61 @@ class Archive:
                 out[entry["id"]] = now
         return out
 
+    def held_records(self, references: list) -> dict:
+        """The holds a check of the PDF or the page found (labapp evidencehold) that each document copy
+        should carry from your libraries: {key: the joined record} for each copy that gains one. The
+        library reference that is this same paper (linked, or found by id, DOI, PMID or title: match;
+        never a "close" one) gives its holds; each is joined in only while nobody has set its finding aside
+        on this copy (so a hold a person set aside here isn't brought back over and over). Nothing a copy
+        holds is ever taken off here (a hold only holds); nothing is written to a library. Asked with
+        found_records before Check References and every export check."""
+        from ._labapp.references import verify
+        out: dict = {}
+        libs = self.libraries() if (references and self.present()) else []
+        if not libs:
+            return out
+        for entry in references or []:
+            if not isinstance(entry, dict) or not entry.get("id"):
+                continue
+            try:
+                lib, ref, how = self.find(entry, libs)
+            except Exception:   # noqa: BLE001 (a library being written: read again next time)
+                continue
+            if ref is None or how == "close":
+                continue
+            p = self._folded_for(ref, entry)
+            theirs = evidencehold.holds((p.get("csl") if p is not None else ref.get("csl")) or {})
+            mine = evidencehold.holds(entry)
+            new = [h for h in theirs if h not in mine]
+            if not new:
+                continue
+            trial = {**entry, evidencehold.KEY: evidencehold.record_of(evidencehold.union(mine, new))}
+            try:
+                open_ = evidencehold.holds({evidencehold.KEY: verify.audit(trial, None).get("held")})
+            except Exception:   # noqa: BLE001 (it can't be read: every hold joined)
+                open_ = new
+            add = [h for h in new if h in open_]
+            if add:
+                out[entry["id"]] = evidencehold.record_of(evidencehold.union(mine, add))
+        return out
+
+    @staticmethod
+    def held_joined(ours: list, theirs: list) -> dict:
+        """Another copy's holds joined into this document's references of the same key (Combine, a
+        co-author's save, History's Combine; their copies named by this document's keys): {key: our
+        entry with the joined holds} for each that gains one (labapp evidencehold.imported: a hold only
+        holds, so neither side's is dropped)."""
+        by_key = {e["id"]: e for e in ours or [] if isinstance(e, dict) and e.get("id")}
+        out: dict = {}
+        for t in theirs or []:
+            if not isinstance(t, dict) or t.get("id") not in by_key or not evidencehold.holds(t):
+                continue
+            mine = out.get(t["id"]) or by_key[t["id"]]
+            if all(h in evidencehold.holds(mine) for h in evidencehold.holds(t)):
+                continue
+            out[t["id"]] = {**evidencehold.imported(copy.deepcopy(mine), own=t), "id": t["id"]}
+        return out
+
     def _linked(self, entry: dict, libs) -> tuple | None:
         """(library, reference) a document's copy is linked to (cited from it: "_archive"; or one a
         library of yours took from the same reference: its origin), when that library is here and the
@@ -848,7 +921,15 @@ class Archive:
                                                "libraryName": self.name_of(tlib.id)})
                         break
                 else:
-                    out["missing"].append(key)
+                    # (cited by a key a reference of your library has, but not matched as this paper (its
+                    # title or DOI written otherwise): offered as that paper, never added as a second copy)
+                    same_key = self._by_key_match(entry, libs)
+                    if same_key is not None:
+                        klib, kref = same_key
+                        out["close"].append({"key": key, "library": klib.id, "id": kref["id"], "how": "key",
+                                             "libraryName": self.name_of(klib.id), "refKey": kref["key"], "mine": self.summary(klib, kref)})
+                    else:
+                        out["missing"].append(key)
                 continue
             info = {"library": lib.id, "id": ref["id"], "how": how, "libraryName": self.name_of(lib.id), "refKey": ref["key"]}
             if how == "close":
@@ -882,6 +963,8 @@ class Archive:
         if out["missing"] and self.auto_add():
             got = self.add_missing(references, out["missing"], settings, name)
             out.update(added=got["added"], undo=got["undo"], target=got["target"], who=got["who"])
+            out["close"] += got.get("matched") or []   # (one the library may have: offered, never added twice)
+            out["missing"] = [k for k in out["missing"] if k not in {m["key"] for m in got.get("matched") or []}]
             for a in got["added"]:
                 out["known"][a["key"]] = {"library": a["library"], "id": a["id"], "how": "added", "libraryName": a["libraryName"], "refKey": a["refKey"]}
             out["missing"] = [k for k in out["missing"] if k not in {a["key"] for a in got["added"]}]
@@ -889,6 +972,20 @@ class Archive:
         # document's copies, a note that never prints)
         out["found"] = self.found_records(references)
         return out
+
+    @staticmethod
+    def _by_key_match(entry: dict, libs) -> tuple | None:
+        """(library, reference) of yours cited by this copy's key (its key or an alias), not in the Trash;
+        None when none is."""
+        key = (entry or {}).get("id")
+        for _e, lib in libs or []:
+            try:
+                ref = lib.by_key(key) if key else None
+            except Exception:   # noqa: BLE001 (a library being written: none now)
+                ref = None
+            if ref is not None and not ref.get("deleted"):
+                return lib, ref
+        return None
 
     def write_aliases(self, aliases: list, name: str = "") -> int:
         """The keys a document cites papers by made aliases of those papers' references (4.7 rule 3):
@@ -921,14 +1018,18 @@ class Archive:
             total += n
         return total
 
-    def add_missing(self, references: list, keys: list, settings: dict, name: str = "", trashed: str | None = None) -> dict:
+    def add_missing(self, references: list, keys: list, settings: dict, name: str = "", trashed: str | None = None,
+                    confirmed: bool = False) -> dict:
         """The document's references with these keys added to the reader's library, in the document's
         folder (4.7 rule 4), as one checkpoint Undo takes back. {"added": [{"key", "library", "id",
         "refKey"}], "undo": token, "target", "who": the name(s) that cited them, when the document says,
         "trashed": [...] (in the library's Trash: left there unless trashed is "restore", put back, or
-        "new", added again as a new reference)}."""
+        "new", added again as a new reference), "matched": [...] (never added: the library may already
+        have the paper, a nearly matching one or one cited by the same key, each as document_opened's
+        "close" lists it, for Same Paper / Different Paper)}. confirmed: the person said it is a different
+        paper (Different Paper), so it is added whatever the library has."""
         wanted = [e for e in references or [] if isinstance(e, dict) and e.get("id") in set(keys or [])]
-        out = {"added": [], "undo": None, "target": None, "who": None, "trashed": []}
+        out = {"added": [], "undo": None, "target": None, "who": None, "trashed": [], "matched": []}
         if not wanted:
             return out
         t = self.target(settings, name)
@@ -950,6 +1051,15 @@ class Archive:
                     out["trashed"].append({"key": entry["id"], "library": lib.id, "id": gone["id"], "refKey": gone.get("key"),
                                            "libraryName": self.name_of(lib.id)})
                     continue
+                if not confirmed and (how == "close" or ref is None):
+                    # (never a second copy of a paper the library may have: a nearly matching one, or one
+                    # cited by this key, is offered as that paper instead (end-to-end test, 23 Dec 2026))
+                    other = ref if how == "close" else (lambda got: got[1] if got else None)(self._by_key_match(entry, [(None, lib)]))
+                    if other is not None:
+                        out["matched"].append({"key": entry["id"], "library": lib.id, "id": other["id"],
+                                               "how": "close" if how == "close" else "key", "libraryName": self.name_of(lib.id),
+                                               "refKey": other["key"], "mine": self.summary(lib, other)})
+                        continue
                 if ref is None or how == "close":
                     origin = {"via": "document", "document": doc, "keys": self._free(lib, entry["id"])}
                     if documents.archive_of(entry):
@@ -992,17 +1102,23 @@ class Archive:
 
     # Same paper, different details (4.7 rule 5) -------------------------------------------------------------
 
-    def use_mine(self, key: str, lib_id: str, ref_id: str, preprint: str | None = None) -> dict:
+    def use_mine(self, key: str, lib_id: str, ref_id: str, preprint: str | None = None, entry: dict | None = None) -> dict:
         """Use Mine: the library's details for the document's entry, still cited by the document's key
-        (preprint: the id of a preprint folded into that reference: its own kept details, not the paper's)."""
+        (preprint: the id of a preprint folded into that reference: its own kept details, not the paper's).
+        entry: the document's copy, whose holds from the PDF or the page are joined into the library's
+        (evidencehold: a hold only holds, never dropped for the library's details)."""
         lib = self.library(lib_id)
         ref = lib.get(ref_id) if lib is not None else None
         if ref is None:
             return {"error": "That reference isn't in your library any more."}
         p = preprints.folded_entry(ref, preprint) if preprint else None
         if p is not None:
-            return {"entry": documents.carried({"key": key, "id": p["id"], "csl": p.get("csl") or {}}, lib.id, by=self.user() or None)}
-        return {"entry": {**self.entry(lib, ref), "id": key}}
+            got = documents.carried({"key": key, "id": p["id"], "csl": p.get("csl") or {}}, lib.id, by=self.user() or None)
+        else:
+            got = {**self.entry(lib, ref), "id": key}
+        if isinstance(entry, dict) and evidencehold.holds(entry):
+            got = {**evidencehold.imported(got, own=entry), "id": key}
+        return {"entry": got}
 
     def keep_theirs(self, entry: dict, lib_id: str, ref_id: str, preprint: str | None = None) -> dict:
         """Use Theirs: the document keeps its details, and prose stops saying they differ (until either changes)."""
@@ -1051,6 +1167,10 @@ class Archive:
             out.pop(doifound.DOI_FOUND, None)
             if theirs.get(doifound.DOI_FOUND) is not None:
                 out[doifound.DOI_FOUND] = theirs[doifound.DOI_FOUND]
+        if theirs.get(evidencehold.KEY) is not None:
+            # (a hold from the PDF or the page the document's copy carries: joined with the library's own,
+            # which stay (evidencehold: a hold only holds; review S5, a write never drops one))
+            out = evidencehold.imported({**out, evidencehold.KEY: theirs[evidencehold.KEY]}, own=csl or {})
         if doifound.unconfirmed(entry) or doifound.unconfirmed(out, legacy_record if same else None):
             return out, None
         state = verify.state_of(entry)
@@ -1102,7 +1222,7 @@ class Archive:
                     lib.checkpoint(f"{who_year(ref.get('csl') or {})} gained the key “{_plain_name(name)}” cites it by", by=self.user())
             self._changed(lib)
             return {"known": {"library": lib_id, "id": ref_id, "how": "confirmed", "libraryName": self.name_of(lib_id), "refKey": ref["key"]}}
-        got = self.add_missing([entry], [entry.get("id")], settings, name)
+        got = self.add_missing([entry], [entry.get("id")], settings, name, confirmed=True)   # (Different Paper: the person's word)
         return got
 
     # Preprints that have since been published --------------------------------------------------------------

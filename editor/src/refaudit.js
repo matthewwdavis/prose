@@ -21,6 +21,15 @@
 //  - References that arrive (an import, a paste, a .bib) get the rules at once; what they find is said.
 //  - Replacing a reference's details (Use Mine, Combine, citing it again) shows each field that would
 //    change first, and asks before a verified record gives way to one that isn't.
+//  - A hold a check of the paper's PDF or the publisher's page found in archive (labapp evidencehold,
+//    audit rules 11) travels with the reference: prose has neither, so it shows the hold (never verified,
+//    counted as needing a person, in the pane, Check References, Check for Submission and the export
+//    check), says which source printed what and that archive settles it, and clears it only when the
+//    person sets the finding aside, as any finding is set aside. Your library's holds are read with the
+//    found DOIs' records before each check (archivelink.py held_records).
+//  - Retraction Watch's list holds the mark of a paper it lists (retracted-watch, concern-watch).
+//  - A pass a registry or index refused part-way (HTTP 429: it asks to be left alone for a while) says how
+//    many references couldn't be asked, never as checked, and offers Check These Again.
 // Every reference change here is one step of the editor's history (refsstep.js).
 import { closeHistory } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
@@ -32,7 +41,8 @@ import { withoutLeftOut } from "./leaveout.js";
 import { waits } from "./insession.js";
 
 const STATUS_WORDS = { verified: "Verified", changed: "Changed since it was verified", "earlier-rules": "Verified under earlier rules: not verified until checked again",
-  "doi-unconfirmed": "Not verified: its DOI was found by an app and nobody has confirmed it", unverified: "Not verified" };
+  "doi-unconfirmed": "Not verified: its DOI was found by an app and nobody has confirmed it",
+  "evidence-held": "Not verified: a check of its PDF or the publisher's page found a detail printed otherwise", unverified: "Not verified" };
 const SEVERITY_WORDS = { error: "Error", warning: "Check", notice: "Note" };
 const NEEDS_PERSON = "registry-cannot-confirm";   // (labapp verify.NEEDS_PERSON)
 const FOUND = "doi-found-unconfirmed";   // (labapp verify.FOUND_UNCONFIRMED: a DOI an app found, nobody has confirmed)
@@ -40,6 +50,18 @@ const FOUND = "doi-found-unconfirmed";   // (labapp verify.FOUND_UNCONFIRMED: a 
 // their own library keeps it)
 export const FOUND_VIA_WHERE = "Confirm that preprint's DOI, or this paper's own, in your library app (archive ▸ Review DOIs Found by Title), where each is shown beside the registry's record. If your library doesn't hold this paper, Add to My Library puts it there first, with how its DOI came. prose reads your confirmation from your library at the next check; nothing a file says clears it, and nothing done to the preprint does either.";
 export const FOUND_WHERE = "Confirm it in your library app (archive ▸ Review DOIs Found by Title), where its record is shown beside the registry's, or take the DOI off this reference. If your library doesn't list it there, Add to My Library puts it there first, with how its DOI was found. prose doesn't confirm a found DOI itself: it reads your confirmation from your library at the next check.";
+// Where a hold from the PDF or the publisher's page is settled (labapp evidencehold): archive, which has the
+// PDF; prose shows it and clears it only when you set the finding aside in Check References
+export const HELD_WHERE = "archive found this when it checked the paper's PDF or the publisher's page. Settle it in archive, where the PDF is (correct the reference, or set the finding aside there); prose reads that at the next check. prose has no PDFs, so it never clears a hold by itself: set it aside in Check References only once you have checked the source yourself.";
+const HELD_SOURCE = { pdf: "its PDF", page: "the publisher's page" };
+// "the volume (its PDF)", "the pages (the publisher's page)": what each hold is about, and which source said it
+export function heldList(held) {
+  return (held || []).map((h) => (h.label ? `the ${String(h.label).toLowerCase()}` : "a detail") + (HELD_SOURCE[h.kind] ? ` (${HELD_SOURCE[h.kind]})` : "")).join(", ");
+}
+// "2 references are held by a check of the paper's PDF or the publisher's page in archive: …"
+export function heldText(n) {
+  return `${n === 1 ? "One reference is" : `${n} references are`} held by a check of the paper's PDF or the publisher's page in archive: ${n === 1 ? "it isn't" : "they aren't"} verified until that is settled in archive, or you set ${n === 1 ? "it" : "each"} aside in Check References after checking the source.`;
+}
 
 // Check References' "No DOI" row (app.js renderRefHealth; refcheck.find_doi): the record Crossref has
 // for the reference's title, shown beside the reference (its title, authors, journal, year) with the
@@ -87,7 +109,7 @@ export const STYLE = `
 .ra-gate li { margin: 2px 0; font-size: 12px; }
 .rp-verify { font-size: 11px; margin-top: 2px; }
 .rp-verify.verified { color: #2e6b36; }
-.rp-verify.changed, .rp-verify.unverified { color: #8a5a00; }
+.rp-verify.changed, .rp-verify.unverified, .rp-verify.evidence-held { color: #8a5a00; }
 .rp-count { display: inline-block; margin: 6px 12px 2px; font-size: 12px; border: 0; background: none; padding: 0; text-decoration: underline; cursor: pointer; color: inherit; }
 .rp-count.attention { color: #8a5a00; font-weight: 600; }
 .rp-names { font-size: 12px; display: block; margin: 2px 12px 6px; }
@@ -117,6 +139,11 @@ export function markWords(st) {
   }
   if (st.foundUnconfirmed || s === "doi-unconfirmed") {
     return { words: `Not verified: its DOI was found ${st.foundBy || "by an app"} and nobody has confirmed it is this paper's`, detail: FOUND_WHERE };
+  }
+  if ((st.evidenceHeld && st.evidenceHeld.length) || s === "evidence-held") {
+    // (a hold from the PDF or the page, carried from archive: which detail, which source, and where it's settled)
+    const what = heldList(st.evidenceHeld);
+    return { words: `Not verified: archive's check found ${what || "a detail"} printed otherwise`, detail: HELD_WHERE };
   }
   if (s !== "verified") {
     if (st.old) return { words: "Not verified: its mark was made before every printed detail had to be confirmed", detail: "Check References marks it again" };
@@ -170,16 +197,19 @@ export function dupesText(dupes, file = null) {
 
 // A found DOI's record as the person's own library keeps it (archivelink.py found_records), for records
 // that aren't this document's (a linked supplement's own): copies, the file left as it is; [] when
-// none changes, or no answer (each keeps its own, which a file's confirmation never makes confirmed)
+// none changes, or no answer (each keeps its own, which a file's confirmation never makes confirmed).
+// And the holds from the PDF or the page their library references carry (held_records: only ever joined)
 export async function withFoundRecords(records) {
-  let got = null;
+  let got = null, held = null;
   try { got = await call("archive_found", records); } catch { got = null; }
-  if (!got || typeof got !== "object") return records;
+  try { held = await call("archive_held", records); } catch { held = null; }
+  if ((!got || typeof got !== "object") && (!held || typeof held !== "object")) return records;
+  const has = (o, k) => o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k);
   return records.map((r) => {
-    if (!r || !r.id || !Object.prototype.hasOwnProperty.call(got, r.id)) return r;
+    if (!r || !r.id || (!has(got, r.id) && !has(held, r.id))) return r;
     const out = { ...r };
-    if (got[r.id] == null) delete out._archive_doi_found;
-    else out._archive_doi_found = got[r.id];
+    if (has(got, r.id)) { if (got[r.id] == null) delete out._archive_doi_found; else out._archive_doi_found = got[r.id]; }
+    if (has(held, r.id) && held[r.id]) out._archive_evidence_held = held[r.id];
     return out;
   });
 }
@@ -228,6 +258,24 @@ export async function printedParts(app, { supplement = true, withAssets = false 
 // "2 references have a DOI an app found that nobody has confirmed: …"
 export function foundText(n) {
   return `${n === 1 ? "One reference has" : `${n} references have`} a DOI an app found that nobody has confirmed is the paper's: ${n === 1 ? "it isn't" : "they aren't"} verified until you confirm ${n === 1 ? "it" : "each"} in your library app (archive ▸ Review DOIs Found by Title).`;
+}
+
+// What a pass couldn't ask (refaudit.unasked): {text, keys} for the references still cited, or null. at:
+// when the pass ended (a refused service is left alone for `pause` minutes from then at most)
+export function unaskedText(ua, cited, at = null) {
+  if (!ua) return null;
+  const here = new Set(cited || []);
+  const reg = (ua.registry || []).filter((k) => here.has(k)), second = (ua.second || []).filter((k) => here.has(k));
+  if (!reg.length && !second.length) return null;
+  const n = reg.length, m = second.length;
+  const svc = (ua.refused || []).length ? ua.refused.join(" and ") : "";
+  const when = svc && at ? new Date(at + (ua.pause || 30) * 60000).toTimeString().slice(0, 5) : "";
+  const why = svc ? `${svc} refused further requests part-way (it asks to be left alone for a while)` : "the service couldn't be reached";
+  const parts = [];
+  if (n) parts.push(`${n === 1 ? "One reference" : `${n} references`} couldn't be asked: ${why}, so ${n === 1 ? "it wasn't" : "they weren't"} checked against ${n === 1 ? "its" : "their"} registry, and ${n === 1 ? "it isn't" : "none of them is"} marked verified.`);
+  if (m) parts.push(`For ${m === 1 ? "one more" : `${m} more`}, the second index couldn't be asked${!n && svc ? ` (${why})` : ""}, so ${m === 1 ? "it" : "they"} can't be verified from the indexes alone.`);
+  if (svc) parts.push(`prose leaves ${svc} alone for ${ua.pause || 30} minutes after a refusal: check ${n + m === 1 ? "it" : "them"} again after about ${when}${(ua.refused || []).length ? ", or once archive's own checks have finished" : ""}.`);
+  return { text: parts.join(" "), keys: [...reg, ...second] };
 }
 
 export class RefAudit {
@@ -291,7 +339,8 @@ export class RefAudit {
     const how = s.waysText ? ` Verified: ${s.waysText}.` : "";
     const old = (s.old ? ` ${s.old === 1 ? "One mark was" : `${s.old} marks were`} made before every printed detail had to be confirmed: ${s.old === 1 ? "it no longer counts" : "they no longer count"}.` : "")
       + (s.olderRules ? ` ${s.olderRules === 1 ? "One mark was" : `${s.olderRules} marks were`} made under older checking rules: ${s.olderRules === 1 ? "it doesn't count" : "they don't count"} until checked again.` : "")
-      + (s.foundUnconfirmed ? ` ${foundText(s.foundUnconfirmed)}` : "");
+      + (s.foundUnconfirmed ? ` ${foundText(s.foundUnconfirmed)}` : "")
+      + (s.evidenceHeld ? ` ${heldText(s.evidenceHeld)}` : "");
     return `<button type="button" class="rp-count${attention ? " attention" : ""}" title="${esc(`References ▸ Check References: each reference against its registry's record.${how}${old}`)}">${esc(words)}</button>`;
   }
 
@@ -341,13 +390,18 @@ export class RefAudit {
   // The dialog's other buttons (Add the DOI, Use the Published Version) and Undo may change references
   // while it runs: what it finds is written only as the references are when it ends (finishPass), and
   // a reference whose DOI it never asked is checked again in a pass of its own (at most twice more).
-  async run(body, online = true) {
+  // only: the keys to check (Check These Again, for those a refused or unreachable service left unasked)
+  async run(body, online = true, only = null) {
     const box = body.querySelector(".ra-details");
     // (a found DOI's record as your library keeps it: a confirmation made there since is read now)
     if (this.app.archive && this.app.archive.syncFound) await this.app.archive.syncFound();
     let items = this.cited();
+    if (Array.isArray(only)) items = items.filter((r) => only.includes(r.id));
     box.innerHTML = `<p class="ra-progress">Checking the details of ${items.length} reference${items.length === 1 ? "" : "s"}${online ? ` against their registries (Crossref, DataCite, bioRxiv)${this.app.prefs && this.app.prefs.secondIndex === false ? "" : " and a second index (Europe PMC, PubMed)"}` : ""}… <button type="button" class="ra-stop">Stop</button></p><div class="ra-out"></div>`;
     let first = null, stopped = false, left = [];
+    // (what a refused or unreachable service left unasked, over every round: said, never as checked)
+    const unasked = { registry: new Set(), second: new Set(), refused: new Set(), pause: 30 };
+    let watch = null;
     this.stopAsked = false;
     for (let round = 0; round < 3 && items.length; round++) {
       // (Stop, or Check References closed, between two rounds: no more asked of the registries)
@@ -355,6 +409,13 @@ export class RefAudit {
       const res = await this.pass(box, items, online);
       if (!res) return null;
       if (!res.complete) stopped = true;
+      if (res.unasked) {
+        for (const k of res.unasked.registry || []) unasked.registry.add(k);
+        for (const k of res.unasked.second || []) unasked.second.add(k);
+        for (const n of res.unasked.refused || []) unasked.refused.add(n);
+        unasked.pause = res.unasked.pause || unasked.pause;
+      }
+      watch = watch || res.watch || null;
       left = await this.finishPass(items, res, online, round === 0);
       first = first || res;
       if (left === null) {   // (its results couldn't be written: said, and nothing marked)
@@ -367,7 +428,8 @@ export class RefAudit {
       items = this.cited().filter((r) => left.includes(r.id));
     }
     if (left.length && !stopped) this.app.flash(`${left.length === 1 ? "A reference" : `${left.length} references`} changed while ${left.length === 1 ? "it was" : "they were"} checked: Check References again`, 8000);
-    this.lastRun = { at: Date.now(), online, complete: !stopped };
+    this.lastRun = { at: Date.now(), online, complete: !stopped, watch,
+      unasked: online ? { registry: [...unasked.registry], second: [...unasked.second].filter((k) => !unasked.registry.has(k)), refused: [...unasked.refused], pause: unasked.pause } : null };
     await this.refresh();
     this.render(box, stopped);
     return first;
@@ -434,6 +496,8 @@ export class RefAudit {
         ? ` <span class="note">Setting this aside can't verify it: correct the reference where it comes from (its library), or take the registry's details, then check it again.</span>`
         : f.id === NEEDS_PERSON
         ? ` <button type="button" data-act="confirm" title="You check each of these details against the source (the paper, the page, the report); nothing is ticked for you">Confirm These Details…</button>`
+        : f.carried
+        ? ` <button type="button" data-act="dismiss" data-sig="${esc(f.sig)}" title="${esc(HELD_WHERE)}">Set Aside</button>${known ? ` <button type="button" data-act="show-archive" title="archive, at this reference, where the PDF is">Show in archive</button>` : ""}`
         : ` <button type="button" data-act="dismiss" data-sig="${esc(f.sig)}" title="${f.listsShown ? "Keep this document's whole author list, as shown beside the registry's: only once you have checked it against the source" : "Keep this reference's details as they are: this finding is set aside while they stay the same"}">Dismiss</button>`;
       // (an author list that doesn't align with the registry's: both whole lists shown before anyone keeps theirs)
       const lists = (f) => f.listsShown ? `<table class="ra-table ra-lists"><thead><tr><th>Authors in this document</th><th>The registry's</th></tr></thead><tbody><tr><td class="ra-old">${f.listsShown.stored || "<i>none</i>"}</td><td class="ra-new">${f.listsShown.registry || "<i>none</i>"}</td></tr></tbody></table>` : "";
@@ -454,11 +518,15 @@ export class RefAudit {
     }
     const list = this.listFindings.map((f) => `<p class="ra-listfind"><b>${esc(SEVERITY_WORDS[f.severity] || "Note")}:</b> ${esc(f.text)}</p>`).join("");
     const stale = items.filter((r) => this.reports[r.id] && this.reports[r.id].registry_stale && this.status(r.id) !== "verified").length;
-    box.innerHTML = `<p class="ra-summary"><b>${esc(s.lineText || "")}</b>${s.need_checking ? `; ${esc(s.attentionText)}` : ""}.${s.waysText ? ` Verified: ${esc(s.waysText)}.` : ""}${s.old ? ` ${s.old === 1 ? "One reference's mark was" : `${s.old} references' marks were`} made before every printed detail had to be confirmed: ${s.old === 1 ? "it is" : "they are"} checked again.` : ""}${s.olderRules ? ` ${s.olderRules === 1 ? "One reference's mark was" : `${s.olderRules} references' marks were`} made under older checking rules: ${s.olderRules === 1 ? "it is" : "they are"} checked again.` : ""}${s.foundUnconfirmed ? ` ${esc(foundText(s.foundUnconfirmed))}` : ""}${stopped ? " Stopped before the end: the rest weren't checked." : ""}${this.lastRun && !this.lastRun.online ? " Offline: the registries weren't asked, so nothing new could be marked verified." : ""}</p>
+    const unasked = unaskedText(this.lastRun && this.lastRun.unasked, items.map((r) => r.id), this.lastRun && this.lastRun.at);
+    box.innerHTML = `<p class="ra-summary"><b>${esc(s.lineText || "")}</b>${s.need_checking ? `; ${esc(s.attentionText)}` : ""}.${s.waysText ? ` Verified: ${esc(s.waysText)}.` : ""}${s.old ? ` ${s.old === 1 ? "One reference's mark was" : `${s.old} references' marks were`} made before every printed detail had to be confirmed: ${s.old === 1 ? "it is" : "they are"} checked again.` : ""}${s.olderRules ? ` ${s.olderRules === 1 ? "One reference's mark was" : `${s.olderRules} references' marks were`} made under older checking rules: ${s.olderRules === 1 ? "it is" : "they are"} checked again.` : ""}${s.foundUnconfirmed ? ` ${esc(foundText(s.foundUnconfirmed))}` : ""}${s.evidenceHeld ? ` ${esc(heldText(s.evidenceHeld))}` : ""}${stopped ? " Stopped before the end: the rest weren't checked." : ""}${this.lastRun && !this.lastRun.online ? " Offline: the registries weren't asked, so nothing new could be marked verified." : ""}${this.lastRun && this.lastRun.online && this.lastRun.watch === "unavailable" ? " The Retraction Watch list couldn't be read, so a paper it lists couldn't be held here (each registry's own retraction notices were read)." : ""}</p>
+      ${unasked ? `<p class="ra-warn ra-unasked">${esc(unasked.text)} <button type="button" class="ra-retry">Check These Again</button></p>` : ""}
       ${stale ? `<p class="ra-warn">The registries' answers for ${stale === 1 ? "one reference are" : `${stale} references are`} more than a day old, too old to mark ${stale === 1 ? "it" : "them"} verified. <button type="button" class="ra-again">Check Again</button></p>` : ""}
       ${list}<div class="ra-list">${rows.join("") || "<p>Every reference cited is verified.</p>"}</div>`;
     const again = box.querySelector(".ra-again");
     if (again) again.onclick = () => this.run(box.parentElement, true);
+    const retry = box.querySelector(".ra-retry");
+    if (retry) retry.onclick = () => this.run(box.parentElement, true, unasked.keys);
     box.querySelectorAll(".ra-ref button").forEach((b) => {
       b.onclick = async () => {
         const key = b.closest(".ra-ref").dataset.key;
@@ -665,6 +733,8 @@ export class RefAudit {
       const words = markWords(st).words;
       // (a found DOI: where it is confirmed, never here)
       if (st.foundUnconfirmed || st.status === "doi-unconfirmed") return `<li><b>${esc(who(r, r.id))}</b> (${esc(r.id)}): ${esc(words)}; confirm it in your library app (archive ▸ Review DOIs Found by Title), or take the DOI off</li>`;
+      // (a hold from the PDF or the page: settled in archive, where the PDF is)
+      if ((st.evidenceHeld && st.evidenceHeld.length) || st.status === "evidence-held") return `<li><b>${esc(who(r, r.id))}</b> (${esc(r.id)}): ${esc(words)}; settle it in archive, where the PDF is, or set it aside in Check References after checking the source</li>`;
       return `<li><b>${esc(who(r, r.id))}</b> (${esc(r.id)}): ${esc(words)}${open.length ? `; ${esc(open[0].text)}` : (rep && rep.registry_stale ? `; ${esc(STALE)}` : "")}</li>`;
     };
     // (grouped by document when a linked supplement prints references of its own)
@@ -696,7 +766,8 @@ export class RefAudit {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // Another copy's details for some references (pairs: [{key, after, why}]), each field that would
+  // Another copy's details for some references (pairs: [{key, after, why, close}]; close: a paper your
+  // library may have, never ticked for you), each field that would
   // change shown first. Another copy has no registry behind it, so one starts ticked only when it changes
   // nothing printed and no identifier (refaudit.compare "ticked": copy_starts_ticked); a verified one giving
   // way to an unverified one is said, and so is a DOI, a name list or a year it would change ("replaces").
@@ -711,7 +782,7 @@ export class RefAudit {
     if (!shown.length) return [];
     const body = document.createElement("div");
     body.className = "refaudit";
-    body.innerHTML = `<p>${esc(intro)}</p>${shown.map((p, i) => `<div class="ra-ref"><label class="check"><input type="checkbox" data-i="${i}" ${p.cmp.ticked === true ? "checked" : ""}> <b>${esc(who(p.before || p.after, p.key))}</b> (${esc(p.key)})${p.why ? ` <span class="note">${esc(p.why)}</span>` : ""}</label>
+    body.innerHTML = `<p>${esc(intro)}</p>${shown.map((p, i) => `<div class="ra-ref"><label class="check"><input type="checkbox" data-i="${i}" ${p.cmp.ticked === true && !p.close ? "checked" : ""}> <b>${esc(who(p.before || p.after, p.key))}</b> (${esc(p.key)})${p.why ? ` <span class="note">${esc(p.why)}</span>` : ""}</label>
       ${p.cmp.downgrade ? `<p class="ra-warn">This document's copy is verified; the other isn't${p.cmp.after === "changed" ? " any more" : ""}. Taking it means checking it again.</p>` : ""}
       ${(p.cmp.replaces || []).length ? `<p class="ra-warn">The other copy's ${esc(p.cmp.replaces.map((x) => x.toLowerCase()).join(" and "))} ${p.cmp.replaces.length === 1 ? "isn't" : "aren't"} this one's (another DOI, other people or another year): tick it only if the other copy is right.</p>` : ""}
       <table class="ra-table"><thead><tr><th>Detail</th><th>Now</th><th>Would be</th></tr></thead><tbody>${p.cmp.fields.map((f) => `<tr><td>${esc(f.label)}</td><td class="ra-old">${f.before || "<i>none</i>"}</td><td class="ra-new">${f.after || "<i>none</i>"}</td></tr>`).join("")}</tbody></table></div>`).join("")}`;

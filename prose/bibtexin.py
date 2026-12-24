@@ -9,7 +9,9 @@ name came in lower case ("first report from california"); it also turned the ope
 What prose adds to labapp's reader (which writes maths as text, "$\sim$100 Mb" as "~100 Mb", and
 reads "and others" as {"literal": "others"}, printed "et al.", since 21 Dec 2026; and keeps the record of a
 DOI an app found, its "archive-doi-found" field, as an import takes it: labapp doifound.imported, so a
-file's "confirmed" confirms nothing here, since 22 Dec 2026):
+file's "confirmed" confirms nothing here, since 22 Dec 2026; and, since 23 Dec 2026, a hold a check of the
+paper's PDF or the publisher's page found, its "archive-evidence-held" field: labapp evidencehold.imported,
+which only ever holds):
   - @misc is read as "article", which a style prints as "Preprint at …". Here a @misc is a preprint only
     when it says so (an arXiv eprint, a preprint server); one that looks like software (a version, a
     Zenodo DOI, a CRAN, Bioconductor, GitHub, GitLab or PyPI address, "R package version" in its note)
@@ -23,8 +25,9 @@ import re
 from ._labapp.references import exchange
 from . import refprep
 
-READER = 3   # (Paperpile's cached items made by an older reader are read again from the saved text; 3: a DOI an
-#              app found keeps its record, labapp's "archive-doi-found" field: doifound)
+READER = 4   # (Paperpile's cached items made by an older reader are read again from the saved text; 3: a DOI an
+#              app found keeps its record, labapp's "archive-doi-found" field: doifound; 4: a hold a check of
+#              the PDF or the page found, its "archive-evidence-held" field: evidencehold, audit rules 11)
 
 _KIND = re.compile(r"@\s*([A-Za-z]+)\s*[{(]\s*([^,\s]+)\s*,")
 

@@ -26,6 +26,13 @@
 //   or not yet), is set on the document's copies on opening, before Check References and before every
 //   export check (syncFound; archivelink.py found_records). Only that note changes, outside Undo, and the
 //   document isn't marked changed: nothing that prints changes.
+// - A hold a check of the paper's PDF or the publisher's page found in archive (labapp evidencehold): the
+//   holds your library's reference carries that nobody set aside here are joined into the document's
+//   copy at the same moments (archivelink.py held_records), never taken off; Use Mine joins the copy's own
+//   into your library's details.
+// - Add Them never adds a second copy of a paper your library may have (one nearly matching, or cited by
+//   the same key): each is offered as that paper instead (Same Paper / Different Paper), and Use Mine for
+//   All lists those too, unticked (taking one says it is the same paper: its key is added to yours).
 //
 // The pure parts (archiveUrls, keysOfCitationText, quoteOf, freeKey, sameArchive, noticeText, swapKeys,
 // publishedText, swappedText) are tested in tests/archivelink.test.mjs without a browser.
@@ -119,6 +126,20 @@ export function noticeText(r) {
     out.push(`${n === 1 ? "One paper" : `${n} papers`} you have ${n === 1 ? "is" : "are"} cited here by ${n === 1 ? "a key" : "keys"} your library doesn't know.`);
   }
   return out.join(" ");
+}
+
+// Why a paper your library may have is listed (archivelink.py "close": a nearly matching title, or the same key)
+export function closeWhy(c) {
+  const mine = (c && c.mine) || {};
+  const what = [mine.title ? `“${mine.title}”` : "", [mine.authors, mine.year].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  return `may be the same paper as ${what || "one"} in your library${c && c.how === "key" ? " (cited by the same key)" : " (nearly the same title)"}: tick it only if it is`;
+}
+
+// Add Them's references your library may already have (archivelink.py add_missing "matched"): never added
+export function matchedText(matched) {
+  const n = (matched || []).length;
+  if (!n) return "";
+  return `${n === 1 ? "One reference wasn't" : `${n} references weren't`} added: your library may already have ${n === 1 ? "it" : "them"} (${n === 1 ? "a paper" : "papers"} cited by the same key or with nearly the same title). The References pane asks: Same Paper, or Different Paper to add ${n === 1 ? "it" : "each"} as new.`;
 }
 
 // A citation's keys with some swapped ({old: new}): each new key where its old one was, none twice
@@ -259,10 +280,27 @@ export class ArchiveLink {
   async syncFound() {
     const app = this.app, docId = app.docId;
     if (!(app.references || []).length) return 0;
-    let got;
+    let got, held = null;
     try { got = await call("archive_found", app.references); } catch { return 0; }
+    // (and the holds from the PDF or the page your library's references carry: archivelink.py held_records)
+    try { held = await call("archive_held", app.references); } catch { held = null; }
     if (app.docId !== docId) return 0;
-    return this.applyFound(got);
+    return this.applyFound(got) + this.applyHeld(held);
+  }
+
+  // held_records' answer ({key: the joined record}) on the copies: as applyFound, outside Undo and not
+  // marking the document changed (a hold never prints); only ever joined in, never taken off here
+  applyHeld(got) {
+    const app = this.app, changes = {};
+    for (const [key, rec] of Object.entries(got || {})) {
+      const r = (app.references || []).find((x) => x.id === key);
+      if (!r || !rec) continue;
+      changes[key] = { ...r, _archive_evidence_held: rec };
+    }
+    const tr = Object.keys(changes).length && app.view ? refsChange(app.view.state, app.references, changes) : null;
+    if (!tr) return 0;
+    app.rawDispatch(tr.setMeta("addToHistory", false).setMeta("noDirty", true).setMeta(suggestChangesKey, { skip: true }));
+    return Object.keys(changes).length;
   }
 
   // found_records' answer ({key: record | null}) on the copies: one step outside Undo, the document not
@@ -300,10 +338,12 @@ export class ArchiveLink {
     if (app.docId !== docId) return null;
     this.state = { ...ArchiveLink.empty(), ...r };
     if (r.found && this.applyFound(r.found)) app.refAudit?.refreshSoon?.();   // (how found DOIs came, as your library keeps it)
+    try { if (this.applyHeld(await call("archive_held", app.references))) app.refAudit?.refreshSoon?.(); } catch { /* read again before the next check */ }
     app.refPane?.render?.();
     const extra = [];
-    // (each field that would change shown first, a verified reference never replaced unasked: refaudit.js)
-    if (r.differs.length > 1) extra.push({ label: "Use Mine for All…", run: () => this.useMineAll() });
+    // (each field that would change shown first, a verified reference never replaced unasked: refaudit.js;
+    // the papers your library may have (close) listed too, unticked)
+    if (r.differs.length + r.close.length > 1 && r.differs.length) extra.push({ label: "Use Mine for All…", run: () => this.useMineAll() });
     if (r.differs.length || r.close.length) extra.push({ label: "References Pane", run: () => app.refPane.open() });
     const trash = (r.trashed || []).length ? [{ label: "Restore from Trash", run: () => this.addMissing((r.trashed || []).map((t) => t.key), "restore") },
       { label: "Add as New", run: () => this.addMissing((r.trashed || []).map((t) => t.key), "new") }] : [];
@@ -350,8 +390,18 @@ export class ArchiveLink {
     this.state.missing = (this.state.missing || []).filter((k) => !r.added.some((a) => a.key === k) && !(r.trashed || []).some((t) => t.key === k));
     this.state.trashed = [...(this.state.trashed || []).filter((t) => !r.added.some((a) => a.key === t.key) && !(r.trashed || []).some((x) => x.key === t.key)), ...(r.trashed || [])];
     this.state.added = [...(this.state.added || []), ...r.added];
+    // (a paper your library may already have: never added as a second copy, offered as that paper instead)
+    const matched = (r.matched || []).filter((m) => !(this.state.close || []).some((c) => c.key === m.key));
+    if (matched.length) {
+      this.state.close = [...(this.state.close || []), ...matched];
+      this.state.missing = (this.state.missing || []).filter((k) => !matched.some((m) => m.key === k));
+    }
     app.refPane?.render?.();
-    if (r.added.length) this.notice(noticeText({ ...r, trashed: [] }) + ((r.trashed || []).length ? ` ${noticeText({ trashed: r.trashed })}` : ""), [{ label: "Undo", run: () => this.undo(r.undo) }]);
+    if (matched.length && !r.added.length) {
+      this.notice(matchedText(matched), [{ label: "References Pane", run: () => app.refPane.open() }], 30000);
+      return r;
+    }
+    if (r.added.length) this.notice(noticeText({ ...r, trashed: [] }) + ((r.trashed || []).length ? ` ${noticeText({ trashed: r.trashed })}` : "") + (matched.length ? ` ${matchedText(matched)}` : ""), [{ label: "Undo", run: () => this.undo(r.undo) }]);
     else if ((r.trashed || []).length) this.notice(`${noticeText({ trashed: r.trashed })} Nothing was added again.`, [
       { label: "Restore from Trash", run: () => this.addMissing(r.trashed.map((t) => t.key), "restore") },
       { label: "Add as New", run: () => this.addMissing(r.trashed.map((t) => t.key), "new") }], 30000);
@@ -376,15 +426,29 @@ export class ArchiveLink {
   async useMineAll() {
     const app = this.app, s = this.state;
     const pairs = [];
+    const entryOf = (key) => (app.references || []).find((r) => r.id === key) || null;
     for (const d of s.differs) {
-      const got = await call("archive_use_mine", d.key, d.library, d.id, d.preprint || null).catch(() => ({ error: "no answer" }));
+      const got = await call("archive_use_mine", d.key, d.library, d.id, d.preprint || null, entryOf(d.key)).catch(() => ({ error: "no answer" }));
       if (!got.error && got.entry) pairs.push({ key: d.key, after: got.entry, why: `differs in: ${d.fields.join(", ")}` });
     }
+    // (a paper your library may have under another key or title, "close": listed too, never ticked; taking
+    // one is your word that it is the same paper, so its key is added to your library's reference)
+    const close = [];
+    for (const c of s.close || []) {
+      const got = await call("archive_use_mine", c.key, c.library, c.id, null, entryOf(c.key)).catch(() => ({ error: "no answer" }));
+      if (!got.error && got.entry) { close.push(c); pairs.push({ key: c.key, after: got.entry, close: true, why: closeWhy(c) }); }
+    }
     if (!pairs.length) return [];
-    const keys = await app.refAudit.preview("Use your library's details", "Each reference below differs from your library. Tick the ones to take your library's details for; the rest keep this document's.", pairs, { apply: "Use Mine" });
+    const keys = await app.refAudit.preview("Use your library's details", "Each reference below differs from your library. Tick the ones to take your library's details for; the rest keep this document's. One marked “may be the same paper” is ticked only if it is that paper.", pairs, { apply: "Use Mine" });
     if (!keys.length) return [];
     const old = Object.fromEntries(keys.map((k) => [k, app.references.find((r) => r.id === k)]));
     app.refAudit.commit(Object.fromEntries(pairs.filter((p) => keys.includes(p.key)).map((p) => [p.key, p.after])));
+    // (a close one taken: the same paper, by your tick; its key written to your library as Same Paper writes it)
+    for (const c of close.filter((x) => keys.includes(x.key))) {
+      const got = await call("archive_confirm", old[c.key] || entryOf(c.key), c.library, c.id, true, app.settings, app.name).catch(() => null);
+      if (got && got.known) s.known[c.key] = got.known;
+    }
+    s.close = (s.close || []).filter((c) => !keys.includes(c.key));
     const taken = s.differs.filter((d) => keys.includes(d.key));
     s.differs = s.differs.filter((d) => !keys.includes(d.key));
     app.refPane?.render?.();
@@ -471,7 +535,7 @@ export class ArchiveLink {
       if (act === "replace") { await this.replace([key]); return done(""); }
       const d = s.differs.find((x) => x.key === key), c = s.close.find((x) => x.key === key);
       if (act === "mine" && d) {
-        const got = await call("archive_use_mine", key, d.library, d.id, d.preprint || null);
+        const got = await call("archive_use_mine", key, d.library, d.id, d.preprint || null, entry);
         if (got.error) return message("Couldn't use your library's details", got.error);
         // (each field that would change shown first; a verified copy giving way to an unverified one,
         // said and not ticked: refaudit.js)

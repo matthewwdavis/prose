@@ -56,6 +56,12 @@ class ArchiveApi:
         reference holding the same DOI without a record never does."""
         return self.archive.found_records(references or [])
 
+    def archive_held(self, references: list) -> dict:
+        """The holds a check of the PDF or the page found that your libraries' references carry and this
+        document's copies lack ({key: the joined record}: archivelink.held_records). Asked with
+        archive_found before Check References and every export check; nothing is ever taken off."""
+        return self.archive.held_records(references or [])
+
     def archive_found_add(self, entry: dict, settings: dict, name: str = "") -> dict:
         """Check References' Add to My Library for a DOI an app found that your library can't confirm yet:
         the record of how it came put on this reference in your library (or the reference added with it),
@@ -91,8 +97,16 @@ class ArchiveApi:
     def archive_undo(self, token: str) -> dict:
         return self.archive.undo(token)
 
-    def archive_use_mine(self, key: str, library: str, ref_id: str, preprint: str | None = None) -> dict:
-        return self.archive.use_mine(key, library, ref_id, preprint)
+    def archive_use_mine(self, key: str, library: str, ref_id: str, preprint: str | None = None, entry: dict | None = None) -> dict:
+        """Use Mine: the library's details for the document's copy (entry: that copy, whose holds from the
+        PDF or the page are joined in: archivelink.use_mine)."""
+        return self.archive.use_mine(key, library, ref_id, preprint, entry)
+
+    def refs_held_joined(self, ours: list, theirs: list) -> dict:
+        """Combine, a co-author's save, History's Combine and the duplicates merge: another copy's holds
+        from the PDF or the page joined into this document's references of the same key ({key: entry}
+        for those that gain one: archivelink.Archive.held_joined)."""
+        return archivelink.Archive.held_joined(ours or [], theirs or [])
 
     def archive_keep_theirs(self, entry: dict, library: str, ref_id: str, preprint: str | None = None) -> dict:
         return self.archive.keep_theirs(entry, library, ref_id, preprint)

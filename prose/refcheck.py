@@ -16,6 +16,7 @@ import gzip
 import json
 import os
 import re
+import threading
 import time
 import unicodedata
 import urllib.error
@@ -159,10 +160,47 @@ def _rw_path() -> str:
     return os.path.join(CACHE_DIR, "retraction_watch.json.gz")
 
 
+# (one reader or downloader at a time: Check References' health check and its details pass both read the
+# list, the first downloading it when it's old; the other waits, then reads the fresh copy)
+_rw_lock = threading.Lock()
+
+
 def retractions(force: bool = False, progress=None, url: str | None = None, download: bool = True) -> dict:
     """{doi: {"nature": "Retraction" or "Expression of concern", "date", "notice"}}, from the list kept
     here, downloaded again when it's a week old (or missing); the old one kept when it can't be.
-    download False: only what's kept here (or nothing)."""
+    download False: only what's kept here (or nothing). One call at a time (_rw_lock)."""
+    with _rw_lock:
+        return _retractions(force, progress, url, download)
+
+
+_kept: dict = {}   # (the list as last read: its file's path, size and time, and what it held)
+
+
+def retractions_kept() -> tuple[dict, float | None]:
+    """The list as kept here, never downloaded: ({doi: entry}, when it was fetched) or ({}, None). Waits
+    for a download under way (_rw_lock). Read again only when the file changed (an audit asks for each
+    reference)."""
+    with _rw_lock:
+        path = _rw_path()
+        try:
+            st = os.stat(path)
+        except OSError:
+            return {}, None
+        sig = (path, st.st_size, st.st_mtime_ns)
+        if _kept.get("sig") == sig:
+            return _kept["got"]
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                have = json.load(fh)
+        except (OSError, ValueError):
+            return {}, None
+        got = (have.get("dois") or {}, have.get("fetched")) if isinstance(have, dict) else ({}, None)
+        _kept.clear()
+        _kept.update(sig=sig, got=got)
+        return got
+
+
+def _retractions(force: bool, progress, url: str | None, download: bool) -> dict:
     path = _rw_path()
     have = None
     try:

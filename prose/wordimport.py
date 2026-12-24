@@ -366,17 +366,26 @@ def carrier_citations(pandoc: dict, data: dict | None, library: list) -> tuple[l
                 by[k].setdefault(_norm_id(it[name]), it)
     report = {"citations": 0, "found": 0, "added": 0}
     refs: dict = {}
+    from ._labapp.references import evidencehold
+
+    def found(it: dict, item: dict) -> dict:
+        # (the library's copy, with any hold a check of the PDF or the page found that the file's own copy
+        # carries joined in: a hold only holds, so one is never dropped for the other's (evidencehold, rules 11))
+        full = items.get(item.get("k") or "") if item.get("k") else None
+        if not isinstance(full, dict) or not evidencehold.holds(full):
+            return it
+        return {**evidencehold.imported(dict(it), own=full), "id": it["id"]}
 
     def paper(item: dict) -> str:
         for kind, value in (("archive", item.get("a")), ("doi", _norm_id(item.get("doi"))), ("pmid", _norm_id(item.get("pmid"))),
                             ("pmcid", _norm_id(item.get("pmcid"))), ("arxiv", _norm_id(item.get("arxiv")))):
             if value and value in by[kind]:
                 report["found"] += 1
-                refs[by[kind][value]["id"]] = by[kind][value]
+                refs[by[kind][value]["id"]] = found(by[kind][value], item)
                 return by[kind][value]["id"]
         if item.get("k") in by["id"]:
             report["found"] += 1
-            refs[item["k"]] = by["id"][item["k"]]
+            refs[item["k"]] = found(by["id"][item["k"]], item)
             return item["k"]
         # (not in the libraries: the paper as the file describes it)
         csl = carrier.identity_csl(item, items)

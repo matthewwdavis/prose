@@ -21,7 +21,10 @@ a crash never leaves half a document; the file keeps its permissions and, on a M
 A reference's record of how a DOI an app found came (labapp doifound, "_archive_doi_found") is saved
 as a file carries it (doifound.outside: a confirmation as "confirmed": true, never who or when) and
 read as an import reads it (doifound.imported): a confirmation in a file, this person's or a
-co-author's, confirms nothing; only the person's own library's does (archivelink.found_records).
+co-author's, confirms nothing; only the person's own library's does (archivelink.found_records). A hold
+a check of the paper's PDF or the publisher's page found (labapp evidencehold, "_archive_evidence_held")
+is saved and read the same way: it only holds, so it is kept as it is, and one that can't be read is one
+hold (it might have been one).
 """
 from __future__ import annotations
 
@@ -48,25 +51,29 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _found(references, how) -> list:
+def _found(references, how, key=None) -> list:
     """The references with each record of how a found DOI came as a file holds it (how: labapp
-    doifound.outside to save, doifound.imported to read); the rest as they are."""
+    doifound.outside to save, doifound.imported to read); the rest as they are. key: the private key
+    `how` reads (doifound's by default; evidencehold's for a hold)."""
     from ._labapp.references import doifound
     if not isinstance(references, list):
         return references
-    return [how(r) if isinstance(r, dict) and doifound.DOI_FOUND in r else r for r in references]
+    key = key or doifound.DOI_FOUND
+    return [how(r) if isinstance(r, dict) and key in r else r for r in references]
 
 
 def saved_references(references) -> list:
-    """The references as a document file keeps them (a found DOI's confirmation never says who or when)."""
-    from ._labapp.references import doifound
-    return _found(references, doifound.outside)
+    """The references as a document file keeps them (a found DOI's confirmation never says who or when;
+    a hold from the PDF or the page as it is, only its own keys: labapp evidencehold.outside)."""
+    from ._labapp.references import doifound, evidencehold
+    return _found(_found(references, doifound.outside), evidencehold.outside, evidencehold.KEY)
 
 
 def read_references(references) -> list:
-    """The references as a document file gives them (a confirmation in a file confirms nothing here)."""
-    from ._labapp.references import doifound
-    return _found(references, doifound.imported)
+    """The references as a document file gives them (a confirmation in a file confirms nothing here; a
+    hold from the PDF or the page kept, one that can't be read held as one: labapp evidencehold.imported)."""
+    from ._labapp.references import doifound, evidencehold
+    return _found(_found(references, doifound.imported), evidencehold.imported, evidencehold.KEY)
 
 
 def _keep_attributes(old: str, new: str) -> None:

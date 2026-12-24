@@ -408,7 +408,7 @@ def test_a_found_doi_keeps_its_record_on_every_route(scratch, monkeypatch, tmp_p
     js = json.loads((tmp_path / "refs.json").read_text())
     assert "_archive_doi_found" not in js[0] and "archive-doi-found" in js[0]["custom"]
     assert doifound.unconfirmed(exchange.from_csljson((tmp_path / "refs.json").read_text())[0])
-    assert bibtexin.READER == 3   # (Paperpile's cached items read again with it)
+    assert bibtexin.READER >= 3   # (Paperpile's cached items read again with it; 4: a hold from the PDF or the page too)
 
 
 def test_a_found_doi_counts_as_confirmed_only_where_your_library_keeps_it(scratch, monkeypatch):
