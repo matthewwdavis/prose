@@ -433,7 +433,9 @@ export async function liveChecks({ check, app }) {
       const drawn = () => { const el = caret(); return el ? v.posAtDOM(el.parentNode, [...el.parentNode.childNodes].indexOf(el)) : null; };
       // (there, where its place in the text is on the page)
       const shown = async (words, i) => {
-        if (!await until(() => drawn() === ann.find(words) + i, 30000)) return `“${words}” ${i}: the cursor is ${drawn() === null ? "nowhere" : `at ${drawn()}, not ${ann.find(words) + i}`} (${JSON.stringify(cursorsKey.getState(v.state)?.places)})`;
+        // (typed in the other window a moment ago, the words may be on their way here still)
+        const there = () => { try { return drawn() === ann.find(words) + i; } catch { return false; } };
+        if (!await until(there, 30000)) return `“${words}” ${i}: the cursor is ${drawn() === null ? "nowhere" : `at ${drawn()}`} (${JSON.stringify(cursorsKey.getState(v.state)?.places)}) in ${saysTracked(v.state.doc)}; ${JSON.stringify([stand(app.live), await ben("stand")])}`;
         const r = caret().getBoundingClientRect(), c = v.coordsAtPos(ann.find(words) + i);
         return Math.abs(r.left - c.left) < 4 && r.height > 8 && r.top < c.bottom && r.bottom > c.top ? null : `“${words}”: drawn at ${Math.round(r.left)},${Math.round(r.top)} (${Math.round(r.height)} high), its place is at ${Math.round(c.left)},${Math.round(c.top)}`;
       };
@@ -578,18 +580,67 @@ export async function liveChecks({ check, app }) {
     });
   }, { limit: 270000 });
 
-  await check("Writing together switched off: no menu item, button, switch, style, name or word of it in the window", async () => {
+  await check("Writing together switched off: no menu item, button, switch, style, name or word of it in the window; nor after it has been on, with a session going as it's switched off in Settings", async () => {
     if (app.prefs.together) return "it's on in this window's settings";
+    const found = () => {
+      const all = [], walk = (items) => { for (const it of items || []) { if (it.items) walk(it.items); else all.push(it); } };
+      for (const m of app.menuSpec()) walk(m.items);
+      const got = [...all.filter((it) => /^live[A-Z]|OtherCursors/.test(it.action || "")).map((it) => `the menu item ${it.title}`),
+        ...["#together-css", "#who-changes", ".live-people", ".live-face", ".their-caret", ".who-dot"].filter((x) => document.querySelector(x)),
+        ...app.ribbon.buttons.filter((b) => /^live|OtherCursors/.test(b.item?.action || "") && b.el.offsetParent).map((b) => `the button ${b.item.label}`)];
+      if (document.querySelector(".status-track .track-both")) got.push("Track Changes, for both");
+      if (app.live || app.together.session || app.together.model()) got.push("a session");
+      return got;
+    };
     app.buildMenus();
     app.refreshUI();
-    const all = [], walk = (items) => { for (const it of items || []) { if (it.items) walk(it.items); else all.push(it); } };
-    for (const m of app.menuSpec()) walk(m.items);
-    const found = [...all.filter((it) => /^live[A-Z]|OtherCursors/.test(it.action || "")).map((it) => `the menu item ${it.title}`),
-      ...["#together-css", "#who-changes", ".live-people", ".live-face", ".their-caret", ".who-dot"].filter((x) => document.querySelector(x)),
-      ...app.ribbon.buttons.filter((b) => /^live|OtherCursors/.test(b.item?.action || "") && b.el.offsetParent).map((b) => `the button ${b.item.label}`)];
-    if (document.querySelector(".status-track .track-both")) found.push("Track Changes, for both");
-    return !found.length || found.join(", ");
-  });
+    // (the checks before this one had it on: it goes within a second of the switch, however that was turned)
+    if (!await until(() => !found().length, 10000)) return `at the start: ${found().join(", ")}`;
+    if (missing()) return true;
+    const was = await call("prefs_get"), prefs = app.prefs, errors = window.__proseErrors.length;
+    const settings = async (on, relay) => {
+      app.run("preferences");
+      if (!await until(() => dialogWith("Write together (trying it out)"), 20000)) return "no Settings";
+      const d = dialogWith("Write together (trying it out)"), box = d.querySelector(".together-on");
+      if (box.checked !== on) box.click();
+      if (relay) d.querySelector(".together-relay").value = relay;
+      return pressIn(d, "Save") ? null : "no Save in Settings";
+    };
+    try {
+      return await inStages(async (at) => {
+        at("a saved document, and the relay started on this computer");
+        const { relay, why } = await call("selftest_live_relay");
+        if (why) return why;
+        if (!relay) return true;
+        app.dirty = false;
+        await app.newDocument(true);
+        app.path = `${(await call("selftest_dir")).replace(/\\/g, "/")}/Switched off ${Date.now()}.pwf`;
+        app.name = "Switched off";
+        if (!await app.save(false)) return "it wasn't saved";
+        at("switched on in Settings, and started");
+        let wrong = await settings(true, relay);
+        if (wrong) return wrong;
+        if (!await until(() => app.prefs.together && document.getElementById("together-css"), 20000)) return "switched on, it isn't there";
+        app.run("liveStart");
+        if (!await until(() => app.together.state === "live" && document.querySelector("#status .live-face"), 60000)) return `not started: ${app.together.state} ${app.together.said}`;
+        at("switched off in Settings");
+        wrong = await settings(false);
+        if (wrong) return wrong;
+        if (!await until(() => !app.prefs.together && !found().length, 60000)) return `after it was on: ${found().join(", ")} (${app.together.state}, ${app.together.said})`;
+        await wait(1500);   // (and it doesn't come back with the next look round)
+        if (found().length) return `it came back: ${found().join(", ")}`;
+        return window.__proseErrors.length > errors ? window.__proseErrors.slice(errors, errors + 3).join("; ") : true;
+      }, 170000);
+    } finally {
+      for (const d of document.querySelectorAll("dialog[open]")) d.dispatchEvent(new Event("cancel"));
+      app.live?.end("test over");
+      await call("selftest_live_relay", false).catch(() => {});
+      await call("prefs_set", { together: was.together === true, relay: was.relay || "", relaysJoined: was.relaysJoined || [] });
+      app.prefs = { ...prefs, together: was.together === true };
+      app.dirty = false;
+      await app.newDocument(true);
+    }
+  }, { limit: 200000 });
 }
 
 let lives = 0;

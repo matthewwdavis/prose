@@ -51,7 +51,7 @@ import { ZOOM_PRESETS, ZOOM_MIN, ZOOM_MAX, SLIDER_MAX, clampZoom, stepZoom, anch
 import { Navigation, Preview } from "./panes.js";
 import { PagesBeside, paced } from "./beside.js";
 import { Ribbon } from "./ribbon.js";
-import { openDialog, message, askSave, ask, esc, showOnly, showingOnly } from "./dialogs.js";
+import { openDialog, message, askSave, ask, esc, partToRead, showOnly, showingOnly } from "./dialogs.js";
 import { comboField, fontChoices, sameFont } from "./combofield.js";   // (a field to type in with ▾ for every choice: labapp's combo box)
 import { fontStack, setFallbacks } from "./fonts.js";
 import { altRequests, withAlts } from "./figalt.js";
