@@ -57,7 +57,8 @@ def pytest_runtest_call(item):
 
 @pytest.fixture
 def windows_hidden(monkeypatch):
-    """Windows' rule for a hidden file (the note beside an open document, prose/presence.py), on a Mac and
+    """Windows' rule for a hidden file (the note beside an open document, prose/presence.py; the invitation to write
+    together, prose/live.py), on a Mac and
     Linux too: it can be read and written into, but not made anew over itself ("w": Permission denied)."""
     if os.name == "nt":
         return
@@ -67,7 +68,7 @@ def windows_hidden(monkeypatch):
     really_open = io.open
 
     def opened(file, mode="r", *args, **kwargs):
-        if "w" in mode and isinstance(file, (str, os.PathLike)) and os.fspath(file).endswith(".prose-open") and os.path.exists(file):
+        if "w" in mode and isinstance(file, (str, os.PathLike)) and os.fspath(file).endswith((".prose-open", ".prose-live")) and os.path.exists(file):
             raise PermissionError(errno.EACCES, "Permission denied", os.fspath(file))
         return really_open(file, mode, *args, **kwargs)
     monkeypatch.setattr(builtins, "open", opened)

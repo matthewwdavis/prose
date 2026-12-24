@@ -2038,8 +2038,9 @@ export class App {
     // (a co-author's changes you took back out after a save that had them in: whether the file loses them too)
     if (!saveAs && !force && !round && !(await this.sharing.beforeSave())) return null;
     // (writing together: the text as both have it, not a word that's still on its way)
-    const live = !saveAs && this.path && inSession(this) && this.together.session ? this.together : null;
+    let live = !saveAs && this.path && inSession(this) && this.together.session ? this.together : null;
     if (live && this.live.unsent) await live.combined();   // (what beforeSave has just put back in)
+    if (live && !live.session) live = null;   // (over meanwhile: an ordinary save)
     const doc = live ? live.content() : this.view.state.doc;
     const title = doc.firstChild.type === N.title ? doc.firstChild.textContent.trim() : "";
     const payload = { ...this.payload(doc), ...(this.together.with && inSession(this) ? { together: this.together.who } : {}),

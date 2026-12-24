@@ -227,7 +227,7 @@ export async function lifecycle(seed, { fate = null, relay, say = null, stats = 
     for (const d of unlike) wrong.push(`${what}: ${d}`);
     if (!unlike.length && differences(apps).length) count("a comment without words, its card somewhere else");
       const keepers = people.filter((x) => x.app.live.starter);
-      if (keepers.length !== 1) await until(() => people.filter((x) => x.app.live?.starter).length === 1, () => `${what}: one of them has the duties: ${people.map((x) => x.app.live?.keeper)}`, 10000);
+      if (keepers.length !== 1) await until(() => people.filter((x) => x.app.live?.starter).length === 1, () => `${what}: one of them has the duties: ${people.map((x) => { const l = x.app.live; return l ? `${x.name} is ${l.live.me.slice(0, 5)}, keeper ${l.keeper?.slice(0, 5)}, taking ${l.taking}, shut ${l.shut} ${l.closing}, busy ${l.busy}, ${l.live.status.state}, there ${l.here.map((h) => h.id.slice(0, 5))}, sees keeper ${Date.now() - l.keeperSeen} ago, inbox ${l.inbox.map((i) => i.name || "batch")}, held ${l.held}, paused ${l.paused}, sending ${l.live.flying ? JSON.stringify(l.live.flying.item?.content || l.live.flying).slice(0, 80) : ""}` : x.app.together.state; })}`, 10000);
     }
     const had = lettersIn(ann.doc), stand = standing(ann.doc);
     if (say) for (const x of people) tell(`   ${x.name} has ${show(x.doc)}`);
@@ -359,7 +359,8 @@ export async function lifecycle(seed, { fate = null, relay, say = null, stats = 
         count(was ? "handed over" : "left");
         await until(() => y.app.live?.starter, () => `${y.name} has the duties: ${y.app.live?.keeper} ${y.app.together.state} ${y.app.together.why}; ${x.app.together.why} ${JSON.stringify(x.others)}`, 20000);
         await until(async () => w.hidden.size === 1, () => `one invitation: ${w.hidden.size}`, 20000);
-        if (w.files.get(w.file) && x.app.dirty) wrong.push(`${stage}: ${x.name} left with something unsaved (${was ? "had" : "hadn't"} the duties; ${x.app.together.said}):\n  ${show(x.doc)}\n  ${show(pandocToDoc(clone(w.files.get(w.file)).pandoc).doc)}\n  ${show(y.doc)}`);
+        // (gone from the relay that moment: it's an ordinary document with something unsaved, and says so)
+        if (!fate && x.app.dirty) wrong.push(`${stage}: ${x.name} left with something unsaved (${was ? "had" : "hadn't"} the duties; ${x.app.together.said}):\n  ${show(x.doc)}\n  ${show(pandocToDoc(clone(w.files.get(w.file)).pandoc).doc)}\n  ${show(y.doc)}`);
         if (r.chance(0.4)) for (let j = r.below(4); j >= 0; j--) await act(x);
         await act(y);
         await joins(x, y, "from the file");
@@ -372,7 +373,9 @@ export async function lifecycle(seed, { fate = null, relay, say = null, stats = 
     const last = r.pick(people);
     const a0 = people.find((x) => x.app.live?.starter)?.name;
     tell(`${last.name} ends it`);
-    const ended = await last.app.together.end();
+    let ended = await last.app.together.end();
+    // (a bad network: the duties move about, and the other's save asked about: pressed again, as anyone would)
+    for (let j = 0; j < 3 && fate && !ended && last.app.live; j++) ended = await last.app.together.end();
     await until(() => people.every((x) => !x.app.live && x.app.together.state === "ended"), () => `both out of it (${last.name} ended it: ${ended}; the duties: ${a0}): ${people.map((x) => `${x.name} ${x.app.together.state} ${x.app.live?.why} keeps ${x.app.live?.starter} going ${x.app.live?.going} shut ${x.app.live?.shut} dirty ${x.app.dirty} ${x.app.live?.live.status.state} ${JSON.stringify(x.app.together.said)}`)} ${asked.slice(-2)}`, 20000);
     // (the file is what both have, and it's saved for both)
     const f = w.files.get(w.file), same = (x) => plain(clone(x));

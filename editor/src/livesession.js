@@ -86,8 +86,10 @@ export class LiveSession {
       if (s.state === "live") {
         // (everything the relay has is in the inbox by now; what's waiting here is yours from while you were away)
         if (this.awayAt !== null && isLong(Date.now() - this.awayAt, this.unsent)) this.back = true;
+        // (whoever has the duties: not seen while away doesn't count, and a moment more to be heard of)
+        const now = Date.now(), seen = this.keeperSeen ?? now + this.times.first;
+        this.keeperSeen = this.awayAt === null ? seen : Math.max(seen + now - this.awayAt, now - this.times.take / 2);
         this.awayAt = null;
-        this.keeperSeen = Date.now() + this.times.first;
         this.go();
       }
       this.hook("changed", s.state);
@@ -217,7 +219,7 @@ export class LiveSession {
     if (this.over) return;
     const { live } = this;
     this.push();
-    if (!this.shut || why === "closed") live.note("left", {});
+    live.note("left", {});
     this.end(why, false);
     await live.close(options);
   }
@@ -307,7 +309,7 @@ export class LiveSession {
     if (this.over || this.app.live !== this || this.live.status.state !== "live") return;
     const now = Date.now(), here = new Set(this.here.map((h) => h.id));
     if (this.starter || here.has(this.keeper)) this.keeperSeen = now;
-    else if (now - this.keeperSeen > this.times.take && !this.shut) this.takeDuties();
+    else if (now - this.keeperSeen > this.times.take && (!this.shut || this.closing)) this.takeDuties();
     const began = this.others.find((p) => p.began && p.here && p.file);
     if (this.starter && !this.began && began && !this.busy && !this.going && !this.shut && this.gave !== began.sender) { this.gave = began.sender; this.give(began.sender); }
     if (this.starter && !here.size && !this.waiting && this.at()?.n - (this.snapAt ?? 0) >= FRESH) this.snapshot();
@@ -518,6 +520,8 @@ export class LiveSession {
   }
   /** Whoever's at the relay has said who they are: someone who came this moment is about to. */
   async met(ms = 2000) { for (const end = Date.now() + ms; !this.over && Date.now() < end && this.here.some((h) => h.id !== this.live.me && !this.people.has(h.id));) await new Promise((r) => setTimeout(r, 20)); }
+  /** The same, through a connection that's gone for a moment. */
+  async settle(ms) { for (const end = Date.now() + ms; !this.over && Date.now() < end; await new Promise((r) => setTimeout(r, 20))) if (await this.quiet(end - Date.now())) return true; return false; }
   /** Everything in, and yours sent: true once it's so, false after `ms`, or with no connection. */
   async quiet(ms) {
     for (const end = Date.now() + ms; !this.over; await new Promise((r) => setTimeout(r, 20))) {

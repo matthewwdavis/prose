@@ -1,0 +1,306 @@
+"""Writing together, the parts outside the editor (prose/live.py, prose/app/api_live.py): the hidden invitation
+beside a shared document, on every system's rules; the one address prose may reach, and nothing before the switch
+is on; the starting code in the credential store; Try the Connection, against the relay itself; what a save made
+by the other person's prose leaves here; and the session's key in none of the places prose writes to."""
+import base64
+import json
+import os
+import re
+import socket
+import urllib.request
+
+import pytest
+
+from prose import docfile, live, shared
+from prose.app.server import start_server
+from test_history import home, payload, text_of  # noqa: F401
+from test_live_relay import relays  # noqa: F401
+from test_shared_documents import Person, api_, paper  # noqa: F401
+
+KEY = base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
+RELAY = "wss://relay.example.org"
+
+
+class Clocks:
+    def __init__(self, off=0.0):
+        self.t, self.off = 1_800_000_000.0, off
+
+    def now(self):
+        return self.t + self.off
+
+    def steady(self):
+        return self.t - 1_799_000_000.0
+
+
+def note(at, key=KEY, relay=RELAY, by="Robin"):
+    return json.dumps({"prose-live": 1, "relay": relay, "key": key, "from": None, "by": by, "since": at, "at": at}) + "\n"
+
+
+def left(folder):
+    return sorted(n for n in os.listdir(folder) if n.endswith(live.SUFFIX))
+
+
+@pytest.fixture()
+def folder(tmp_path):
+    d = tmp_path / "shared"
+    d.mkdir()
+    (d / "Leaf paper.pwf").write_bytes(b"the document")
+    return d
+
+
+def on(api, relay=RELAY, **more):
+    api.prefs_set({"together": True, "relay": relay, **more})
+    return api
+
+
+# 1. The invitation
+
+def test_an_invitation_is_seen_written_again_and_gone(folder, windows_hidden):
+    c = Clocks()
+    robin, dana, doc = live.Invitations(c.now, c.steady), live.Invitations(c.now, c.steady), str(folder / "Leaf paper.pwf")
+    sid = robin.write("r", doc, note(c.now()))
+    (name,) = left(folder)
+    assert name == f".Leaf paper.pwf.{sid}.prose-live"
+    assert dana.others("d", doc) == [{"sid": sid, "text": note(c.now()), "quiet": 0.0}]
+    assert robin.others("r", doc) == [], "not one's own"
+    # (written into, a shorter text after a longer one too: Windows makes no hidden file anew over itself)
+    longer = note(c.now(), by="Robin of the very long name")
+    assert robin.write("r", doc, longer) == sid and robin.write("r", doc, note(c.now())) == sid
+    assert (folder / name).read_text("utf-8") == note(c.now()) and left(folder) == [name]
+    assert robin.remove("r") and left(folder) == [] and dana.others("d", doc) == []
+    assert (folder / "Leaf paper.pwf").read_bytes() == b"the document"
+
+
+def test_an_old_or_half_written_invitation_isnt_one(folder):
+    c, ahead = Clocks(), Clocks(off=5 * 86400.0)
+    robin, dana, doc = live.Invitations(c.now, c.steady), live.Invitations(ahead.now, ahead.steady), str(folder / "Leaf paper.pwf")
+    robin.write("r", doc, note(c.now()))
+    # (whose clock is days ahead sees it as old, until it's seen to change: then it's fresh, whatever the clocks say)
+    assert dana.others("d", doc) == []
+    robin.write("r", doc, note(c.now() + 600))
+    assert [x["quiet"] for x in dana.others("d", doc)] == [0.0]
+    ahead.t += live.GONE + 1
+    assert dana.others("d", doc) == []
+    (folder / left(folder)[0]).write_bytes(note(c.now()).encode()[:40])
+    assert live.Invitations().others("d", doc) == []
+
+
+def test_only_ones_own_are_taken_away_and_never_another_documents(folder):
+    doc, other = str(folder / "Leaf paper.pwf"), str(folder / "Leaf paper 2.pwf")
+    (folder / "Leaf paper 2.pwf").write_bytes(b"another")
+    robin, dana = live.Invitations(), live.Invitations()
+    a, b = robin.write("r", doc, note(1.0)), robin.write("s", other, note(1.0))
+    assert not robin.drop(doc, a), "one this prose keeps up"
+    assert not dana.drop(doc, b), "beside another document"
+    assert dana.drop(doc, a) and left(folder) == [f".Leaf paper 2.pwf.{b}.prose-live"]
+    robin.remove_all()
+    assert left(folder) == []
+
+
+def test_a_document_saved_elsewhere_takes_its_invitation_along(folder, tmp_path):
+    robin = live.Invitations()
+    robin.write("r", str(folder / "Leaf paper.pwf"), note(1.0))
+    (tmp_path / "new").mkdir()
+    robin.write("r", str(tmp_path / "new" / "Leaf paper.pwf"), note(1.0))
+    assert left(folder) == [] and len(left(tmp_path / "new")) == 1
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), reason="a folder's own rule against writing")
+def test_a_folder_that_cant_be_written_to_has_none(folder):
+    os.chmod(folder, 0o500)
+    try:
+        assert live.Invitations().write("r", str(folder / "Leaf paper.pwf"), note(1.0)) is None
+    finally:
+        os.chmod(folder, 0o700)
+
+
+# 2. Off, and on
+
+def test_off_is_how_it_comes_and_nothing_runs_then(paper):  # noqa: F811
+    robin = Person("Robin", paper)
+    api = robin.api
+    assert api.live_settings() == {"on": False, "relay": None, "code": False}
+    assert api.live_invite(robin.doc, robin.path, note(1.0)) is None and left(os.path.dirname(robin.path)) == []
+    assert api.live_code() is None and api.live_invitations(robin.doc, robin.path) == []
+    assert api.live_try("127.0.0.1:1")["say"] == "Turn on Write together first."
+    assert live.policy(api.prefs_get()) == "default-src 'none'; connect-src 'none'"
+    # (an address left in Settings with the switch off again reaches nothing either)
+    api.prefs_set({"together": False, "relay": RELAY, "relaysJoined": ["wss://other.example"]})
+    assert live.policy(api.prefs_get()) == "default-src 'none'; connect-src 'none'"
+
+
+def test_the_invitation_goes_with_its_window(paper):  # noqa: F811
+    robin = Person("Robin", paper)
+    on(robin.api)
+    folder = os.path.dirname(robin.path)
+    assert robin.api.live_invite(robin.doc, robin.path, note(1.0)) and len(left(folder)) == 1
+    robin.api.close_document(robin.doc)
+    assert left(folder) == []
+
+
+@pytest.mark.parametrize("typed, used", [
+    ("relay.example.org", "wss://relay.example.org"), (" WSS://Relay.Example.org:443/ ", "wss://relay.example.org"),
+    ("https://relay.example.org/prose", "wss://relay.example.org/prose"), ("wss://relay.example.org:8443", "wss://relay.example.org:8443"),
+    ("ws://127.0.0.1:8787", "ws://127.0.0.1:8787"), ("ws://localhost", "ws://localhost"), ("ws://[::1]:9", "ws://[::1]:9"),
+    ("ws://relay.example.org", None), ("http://relay.example.org", None), ("ws://127.0.0.1.example.org", None), ("wss://me:secret@relay.example.org", None),
+    ("wss://relay.example.org?x=1", None), ("wss://*.example.org", None), ("wss://relay.example.org; script-src *", None), ("wss://a b", None),
+    ("wss://relay.example.org/a b", None), ("wss://", None), ("*", None), ("ftp://relay.example.org", None), ("wss://x:99999", None), ("", None), (None, None)])
+def test_an_address_is_a_secure_one_or_none(typed, used):
+    assert live.relay_address(typed) == used
+
+
+def test_the_policy_names_the_relay_and_those_joined_and_nothing_wider():
+    p = live.policy({"together": True, "relay": "relay.example.org/prose", "relaysJoined": ["wss://dana.example:8443", RELAY, "wss://*", "ws://evil.example", 7, None]})
+    assert p == "default-src 'none'; connect-src wss://relay.example.org wss://dana.example:8443"
+    assert live.policy({"together": True}) == live.policy({"together": "yes", "relay": RELAY}) == "default-src 'none'; connect-src 'none'"
+
+
+def test_only_the_one_script_has_that_policy_and_the_page_keeps_its_own(paper):  # noqa: F811
+    api = api_("Robin")
+    srv = start_server(api)
+    try:
+        def got(rest):
+            with urllib.request.urlopen(srv.url + rest, timeout=30) as r:
+                return r.headers.get("Content-Security-Policy"), r.read().decode("utf-8")
+        before = got("index.html")[1]
+        assert got("live/relaysocket.js")[0] == "default-src 'none'; connect-src 'none'"
+        on(api)
+        assert got("live/relaysocket.js")[0] == f"default-src 'none'; connect-src {RELAY}"
+        page = got("index.html")[1]
+        assert page == before
+        (allowed,) = re.findall(r"connect-src ([^;]*);", page)
+        assert allowed == "'self' blob: data:"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+# 3. The starting code
+
+def test_the_code_is_in_the_credential_store_and_never_in_settings(home):  # noqa: F811
+    api = on(api_("Robin"))
+    api.live_code_set("  birch-4417-lantern ")
+    assert api.live_code() == "birch-4417-lantern" and api.live_settings()["code"] is True
+    assert "birch-4417-lantern" not in json.dumps([api.prefs_get(), api.live_settings()])
+    settings = [os.path.join(d, f) for d, _, files in os.walk(home / "home") for f in files if f.endswith((".json", ".log"))]
+    assert settings and not any(b"birch-4417-lantern" in open(f, "rb").read() for f in settings)
+    api.prefs_set({"together": False})
+    assert api.live_code() is None and api.live_settings()["code"] is False
+    api.prefs_set({"together": True})
+    api.live_code_set("")
+    assert api.live_code() is None
+
+
+# 4. Try the Connection
+
+def test_the_connection_tried_against_the_relay_itself(home, relays):  # noqa: F811
+    at = f"ws://127.0.0.1:{relays().port}"
+    assert live.try_relay(at)["ok"] is True
+    locked = f"ws://127.0.0.1:{relays(folder='locked', env={'RELAY_CODE': 'birch'}).port}"
+    assert "asks for a starting code" in live.try_relay(locked, "")["say"]
+    assert "isn’t the one" in live.try_relay(locked, "oak")["say"]
+    assert live.try_relay(locked, "birch")["ok"] is True
+
+
+def test_what_isnt_a_relay_is_said_plainly(home, paper):  # noqa: F811
+    assert "isn’t a relay’s address" in live.try_relay("ws://relay.example.org")["say"]
+    s = socket.create_server(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    try:
+        assert "didn’t answer" in live.try_relay(f"ws://127.0.0.1:{port}", wait=0.4)["say"]
+    finally:
+        s.close()
+    assert "couldn’t be reached" in live.try_relay(f"ws://127.0.0.1:{port}", wait=20)["say"]
+    srv = start_server(api_("Robin"))
+    try:
+        assert "there’s no relay" in live.try_relay(f"ws://127.0.0.1:{srv.server_address[1]}")["say"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+# 5. One prose writes the file, for both
+
+def test_the_others_save_is_known_here_as_ones_own_would_be(paper):  # noqa: F811
+    robin, dana = Person("Robin", paper), Person("Dana", paper)
+    on(robin.api), on(dana.api)
+    res = robin.api.save_document(robin.doc, {**payload("Leaves fall. Dana says early.", robin.settings), "together": "Dana"}, robin.path, expected=robin.stamp, base=robin.base)
+    assert not res.get("conflict")
+    got = dana.api.live_saved(dana.doc, dana.path, {**payload("Leaves fall. Dana says early.", dana.settings), "together": "Robin"}, res["base"], res["saved"])
+    assert got["stamp"], "the file here is that version already"
+    dana.stamp, dana.base = got["stamp"], res["base"]
+    assert dana.look()["state"] == "same"
+    # (the duties are Dana's now: her save follows on from it, with nothing to ask or combine)
+    assert not dana.save("Leaves fall early. Dana says so.").get("conflict")
+    assert robin.look()["state"] == "changed"
+
+
+def test_the_file_from_before_a_save_on_its_way_isnt_a_change(paper, tmp_path):  # noqa: F811
+    robin, dana = Person("Robin", paper), Person("Dana", paper)
+    on(robin.api), on(dana.api)
+    late = open(paper, "rb").read()   # (the sync service hasn't brought Robin's save to Dana's computer yet)
+    res = robin.save("Leaves fall early.")
+    said = shared.examine(str(paper))["saved"]
+    with open(paper, "r+b") as fh:
+        fh.write(late)
+        fh.truncate()
+    got = dana.api.live_saved(dana.doc, dana.path, payload("Leaves fall early.", dana.settings), res["base"], said)
+    assert got["stamp"] is None
+    dana.base = res["base"]
+    assert dana.api.shared_look(dana.doc, dana.path, None, dana.base, dana.settings["id"])["state"] == "same"
+
+
+def test_checkpoints_while_two_write_are_by_both(paper):  # noqa: F811
+    robin = Person("Robin", paper)
+    on(robin.api)
+    robin.save("Leaves fall early. By Robin alone.")
+    robin.api.save_document(robin.doc, {**payload("Leaves fall early.", robin.settings), "together": "Dana"}, robin.path, expected=robin.stamp, base=robin.base)
+    store, uid = robin.api.history_service.store, robin.settings["id"]
+    by = [store._commit_of(uid, e["id"]).author.decode() for e in store.entries(uid)]   # (newest first)
+    assert by[0].startswith("Robin and Dana ") and by[1].startswith("Robin ") and "Dana" not in by[1]
+
+
+def test_the_newest_version_both_have(paper):  # noqa: F811
+    robin, dana = Person("Robin", paper), Person("Dana", paper)
+    robin.save("Leaves fall early.")
+    session = robin.api.live_line(robin.doc)
+    got = dana.api.live_common(dana.doc, dana.settings["id"], session)
+    assert got["ahead"] is False and text_of(got["base"]["pandoc"]) == dana.text
+    # (Dana, by turns, combined and saved over it: hers is ahead, and what both had is Robin's)
+    dana.read("x")
+    dana.save("Leaves fall early, and so do needles.")
+    got = dana.api.live_common(dana.doc, dana.settings["id"], session)
+    assert got["ahead"] is True and text_of(got["base"]["pandoc"]) == "Leaves fall early."
+    assert dana.api.live_common(dana.doc, dana.settings["id"], ["nothing", "of", "hers"])["base"] is None
+
+
+def test_a_copy_of_the_session_is_a_document_of_its_own(paper, tmp_path):  # noqa: F811
+    robin = Person("Robin", paper)
+    of = {"name": "Leaf paper", "n": 41, "version": 12, "t": 1_800_000_000}
+    got = robin.api.live_copy(robin.doc, payload("As it was.", {**robin.settings, "copyOf": of}), str(tmp_path / "mine"))
+    copy = docfile.load(got["path"], None)
+    assert copy["settings"]["copyOf"] == of and copy["settings"]["id"] != robin.settings["id"] and text_of(copy["pandoc"]) == "As it was."
+    assert on_disk_text(paper) == robin.text
+
+
+def on_disk_text(path):
+    return text_of(docfile.load(str(path), None)["pandoc"])
+
+
+# 6. After a crash, and where the key is
+
+def test_a_recovery_copy_has_the_way_back_and_the_key_is_only_in_the_invitation(paper, home):  # noqa: F811
+    robin = Person("Robin", paper)
+    api = on(robin.api)
+    folder = os.path.dirname(robin.path)
+    api.live_invite(robin.doc, robin.path, note(1.0))
+    back = {"id": "session", "me": "abc", "place": {"n": 9, "version": 4}, "steps": [{"stepType": "replace"}]}
+    api.recovery_save(robin.doc, {**payload("Leaves fall early.", robin.settings), "live": back}, robin.path, "Leaf paper")
+    robin.save("Leaves fall early.")
+    raw, sealed = bytes(range(32)), KEY.encode()
+    where = [os.path.join(d, f) for top in (home / "home", home / "cache", folder) for d, _, files in os.walk(top) for f in files]
+    has = [f for f in where if sealed in (data := open(f, "rb").read()) or raw in data]
+    assert has == [os.path.join(folder, left(folder)[0])]
+    api.recovery_save(robin.doc, {**payload("Leaves fall early!", robin.settings), "live": back}, robin.path, "Leaf paper")
+    got = api.recovery_restore(robin.doc)
+    assert got["live"] == back

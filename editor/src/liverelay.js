@@ -132,14 +132,11 @@ class Live {
   /** Try the relay at once rather than when it's next due. */
   retryNow() { if (this.retryAt) { this.retryAt = 1; this.tick(); } }
 
-  /** Leave, once what's on its way has arrived (or 2 s). end: the relay forgets the session, for everyone. */
+  /** Leave, once what's on its way has arrived (or 2 s; five times that where the connection is gone for the moment and there's
+   *  something to say). end: the relay forgets the session, for everyone. */
   async close({ end = false } = {}) {
-    if (this.status.state === "live" && (this.flying || this.queue.length)) {
-      await new Promise((done) => {
-        this.emptied = done;
-        setTimeout(done, this.time.closing);
-      });
-    }
+    const start = Date.now(), waits = () => ["live", "away"].includes(this.status.state) && (this.flying || this.queue.length || (end && this.status.state !== "live"));
+    while (waits() && Date.now() - start < this.time.closing * (this.status.state === "live" ? 1 : 5)) await new Promise((done) => { setTimeout(done, 10); });
     await this.after(async () => {
       if (this.status.state === "live") {
         if (end) this.say({ t: "end" });
@@ -186,7 +183,6 @@ class Live {
     this.queue = [];
     this.set({ state: "stopped", why, detail, since: this.status.since ?? Date.now() });
     for (const item of waiting) item?.done({ accepted: false, reason: why === "full" ? "full" : "stopped" });
-    this.emptied?.();
     if (this.people.size) { this.people.clear(); this.tell("presence", []); }
   }
 
@@ -428,7 +424,6 @@ class Live {
       this.flying = { item, frame, n, at: Date.now() };
       this.put(frame);
     }
-    if (!this.flying && !this.queue.length) this.emptied?.();
   }
 
   async seal(kind, n, content, before) {

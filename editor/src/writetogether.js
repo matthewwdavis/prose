@@ -234,6 +234,8 @@ export class Together {
 
   keeper(me) {
     const { app, session } = this;
+    // (whoever was ending it went before it was saved: it's ended from here)
+    if (me && session.closing) { session.shut = session.closing = false; session.go(); this.end(); }
     if (me) { this.from = session.snap?.at ?? this.from; session.snapshot(); if (session.file && app.dirty) this.say(`${this.with || "The other person"} has gone: your prose saves the document now`); }
     this.draw();
   }
@@ -303,7 +305,7 @@ export class Together {
     const { shut, paused } = session;
     Object.assign(session, { shut: false, paused: false });
     session.go();
-    await session.quiet(10000);
+    await session.settle(10000);
     Object.assign(session, { shut, paused });
   }
 
@@ -370,8 +372,8 @@ export class Together {
     const { app, session } = this;
     if (mine) return;
     if (name === "save?" && session.starter) await this.write({ ids: data.id ? [data.id] : [] });
-    if (name === "unsaved") { for (const id of data.ids || []) this.asked.get(id)?.(data); if (data.last) { session.shut = false; session.go(); } }   // (it goes on, then)
-    if (name === "close") { await session.quiet(4000); session.shut = true; session.live.note("done", {}); }
+    if (name === "unsaved") { for (const id of data.ids || []) this.asked.get(id)?.(data); if (data.last) { session.shut = session.closing = false; session.go(); } }   // (it goes on, then)
+    if (name === "close") { await session.quiet(4000); session.shut = session.closing = true; session.live.note("done", {}); }
     if (name === "done") this.done.add(from);
     if (name === "end?" && session.starter) { app.flash(`${this.who} ended writing together`, 6000); await this.end(); }
   }
@@ -410,7 +412,7 @@ export class Together {
 
   /** End for everyone: the last of what's written saved, the session forgotten by the relay. */
   async end() {
-    const { session } = this;
+    const { app, session } = this;
     if (!session) return true;
     if (this.settling) await this.settling;
     if (this.session !== session) return true;
@@ -425,7 +427,7 @@ export class Together {
       session.live.note("close", {});
       for (const end = Date.now() + (other.here ? 6000 : 2000); here() && !heard() && Date.now() < end && !session.over;) await pause(20);
     }
-    await session.quiet(3000);
+    await session.settle(this.times?.answer ?? 8000);
     if (session.over) return true;
     session.shut = true;
     if (!(await this.write({ last: true })) && !session.over) {
@@ -438,6 +440,8 @@ export class Together {
     for (const until = Date.now() + 5000; other && heard() && here() && !session.over && Date.now() < until;) await pause(20);
     this.ending = true;
     await session.leave({ end: true });
+    // (something of yours never reached the other's prose: it's in your text, so it's in the file too, and theirs combines it)
+    if (app.dirty && app.path && session.file) await app.save(false);
     return true;
   }
 
