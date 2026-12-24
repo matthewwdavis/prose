@@ -486,6 +486,32 @@ undoing("of a change made before anyone joined leaves what they've written in it
 // 4. The references
 const change = (a, key, to) => { const ref = a.references.find((r) => r.id === key), tr = refsChange(a.state, a.references, { [key]: to && { ...ref, ...to } }); if (tr) a.rawDispatch(tr); };
 const ref = (a, key) => a.references.find((r) => r.id === key);
+test("what a check of the PDF found, held on one reference by two people at once: the same in both copies, neither a change of their own to undo, and both once the second is joined again", () => pair({}, async ({ ann, ben, together }) => {
+  // (as archivelink.js applyHeld and app.js joinHeld put one on: outside Undo, joined from their own library)
+  const holds = (a, ...found) => { const r = ref(a, "elm2011"); a.rawDispatch(refsChange(a.state, a.references, { elm2011: { ...r, _archive_evidence_held: { holds: found } } }).setMeta("addToHistory", false)); };
+  const held = (a) => (ref(a, "elm2011")._archive_evidence_held?.holds || []);
+  const depth = [undoDepth(ann.state), undoDepth(ben.state)];
+  holds(ann, "volume");
+  holds(ben, "pages");
+  await together();
+  assert.deepEqual(held(ann), held(ben));
+  assert.equal(held(ann).length, 1);
+  // (before the next check, or an export's: ben's library holds the pages still)
+  holds(ben, ...held(ben), ...["volume", "pages"].filter((x) => !held(ben).includes(x)));
+  await together();
+  for (const a of [ann, ben]) assert.deepEqual([...held(a)].sort(), ["pages", "volume"]);
+  assert.deepEqual([undoDepth(ann.state), undoDepth(ben.state)], depth);
+}));
+test("the same paper twice isn't made one while two write together: nothing asked, nothing changed", () => pair({}, async ({ ann, ben }) => {
+  for (const a of [ann, ben]) {
+    const was = a.references, text0 = text(a);
+    a.said.length = 0;
+    await a.mergeDuplicateReferences(["elm2011", "alder2019"]);
+    assert.equal(a.said.length, 1);
+    assert.equal(a.references, was);
+    assert.equal(text(a), text0);
+  }
+}));
 test("references changed by two people at once: both changes; the same field, the first; ⌘Z only your own", () => pair({}, async ({ ann, ben, together }) => {
   change(ann, "elm2011", { title: "On elms" });
   change(ben, "elm2011", { volume: "4" });
