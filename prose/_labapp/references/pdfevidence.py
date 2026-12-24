@@ -8,34 +8,59 @@ only when the page clearly prints it, and is left out ("absent", with the reason
 reading it would be a guess:
 
   title    the largest type in the top of the page, a block of three words or more (labels such as
-           "Research Article", a journal's name, a logo's two words, a block of names left out); absent
-           when another line of its size is near it, when a line below it may be a subtitle, when it ends
-           unfinished (":", a dash, "of"), when it isn't in the Latin alphabet
+           "Research Article", a journal's name, a logo's two words, a block of names left out), with
+           its lines in the page's top band that continue it (a title set close to the top: a running
+           head page 2 repeats never); absent when another line of its size is near it, when a line
+           beside it is in type that may be its own ("unsure-size"), when a line in the top band may be
+           its first line or a running head ("running-head"), when a short line above it is set apart
+           from it (other letter case, a wider gap, printed in the page's bands too, or a section's
+           name such as "Short Reports": "label-above"), when its last line is names, or in capitals
+           under a title that isn't, or set further below than its lines are apart ("set-apart"), when
+           its lines' sizes read from boxes are more than a little apart ("unsure-size"), when a line
+           below it may be a subtitle, when it ends unfinished (":", a dash, "of"), when it isn't in
+           the Latin alphabet. A letter
+           read twice where two runs overlap gives both spellings
   authors  the lines just below the title, superscripts (affiliations, footnotes) and the marks
-           * † ‡ § ¶ # taken off, "on behalf of …" dropped, a consortium's name kept whole ({"literal"});
+           * † ‡ § ¶ # taken off, "on behalf of …" dropped, a consortium's name kept whole and as printed
+           ({"literal"}, its "The" too); read row by row, each row left to right ("order": a line set
+           between two rows, or two that overlap, leave the list out);
            absent when any one name is unclear (where the family name starts: "Ada Beatrice Okafor";
            "AB" that may be initials or a family name in capitals), when the list is cut ("et al.", "a full
-           list …"), or when more names follow the affiliations (one name per affiliation: the list
-           can't be read whole)
+           list …"), when more names follow the affiliations (one name per affiliation: the list can't
+           be read whole), when its end is not sure ("unsure-end": it ends on a comma or "and", or stops
+           at a line in other type that may hold more names), or a letter in it is read twice where
+           runs overlap ("overlap"). A list given is whole ("authors_complete")
   year, volume, issue, page, article_number
            only from a recognised citation line: one the page labels ("Citation:", "Cite this article
            as:") or a header or footer line of a known pattern ("Vol. 12, No. 3, pp. 101–110",
            "12(3):101–110", "(2019) 12:101", "Journal 230 (2018) 101–110", "2019;8:e41234", "Volume 10 |
            Article 101"). A page number alone ("1", "Page 1", "1 of 12") is never a journal page. Lines that
-           disagree leave the detail out; "years" lists every year such lines print
-  doi      the page's only DOI, else the only one its header, footer or citation line prints; absent when
-           a DOI may run on to the next line
+           disagree leave the detail out, and so does a line whose numbers read otherwise when a narrow
+           gap is no space ("unsure-gap"); "years" lists every year such lines print
+  doi      the page's only DOI, else the only one its header, footer or citation line prints (never a
+           reference's or a dataset's); absent ("cut") when a DOI may run on to the next line, or run on
+           or end sooner across a narrow gap (a kerning gap and a word space can't be told: "mub.388" "6"),
+           unless the pages read (page 2 too) print one of its readings whole; a DOI that is the start
+           of another they print is cut. A cut DOI is never given as another
 
-The page read: page 1; a cover page (JSTOR, ResearchGate, Taylor & Francis, a repository's) sends the
-reading to page 2, once. The version: "preprint" (bioRxiv's or medRxiv's stamp, arXiv's side stamp,
-Research Square, SSRN, "Preprint submitted to", a preprint server's DOI), "manuscript" ("Author
-manuscript", "Accepted Article", "Just Accepted", "Journal Pre-proof", "Article in press", a repository
-cover's "accepted author manuscript", line numbers down a margin), "published" only when the page shows it
-(a recognised citation line, a "Published:" date, a copyright line with a DOI) and nothing above says
-otherwise, else "unknown". Only "published" evidence may hold a mark: any other is shown, never held.
-The quality: "scan" (no text, or a recognised-text copy), "unreadable" ("(cid:…)", unmapped characters, a
-page of letters that make no words), "ok". Text is folded first: PDFium's mark of a word broken at a
-line's end, soft hyphens, ligatures (NFKC: "ﬁ" is "fi"), accents set as a separate character ("´e" is "é").
+The page read: page 1; a cover page (JSTOR, ResearchGate, Taylor & Francis, BioOne, a repository's, a
+short page of "Source:" and "Published by:") sends the reading to page 2, once. The version: "preprint"
+(bioRxiv's or medRxiv's stamp, arXiv's side stamp, Research Square, SSRN, "Preprint submitted to", a
+preprint server's DOI), "manuscript" ("Author manuscript", "Accepted Article", "Just Accepted", "Journal
+Pre-proof", "Article in press", a repository cover's "accepted author manuscript", line numbers down a
+margin), "published" only when the page shows it (a recognised citation line, a "Published:" date, a
+copyright line with a DOI) and nothing above says otherwise, else "unknown"; a stamp is read within one
+line, or lines that go on into each other. Only "published" evidence may hold a mark: any other is shown,
+never held. The quality: "scan" (no text, a recognised-text copy, or a scan's own recognised-text layer:
+letters joined by underscores, words run together; on a page printed before PDFs, two such slips are
+enough), "unreadable" ("(cid:…)", unmapped characters, a page of letters that make no words, a line in a
+font whose codes are shifted from its letters), "ok". Sizes: PDFium's, or, when a PDF sets every font at
+size 1, read from each piece's box by the share of the size its letters' ink fills (a line with no
+descender is no smaller type); sizes so read that are a little apart are "unsure", and a title's or a
+list's extent that turns on them is left out. Lines are read by rows (lines whose main type stands at one
+height), top down and left to right. A manuscript's line numbers are kept out of the lines. Text is
+folded first: PDFium's mark of a word broken at a line's end, soft hyphens, ligatures (NFKC: "ﬁ" is
+"fi"), accents set as a separate character ("´e" is "é").
 
     ev = pdfevidence.read_pages(pages, source=sha)   # pages: the PDF helper's "layout" of pages 1-2
     ev = pdfevidence.with_fit(ev, csl)               # whether it is the record's own paper ("fit")
@@ -72,8 +97,14 @@ from collections import Counter
 from . import format as fmt
 from . import ids as idmod
 
-PARSER_VERSION = 2        # raised whenever what is read changes: evidence of an older parser is read again
-                          # (2: a header's range that may be the issue's span is no longer read as the pages)
+PARSER_VERSION = 4        # raised whenever what is read changes: evidence of an older parser is read again
+                          # (2: a header's range that may be the issue's span is no longer read as the pages;
+                          # 3: the faults measured on real PDFs, 23 Dec 2026: sizes from ink boxes, a title in the
+                          # top band, DOIs cut at a kerning gap, doubled glyphs, covers, shifted fonts, recognised
+                          # text, side columns, News and Views, a DOI that settles the fit;
+                          # 4: measured again: a section's name above a title, lines read by their rows (not
+                          # a box's top a superscript raises), a group's name as printed, version stamps
+                          # within a line, an old page's recognised-text layer)
 PAGES = 2                 # the pages read: page 1, and page 2 after a cover page
 EDGE = 0.08               # the top and bottom 8% of a page: running heads and feet, never a title or a name
 BAND = 0.10               # the top and bottom 10%: header and footer lines read for a citation pattern
@@ -82,6 +113,11 @@ MIN_LETTERS = 40          # fewer letters on a page: no text layer ("scan")
 TEXT_KEPT = 4000          # the page's text kept with the evidence
 TOP_TEXT = 1200           # the start of that text where a record's title may stand whole (fit_problem)
 SPACE = 0.12              # a gap wider than this share of the type size between two pieces is a space
+SPACE_SURE = 0.30         # ... and one narrower than this may be a kerning gap inside a word (a DOI across it: unsure)
+UNSURE = 0.30             # sizes read from boxes (_use_heights) further apart than "same" but within this share:
+                          # one type or two can't be told (a title's or a list's extent then left out)
+SAME_INK = 0.06           # ... and the title's lines read from boxes further apart than this share: one type or two
+UNSURE_SET = 0.20         # ... and PDFium's own sizes: a line set close to a title in type this near its own
 VERSIONS = ("published", "preprint", "manuscript", "unknown")
 QUALITIES = ("ok", "scan", "unreadable")
 
@@ -216,6 +252,39 @@ def _use_heights(pieces: list[dict]) -> bool:
     return not 0.6 <= med <= 3.0
 
 
+# A letter's ink as PDFium boxes it, in shares of the type size: capitals, digits, ascenders and the dots
+# of i and j reach about 0.70 above the baseline, the small letters alone about 0.48; the descenders of
+# g, j, p, q, y (and brackets) about 0.21 below it, a comma's tail about 0.12
+_INK_TALL = set("bdfhijklt()[]{}/|\\!?'\"%&#@$*^`")
+_INK_DESC = set("gjpqy()[]{}|@Q\u00e7\u015f\u0163\u0119\u0105\u00c7\u015e")
+
+
+def _ink_size(text: str, h: float) -> float:
+    """A piece's type size from its box's height, when PDFium's sizes are of no use (_use_heights): the
+    box is its letters' ink, so "Root hair counts and the salt" (no descender) is a fifth shorter than a line
+    in the same type with a "g" in it. The height is divided by the share of the size its letters fill."""
+    t = _nfkc(text.replace(_SOFT, ""))
+    chars = [c for c in t if not c.isspace()]
+    if not chars:
+        return h
+    tall = any(c.isupper() or c.isdigit() or c in _INK_TALL or (c.isalpha() and not c.isascii()) for c in chars)
+    desc = 0.21 if any(c in _INK_DESC for c in chars) else 0.12 if any(c in ",;" for c in chars) else 0.0
+    return h / ((0.70 if tall else 0.48) + desc)
+
+
+def _rel(a: float, b: float, pg: dict, tol: float | None = None, band: float | None = None) -> str:
+    """Two sizes: "same", "different", or (sizes read from boxes) "unsure": a little apart, so one type
+    read from boxes of different letters, or two types, can't be told. band: the share within which
+    sizes are "unsure" when PDFium gives them (none unless asked)."""
+    tol = pg["tol"] if tol is None else tol
+    if _same(a, b, tol):
+        return "same"
+    width = UNSURE if pg.get("heights") else (band or 0.0)
+    if abs(a - b) <= width * max(a, b):
+        return "unsure"
+    return "different"
+
+
 def _make_line(seg: list[dict], heights: bool) -> dict:
     """One line from its pieces (left to right): its size is its longest piece's; a smaller piece raised
     above that one's middle is a superscript."""
@@ -260,10 +329,49 @@ def _lines(pieces: list[dict], heights: bool) -> list[dict]:
     return out
 
 
-def _join(line: dict, mode: str = "all") -> str:
+def _rows(lines: list[dict]) -> tuple[list[dict], bool]:
+    """Lines in the page's order: rows (lines whose main type stands at one height: the boxes of their
+    longest pieces overlap) top down, each row left to right; never by a line's top, which a superscript
+    raises. And whether that order is clear: not when a line reaches into a row not its own (part way
+    into the next, or over two), or two lines of a row overlap."""
+    core = lambda ln: (ln.get("my0", ln["y0"]), ln.get("my1", ln["y1"]))
+
+    def over(r: dict, lo: float, hi: float) -> float:   # (how far a line reaches into a row: a share of the lower)
+        return (min(r["hi"], hi) - max(r["lo"], lo)) / min(max(0.1, hi - lo), max(0.1, r["hi"] - r["lo"]))
+
+    rows: list[dict] = []
+    for ln in sorted(lines, key=lambda ln: (-sum(core(ln)) / 2, ln["x0"])):
+        hit = next((r for r in rows if over(r, *core(ln)) >= 0.4), None)
+        if hit:
+            hit["lines"].append(ln)
+        else:
+            rows.append({"lo": core(ln)[0], "hi": core(ln)[1], "lines": [ln]})
+    clear = not any(over(r2, *core(ln)) > 0.15 for r in rows for ln in r["lines"] for r2 in rows if r2 is not r)
+    out: list[dict] = []
+    for r in rows:
+        row = sorted(r["lines"], key=lambda ln: ln["x0"])
+        if any(b["x0"] < a["x1"] - 0.3 * min(a["size"], b["size"]) for a, b in zip(row, row[1:])):
+            clear = False
+        out += row
+    return out, clear
+
+
+def _order(lines: list[dict]) -> list[dict]:
+    return _rows(lines)[0]
+
+
+def _doubled(a: dict, b: dict, size: float) -> bool:
+    """Whether a piece's last letter is the next piece's first, taken twice: the next run's glyph
+    overhangs this run's box (an italic capital) and the helper read it with both."""
+    ta, tb = a["text"].rstrip(_SOFT), b["text"]
+    return bool(ta) and bool(tb) and b["x0"] < a["x1"] - 0.05 * size and ta[-1] == tb[0] and ta[-1].isalnum()
+
+
+def _join(line: dict, mode: str = "all", space: float = SPACE, dedupe: bool = True) -> str:
     """A line's text. mode "all": as set (a superscript joined on); "title": a footnote's mark after the
     last word left off; "names": every superscript a comma (a list's separator), the marks too. A soft
-    hyphen stays only at the line's end."""
+    hyphen stays only at the line's end. A gap wider than space (a share of the size) is a space; a
+    letter taken twice where two runs overlap is read once (dedupe; the page shows one)."""
     seg = line["pieces"]
     end = len(seg)
     if mode == "title":
@@ -276,8 +384,11 @@ def _join(line: dict, mode: str = "all") -> str:
         if mode == "names":
             t = "," if p.get("sup") else _SUP_CHARS.sub(",", t)
         t = t.replace(_SOFT, "") + (_SOFT if i == end - 1 and t.endswith(_SOFT) else "")
-        if last is not None and p["x0"] - last["x1"] > SPACE * line["size"]:
-            parts.append(" ")
+        if last is not None:
+            if dedupe and parts and _doubled(last, p, line["size"]):
+                parts[-1] = parts[-1][:-1]
+            elif p["x0"] - last["x1"] > space * line["size"]:
+                parts.append(" ")
         parts.append(t)
         last = p
     s = _nfkc("".join(parts))
@@ -296,17 +407,38 @@ def _body_size(lines: list[dict]) -> float:
     return sizes.most_common(1)[0][0] if sizes else 10.0
 
 
+def _beside(a: list[dict], b: list[dict]) -> int:
+    """How many lines of a stand beside a line of b (their heights overlap)."""
+    return sum(1 for x in a if any(min(x["y1"], y["y1"]) - max(x["y0"], y["y0"]) > 0 for y in b))
+
+
+def _gutter(body: list[dict], w: float) -> float | None:
+    """Where the body's two columns part (a narrow side column beside the text, or two halves of the
+    page): an upright line no body line crosses, with four lines or more on each side set beside each
+    other; None when there is none."""
+    scored = []
+    for g in sorted({round(ln["x1"] + 0.5, 1) for ln in body if 0.1 * w <= ln["x1"] <= 0.9 * w}):
+        left = [ln for ln in body if ln["x1"] <= g]
+        right = [ln for ln in body if ln["x0"] >= g]
+        if min(len(left), len(right)) >= 4:
+            scored.append((min(len(left), len(right)), -abs(g - w / 2), g, left, right))
+    for _, _, g, left, right in sorted(scored, key=lambda t: (t[0], t[1]), reverse=True)[:6]:
+        if _beside(left, right) >= 4 and _beside(right, left) >= 4:
+            return g
+    return None
+
+
 def _reading(lines: list[dict], w: float) -> list[dict]:
     """The page's lines in reading order: the header, then the body's columns (lines running across the
-    page split it into bands; in each band the left column before the right), then the footer. Each line
-    gets its run (a column's piece) in "run"."""
+    gutter split it into bands; in each band the left column before the right), then the footer. Each
+    line gets its run (a column's piece) in "run"."""
     body = [ln for ln in lines if not ln["edge"]]
-    mid = w / 2
-    left = {id(ln) for ln in body if ln["x1"] <= mid + w * 0.03}
-    right = {id(ln) for ln in body if ln["x0"] >= mid - w * 0.03 and id(ln) not in left}
-    top_down = sorted(body, key=lambda ln: (-ln["y1"], ln["x0"]))
+    g = _gutter(body, w)
+    left = {id(ln) for ln in body if g is not None and ln["x1"] <= g}
+    right = {id(ln) for ln in body if g is not None and ln["x0"] >= g}
+    top_down = _order(body)
     runs: list[list[dict]] = []
-    if len(left) >= 4 and len(right) >= 4:
+    if g is not None:
         band_l: list[dict] = []
         band_r: list[dict] = []
         for ln in top_down:
@@ -321,8 +453,8 @@ def _reading(lines: list[dict], w: float) -> list[dict]:
         runs += [r for r in (band_l, band_r) if r]
     else:
         runs = [top_down]
-    header = sorted([ln for ln in lines if ln["edge"] == "top"], key=lambda ln: (-ln["y1"], ln["x0"]))
-    footer = sorted([ln for ln in lines if ln["edge"] == "bottom"], key=lambda ln: (-ln["y1"], ln["x0"]))
+    header = _order([ln for ln in lines if ln["edge"] == "top"])
+    footer = _order([ln for ln in lines if ln["edge"] == "bottom"])
     out = []
     for k, run in enumerate([header] + runs + [footer]):
         for ln in run:
@@ -331,24 +463,41 @@ def _reading(lines: list[dict], w: float) -> list[dict]:
     return out
 
 
+def _numbers(pieces: list[dict], w: float) -> set:
+    """The pieces that are a manuscript's line numbers (numbers down a margin, one a line, rising): kept
+    out of the lines, so they neither split a title's words in the page's text nor make a column."""
+    nums = [p for p in pieces if re.fullmatch(r"\d{1,4}", p["text"]) and (p["x1"] < w * 0.15 or p["x0"] > w * 0.85)]
+    if len(nums) < 10:
+        return set()
+    vals = [int(p["text"]) for p in sorted(nums, key=lambda p: -p["y1"])]
+    if sum(1 for a, b in zip(vals, vals[1:]) if b > a) < 0.8 * (len(vals) - 1):
+        return set()
+    return {id(p) for p in nums}
+
+
 def _analyse(page: dict) -> dict:
-    """A page read into lines: {"w", "h", "pieces", "side", "lines", "ordered", "body", "heights", "text"}."""
+    """A page read into lines: {"w", "h", "pieces", "side", "lines", "ordered", "body", "heights",
+    "numbered", "text"}. Each line: its pieces, box, size, "text", "tight" (its text with a space only at a
+    clear gap: _doi), "dup" (a letter taken twice where runs overlap), "edge", "band", "run"."""
     pieces, side = _pieces(page if isinstance(page, dict) else {})
     w = _num((page or {}).get("w")) or max((p["x1"] for p in pieces), default=0.0) or 612.0
     h = _num((page or {}).get("h")) or max((p["y1"] for p in pieces), default=0.0) or 792.0
     heights = _use_heights(pieces)
     if heights:
         for p in pieces:
-            p["size"] = max(0.1, p["y1"] - p["y0"])
-    lines = _lines(pieces, heights)
+            p["size"] = max(0.1, _ink_size(p["text"], p["y1"] - p["y0"]))
+    numbers = _numbers(pieces, w)
+    lines = _lines([p for p in pieces if id(p) not in numbers], heights)
     for ln in lines:
         ln["text"] = _join(ln)
+        ln["tight"] = _join(ln, space=SPACE_SURE)
+        ln["dup"] = _join(ln, dedupe=False) != ln["text"]
         ln["edge"] = "top" if ln["y0"] > h * (1 - EDGE) else "bottom" if ln["y1"] < h * EDGE else ""
         ln["band"] = "top" if ln["y0"] > h * (1 - BAND) else "bottom" if ln["y1"] < h * BAND else ""
     ordered = _reading(lines, w)
     text = "\n".join(ln["text"][:-1] + "-" if ln["text"].endswith(_SOFT) else ln["text"] for ln in ordered)
     return {"w": w, "h": h, "pieces": pieces, "side": side, "lines": lines, "ordered": ordered, "body": _body_size(lines),
-            "heights": heights, "tol": 0.15 if heights else 0.05, "text": text}
+            "heights": heights, "tol": 0.15 if heights else 0.05, "numbered": bool(numbers), "text": text}
 
 
 def _same(a: float, b: float, tol: float) -> bool:
@@ -387,7 +536,68 @@ def _quality(pg: dict) -> str:
     low = [x for x in re.findall(r"[^\W\d_]+", unicodedata.normalize("NFKC", text)) if x.islower()]
     if len(low) >= 60 and sum(1 for x in low if x in _FUNCTION) < 0.04 * len(low):
         return "unreadable"
+    if any(_shifted(ln["text"]) for ln in pg["lines"]):
+        return "unreadable"
+    if _recognised(text) or (_before_pdfs(pg) and _slips(text) >= 2):
+        return "scan"
     return "ok"
+
+
+def _shifted(text: str) -> bool:
+    """Whether a line is set in a font whose codes are shifted from its letters (a title's font read as
+    "5RRWPDS" for "Rootmap": each character 29 places down, the body's text readable): no small letter,
+    few vowels as read, and as many as a language has once moved back up."""
+    t = "".join(str(text or "").split())
+    if len(t) < 8 or any(c.islower() for c in t):
+        return False
+    caps = [c for c in t if c.isalpha()]
+    back = [chr(ord(c) + 29) for c in t if 3 <= ord(c) <= 93]
+    letters = [c for c in back if c.isascii() and c.isalpha()]
+    if len(letters) < 0.7 * len(t) or sum(c.islower() for c in letters) < 0.6 * len(letters):
+        return False
+    vowels_read = sum(c in "AEIOU" for c in caps) / max(1, len(caps))
+    vowels_back = sum(c.lower() in "aeiou" for c in letters) / len(letters)
+    return vowels_read <= 0.22 and vowels_back >= 0.28
+
+
+def _recognised(text: str) -> bool:
+    """Whether the page's text is a scan's recognised-text layer, not text a publisher set (an old scan
+    with its OCR layer: a masthead's letters joined by underscores, a title's words run together)."""
+    toks = text.split()
+    if len(toks) < 40:
+        return False
+    noise = sum(1 for t in toks if re.fullmatch(r"[_|]{2,}", t) or (re.search(r"[^\W\d_]_[^\W\d_]_", t) and not re.search(r"[/@:]", t))
+                or re.fullmatch(r"[a-z]{21,}[.,;:?!]?", t))
+    return noise >= 4 and noise >= 0.02 * len(toks)
+
+
+# A line a site stamps on a page it serves (when it was downloaded, its terms): its year is not the paper's
+_STAMP = re.compile(r"download|accessed|\bterms\b|https?://|www\.|\bjstor\b|\bon\s+(?:mon|tue|wed|thu|fri|sat|sun)\w*,", re.I)
+LAST_PRINT_YEAR = 1996    # a page whose latest year is this or earlier was printed before PDFs: a scan, if it shows it
+
+
+def _before_pdfs(pg: dict) -> bool:
+    """Whether the page was printed before PDFs: the latest year it prints (a site's stamp aside) is
+    LAST_PRINT_YEAR or earlier, or it prints no year and no DOI, address or e-mail at all (the site's
+    stamp aside too)."""
+    own = [ln["text"] for ln in pg["lines"] if not _STAMP.search(ln["text"])]
+    years = [int(y) for t in own for y in re.findall(r"(?<!\d)(1[89]\d\d|20\d\d)(?!\d)", t)]
+    if years:
+        return max(years) <= LAST_PRINT_YEAR
+    return not any(re.search(r"\bdoi\b|10\.\d{4,9}/|@", t, re.I) for t in own)
+
+
+def _slips(text: str) -> int:
+    """A recognised-text layer's slips, as a page set before PDFs never prints them: single letters
+    joined by underscores ("M_A_D"; never a name such as "read_counts"), a rule read as "___" or "||";
+    words run together (seventeen small letters or more); a word's first letter read twice ("rroots")."""
+    n = 0
+    for t in text.split():
+        core = t.strip(".,;:?!()\"'‘’“”")
+        if re.fullmatch(r"[_|]{2,}", t) or re.search(r"(?<![^\W\d_])[^\W\d_]_[^\W\d_](?![^\W\d_])", t) \
+                or re.fullmatch(r"[a-z]{17,}", core) or re.fullmatch(r"([b-df-hj-km-np-tv-z])\1[a-z]{3,}", core):
+            n += 1
+    return n
 
 
 # A page put in front of the paper by where it was downloaded from
@@ -404,15 +614,25 @@ _COVERS = (
     ("escholarship", re.compile(r"escholarship\.org|powered by the california digital library", re.I)),
 )
 _DOWNLOADED = re.compile(r"^downloaded (?:from|by)\b", re.I)
+# The same, read with every space and mark out (a cover's runs letter-spaced: "B i o O n e")
+_COVERS_SQUASHED = (
+    ("jstor", re.compile(r"collaboratingwithjstortodigitize|jstorisanotforprofitservice|youruseofthejstorarchive")),
+    ("bioone", re.compile(r"bioonecomplete(?:completebiooneorg)?isafulltextdatabase|yourusethispdfthebioonecompletewebsite")),
+)
 
 
 def _cover(pg: dict) -> list[str]:
     """Why a page is a cover page in front of the paper ([] when it isn't)."""
     text = "\n".join([pg["text"]] + pg["side"])
     found = [name for name, rx in _COVERS if rx.search(text)]
+    squashed = _squash(text)
+    found += [name for name, rx in _COVERS_SQUASHED if rx.search(squashed) and name not in found]
     body = [ln for ln in pg["lines"] if not ln["edge"]]
     if not found and len(body) <= 25 and any(_DOWNLOADED.match(ln["text"]) for ln in body):
         found.append("downloaded")   # (a short page saying where it was downloaded from; not the strip along an article's edge)
+    starts = {re.sub(r"[^a-z:]", "", ln["text"].casefold())[:13] for ln in body}
+    if not found and len(body) <= 30 and any(x.startswith("source:") for x in starts) and any(x.startswith("publishedby:") for x in starts):
+        found.append("source")   # (a short page of "Source: …" and "Published by: …": a database's cover)
     return found
 
 
@@ -444,25 +664,35 @@ _PUBLISHED_DATE = re.compile(r"\b(?:published(?:\s+online)?|first\s+published(?:
 _COPYRIGHT = re.compile(r"(?:©|\(c\)|\bcopyright\b)\s*(?:(?:19|20)\d\d|the authors?)", re.I)
 
 
-def _line_numbers(pg: dict) -> bool:
-    """Whether numbers run down a margin, one a line: a manuscript's line numbers."""
-    w = pg["w"]
-    nums = [p for p in pg["pieces"] if re.fullmatch(r"\d{1,4}", p["text"]) and (p["x1"] < w * 0.15 or p["x0"] > w * 0.85)]
-    if len(nums) < 10:
-        return False
-    vals = [int(p["text"]) for p in sorted(nums, key=lambda p: -p["y1"])]
-    return sum(1 for a, b in zip(vals, vals[1:]) if b > a) >= 0.8 * (len(vals) - 1)
+def _stretches(pg: dict) -> list[str]:
+    """The page's text in the stretches a stamp is read within: a line, joined to the lines after it only
+    where they go on with it (one starting with a small letter, or after a hyphen), in one run; and each
+    strip along a margin. ("* Corresponding author" and "Manuscript received: …" are two.)"""
+    out: list[str] = []
+    cur, run = "", None
+    for ln in pg["ordered"]:
+        t = ln["text"]
+        if cur and ln.get("run") == run and (re.match(r"^\W*[a-z]", t) or cur.endswith(("-", _SOFT))):
+            cur = cur.rstrip(_SOFT) + ("" if cur.endswith(("-", _SOFT)) else " ") + t
+        else:
+            if cur:
+                out.append(cur)
+            cur = t
+        run = ln.get("run")
+    if cur:
+        out.append(cur)
+    return out + list(pg["side"])
 
 
 def _version_marks(pg: dict) -> list[str]:
-    text = "\n".join([pg["text"]] + pg["side"])
-    out = [f"preprint:{name}" for name, rx in _PREPRINT if rx.search(text)]
+    parts = _stretches(pg)
+    out = [f"preprint:{name}" for name, rx in _PREPRINT if any(rx.search(t) for t in parts)]
     if any(ln["band"] and re.match(r"^\W*preprint\b", ln["text"], re.I) for ln in pg["lines"]):
         out.append("preprint:banner")
     if any(ln["band"] and re.search(r"\bin\s+press\b", ln["text"], re.I) for ln in pg["lines"]):
         out.append("manuscript:in-press")
-    out += [f"manuscript:{name}" for name, rx in _MANUSCRIPT if rx.search(text)]
-    if _line_numbers(pg):
+    out += [f"manuscript:{name}" for name, rx in _MANUSCRIPT if any(rx.search(t) for t in parts)]
+    if pg["numbered"]:
         out.append("manuscript:line-numbers")
     return out
 
@@ -587,8 +817,9 @@ def _title_ok(block: list[dict]) -> str:
     return ""
 
 
-def _title(pg: dict) -> tuple[list[dict] | None, list[str], str]:
-    """The title's block of lines, its spellings, and why there is none ("" when there is one)."""
+def _title(pg: dict, other: dict | None = None) -> tuple[list[dict] | None, list[str], str]:
+    """The title's block of lines, its spellings, and why there is none ("" when there is one). other: the
+    other page read (page 2), whose running heads tell a running head from the title's first line."""
     h, body, tol = pg["h"], pg["body"], pg["tol"]
     cands = [ln for ln in pg["lines"] if not ln["edge"] and ln["y1"] >= h * TOP and _letters(ln["text"])
              and not _LABEL.match(ln["text"]) and not (_MASTHEAD.match(ln["text"]) and len(ln["text"].split()) <= 8)]
@@ -611,7 +842,17 @@ def _title(pg: dict) -> tuple[list[dict] | None, list[str], str]:
             if stop:
                 return None, [], stop
             continue   # (a logo, a label, a journal's name in larger type: the next size down)
-        block = sorted(valid[0], key=lambda ln: (-ln["y1"], ln["x0"]))
+        block = _order(valid[0])
+        block, why = _title_top(pg, block, s, other)
+        if why:
+            return block, [], why
+        why = _set_apart(pg, block, s, other)
+        if why:
+            return block, [], why
+        if pg["heights"] and len(block) > 1:
+            mid = sorted(ln["size"] for ln in block)[len(block) // 2]
+            if any(abs(ln["size"] - mid) > SAME_INK * mid for ln in block):
+                return block, [], "unsure-size"   # (sizes read from boxes a little apart: one type, or two)
         why = _title_around(pg, block, s)
         if why:
             return block, [], why
@@ -623,6 +864,12 @@ def _title(pg: dict) -> tuple[list[dict] | None, list[str], str]:
         # (a superscript left off the end may be part of the title, "per m²": that spelling too)
         kept = _forms(_block_text(block, "all"))
         forms += [f for f in kept if f not in forms]
+        if any(ln["dup"] for ln in block):
+            # (a letter taken twice where two runs overlap: read once first, as the page shows it, and as
+            # read too: the title differs only when no spelling agrees)
+            for mode in ("title", "all"):
+                raw = [_join(ln, mode if (mode != "title" or ln is block[-1]) else "all", dedupe=False) for ln in block]
+                forms += [f for f in _forms(raw) if f not in forms]
         if _UNFINISHED.search(forms[0]):
             return block, [], "unfinished"
         if not _latin(forms[0]):
@@ -631,18 +878,135 @@ def _title(pg: dict) -> tuple[list[dict] | None, list[str], str]:
     return None, [], "none"
 
 
+def _repeats(ln: dict, other: dict | None) -> bool:
+    """Whether a line in the page's top or bottom band is printed in the other page's bands too (a
+    running head; its numbers aside)."""
+    key = re.sub(r"\d+", "", _squash(ln["text"]))
+    if not other or len(key) < 6:
+        return False
+    for x in other["lines"]:
+        if x["edge"]:
+            k2 = re.sub(r"\d+", "", _squash(x["text"]))
+            if k2 == key or (min(len(key), len(k2)) >= 12 and (key in k2 or k2 in key)):
+                return True
+    return False
+
+
+def _title_top(pg: dict, block: list[dict], s: float, other: dict | None) -> tuple[list[dict], str]:
+    """The title's block with its lines in the page's top band (a title set close to the page's top: its
+    first line there is no running head): a line of its type, close above, set in line with it, and not
+    a head page 2 repeats. A line there that may or may not be the title's: "running-head" (left out)."""
+    out = list(block)
+    bx0, bx1 = min(ln["x0"] for ln in block), max(ln["x1"] for ln in block)
+    above = sorted([ln for ln in pg["lines"] if ln["edge"] == "top" and ln["y0"] >= max(x["y1"] for x in block) - 0.2 * s
+                    and _xover(ln, bx0, bx1)], key=lambda ln: ln["y0"])
+    for ln in above:
+        gap = ln["y0"] - max(x["y1"] for x in out)
+        rel = _rel(ln["size"], s, pg)
+        if gap > 2 * s or rel == "different":
+            break   # (a head in its own type, or far above: the title's block ends below it)
+        first = out[0]
+        lined = abs(ln["x0"] - first["x0"]) <= 0.6 * s or abs((ln["x0"] + ln["x1"]) - (first["x0"] + first["x1"])) <= 2 * s
+        if rel == "unsure" or gap > 0.9 * s or not lined or _repeats(ln, other):
+            return block, "running-head"
+        out.insert(0, ln)
+    if len(out) > len(block) and _title_ok(out):
+        return block, "running-head"
+    return out, ""
+
+
+# A journal's section name, as set above a title: its last word a section's ("Short Reports")
+_SECTION_WORD = re.compile(r"(?:resources?|reports?|notes?|letters?|articles?|papers?|communications?|highlights?|methods?"
+                           r"|reviews?|perspectives?|advances?|research|insights?|protocols?|announcements?|briefs?|commentar(?:y|ies)"
+                           r"|news|views|opinions?|essays?|features?|focus|spotlight|editorials?|correspondence|analys[ie]s|studies)$", re.I)
+_WORD = re.compile(r"[^\W\d_][\w'’-]*")
+
+
+def _title_case(text: str) -> bool:
+    """Every word of four letters or more capitalised (a line in capitals too)."""
+    words = [w for w in _WORD.findall(text) if _letters(w) >= 4]
+    return bool(words) and all(w[0].isupper() for w in words)
+
+
+def _sentence_case(texts: list[str]) -> bool:
+    """Most words of four letters or more after the first in small letters."""
+    words = [w for t in texts for w in _WORD.findall(t)][1:]
+    long = [w for w in words if _letters(w) >= 4]
+    return len(long) >= 2 and sum(1 for w in long if w[0].islower()) >= 0.5 * len(long)
+
+
+def _main_top(ln: dict) -> float | None:
+    """The top of a line's main type (its longest piece), when that piece has a capital, a digit or a
+    tall letter (so its top is where its type's tall letters reach); else None."""
+    main = max(ln["pieces"], key=lambda p: (len(p["text"]), p["size"]))
+    if not any(c.isupper() or c.isdigit() or c in _INK_TALL for c in main["text"]):
+        return None
+    return main["y1"]
+
+
+def _set_apart(pg: dict, block: list[dict], s: float, other: dict | None) -> str:
+    """Why the title's block may hold a line that is no part of the title, its type read as the title's:
+    "label-above" when its first line is a short line set apart from the rest (a section's name above the
+    title: in other letter case, further from the next line than the title's lines are from each other,
+    printed in the page's bands too, or shaped as a section's name; a line that goes on into the next,
+    "Made-up roots:", is the title's), "set-apart" when its last line is names (people with their
+    initials, two or more people, or a line in capitals under a title that isn't) or set further below
+    than the title's lines are from each other; "" when neither."""
+    if len(block) < 2:
+        return ""
+    tops = [_main_top(ln) for ln in block]
+    pitches = [a - b for a, b in zip(tops, tops[1:])] if None not in tops else []
+
+    def wide(k: int) -> bool:   # (the gap between line k and k+1 wider than the title's lines keep)
+        others = pitches[:k] + pitches[k + 1:]
+        return bool(pitches) and (pitches[k] > max(others) + 0.35 * s if others else pitches[k] > 1.6 * s)
+
+    first, rest = block[0], block[1:]
+    text = first["text"]
+    words = text.split()
+    texts = [ln["text"] for ln in rest]
+    if not (first["x1"] - first["x0"] > 0.7 * max(ln["x1"] - ln["x0"] for ln in rest) or _UNFINISHED.search(text)
+            or text.endswith(_SOFT)):   # (long, or going on into the next line: a word broken at its end, a colon, "of")
+        if (text.isupper() and not all(t.isupper() for t in texts)) or (_title_case(text) and _sentence_case(texts)):
+            return "label-above"   # (in other letter case)
+        if wide(0):
+            return "label-above"
+        key = _squash(text)
+        bands = [x for x in pg["lines"] + (other["lines"] if other else []) if x["edge"] and x is not first]
+        if len(key) >= 6 and any(key in _squash(x["text"]) for x in bands):
+            return "label-above"   # (printed in a band of the pages too)
+        shaped = len(words) <= 4 and all(w[0].isupper() or w.casefold() in ("and", "&") for w in words)
+        if _LABEL.match(text) or (shaped and _SECTION_WORD.search(words[-1].strip(".:"))):
+            return "label-above"
+    last, before = block[-1], [ln["text"] for ln in block[:-1]]
+    people, _ = _names(_join(last, "names"))
+    if people and (len(people) >= 2 or any("." in p.get("given", "") for p in people)):
+        return "set-apart"   # (names)
+    if len(last["text"].split()) >= 2 and last["text"].isupper() and not any(t.isupper() for t in before):
+        return "set-apart"   # (in capitals under a title that isn't)
+    return "set-apart" if wide(len(pitches) - 1) else ""
+
+
 def _title_around(pg: dict, block: list[dict], s: float) -> str:
-    """Why the title's block may not be the whole title: a line of its size near it, or a line right
-    under it that may be its subtitle."""
+    """Why the title's block may not be the whole title: a line of its size near it, a line beside it
+    whose size may or may not be the title's (sizes read from boxes), or a line right under it that may
+    be its subtitle."""
     tol = pg["tol"]
     bx0, bx1 = min(ln["x0"] for ln in block), max(ln["x1"] for ln in block)
     top, bottom = max(ln["y1"] for ln in block), min(ln["y0"] for ln in block)
     ids = {id(ln) for ln in block}
     for ln in pg["lines"]:
-        if id(ln) in ids or ln["edge"] or not _xover(ln, bx0, bx1):
+        if id(ln) in ids or not _xover(ln, bx0, bx1):
             continue
         if _same(ln["size"], s, tol) and (bottom - 2 * s <= ln["y1"] <= bottom or top <= ln["y0"] <= top + 2 * s):
             return "near"
+        # (a line beside the title whose type may be the title's: sizes from boxes, or a line set as close
+        # as the title's own lines in type a little smaller)
+        reach = 1.2 * s if pg["heights"] else 0.6 * s
+        if _rel(ln["size"], s, pg, band=UNSURE_SET) == "unsure" and (bottom - reach <= ln["y1"] <= bottom + 0.2 * s
+                                                                     or top - 0.2 * s <= ln["y0"] <= top + reach) \
+                and not (_LABEL.match(ln["text"]) or _NOT_TITLE.search(ln["text"]) or _MASTHEAD.match(ln["text"])):
+            return "unsure-size"   # (a label or a journal's name is never the title's: no question)
     below = sorted([ln for ln in pg["lines"] if id(ln) not in ids and not ln["edge"] and ln["y1"] <= bottom + 0.2 * s
                     and _xover(ln, bx0, bx1)], key=lambda ln: -ln["y1"])
     if below and bottom - below[0]["y1"] <= 1.2 * s:
@@ -770,9 +1134,9 @@ def _pair(fam: str, giv: str) -> dict | None:
 
 
 def _group(seg: str) -> dict | None:
-    """A group's name kept whole ({"literal"}): its words capitalised but for small joining words, its
-    group word too ("the Made-up Root Consortium"; never "a study of drought")."""
-    name = re.sub(r"^(?:and\s+)?the\s+", "", seg.strip(" ,;."), flags=re.I).strip()
+    """A group's name kept whole and as printed ({"literal"}, "The" too): its words capitalised but for
+    small joining words, its group word too ("the Made-up Root Consortium"; never "a study of drought")."""
+    name = re.sub(r"^and\s+", "", seg.strip(" ,;."), flags=re.I).strip()
     m = _GROUP.search(name)
     if not m or not m.group(0)[0].isupper() or not _latin(name) or len(name.split()) > 12 or re.search(r"\d", name):
         return None
@@ -789,6 +1153,8 @@ def _names(text: str) -> tuple[list[dict] | None, str]:
         return None, "none"
     if _CUT.search(t):
         return None, "cut"
+    # (an initial set on its family name with no space: "Ben C.Ivers")
+    t = re.sub(r"(?<=\b[A-Z]\.)(?=[A-Z][a-z])", " ", t)
     # (an affiliation's number written on: "Okafor1,2", "Okafor 1,2")
     t = re.sub(r"(?<=[^\W\d_])\d+(?:\s*,\s*\d+)*(?![\w.])", ",", t)
     t = re.sub(r"(?<![\w.])\d+(?:\s*,\s*\d+)*(?![\w.])", ",", t)
@@ -845,6 +1211,25 @@ def _names_like(text: str) -> bool:
     return all(_kind(w.strip(".")) in ("W", "i", "C", "p", "?") or _kind(w) == "i" for w in words) and any(_kind(w) in ("W", "C", "?") for w in words)
 
 
+def _list_ends(last: dict, stop: tuple | None) -> bool:
+    """Whether a list of names surely ends where it was read to (so it may be called whole): not when its
+    last line ends on a comma or an "and" (its superscripts and marks aside), nor when the line that
+    stopped it (by its type, or type that may or may not be the list's) goes on with "and", "&" or a
+    comma, or reads as names."""
+    end = _join({**last, "pieces": [p for p in last["pieces"] if not p.get("sup")] or last["pieces"]})
+    end = _SUP_CHARS.sub("", _MARK_RE.sub("", end)).rstrip()
+    end = re.sub(r"(?<=[^\W\d_])\d[\d,]*$", "", end)   # (an affiliation's number written on: "Lund1,")
+    if re.search(r"(?:[,;&]|\band|\bet)\s*$", end, re.I):
+        return False
+    if not stop or stop[1] in ("gap", "end"):
+        return True
+    ln, why = stop
+    if why == "unsure":
+        return False
+    nxt = _join(ln, "names")
+    return not (re.match(r"^\W*(?:and\b|&|,)", nxt, re.I) or _names_like(nxt))
+
+
 def _authors(pg: dict, block: list[dict] | None) -> tuple[list[dict] | None, str]:
     """The names under the title, or None and why."""
     if not block:
@@ -863,22 +1248,38 @@ def _authors(pg: dict, block: list[dict] | None) -> tuple[list[dict] | None, str
     if not below or bottom - below[0]["y1"] > 4 * s:
         return None, "none"
     first = below[0]
-    if _same(first["size"], s, pg["tol"]) or _AFFIL.search(first["text"]) or _BELOW_OK.match(first["text"]):
+    to_title = _rel(first["size"], s, pg)
+    if to_title == "same" or _AFFIL.search(first["text"]) or _BELOW_OK.match(first["text"]):
         return None, "none"
+    if to_title == "unsure":
+        return None, "unsure-size"   # (the title's type or the names': sizes read from boxes)
     rows = [first]
+    stop = None   # (the line the list stopped at, and why: "gap", "end", "type", "unsure")
     for ln in below[1:]:
         prev = rows[-1]
         same_row = min(prev["y1"], ln["y1"]) - max(prev["y0"], ln["y0"]) > 0.4 * min(prev["y1"] - prev["y0"], ln["y1"] - ln["y0"])
         gap = min(x["y0"] for x in rows) - ln["y1"]
         if not same_row and gap > 1.0 * max(prev["y1"] - prev["y0"], ln["y1"] - ln["y0"]):
+            stop = (ln, "gap")
             break
-        if not _same(ln["size"], first["size"], 0.15) or _AFFIL.search(ln["text"]) or _BELOW_OK.match(ln["text"]) \
-                or ln["pieces"][0].get("sup"):
+        if _AFFIL.search(ln["text"]) or _BELOW_OK.match(ln["text"]):
+            stop = (ln, "end")
+            break
+        rel = _rel(ln["size"], first["size"], pg, 0.15)
+        if rel != "same" or ln["pieces"][0].get("sup"):
+            stop = (ln, "unsure" if rel == "unsure" else "type")
             break
         rows.append(ln)
-    rows.sort(key=lambda ln: (-round(ln["y1"]), ln["x0"]))
+    rows, clear = _rows(rows)
+    if not clear:
+        return None, "order"   # (a line set part way into another's row, or over it: which comes first is unclear)
+    if any(ln["dup"] for ln in rows):
+        return None, "overlap"   # (a letter taken twice where two runs overlap: a name not read surely)
     texts = _block_text(rows, "names")
-    people, why = _names(_forms(texts, names=True)[0])
+    joined = _forms(texts, names=True)[0]
+    if not _list_ends(rows[-1], stop):
+        return None, "unsure-end"
+    people, why = _names(joined)
     if people is None:
         return None, why
     # (more names further down, between affiliations: a name and its affiliation, one after the other)
@@ -1075,33 +1476,63 @@ def _page_key(c: dict) -> str:
     return v.casefold()
 
 
+def _readings(lines: list[dict]) -> list[list[str]]:
+    """The ways to read some lines' text: as read; with a space only at a clear gap ("tight": a narrow gap
+    may be kerning inside a number); with a letter taken twice kept (where two runs overlap)."""
+    out = [[ln["text"] for ln in lines]]
+    tight = [ln["tight"] for ln in lines]
+    if tight != out[0]:
+        out.append(tight)
+    if any(ln["dup"] for ln in lines):
+        out.append([_join(ln, dedupe=False) for ln in lines])
+    return out
+
+
+def _values(cands: list[dict]) -> list:
+    return sorted(tuple(sorted((k, str(v)) for k, v in c.items() if k != "src")) for c in cands)
+
+
 def _citation(pg: dict) -> tuple[dict, list[str], dict, list[str]]:
     """The year, volume, issue and pages the page's citation lines print: (fields, years, absent {field:
-    why}, sources). Lines that disagree on a detail leave it out."""
+    why}, sources). Lines that disagree on a detail leave it out; so does a line whose numbers read
+    otherwise when a narrow gap is no space ("unsure-gap")."""
     cands: list[dict] = []
+    unsure = False
     ordered = pg["ordered"]
     for i, ln in enumerate(ordered):
         m = _CITE_LABEL.match(ln["text"])
         if not m:
             continue
-        texts = [ln["text"][m.end():]]
+        used = [ln]
         prev = ln
         for nxt in ordered[i + 1:i + 9]:
             if nxt["run"] != prev["run"] or prev["y0"] - nxt["y1"] > 1.2 * max(1.0, prev["y1"] - prev["y0"]) \
                     or not _same(nxt["size"], ln["size"], 0.15) or _CITE_STOP.match(nxt["text"]) or _CITE_LABEL.match(nxt["text"]):
                 break
-            texts.append(nxt["text"])
+            used.append(nxt)
             prev = nxt
-        texts = [t for t in texts if t]
+        # (each reading of its lines: as read, with a space only at a clear gap, with a doubled letter kept)
+        readings = []
+        for form in _readings(used):
+            first = _CITE_LABEL.match(form[0])
+            readings.append([t for t in [form[0][first.end():] if first else form[0]] + form[1:] if t])
+        texts = readings[0]
         # (the citation ends at the first line its numbers end: the text set on after it is the page's own)
         for k in range(1, len(texts) + 1):
             got = _statement(_flow(texts[:k]))
             if any(c["src"].startswith(("citation:vol", "citation:year;", "citation:year,", "citation:(")) for c in got) or k == len(texts):
-                cands += got
+                if all(_values(_statement(_flow(r[:k]))) == _values(got) for r in readings[1:]):
+                    cands += got
+                else:
+                    unsure = True   # (a digit across a narrow gap: one number or two can't be told)
                 break
     for ln in pg["lines"]:
         if ln["band"] and not _CITE_LABEL.match(ln["text"]):
-            cands += _band(ln["text"])
+            got = _band(ln["text"])
+            if all(_values(_band(r[0])) == _values(got) for r in _readings([ln])[1:]):
+                cands += got
+            else:
+                unsure = True
     cands = [c for c in cands if not c.get("bad")]
     fields: dict = {}
     absent: dict = {}
@@ -1135,6 +1566,10 @@ def _citation(pg: dict) -> tuple[dict, list[str], dict, list[str]]:
         fields["year"] = years[0]
     elif len(years) > 1:
         absent["year"] = "lines-disagree"
+    if unsure:
+        for key in ("year", "volume", "issue", "page"):
+            if key not in fields and key not in absent and not (key == "page" and "article_number" in fields):
+                absent[key] = "unsure-gap"
     return fields, years, absent, sorted({c["src"] for c in cands})
 
 
@@ -1147,22 +1582,47 @@ def _clean_doi(d: str) -> str:
     return d.rstrip(idmod.TRAIL)
 
 
-def _doi(pg: dict) -> tuple[str, str]:
-    """The page's own DOI and why there is none ("" when there is one): the only DOI it prints, else the
-    only one its header, footer or citation line prints; none when a DOI may run on to the next line."""
+# A line whose DOI is never the page's own: a reference's (a list's number, "et al."), a dataset's or code's
+_NOT_OWN_DOI = re.compile(r"\bet\s+al\b|\b(?:data|code|software|scripts?|sequences?|reads|files?)\b[^.]{0,40}\b(?:availab\w*|deposited"
+                          r"|archived|accessible)\b|\bdeposited\b|\bdryad\b|\bzenodo\b|\bfigshare\b|\bdataverse\b|\bgithub\b", re.I)
+# A word set on a DOI with no space between ("10.5555/abc.12Received"): no part of it, perhaps
+_GLUED_WORD = re.compile(r"(?<=[0-9a-z.)\]])[A-Z][a-z]{2,}$")
+
+
+def _runs_on(doi: str, rest: str) -> bool:
+    """Whether what follows a DOI across a narrow gap may be its end (a digit, or after a DOI ending in a
+    dot, a dash, a slash or an underscore), not a word of its own."""
+    return bool(rest) and (rest[0].isdigit() or doi[-1:] in "./_-" or any(c.isdigit() for c in rest))
+
+
+def _dois_of(pg: dict) -> list[tuple[str, str, bool, set]]:
+    """Each DOI the page prints: (DOI, state, labelled, readings). state "whole"; "cut" (it may run on to
+    the next line); "maybe" (it may run on, or end sooner, across a narrow gap a kerning gap and a word
+    space can't be told by, a word set on with no space, or a letter taken twice: readings are the other
+    ways to read it). labelled: in a header, footer, side strip or citation line."""
     ordered = pg["ordered"]
-    found: list[tuple[str, bool, bool]] = []   # (DOI, may be cut, in a header, footer or citation line)
+    out: list[tuple[str, str, bool, set]] = []
     cite_run = None
     for i, ln in enumerate(ordered):
         text = ln["text"].rstrip(_SOFT)
         if _CITE_LABEL.match(text):
             cite_run = (ln["run"], i)
         labelled = bool(ln["band"]) or (cite_run is not None and cite_run[0] == ln["run"] and 0 <= i - cite_run[1] <= 8)
+        if _LIST_START.match(text) or _NOT_OWN_DOI.search(text):
+            continue   # (a reference's DOI, a dataset's: never the page's own)
+        tight = [_clean_doi(m.group(0)) for m in idmod.DOI_RE.finditer(ln["tight"].rstrip(_SOFT))]
+        mine = [_clean_doi(m.group(0)) for m in idmod.DOI_RE.finditer(text)]
+        raw = [_clean_doi(m.group(0)) for m in idmod.DOI_RE.finditer(_join(ln, dedupe=False).rstrip(_SOFT))] if ln["dup"] else []
         for m in idmod.DOI_RE.finditer(text):
             doi = _clean_doi(m.group(0))
             lead = text[:m.start()].split()[-1:] or [""]
             if len(doi) < 9 or (re.search(r"://|www\.", lead[0], re.I) and not re.search(r"doi\.org/$", lead[0], re.I)):
-                continue   # (a DOI inside another site's address: ".../doi/10.1093/abc/123/456" runs on)
+                continue   # (a DOI inside another site's address: ".../doi/10.5555/abc/123/456" runs on)
+            readings = {t for t in tight if t != doi and t.startswith(doi) and _runs_on(doi, t[len(doi):])}
+            glued = _GLUED_WORD.search(m.group(0).rstrip(idmod.TRAIL))
+            if glued:
+                readings.add(_clean_doi(m.group(0)[:glued.start()]))
+            readings |= {r for r in raw if r not in mine and r.split("/")[0] == doi.split("/")[0]}
             at_end = m.end() >= len(text) - 1
             cut = False
             if at_end:
@@ -1171,21 +1631,44 @@ def _doi(pg: dict) -> tuple[str, str]:
                 below = nxt is not None and nxt["run"] == ln["run"] and ln["y0"] - nxt["y1"] <= 1.2 * max(1.0, ln["y1"] - ln["y0"])
                 cut = ln["text"].endswith(_SOFT) or m.group(0)[-1:] in "-/._" or \
                     (below and bool(re.fullmatch(r"[\w./\-();:]*[\d./_\-][\w./\-();:]*[.,;]?", first)))
-            found.append((doi, cut, labelled))
+            out.append((doi, "cut" if cut else "maybe" if readings else "whole", labelled, readings))
     for side in pg["side"]:
         for m in idmod.DOI_RE.finditer(side):
-            found.append((_clean_doi(m.group(0)), False, True))
-    whole = {d for d, cut, _ in found if not cut}
-    cut = {d for d, c, _ in found if c}
+            out.append((_clean_doi(m.group(0)), "whole", True, set()))
+    return out
+
+
+def _doi(pg: dict, other: dict | None = None) -> tuple[str, str]:
+    """The page's own DOI and why there is none ("" when there is one): the only DOI it prints, else the
+    only one its header, footer or citation line prints; none when a DOI may run on to the next line.
+    A DOI that may run on across a narrow gap (or end sooner) is read only as the pages read print it
+    whole elsewhere (the other page too); a DOI that is the start of another they print is cut. A cut
+    DOI is never given as another DOI."""
+    found = _dois_of(pg)
+    printed = [d for d, st, _, _ in found if st == "whole"]
+    if other is not None:
+        printed += [d for d, st, _, _ in _dois_of(other) if st == "whole"]
+    resolved: list[tuple[str, str, bool]] = []
+    for doi, st, lab, readings in found:
+        if st == "maybe":
+            hits = [d for d in sorted(readings | {doi}) if d in printed]
+            resolved.append((hits[0], "whole", lab) if len(hits) == 1 else (doi, "cut", lab))
+        else:
+            resolved.append((doi, st, lab))
+    # (a DOI that is the start of another the pages print whole: cut short, "mub.388" beside "mub.3886")
+    resolved = [(d, "cut" if st == "whole" and any(x != d and x.startswith(d) and x[len(d)].isalnum() for x in printed) else st, lab)
+                for d, st, lab in resolved]
+    whole = {d for d, st, _ in resolved if st == "whole"}
+    cut = {d for d, st, _ in resolved if st == "cut"}
     own = ""
     if len(whole) == 1:
         own = next(iter(whole))
     else:
-        marked = {d for d, c, lab in found if lab and not c}
+        marked = {d for d, st, lab in resolved if lab and st == "whole"}
         if len(marked) == 1:
             own = next(iter(marked))
     if not own:
-        return "", ("none" if not found else "cut" if cut and not whole else "several")
+        return "", ("none" if not resolved else "cut" if cut and not whole else "several")
     if any(not own.startswith(d) for d in cut):
         return "", "cut"
     return own, ""
@@ -1227,10 +1710,11 @@ def read_pages(pages, *, source: str = "", how: str = "helper", read: str | None
             return ev
         used = 1
     pg = analysed[used]
+    other = analysed[1 - used] if len(analysed) > 1 else None
     ev["page"] = used + 1
     record: dict = {}
     absent: dict = {}
-    block, forms, why = _title(pg)
+    block, forms, why = _title(pg, other)
     if forms:
         record["title"], record["title_forms"] = forms[0], forms
     else:
@@ -1247,7 +1731,7 @@ def read_pages(pages, *, source: str = "", how: str = "helper", read: str | None
     for key in ("year", "volume", "issue", "page"):
         if key not in record and not (key == "page" and "article_number" in record):
             absent[key] = cabsent.get(key, "no-citation-line")
-    doi, why = _doi(pg)
+    doi, why = _doi(pg, other)
     if doi:
         record["doi"] = doi
     else:
@@ -1307,12 +1791,14 @@ def _title_fits(a: str, b: str) -> bool:
 
 def fit_problem(evidence, csl) -> str:
     """Why the evidence is not known to be the record's own paper, or "" when it is (as archive's
-    pdfdetails.fit_problem for a dropped PDF): "unread" (nothing read), "cover", "generic" (the record's
-    title names no one paper), "kind" (the page is a correction, comment, contents or supplement and the
-    record isn't), "title" (the page's title is not the record's, and the record's title doesn't stand
-    whole at the top of the page), "doi" (the page's own DOI is another, and its first author and year
-    don't both agree), "detail" (no second detail agrees: the first author's family name on the page,
-    the record's year on the page, or the DOI)."""
+    pdfdetails.fit_problem for a dropped PDF): "unread" (nothing read; or no title read, the record's
+    title not at the top of the page, and no DOI of the record's), "cover", "generic" (the record's title
+    names no one paper), "kind" (the page is a correction, comment, contents or supplement and the record
+    isn't; a News and Views page whose own title is the record's is the record), "title" (the page's title
+    read is not the record's, and the record's title doesn't stand whole at the top of the page), "doi"
+    (the page's own DOI is another, and its first author and year don't both agree), "detail" (no second
+    detail agrees: the first author's family name on the page, the record's year on the page, or the
+    DOI). The page's own DOI equal to the record's settles it first."""
     ev = evidence if isinstance(evidence, dict) else {}
     if ev.get("fit") in ("cover", "unread"):
         return ev["fit"]
@@ -1324,14 +1810,21 @@ def fit_problem(evidence, csl) -> str:
         return "generic"
     rec = ev.get("record") if isinstance(ev.get("record"), dict) else {}
     kind = ev.get("page_kind") or ""
-    if kind and _kind_of(title) != kind:
-        return "kind"
-    text = str(ev.get("text") or "")
-    forms = [f for f in rec.get("title_forms") or ([rec["title"]] if rec.get("title") else []) if f]
-    if not (any(_title_fits(title, f) for f in forms) or (len(title.split()) >= 4 and _squash(title) in _squash(text[:TOP_TEXT]))):
-        return "title"
     doi = idmod.norm_doi(csl.get("DOI") or "")
     own = str(rec.get("doi") or "")
+    if own and doi and own == doi and (not kind or _kind_of(title) == kind):
+        return ""   # (the page prints the record's own DOI as its own: that settles it, title read or not)
+    text = str(ev.get("text") or "")
+    forms = [f for f in rec.get("title_forms") or ([rec["title"]] if rec.get("title") else []) if f]
+    fits = any(_title_fits(title, f) for f in forms) or (len(title.split()) >= 4 and _squash(title) in _squash(text[:TOP_TEXT]))
+    if kind and _kind_of(title) != kind:
+        # (a notice's page: never the paper it is about. A piece whose kind only a label at the top says,
+        # "News and Views", may be the record itself: its own title then fits)
+        if kind != "comment" or _kind_of(rec.get("title") or "") == kind:
+            return "kind"
+    if not fits:
+        # (another title read: another paper. No title read: nothing says it is another paper)
+        return "title" if forms else "unread"
     first = next((a for a in csl.get("author") or [] if isinstance(a, dict)), {})
     family = _squash(" ".join(str(x) for x in (first.get("non-dropping-particle"), first.get("family") or first.get("literal")) if x))
     has_family = len(family) >= 3 and family in _squash(text)

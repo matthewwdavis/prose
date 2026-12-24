@@ -4613,9 +4613,10 @@ def _ev_fold(s) -> str:
 
 def _ev_family(p: dict) -> str:
     """A family name as evidence is compared: particles ("de", "van der") off, accents and case off, letters
-    and digits only (a PDF keeps a particle as printed: "de Souza" for the record's "Souza", L3's note 3)."""
+    and digits only (a PDF keeps a particle as printed: "de Souza" for the record's "Souza", L3's note 3).
+    A group's name with its leading "The" off, printed or not."""
     if p.get("literal"):
-        return _ev_fold(p["literal"])
+        return _ev_fold(re.sub(r"^\s*the\s+", "", str(p["literal"]), flags=re.I))
     words = " ".join(str(x) for x in (p.get("non-dropping-particle"), p.get("dropping-particle"), p.get("family")) if x).split()
     while len(words) > 1 and secondindex.fold(words[0]).strip(".'’") in _PARTICLE_WORDS:
         words = words[1:]
