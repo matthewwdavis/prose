@@ -286,7 +286,7 @@ export class Together {
       if (!res && !session.over) session.live.note("unsaved", { ids, last });
     }
     if (!res || session.over) return res;
-    session.live.note("saved", { v: this.wroteAt, mark: res.base, saved: res.saved, by: app.prefs.user_name || "", ids, last });
+    session.live.note("saved", { v: this.wroteAt, mark: session.file ? res.base : null, saved: res.saved, by: app.prefs.user_name || "", ids, last });
     return res;
   }
   // (app.js saveNow: what to save, and that it's been)
@@ -310,19 +310,26 @@ export class Together {
   }
 
   async request() {
-    const { app, session } = this, id = Math.random().toString(36).slice(2, 10);
+    const { app, session } = this, ids = [];
     await session.quiet(5000);
     if (this.session !== session) return null;
-    let answer = new Promise((done) => this.asked.set(id, done));
+    let answer = null;
+    // (each time by a name of its own: "not saved", said to one from before the duties moved, isn't an answer to the next)
+    const ask = () => {
+      const id = Math.random().toString(36).slice(2, 10);
+      ids.push(id);
+      answer = new Promise((done) => { for (const x of ids) this.asked.set(x, (data) => { if (data.mark || x === id) done(data); }); });
+      session.live.note("save?", { id });
+    };
     // (asked of whoever has the duties: again if they move meanwhile, and not at all once they're this window's)
     let got = null, of = null;
     for (const end = Date.now() + (this.times?.answer ?? ANSWER); got === null && this.session === session && Date.now() < end;) {
-      if (session.starter) { this.asked.delete(id); return this.write(); }
-      if (of !== session.keeper) { of = session.keeper; session.live.note("save?", { id }); }
+      if (session.starter) { for (const id of ids) this.asked.delete(id); return this.write(); }
+      if (of !== (session.moves ?? 0)) { of = session.moves ?? 0; ask(); }
       got = await Promise.race([answer.then((x) => x ?? false), pause(100).then(() => null)]);
-      if (got && !got.mark && session.keeper !== of) { got = null; answer = new Promise((done) => this.asked.set(id, done)); }   // (not saved, as the duties had just moved)
+      if (got && !got.mark && (session.moves ?? 0) !== of) got = null;   // (not saved, as the duties had just moved: asked again)
     }
-    this.asked.delete(id);
+    for (const id of ids) this.asked.delete(id);
     if (got?.mark) { app.flash(`Saved in the shared file, by ${this.who}’s prose`); return { path: app.path, name: app.name, base: got.mark }; }
     this.say(got ? `${this.who}’s prose didn’t save: it asked ${this.who} about it. What you both wrote is on both computers` : `${this.who}’s prose hasn’t said that it has saved yet. What you both wrote is on both computers`);
     return null;
@@ -371,6 +378,9 @@ export class Together {
   async noted(name, data, { mine, from }) {
     const { app, session } = this;
     if (mine) return;
+    // (asked of someone who came by a link, and has no file to save: whoever has it does it themselves)
+    const theirs = !session.file && session.people.get(from)?.file;
+    if (["save?", "end?"].includes(name) && session.starter && theirs) return void session.give(from);
     if (name === "save?" && session.starter) await this.write({ ids: data.id ? [data.id] : [] });
     if (name === "unsaved") { for (const id of data.ids || []) this.asked.get(id)?.(data); if (data.last) { session.shut = session.closing = false; session.go(); } }   // (it goes on, then)
     if (name === "close") { await session.quiet(4000); session.shut = session.closing = true; session.live.note("done", {}); }
@@ -394,7 +404,7 @@ export class Together {
         // (from here on what the other writes stays with them: this window has the file as it's saved)
         await session.quiet(2000);
         session.paused = session.going = true;
-        for (let i = 0; i < 3 && app.dirty; i++) if (!(await this.write())) {
+        for (let i = 0; i < 3 && app.dirty && session.file; i++) if (!(await this.write())) {
           session.paused = session.going = false;
           session.go();
           return !session.starter && this.session === session ? this.leave() : this.session !== session;   // (the duties went to whoever started, just then: asked of them)
@@ -419,9 +429,11 @@ export class Together {
     if (this.state !== "live") { session.end("left"); return true; }
     if (!session.starter) return this.endAsked();
     await session.met();
+    // (with no file here to save: whoever has it ends it)
+    if (!session.file && session.other?.file && session.other.here) { await session.give(session.other.sender); return this.endAsked(); }
     this.with = this.who;
     session.going = true;
-    const { other } = session, heard = () => this.done.has(other.sender), here = () => !session.others.find((p) => p.sender === other.sender)?.left;
+    const { other } = session, heard = () => this.done.size > 0 && session.others.every((p) => !p.here || this.done.has(p.sender)), here = () => !session.others.find((p) => p.sender === other.sender)?.left;
     this.done.clear();
     if (other && here()) {
       session.live.note("close", {});
@@ -451,7 +463,7 @@ export class Together {
     let of = null;
     for (const end = Date.now() + (this.times?.answer ?? ANSWER); this.session === session && Date.now() < end; await pause(50)) {
       if (session.starter) return this.end();
-      if (of !== session.keeper) { of = session.keeper; session.live.note("end?", {}); }
+      if (of !== (session.moves ?? 0)) { of = session.moves ?? 0; session.live.note("end?", {}); }
     }
     if (this.session !== session) return true;
     this.say(`${this.who}’s prose hasn’t ended it: it saves the document first, and may be asking ${this.who} about that`);

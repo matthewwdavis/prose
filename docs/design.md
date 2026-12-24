@@ -208,7 +208,8 @@
     for both: ⌘S says so, and after a long time it's an ordinary save that ends it there. Whoever has them gives them away on
     leaving, and back to whoever started once they return with the file. They're taken from someone who has been gone
     35 seconds (20 until the relay's silence means gone, 15 more), and that person learns so from the log before
-    anything else of theirs goes out.
+    anything else of theirs goes out. Someone who came by a link has no file to save: they have the duties only while
+    nobody with the file is there, and a save or an end asked of them then is handed to whoever has it.
   - *Joining* starts from a whole document in the log, not from its beginning: whoever has the duties puts one there at the
     start, on taking the duties, when someone is let in by a link, and after 400 messages with nobody else there. The
     invitation says where it is and the log's running hash there, so the relay can't put another in its place. It

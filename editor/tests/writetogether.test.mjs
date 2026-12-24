@@ -267,6 +267,63 @@ test("the other's save is made by the starter's prose, and both know which text 
   assert.ok(ann.app.dirty && ben.app.dirty);
 }));
 
+test("a save asked for as the duties go to and fro: asked again, though they end where they were", () => with2(async ({ w, ann, ben }) => {
+  await both(ann, ben);
+  await write(ben, "Late rain. ", 11);
+  await alike(ann, ben);
+  // (Ben's prose has just taken them as he asks; Ann's gets them back at once)
+  const { live: log } = ben.app.live, real = log.note.bind(log);
+  let once = true;
+  log.note = (name, data) => {
+    if (name !== "save?" || !once) return real(name, data);
+    once = false;
+    real("keeper", { to: ben.app.live.live.me });
+    const asked = real(name, data);
+    real("keeper", { to: ann.app.live.live.me });
+    return asked;
+  };
+  assert.ok(await ben.app.save(false));
+  log.note = real;
+  assert.ok(!ben.app.dirty && !ann.app.dirty);
+  assert.ok(ann.app.live.starter);
+  assert.match(w.files.get(w.file).by, /Ann/);
+}));
+
+test("whoever came by a link has the duties for a moment: a save, and an end, are still the shared file's", () => with2(async ({ w, ann, ben }) => {
+  await ann.app.together.start();
+  await live(ann);
+  const link = await ann.app.together.link();
+  say(/asks to come in/, "Let In");
+  await ben.app.together.joinLink(link);
+  await live(ben);
+  await write(ben, "Late rain. ", 11);
+  await alike(ann, ben);
+  const text = () => JSON.stringify(w.files.get(w.file).pandoc);
+  // (as when Ann's connection was gone for a minute)
+  const lend = async () => { ann.app.live.give(ben.app.live.live.me); await until(() => ben.app.live.starter, "Ben has them"); };
+  await lend();
+  assert.ok(await ann.app.save(false));
+  assert.ok(text().includes("Late") && !ann.app.dirty);
+  await write(ann, "Wind. ", 11);
+  await alike(ann, ben);
+  await lend();
+  await ben.app.together.end();
+  await until(() => !ann.app.live && !ben.app.live, "both out of it");
+  assert.ok(text().includes("Wind.") && !ann.app.dirty);
+  assert.match(w.files.get(w.file).by, /Ann/);
+}));
+
+test("a setting changed as the duties go to the other: one setting for both, and it's the starter's once they're back", () => with2(async ({ ann, ben }) => {
+  await both(ann, ben);
+  const { live: a } = ann.app, { live: b } = ben.app, alikeNow = () => JSON.stringify(a.settings()) === JSON.stringify(b.settings());
+  a.give(b.live.me);   // (as when her connection was gone for a minute)
+  ann.app.settings.lineNumbers = !ann.app.settings.lineNumbers;
+  const { lineNumbers } = ann.app.settings;
+  await until(() => a.starter && !b.starter && a.moves >= 2, "Ann has them back");
+  await until(alikeNow, "the same settings");
+  assert.equal(ben.app.settings.lineNumbers, lineNumbers);
+}));
+
 test("the starter leaves: the other's prose saves from then on, and hands it back when the starter returns", () => with2(async ({ w, ann, ben }) => {
   await both(ann, ben);
   await write(ben, "Late rain. ", 11);

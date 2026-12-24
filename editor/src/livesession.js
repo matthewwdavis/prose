@@ -114,6 +114,7 @@ export class LiveSession {
   enter(version = 0, place = this.at()) {
     const { app } = this, { state } = app.view;
     this.references0 = copy(app.references);
+    this.said = json(this.settings());   // (the settings as everyone has them: whoever has the duties says so when theirs are others)
     this.trackBefore = isSuggestChangesEnabled(state);
     app.live = this;
     app.view.updateState(state.reconfigure({ plugins: [...state.plugins, gentlePlugin(), collab({ version, clientID: this.live.me })] }));
@@ -192,6 +193,7 @@ export class LiveSession {
     // (what went out after the copy was kept, or whose answer never came, is in the log under the name of before)
     this.was = { id: kept.me, unsure: false, base: app.view.state.doc, threads: threads(app.comments.data()) };
     this.enter(kept.place.version, kept.place);
+    if (kept.said) this.said = kept.said;
     this.track = kept.track;
     this.tracked(kept.track);
     if (kept.steps.length) {
@@ -211,7 +213,7 @@ export class LiveSession {
     if (this.over || app.live !== this || !last?.place) return null;
     return { id: this.live.keys?.id ?? null, me: this.live.me, place: last.place, doc: last.doc.toJSON(), detached: [...detachedOf(app.view.state)],
       steps: (sendableSteps(app.view.state)?.steps || []).map(stepToSend), keeper: this.keeper, people: [...this.people], track: this.track, saved: this.saved, file: this.file, began: this.began,
-      name: app.name, references: this.references0, ...this.settings(), t: this.awayAt ?? Date.now() };
+      name: app.name, references: this.references0, ...this.settings(), said: this.said, t: this.awayAt ?? Date.now() };
   }
 
   // (end: for everyone. What's not sent yet goes first, if it can)
@@ -300,7 +302,10 @@ export class LiveSession {
     this.keeper = to;
     this.taking = false;
     if (was === to) return;
-    this.said = json(this.settings());   // (only what changes from now on is said)
+    this.moves = (this.moves || 0) + 1;   // (how often they've moved: what was asked of whoever had them may have been missed, though they're back where they were)
+    // (changed here in the moment the duties went, and never said: whoever started has them back soon, and says it
+    // then; anyone else has it as everyone has)
+    if (was === this.live.me && !(this.began && this.file) && json(this.settings()) !== this.said) this.settled(JSON.parse(this.said));
     this.app.buildMenus?.();
     this.app.refreshUI();
     this.hook("keeper", this.starter);
@@ -311,7 +316,8 @@ export class LiveSession {
     const now = Date.now(), here = new Set(this.here.map((h) => h.id));
     if (this.starter || here.has(this.keeper)) this.keeperSeen = now;
     else if (now - this.keeperSeen > this.times.take && (!this.shut || this.closing)) this.takeDuties();
-    const began = this.others.find((p) => p.began && p.here && p.file);
+    // (or, from someone who came by a link and has no file to save, to anyone who has it)
+    const files = this.others.filter((p) => p.here && p.file), began = files.find((p) => p.began) || (this.file ? null : files[0]);
     if (this.starter && !this.began && began && !this.busy && !this.going && !this.shut && this.gave !== began.sender) { this.gave = began.sender; this.give(began.sender); }
     if (this.starter && !here.size && !this.waiting && this.at()?.n - (this.snapAt ?? 0) >= FRESH) this.snapshot();
     if (now - (this.alikeAt ?? 0) > this.times.alike) { this.alikeAt = now; this.lookAlike(); }
@@ -476,6 +482,7 @@ export class LiveSession {
     const { id, copyOf } = this.app.settings;
     Object.assign(this.app, { meta, name });
     this.app.liveSettings({ ...settings, id, ...(copyOf ? { copyOf } : {}) });
+    this.said = json(this.settings());
   }
 
   // The references after a change to them (refsstep.js): those everyone has, then yours not sent yet on top

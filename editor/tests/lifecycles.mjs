@@ -236,8 +236,8 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
     await settle(what);
     if (both()) {
       const apps = people.map((x) => x.app), unlike = differences(apps, { places: false });
-    for (const d of unlike) wrong.push(`${what}: ${d}`);
-    if (!unlike.length && differences(apps).length) count("a comment without words, its card somewhere else");
+      for (const d of unlike) wrong.push(`${what}: ${d}`);
+      if (!unlike.length && differences(apps).length) count("a comment without words, its card somewhere else");
       const keepers = people.filter((x) => x.app.live.starter);
       if (keepers.length !== 1) await until(() => people.filter((x) => x.app.live?.starter).length === 1, () => `${what}: one of them has the duties: ${people.map((x) => { const l = x.app.live; return l ? `${x.name} is ${l.live.me.slice(0, 5)}, keeper ${l.keeper?.slice(0, 5)}, taking ${l.taking}, shut ${l.shut} ${l.closing}, busy ${l.busy}, ${l.live.status.state}, there ${l.here.map((h) => h.id.slice(0, 5))}, sees keeper ${Date.now() - l.keeperSeen} ago, inbox ${l.inbox.map((i) => i.name || "batch")}, held ${l.held}, paused ${l.paused}, sending ${l.live.flying ? JSON.stringify(l.live.flying.item?.content || l.live.flying).slice(0, 80) : ""}` : x.app.together.state; })}`, 10000);
     }
@@ -301,7 +301,7 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
       for (const x of over ? [] : people) { await until(() => x.app.together.state === "away", () => `${x.name} is away: ${x.app.together.state}`); x.app.live.awayAt = Date.now() - LONG.minutes * 60000 - 1000; x.app.together.tick(); }
       const [x, y] = r.chance(0.5) ? [ann, ben] : [ben, ann], had = people.map((g) => standing(g.doc)), words = (m) => [...m.keys()].filter((c) => c >= letter(0));
       for (const g of over ? [x, y, x] : [x, y]) if (!(await g.app.save(false))) wrong.push(`${stage}: ${g.name}'s save: ${g.app.together.said} ${asked.slice(-2)}`);
-      for (const g of people) if (g.app.live || g.app.together.state !== "ended") wrong.push(`${stage}: ${g.name} is still in it: ${g.app.together.state}`);
+      for (const g of people) if (g.app.live || !["ended", "alone"].includes(g.app.together.state)) wrong.push(`${stage}: ${g.name} is still in it: ${g.app.together.state}`);
       const f = lettersIn(pandocToDoc(clone(w.files.get(w.file)).pandoc).doc), said = JSON.stringify(people.map((g) => [g.app.comments.data(), g.app.sharing.dropped || []]));
       const lack = words(had[0]).filter((c) => had[1].has(c) && !f.has(c) && !said.includes(c));
       if (lack.length) wrong.push(`${stage}: in both their texts, and not in the file: ${lack.join("")}`);
@@ -359,7 +359,8 @@ export async function lifecycle(seed, { fate = null, rough = !!fate, relay, say 
         if (!put) wrong.push(`${stage}: the save after Cleo's: ${saver.app.together.said} ${asked.slice(-2)}`);
         await check(`${stage}, someone outside's changes in`);
         count("saves by someone outside");
-        for (const g of people) { const has = lettersIn(g.doc), said = JSON.stringify([g.app.comments.data(), people.map((o) => o.app.sharing.dropped || [])]);   // (words that can't go in are asked about: sharing.js)
+        // (someone a cut has just put out of it has them from the file, by turns: alone() sees to that)
+        for (const g of rough ? people.filter((o) => o.app.live) : people) { const has = lettersIn(g.doc), said = JSON.stringify([g.app.comments.data(), people.map((o) => o.app.sharing.dropped || [])]);   // (words that can't go in are asked about: sharing.js)
           for (const c of add) if (!has.has(c) && !out.has(c) && !said.includes(c)) wrong.push(`${stage}: ${g.name} hasn't what Cleo wrote (${c})`); }
       } else if (k < 92 && !linked) {
         const copied = r.chance(0.7);
